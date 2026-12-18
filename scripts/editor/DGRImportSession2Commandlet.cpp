@@ -1,0 +1,509 @@
+#include "DGRImportSession2Commandlet.h"
+
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "AssetImportTask.h"
+#include "AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Dom/JsonObject.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "Engine/StaticMesh.h"
+#include "Factories/FbxAnimSequenceImportData.h"
+#include "Factories/FbxFactory.h"
+#include "Factories/FbxImportUI.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
+#include "Factories/FbxStaticMeshImportData.h"
+#include "Factories/MaterialFactoryNew.h"
+#include "HAL/FileManager.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ObjectThumbnail.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+
+namespace {
+
+bool SaveAssetPackage(UObject* Asset) {
+    if (!Asset) return false;
+    UPackage* Pkg = Asset->GetOutermost();
+    Pkg->MarkPackageDirty();
+    const FString Filename = FPackageName::LongPackageNameToFilename(
+        Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    return UPackage::SavePackage(Pkg, Asset, RF_Public | RF_Standalone, *Filename,
+                                 GError, nullptr, false, true, SAVE_NoError);
+}
+
+UMaterial* CreateSimpleMaterial(
+    const FString& PackagePath,
+    const FString& AssetName,
+    const FLinearColor& BaseColor,
+    float Metallic,
+    float Roughness,
+    bool bTranslucent = false,
+    float Opacity = 1.0f,
+    bool bSeparateTranslucency = false,
+    const FLinearColor& EmissiveColor = FLinearColor::Black) {
+    const FString FullPkg = PackagePath / AssetName;
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) return nullptr;
+
+    UMaterialFactoryNew* Factory = NewObject<UMaterialFactoryNew>();
+    UMaterial* Mat = Cast<UMaterial>(Factory->FactoryCreateNew(
+        UMaterial::StaticClass(), Pkg, FName(*AssetName),
+        RF_Public | RF_Standalone, nullptr, GWarn));
+    if (!Mat) return nullptr;
+
+    if (bTranslucent) {
+        Mat->BlendMode = BLEND_Translucent;
+        Mat->TranslucencyLightingMode = TLM_Surface;
+        Mat->bEnableSeparateTranslucency = bSeparateTranslucency;
+    } else {
+        Mat->BlendMode = BLEND_Opaque;
+    }
+
+    auto* ColorExpr = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+    ColorExpr->Constant = BaseColor;
+    Mat->Expressions.Add(ColorExpr);
+    Mat->BaseColor.Expression = ColorExpr;
+
+    auto* MetExpr = NewObject<UMaterialExpressionConstant>(Mat);
+    MetExpr->R = Metallic;
+    Mat->Expressions.Add(MetExpr);
+    Mat->Metallic.Expression = MetExpr;
+
+    auto* RoughExpr = NewObject<UMaterialExpressionConstant>(Mat);
+    RoughExpr->R = Roughness;
+    Mat->Expressions.Add(RoughExpr);
+    Mat->Roughness.Expression = RoughExpr;
+
+    if (bTranslucent) {
+        auto* OpExpr = NewObject<UMaterialExpressionConstant>(Mat);
+        OpExpr->R = Opacity;
+        Mat->Expressions.Add(OpExpr);
+        Mat->Opacity.Expression = OpExpr;
+    }
+
+    if (!EmissiveColor.IsAlmostBlack()) {
+        auto* EmExpr = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+        EmExpr->Constant = EmissiveColor;
+        Mat->Expressions.Add(EmExpr);
+        Mat->EmissiveColor.Expression = EmExpr;
+    }
+
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Mat);
+    SaveAssetPackage(Mat);
+    return Mat;
+}
+
+UObject* ImportFbxAsset(
+    const FString& FbxPath,
+    const FString& DestPackagePath,
+    const FString& AssetName,
+    EFBXImportType ImportType,
+    USkeleton* TargetSkeleton = nullptr) {
+    if (!FPaths::FileExists(FbxPath)) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2: FBX not found: %s"), *FbxPath);
+        return nullptr;
+    }
+
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = ImportType;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->bImportAsSkeletal = (ImportType == FBXIT_SkeletalMesh);
+    UI->bImportMesh = (ImportType != FBXIT_Animation);
+    UI->bImportAnimations = (ImportType == FBXIT_Animation);
+    UI->Skeleton = TargetSkeleton;
+
+    if (ImportType == FBXIT_StaticMesh) {
+        UI->StaticMeshImportData->bCombineMeshes = true;
+        UI->StaticMeshImportData->bAutoGenerateCollision = false;
+        UI->StaticMeshImportData->bOneConvexHullPerUCX = true;
+        UI->StaticMeshImportData->bGenerateLightmapUVs = false;
+        UI->StaticMeshImportData->bConvertScene = true;
+        UI->StaticMeshImportData->bConvertSceneUnit = true;
+    } else if (ImportType == FBXIT_SkeletalMesh) {
+        UI->SkeletalMeshImportData->bConvertScene = true;
+        UI->SkeletalMeshImportData->bConvertSceneUnit = true;
+        UI->SkeletalMeshImportData->bImportMorphTargets = false;
+        UI->SkeletalMeshImportData->bUpdateSkeletonReferencePose = false;
+        UI->bCreatePhysicsAsset = false;
+    } else if (ImportType == FBXIT_Animation) {
+        UI->AnimSequenceImportData->bConvertScene = true;
+        UI->AnimSequenceImportData->bConvertSceneUnit = true;
+        UI->AnimSequenceImportData->bImportBoneTracks = true;
+        UI->AnimSequenceImportData->AnimationLength = FBXALIT_ExportedTime;
+    }
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = DestPackagePath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+    AssetToolsModule.Get().ImportAssetTasks({ Task });
+
+    UObject* Imported = nullptr;
+    for (const FString& ObjPath : Task->ImportedObjectPaths) {
+        UObject* Loaded = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjPath);
+        if (Loaded) {
+            if ((ImportType == FBXIT_StaticMesh && Loaded->IsA<UStaticMesh>()) ||
+                (ImportType == FBXIT_SkeletalMesh && Loaded->IsA<USkeletalMesh>()) ||
+                (ImportType == FBXIT_Animation && Loaded->IsA<UAnimSequence>())) {
+                Imported = Loaded;
+                break;
+            }
+        }
+    }
+    if (!Imported) {
+        const FString FallbackPath = FString::Printf(TEXT("%s/%s.%s"), *DestPackagePath, *AssetName, *AssetName);
+        Imported = StaticLoadObject(UObject::StaticClass(), nullptr, *FallbackPath);
+    }
+
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
+
+    if (!Imported) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2: Failed to import %s -> %s/%s"), *FbxPath, *DestPackagePath, *AssetName);
+        return nullptr;
+    }
+
+    SaveAssetPackage(Imported);
+    if (USkeletalMesh* SK = Cast<USkeletalMesh>(Imported)) {
+        if (SK->GetSkeleton()) {
+            SaveAssetPackage(SK->GetSkeleton());
+        }
+    }
+    return Imported;
+}
+
+bool RenderObjectThumbnailToPng(UObject* Asset, const FString& OutPngPath, int32 Size = 512) {
+    if (!Asset) return false;
+    FObjectThumbnail Thumb;
+    ThumbnailTools::RenderThumbnail(
+        Asset,
+        Size,
+        Size,
+        ThumbnailTools::EThumbnailTextureFlushMode::AlwaysFlush,
+        nullptr,
+        &Thumb);
+
+    const TArray<uint8>& RawBytes = Thumb.GetUncompressedImageData();
+    if (RawBytes.Num() != Size * Size * 4) {
+        UE_LOG(LogTemp, Warning, TEXT("DGR_S2: Thumbnail render returned %d bytes for %s"), RawBytes.Num(), *Asset->GetName());
+        return false;
+    }
+
+    IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+    TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+    if (!ImageWrapper.IsValid()) return false;
+
+    if (!ImageWrapper->SetRaw(RawBytes.GetData(), RawBytes.Num(), Size, Size, ERGBFormat::BGRA, 8)) {
+        return false;
+    }
+
+    const TArray64<uint8>& PngData = ImageWrapper->GetCompressed();
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutPngPath), true);
+    return FFileHelper::SaveArrayToFile(PngData, *OutPngPath);
+}
+
+UAnimMontage* CreateGestureMontage(UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName, const FName& SlotName) {
+    if (!Seq || !Seq->GetSkeleton()) return nullptr;
+    USkeleton* Skel = Seq->GetSkeleton();
+    Skel->RegisterSlotNode(SlotName);
+    SaveAssetPackage(Skel);
+
+    const FString FullPkg = DestPkgPath / MontageName;
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Pkg, FName(*MontageName), RF_Public | RF_Standalone);
+    Montage->SetSkeleton(Skel);
+
+    FSlotAnimationTrack& SlotTrack = Montage->SlotAnimTracks[0];
+    SlotTrack.SlotName = SlotName;
+
+    FAnimSegment Seg;
+    Seg.AnimReference = Seq;
+    Seg.AnimStartTime = 0.0f;
+    Seg.AnimEndTime = Seq->GetPlayLength();
+    Seg.AnimPlayRate = 1.0f;
+    Seg.LoopingCount = 1;
+    Seg.StartPos = 0.0f;
+    SlotTrack.AnimTrack.AnimSegments.Add(Seg);
+
+    Montage->SequenceLength = Seq->GetPlayLength();
+    FCompositeSection DefaultSec;
+    DefaultSec.SectionName = FName(TEXT("Default"));
+    DefaultSec.LinkMontage(Montage, 0.0f);
+    Montage->CompositeSections.Add(DefaultSec);
+
+    Montage->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Montage);
+    SaveAssetPackage(Montage);
+    return Montage;
+}
+
+}  // namespace
+
+UDGRImportSession2Commandlet::UDGRImportSession2Commandlet() {
+    IsClient = false;
+    IsServer = false;
+    IsEditor = true;
+    LogToConsole = true;
+}
+
+bool UDGRImportSession2Commandlet::RenderAssetThumbnail(UObject* Asset, const FString& OutPngPath, int32 Size) {
+    return RenderObjectThumbnailToPng(Asset, OutPngPath, Size);
+}
+
+int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
+    const FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
+    const FString FbxMeshDir = FPaths::Combine(RepoRoot, TEXT("assets_src/fbx/meshes"));
+    const FString FbxAnimDir = FPaths::Combine(RepoRoot, TEXT("assets_src/fbx/animations"));
+    const FString UePrevDir = FPaths::Combine(RepoRoot, TEXT("assets_src/previews/ue4"));
+    IFileManager::Get().MakeDirectory(*UePrevDir, true);
+
+    TSharedPtr<FJsonObject> ReportRoot = MakeShared<FJsonObject>();
+    TArray<TSharedPtr<FJsonValue>> MeshEntries;
+    TArray<TSharedPtr<FJsonValue>> SkelEntries;
+    TArray<TSharedPtr<FJsonValue>> AnimEntries;
+    int32 ErrorCount = 0;
+
+    // 1. Create Materials
+    const FString MatPkg = TEXT("/Game/DGR_Mod/Art/Materials");
+    UMaterial* MatShotGlass = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Glass"), FLinearColor(0.78f, 0.88f, 0.96f), 0.05f, 0.08f, true, 0.38f, true);
+    UMaterial* MatShotLiquid = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Liquid"), FLinearColor(0.48f, 0.08f, 0.78f), 0.0f, 0.15f, false, 1.0f, false, FLinearColor(0.32f, 0.05f, 0.55f));
+    UMaterial* MatTrayBlack = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Tray_Black"), FLinearColor(0.035f, 0.038f, 0.045f), 0.35f, 0.42f);
+    UMaterial* MatTrayTrim = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Tray_Trim"), FLinearColor(0.28f, 0.24f, 0.36f), 0.75f, 0.30f);
+    UMaterial* MatCoinHeaven = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Coin_Heaven"), FLinearColor(0.95f, 0.80f, 0.28f), 0.88f, 0.22f, false, 1.0f, false, FLinearColor(0.25f, 0.20f, 0.05f));
+    UMaterial* MatCoinHell = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Coin_Hell"), FLinearColor(0.68f, 0.08f, 0.12f), 0.72f, 0.28f, false, 1.0f, false, FLinearColor(0.30f, 0.03f, 0.04f));
+    UMaterial* MatCoinRim = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Coin_Rim"), FLinearColor(0.42f, 0.36f, 0.26f), 0.92f, 0.25f);
+    UMaterial* MatTapsMetal = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_BeerTaps_Metal"), FLinearColor(0.45f, 0.48f, 0.52f), 0.88f, 0.30f);
+    UMaterial* MatTapsBrass = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_BeerTaps_Brass"), FLinearColor(0.76f, 0.56f, 0.18f), 0.90f, 0.25f);
+    UMaterial* MatTapsViolet = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_BeerTaps_VioletTube"), FLinearColor(0.50f, 0.12f, 0.82f), 0.10f, 0.15f, false, 1.0f, false, FLinearColor(0.35f, 0.07f, 0.60f));
+    UMaterial* MatScreenBody = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Body"), FLinearColor(0.18f, 0.20f, 0.22f), 0.72f, 0.42f);
+    UMaterial* MatScreenAccent = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Accent"), FLinearColor(0.85f, 0.52f, 0.08f), 0.45f, 0.38f);
+    UMaterial* MatScreenFace = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Screen"), FLinearColor(0.03f, 0.06f, 0.08f), 0.10f, 0.12f, false, 1.0f, false, FLinearColor(0.02f, 0.08f, 0.10f));
+
+    // Vanilla DRG bar counter material stubs (excluded from mod .pak so runtime resolves real DRG materials)
+    const FString BarMatPkg = TEXT("/Game/LevelElements/Spacerig/Bar/DrinksDispenser/Materials");
+    UMaterial* MatBar01 = CreateSimpleMaterial(BarMatPkg, TEXT("M_SpaceRig_BarCounter01"), FLinearColor(0.24f, 0.25f, 0.27f), 0.65f, 0.48f);
+    UMaterial* MatBar02 = CreateSimpleMaterial(BarMatPkg, TEXT("M_SpaceRig_BarCounter02"), FLinearColor(0.58f, 0.42f, 0.14f), 0.55f, 0.40f);
+
+    // 2. Import StaticMeshes
+    struct FStaticSpec {
+        FString Name;
+        TArray<UMaterial*> Mats;
+    };
+    const TArray<FStaticSpec> StaticSpecs = {
+        { TEXT("SM_DGR_ShotGlass"),       { MatShotGlass, MatShotLiquid } },
+        { TEXT("SM_DGR_Tray"),            { MatTrayBlack, MatTrayTrim } },
+        { TEXT("SM_DGR_Coin"),            { MatCoinHeaven, MatCoinHell, MatCoinRim } },
+        { TEXT("SM_DGR_BarCounter_Base"), { MatBar01, MatBar02 } },
+        { TEXT("SM_DGR_BarCounter_Lid"),  { MatBar01, MatBar02 } },
+        { TEXT("SM_DGR_BeerTaps"),        { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
+        { TEXT("SM_DGR_ScreenFrame"),     { MatScreenBody, MatScreenAccent, MatScreenFace } },
+    };
+
+    const FString MeshPkg = TEXT("/Game/DGR_Mod/Art/Meshes");
+    for (const FStaticSpec& Spec : StaticSpecs) {
+        const FString FbxFile = FPaths::Combine(FbxMeshDir, Spec.Name + TEXT(".fbx"));
+        UStaticMesh* SM = Cast<UStaticMesh>(ImportFbxAsset(FbxFile, MeshPkg, Spec.Name, FBXIT_StaticMesh));
+        if (!SM) {
+            ErrorCount++;
+            continue;
+        }
+        for (int32 i = 0; i < SM->StaticMaterials.Num() && i < Spec.Mats.Num(); ++i) {
+            if (Spec.Mats[i]) {
+                SM->StaticMaterials[i].MaterialInterface = Spec.Mats[i];
+            }
+        }
+        SM->PostEditChange();
+        SaveAssetPackage(SM);
+
+        const FBoxSphereBounds Bounds = SM->GetBounds();
+        const FVector SizeUU = Bounds.BoxExtent * 2.0f;
+        const int32 NumUV = SM->GetNumUVChannels(0);
+        const int32 NumVerts = SM->GetNumVertices(0);
+        const int32 NumConvex = SM->BodySetup ? SM->BodySetup->AggGeom.ConvexElems.Num() : 0;
+        const bool bThumbOk = RenderObjectThumbnailToPng(SM, FPaths::Combine(UePrevDir, Spec.Name + TEXT("_ue4.png")));
+
+        TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+        Obj->SetStringField(TEXT("name"), Spec.Name);
+        Obj->SetStringField(TEXT("package"), SM->GetOutermost()->GetName());
+        Obj->SetNumberField(TEXT("size_x_uu"), SizeUU.X);
+        Obj->SetNumberField(TEXT("size_y_uu"), SizeUU.Y);
+        Obj->SetNumberField(TEXT("size_z_uu"), SizeUU.Z);
+        Obj->SetNumberField(TEXT("uv_channels"), NumUV);
+        Obj->SetNumberField(TEXT("vertices"), NumVerts);
+        Obj->SetNumberField(TEXT("materials"), SM->StaticMaterials.Num());
+        Obj->SetNumberField(TEXT("collision_convex"), NumConvex);
+        Obj->SetBoolField(TEXT("ue4_preview_ok"), bThumbOk);
+        MeshEntries.Add(MakeShared<FJsonValueObject>(Obj));
+
+        UE_LOG(LogTemp, Display, TEXT("DGR_S2_SM: %s size=(%.2f, %.2f, %.2f) uu verts=%d uv=%d mats=%d col=%d thumb=%d"),
+            *Spec.Name, SizeUU.X, SizeUU.Y, SizeUU.Z, NumVerts, NumUV, SM->StaticMaterials.Num(), NumConvex, bThumbOk ? 1 : 0);
+    }
+
+    // 3. Import SK_DGR_ShotGlass + its Drink/Fill liquid animations
+    {
+        const FString FbxFile = FPaths::Combine(FbxMeshDir, TEXT("SK_DGR_ShotGlass.fbx"));
+        USkeletalMesh* SKShot = Cast<USkeletalMesh>(ImportFbxAsset(FbxFile, MeshPkg, TEXT("SK_DGR_ShotGlass"), FBXIT_SkeletalMesh));
+        if (!SKShot || !SKShot->Skeleton) {
+            ErrorCount++;
+        } else {
+            if (SKShot->Materials.Num() >= 2) {
+                SKShot->Materials[0].MaterialInterface = MatShotGlass;
+                SKShot->Materials[1].MaterialInterface = MatShotLiquid;
+            }
+            SKShot->PostEditChange();
+            SaveAssetPackage(SKShot);
+            SaveAssetPackage(SKShot->Skeleton);
+
+            const FVector SizeUU = SKShot->GetImportedBounds().BoxExtent * 2.0f;
+            const bool bThumbOk = RenderObjectThumbnailToPng(SKShot, FPaths::Combine(UePrevDir, TEXT("SK_DGR_ShotGlass_ue4.png")));
+            TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+            Obj->SetStringField(TEXT("name"), TEXT("SK_DGR_ShotGlass"));
+            Obj->SetStringField(TEXT("skeleton"), SKShot->Skeleton->GetPathName());
+            Obj->SetNumberField(TEXT("bones"), SKShot->RefSkeleton.GetNum());
+            Obj->SetNumberField(TEXT("size_x_uu"), SizeUU.X);
+            Obj->SetNumberField(TEXT("size_y_uu"), SizeUU.Y);
+            Obj->SetNumberField(TEXT("size_z_uu"), SizeUU.Z);
+            Obj->SetNumberField(TEXT("materials"), SKShot->Materials.Num());
+            Obj->SetBoolField(TEXT("ue4_preview_ok"), bThumbOk);
+            SkelEntries.Add(MakeShared<FJsonValueObject>(Obj));
+
+            // Import ANIM_DGR_ShotGlass_Drink and ANIM_DGR_ShotGlass_Fill
+            const FString ShotAnimPkg = TEXT("/Game/DGR_Mod/Animations/ShotGlass");
+            for (const FString& AnimName : { FString(TEXT("ANIM_DGR_ShotGlass_Drink")), FString(TEXT("ANIM_DGR_ShotGlass_Fill")) }) {
+                UAnimSequence* Seq = Cast<UAnimSequence>(ImportFbxAsset(
+                    FPaths::Combine(FbxMeshDir, AnimName + TEXT(".fbx")),
+                    ShotAnimPkg, AnimName, FBXIT_Animation, SKShot->Skeleton));
+                if (!Seq) {
+                    ErrorCount++;
+                    continue;
+                }
+                TSharedPtr<FJsonObject> AObj = MakeShared<FJsonObject>();
+                AObj->SetStringField(TEXT("name"), AnimName);
+                AObj->SetStringField(TEXT("skeleton"), SKShot->Skeleton->GetName());
+                AObj->SetNumberField(TEXT("length_sec"), Seq->GetPlayLength());
+                AObj->SetNumberField(TEXT("num_frames"), Seq->GetNumberOfFrames());
+                AnimEntries.Add(MakeShared<FJsonValueObject>(AObj));
+            }
+        }
+    }
+
+    // 4. Import 1P & 3P Dwarf Reference Rigs into /Game/CharacterStructure/Rig/ (matching exact DRG vanilla paths)
+    const FString RigPkg = TEXT("/Game/CharacterStructure/Rig");
+    auto ImportRigAndGestures = [&](const FString& RigLabel, const FString& AnimSubDir, const FName& MontageSlot) {
+        const FString FbxName = FString::Printf(TEXT("SK_%s_Dwarf_Rig"), *RigLabel);
+        // AssetName = "1P_Dwarf_Rig" / "3P_Dwarf_Rig" so UE4 creates exact vanilla skeleton asset
+        // "/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton" and "3P_Dwarf_Rig_Skeleton"
+        const FString RigAssetName = FString::Printf(TEXT("%s_Dwarf_Rig"), *RigLabel);
+        USkeletalMesh* SK = Cast<USkeletalMesh>(ImportFbxAsset(
+            FPaths::Combine(FbxAnimDir, FbxName + TEXT(".fbx")),
+            RigPkg, RigAssetName, FBXIT_SkeletalMesh));
+        if (!SK || !SK->Skeleton) {
+            ErrorCount++;
+            return;
+        }
+
+        // Ensure Dwarf_HandR_AttachSocket exists on the skeleton matching vanilla DRG
+        if (SK->Skeleton->FindSocket(FName(TEXT("Dwarf_HandR_AttachSocket"))) == nullptr) {
+            USkeletalMeshSocket* Sock = NewObject<USkeletalMeshSocket>(SK->Skeleton);
+            Sock->SocketName = FName(TEXT("Dwarf_HandR_AttachSocket"));
+            Sock->BoneName = FName(TEXT("Dwarf_HandR_Attach"));
+            SK->Skeleton->Sockets.Add(Sock);
+        }
+        SK->Skeleton->RegisterSlotNode(MontageSlot);
+        SaveAssetPackage(SK->Skeleton);
+        SaveAssetPackage(SK);
+
+        const bool bRigThumb = RenderObjectThumbnailToPng(SK, FPaths::Combine(UePrevDir, FbxName + TEXT("_ue4.png")));
+        TSharedPtr<FJsonObject> RObj = MakeShared<FJsonObject>();
+        RObj->SetStringField(TEXT("name"), FbxName);
+        RObj->SetStringField(TEXT("skeleton"), SK->Skeleton->GetPathName());
+        RObj->SetNumberField(TEXT("bones"), SK->RefSkeleton.GetNum());
+        RObj->SetStringField(TEXT("root_bone"), SK->RefSkeleton.GetNum() > 0 ? SK->RefSkeleton.GetBoneName(0).ToString() : TEXT("NONE"));
+        RObj->SetBoolField(TEXT("ue4_preview_ok"), bRigThumb);
+        SkelEntries.Add(MakeShared<FJsonValueObject>(RObj));
+
+        const FString DestAnimPkg = TEXT("/Game/DGR_Mod/Animations") / AnimSubDir;
+        const TArray<FString> Gestures = {
+            TEXT("AM_DGR_Check"),
+            TEXT("AM_DGR_CoolOff"),
+            TEXT("AM_DGR_Blessing"),
+            TEXT("AM_DGR_Bell"),
+            TEXT("AM_DGR_CoinFlip"),
+            TEXT("AM_DGR_PukeyKiss"),
+        };
+
+        for (const FString& G : Gestures) {
+            const FString FullAnim = FString::Printf(TEXT("%s_%s"), *RigLabel, *G);
+            UAnimSequence* Seq = Cast<UAnimSequence>(ImportFbxAsset(
+                FPaths::Combine(FbxAnimDir, FullAnim + TEXT(".fbx")),
+                DestAnimPkg, FullAnim, FBXIT_Animation, SK->Skeleton));
+            if (!Seq) {
+                ErrorCount++;
+                continue;
+            }
+            UAnimMontage* Montage = CreateGestureMontage(Seq, DestAnimPkg, FullAnim + TEXT("_Montage"), MontageSlot);
+            if (!Montage) {
+                ErrorCount++;
+            }
+
+            const bool bAThumb = RenderObjectThumbnailToPng(Seq, FPaths::Combine(UePrevDir, FullAnim + TEXT("_ue4.png")));
+            TSharedPtr<FJsonObject> AObj = MakeShared<FJsonObject>();
+            AObj->SetStringField(TEXT("name"), FullAnim);
+            AObj->SetStringField(TEXT("montage"), Montage ? Montage->GetName() : TEXT("NONE"));
+            AObj->SetStringField(TEXT("slot"), MontageSlot.ToString());
+            AObj->SetStringField(TEXT("skeleton"), SK->Skeleton->GetName());
+            AObj->SetNumberField(TEXT("length_sec"), Seq->GetPlayLength());
+            AObj->SetNumberField(TEXT("num_frames"), Seq->GetNumberOfFrames());
+            AObj->SetBoolField(TEXT("ue4_preview_ok"), bAThumb);
+            AnimEntries.Add(MakeShared<FJsonValueObject>(AObj));
+        }
+    };
+
+    ImportRigAndGestures(TEXT("1P"), TEXT("FP"), FName(TEXT("DefaultSlot")));
+    ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
+
+    ReportRoot->SetNumberField(TEXT("error_count"), ErrorCount);
+    ReportRoot->SetArrayField(TEXT("static_meshes"), MeshEntries);
+    ReportRoot->SetArrayField(TEXT("skeletal_meshes"), SkelEntries);
+    ReportRoot->SetArrayField(TEXT("animations"), AnimEntries);
+
+    FString OutJson;
+    TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutJson);
+    FJsonSerializer::Serialize(ReportRoot.ToSharedRef(), Writer);
+    const FString ReportPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Logs/dgr_session2_import_report.json"));
+    FFileHelper::SaveStringToFile(OutJson, *ReportPath);
+
+    UE_LOG(LogTemp, Display, TEXT("DGR_SESSION2_IMPORT_DONE: errors=%d static=%d skeletal=%d anims=%d report=%s"),
+        ErrorCount, MeshEntries.Num(), SkelEntries.Num(), AnimEntries.Num(), *ReportPath);
+
+    return ErrorCount == 0 ? 0 : 1;
+}
