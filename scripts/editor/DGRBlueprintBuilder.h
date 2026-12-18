@@ -127,14 +127,34 @@ inline bool AddVariable(UBlueprint* BP, FName VarName, const FEdGraphPinType& Pi
     if (!FBlueprintEditorUtils::AddMemberVariable(BP, VarName, PinType, DefaultValue)) {
         return false;
     }
-    if (bRepNotify) {
-        FBlueprintEditorUtils::SetBlueprintVariableRepNotifyFunc(BP, VarName, FName(*(FString(TEXT("OnRep_")) + VarName.ToString())));
-    } else if (bReplicated) {
+    if (bReplicated || bRepNotify) {
+        const FName RepFuncName = FName(*(FString(TEXT("OnRep_")) + VarName.ToString()));
+        if (bRepNotify) {
+            bool bHasGraph = false;
+            for (UEdGraph* G : BP->FunctionGraphs) {
+                if (G && G->GetFName() == RepFuncName) {
+                    bHasGraph = true;
+                    break;
+                }
+            }
+            if (!bHasGraph) {
+                UEdGraph* RepGraph = FBlueprintEditorUtils::CreateNewGraph(
+                    BP, RepFuncName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+                FBlueprintEditorUtils::AddFunctionGraph<UClass>(BP, RepGraph, true, nullptr);
+            }
+        }
         for (FBPVariableDescription& Var : BP->NewVariables) {
             if (Var.VarName == VarName) {
                 Var.PropertyFlags |= CPF_Net;
+                if (bRepNotify) {
+                    Var.PropertyFlags |= CPF_RepNotify;
+                    Var.RepNotifyFunc = RepFuncName;
+                }
                 break;
             }
+        }
+        if (bRepNotify) {
+            FBlueprintEditorUtils::SetBlueprintVariableRepNotifyFunc(BP, VarName, RepFuncName);
         }
     }
     return true;

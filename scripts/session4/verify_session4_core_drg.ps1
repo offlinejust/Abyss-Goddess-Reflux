@@ -33,6 +33,34 @@ if (-not (Get-Process steam -ErrorAction SilentlyContinue)) {
     throw 'Steam is not running. Start Steam first and re-run verify_session4_core_drg.ps1.'
 }
 
+# Static regression check: verify bHideLloydVisuals has CPF_Net + CPF_RepNotify + OnRep_bHideLloydVisuals inside the cooked pak
+$UAssetGuiExe = Join-Path $RepoRoot 'tools\UAssetGUI\UAssetGUI.exe'
+$MetaTmp = Join-Path $env:TEMP ("dgr_s4_meta_{0}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+try {
+    New-Item -ItemType Directory -Force -Path $MetaTmp | Out-Null
+    & $RepakExe unpack -i "FSD/Content/DGR_Mod/Core/BP_DGR_GameManager.*" -o $MetaTmp $PakPath | Out-Null
+    $gmUasset = Join-Path $MetaTmp 'FSD\Content\DGR_Mod\Core\BP_DGR_GameManager.uasset'
+    $gmJson = Join-Path $MetaTmp 'BP_DGR_GameManager.json'
+    Start-Process -FilePath $UAssetGuiExe -ArgumentList 'tojson', $gmUasset, $gmJson, 'VER_UE4_27' -Wait -WindowStyle Hidden
+    $gmData = Get-Content $gmJson -Raw | ConvertFrom-Json
+    $hideProp = $null
+    foreach ($exp in $gmData.Exports) {
+        if ($exp.LoadedProperties) {
+            foreach ($p in $exp.LoadedProperties) {
+                if ($p.Name -eq 'bHideLloydVisuals') { $hideProp = $p; break }
+            }
+        }
+    }
+    if (-not $hideProp) { throw 'bHideLloydVisuals property not found in cooked BP_DGR_GameManager.uasset' }
+    if (($hideProp.PropertyFlags -notmatch 'CPF_Net') -or ($hideProp.PropertyFlags -notmatch 'CPF_RepNotify') -or ($hideProp.RepNotifyFunc -ne 'OnRep_bHideLloydVisuals')) {
+        throw "bHideLloydVisuals replication metadata invalid: Flags=$($hideProp.PropertyFlags) RepNotifyFunc=$($hideProp.RepNotifyFunc)"
+    }
+    Write-Host "Verified cooked BP_DGR_GameManager.bHideLloydVisuals: Flags=$($hideProp.PropertyFlags) RepNotifyFunc=$($hideProp.RepNotifyFunc)"
+}
+finally {
+    if (Test-Path $MetaTmp) { Remove-Item $MetaTmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 $DstDwmapi = Join-Path $BinDir 'dwmapi.dll'
 $DstUe4ss = Join-Path $BinDir 'ue4ss'
 $DstSteamAppId = Join-Path $BinDir 'steam_appid.txt'
