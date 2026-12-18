@@ -1,0 +1,656 @@
+{
+  "count": 93,
+  "entries": [
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL1.png",
+      "asset_name": "T_CARD_I_00_Check_010_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL1.T_CARD_I_00_Check_010_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL2.png",
+      "asset_name": "T_CARD_I_00_Check_010_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL2.T_CARD_I_00_Check_010_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL3.png",
+      "asset_name": "T_CARD_I_00_Check_010_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL3.T_CARD_I_00_Check_010_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL4.png",
+      "asset_name": "T_CARD_I_00_Check_010_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL4.T_CARD_I_00_Check_010_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL1.png",
+      "asset_name": "T_CARD_I_00_Twohand_020_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL1.T_CARD_I_00_Twohand_020_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL2.png",
+      "asset_name": "T_CARD_I_00_Twohand_020_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL2.T_CARD_I_00_Twohand_020_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL3.png",
+      "asset_name": "T_CARD_I_00_Twohand_020_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL3.T_CARD_I_00_Twohand_020_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL4.png",
+      "asset_name": "T_CARD_I_00_Twohand_020_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_00_Twohand_020_LEVEL4.T_CARD_I_00_Twohand_020_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Breakthrough_080_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL1.T_CARD_I_01_Breakthrough_080_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Breakthrough_080_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL2.T_CARD_I_01_Breakthrough_080_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Breakthrough_080_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL3.T_CARD_I_01_Breakthrough_080_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Breakthrough_080_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Breakthrough_080_LEVEL4.T_CARD_I_01_Breakthrough_080_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Cooldown_030_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL1.T_CARD_I_01_Cooldown_030_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Cooldown_030_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL2.T_CARD_I_01_Cooldown_030_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Cooldown_030_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL3.T_CARD_I_01_Cooldown_030_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Cooldown_030_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Cooldown_030_LEVEL4.T_CARD_I_01_Cooldown_030_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Demonblessing_090_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL1.T_CARD_I_01_Demonblessing_090_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Demonblessing_090_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL2.T_CARD_I_01_Demonblessing_090_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Demonblessing_090_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL3.T_CARD_I_01_Demonblessing_090_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Demonblessing_090_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Demonblessing_090_LEVEL4.T_CARD_I_01_Demonblessing_090_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Doping_110_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL1.T_CARD_I_01_Doping_110_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Doping_110_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL2.T_CARD_I_01_Doping_110_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Doping_110_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL3.T_CARD_I_01_Doping_110_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Doping_110_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Doping_110_LEVEL4.T_CARD_I_01_Doping_110_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Heavenhell_050_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL1.T_CARD_I_01_Heavenhell_050_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Heavenhell_050_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL2.T_CARD_I_01_Heavenhell_050_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Heavenhell_050_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL3.T_CARD_I_01_Heavenhell_050_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Heavenhell_050_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Heavenhell_050_LEVEL4.T_CARD_I_01_Heavenhell_050_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Madnessbell_060_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL1.T_CARD_I_01_Madnessbell_060_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Madnessbell_060_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL2.T_CARD_I_01_Madnessbell_060_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Madnessbell_060_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL3.T_CARD_I_01_Madnessbell_060_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Madnessbell_060_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Madnessbell_060_LEVEL4.T_CARD_I_01_Madnessbell_060_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Pukeykiss_070_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL1.T_CARD_I_01_Pukeykiss_070_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Pukeykiss_070_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL2.T_CARD_I_01_Pukeykiss_070_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Pukeykiss_070_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL3.T_CARD_I_01_Pukeykiss_070_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Pukeykiss_070_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Pukeykiss_070_LEVEL4.T_CARD_I_01_Pukeykiss_070_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL1.png",
+      "asset_name": "T_CARD_I_01_Resetshot_100_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL1.T_CARD_I_01_Resetshot_100_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL2.png",
+      "asset_name": "T_CARD_I_01_Resetshot_100_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL2.T_CARD_I_01_Resetshot_100_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL3.png",
+      "asset_name": "T_CARD_I_01_Resetshot_100_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL3.T_CARD_I_01_Resetshot_100_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL4.png",
+      "asset_name": "T_CARD_I_01_Resetshot_100_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_01_Resetshot_100_LEVEL4.T_CARD_I_01_Resetshot_100_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL1.png",
+      "asset_name": "T_CARD_I_02_Baddrunk_510_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL1.T_CARD_I_02_Baddrunk_510_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL2.png",
+      "asset_name": "T_CARD_I_02_Baddrunk_510_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL2.T_CARD_I_02_Baddrunk_510_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL3.png",
+      "asset_name": "T_CARD_I_02_Baddrunk_510_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL3.T_CARD_I_02_Baddrunk_510_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL4.png",
+      "asset_name": "T_CARD_I_02_Baddrunk_510_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Baddrunk_510_LEVEL4.T_CARD_I_02_Baddrunk_510_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL1.png",
+      "asset_name": "T_CARD_I_02_Demonliver_500_LEVEL1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL1.T_CARD_I_02_Demonliver_500_LEVEL1",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL2.png",
+      "asset_name": "T_CARD_I_02_Demonliver_500_LEVEL2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL2.T_CARD_I_02_Demonliver_500_LEVEL2",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL3.png",
+      "asset_name": "T_CARD_I_02_Demonliver_500_LEVEL3",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL3.T_CARD_I_02_Demonliver_500_LEVEL3",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL4.png",
+      "asset_name": "T_CARD_I_02_Demonliver_500_LEVEL4",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_02_Demonliver_500_LEVEL4.T_CARD_I_02_Demonliver_500_LEVEL4",
+      "category": "Icons/Cards"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Coin/T_COINFLIP_I_TYPEA.png",
+      "asset_name": "T_COINFLIP_I_TYPEA",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Coin",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA",
+      "category": "Icons/Coin"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Coin/T_COINFLIP_I_TYPEB.png",
+      "asset_name": "T_COINFLIP_I_TYPEB",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Coin",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEB.T_COINFLIP_I_TYPEB",
+      "category": "Icons/Coin"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_00_Hellmouth_010.png",
+      "asset_name": "T_BOTTLE_I_00_Hellmouth_010",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_00_Hellmouth_010.T_BOTTLE_I_00_Hellmouth_010",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_00_Hellquila_020.png",
+      "asset_name": "T_BOTTLE_I_00_Hellquila_020",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_00_Hellquila_020.T_BOTTLE_I_00_Hellquila_020",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Asmoretto_070.png",
+      "asset_name": "T_BOTTLE_I_01_Asmoretto_070",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Asmoretto_070.T_BOTTLE_I_01_Asmoretto_070",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Astarquila_120.png",
+      "asset_name": "T_BOTTLE_I_01_Astarquila_120",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Astarquila_120.T_BOTTLE_I_01_Astarquila_120",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Beelzebourbon_110.png",
+      "asset_name": "T_BOTTLE_I_01_Beelzebourbon_110",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Beelzebourbon_110.T_BOTTLE_I_01_Beelzebourbon_110",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Belphemead_060.png",
+      "asset_name": "T_BOTTLE_I_01_Belphemead_060",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Belphemead_060.T_BOTTLE_I_01_Belphemead_060",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Hellspiritus_040.png",
+      "asset_name": "T_BOTTLE_I_01_Hellspiritus_040",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Hellspiritus_040.T_BOTTLE_I_01_Hellspiritus_040",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Leviavit_100.png",
+      "asset_name": "T_BOTTLE_I_01_Leviavit_100",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Leviavit_100.T_BOTTLE_I_01_Leviavit_100",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Lucifabsinthe_050.png",
+      "asset_name": "T_BOTTLE_I_01_Lucifabsinthe_050",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Lucifabsinthe_050.T_BOTTLE_I_01_Lucifabsinthe_050",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Mamontreau_090.png",
+      "asset_name": "T_BOTTLE_I_01_Mamontreau_090",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Mamontreau_090.T_BOTTLE_I_01_Mamontreau_090",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Satavodka_080.png",
+      "asset_name": "T_BOTTLE_I_01_Satavodka_080",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Satavodka_080.T_BOTTLE_I_01_Satavodka_080",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_01_Water_030.png",
+      "asset_name": "T_BOTTLE_I_01_Water_030",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Water_030.T_BOTTLE_I_01_Water_030",
+      "category": "Icons/Drinks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_01.png",
+      "asset_name": "RuleIcon_01",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_01.RuleIcon_01",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_02.png",
+      "asset_name": "RuleIcon_02",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_02.RuleIcon_02",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_03.png",
+      "asset_name": "RuleIcon_03",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_03.RuleIcon_03",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_05.png",
+      "asset_name": "RuleIcon_05",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_05.RuleIcon_05",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_06.png",
+      "asset_name": "RuleIcon_06",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_06.RuleIcon_06",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_08.png",
+      "asset_name": "RuleIcon_08",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_08.RuleIcon_08",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_09.png",
+      "asset_name": "RuleIcon_09",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_09.RuleIcon_09",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/RuleIcon_10.png",
+      "asset_name": "RuleIcon_10",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_10.RuleIcon_10",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/FamTricks/T_Bowl01_C.png",
+      "asset_name": "T_Bowl01_C",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+      "category": "Icons/FamTricks"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_01_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_01_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_01_A1.T_FamMouth_STANDBY_A_TYPEA_01_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_01_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_01_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_01_A2.T_FamMouth_STANDBY_A_TYPEA_01_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_02_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_02_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_02_A1.T_FamMouth_STANDBY_A_TYPEA_02_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_02_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_02_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_02_A2.T_FamMouth_STANDBY_A_TYPEA_02_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1.T_FamMouth_STANDBY_A_TYPEA_03_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2.T_FamMouth_STANDBY_A_TYPEA_03_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_04_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_04_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_04_A1.T_FamMouth_STANDBY_A_TYPEA_04_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_04_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_04_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_04_A2.T_FamMouth_STANDBY_A_TYPEA_04_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_05_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_05_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_05_A1.T_FamMouth_STANDBY_A_TYPEA_05_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_05_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_05_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_05_A2.T_FamMouth_STANDBY_A_TYPEA_05_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_06_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_06_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_06_A1.T_FamMouth_STANDBY_A_TYPEA_06_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_06_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_06_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_06_A2.T_FamMouth_STANDBY_A_TYPEA_06_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_08_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_08_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_08_A1.T_FamMouth_STANDBY_A_TYPEA_08_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_08_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_08_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_08_A2.T_FamMouth_STANDBY_A_TYPEA_08_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_09_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_09_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_09_A1.T_FamMouth_STANDBY_A_TYPEA_09_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_09_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_09_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_09_A2.T_FamMouth_STANDBY_A_TYPEA_09_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_10_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_10_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_10_A1.T_FamMouth_STANDBY_A_TYPEA_10_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_10_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_10_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_10_A2.T_FamMouth_STANDBY_A_TYPEA_10_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_13_A1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_13_A1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_13_A1.T_FamMouth_STANDBY_A_TYPEA_13_A1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_13_A2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_13_A2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_13_A2.T_FamMouth_STANDBY_A_TYPEA_13_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Rabbit/T_DGR_GUI_Item_340pxSQ_StuffedAnimal.png",
+      "asset_name": "T_DGR_GUI_Item_340pxSQ_StuffedAnimal",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Rabbit",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Rabbit/T_DGR_GUI_Item_340pxSQ_StuffedAnimal.T_DGR_GUI_Item_340pxSQ_StuffedAnimal",
+      "category": "Rabbit"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Rabbit/T_DGR_T_RabbitMemo_Temp.png",
+      "asset_name": "T_DGR_T_RabbitMemo_Temp",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Rabbit",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Rabbit/T_DGR_T_RabbitMemo_Temp.T_DGR_T_RabbitMemo_Temp",
+      "category": "Rabbit"
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""
+Read-only comprehensive verification suite for Pre-Session 3 (SPEC.md §9.2 & PLAN.md).
+Verifies manifests, ChromaKey report, exact counts, exclusions (no SearchBGM / Voice_Story / CG / 2D hands),
+UE 4.27.2 imported & cooked assets, real OggS headers inside cooked USoundWave packages,
+real .pak size budgets (<=430 MB total media, <=375 MB SubUV), and all 9 UE 4.27.2 D3D11 previews.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+DATA_DIR = REPO / "assets_src" / "data"
+CONTENT_DIR = REPO / "FSD-Template" / "Content" / "DGR_Mod"
+COOKED_DIR = REPO / "FSD-Template" / "Saved" / "Cooked" / "WindowsNoEditor" / "FSD" / "Content" / "DGR_Mod"
+LOGS_DIR = REPO / "FSD-Template" / "Saved" / "Logs"
+PREV_DIR = REPO / "assets_src" / "previews" / "session3"
+DIST_DIR = REPO / "dist"
+
+
+def main():
+    failures = []
+
+    def check(cond, msg):
+        if not cond:
+            failures.append(msg)
+            print("FAIL:", msg)
+        else:
+            print("OK:  ", msg)
+
+    # 1. SubUV manifest & ChromaKey report
+    subuv = json.loads((DATA_DIR / "subuv_manifest.json").read_text(encoding="utf-8"))
+    s = subuv["summary"]
+    check(s["fam_mp4_clips"] == 54, f"fam_mp4_clips={s['fam_mp4_clips']} (expected 54)")
+    check(s["fam_mp4_frames"] == 1366, f"fam_mp4_frames={s['fam_mp4_frames']} (expected 1366)")
+    check(s["fam_pf_clips"] == 7, f"fam_pf_clips={s['fam_pf_clips']} (expected 7)")
+    check(s["fam_pf_frames"] == 152, f"fam_pf_frames={s['fam_pf_frames']} (expected 152)")
+    check(s["vfx_pf_clips"] == 28, f"vfx_pf_clips={s['vfx_pf_clips']} (expected 28)")
+    check(s["total_atlas_pages"] == 92, f"total_atlas_pages={s['total_atlas_pages']} (expected 92)")
+    check(s["max_green_fringe_pct"] < 0.05, f"max_green_fringe_pct={s['max_green_fringe_pct']}% (<0.05%)")
+
+    max_dim = max(max(p["width"], p["height"]) for e in subuv["entries"] for p in e["pages"])
+    check(max_dim <= 4096, f"max_atlas_dim={max_dim}px (<=4096px, peak VRAM <=16 MB)")
+
+    puke6 = [e for e in subuv["entries"] if e["clip_id"] == "T_FAM_PUKE_A_06"]
+    check(len(puke6) == 1 and puke6[0]["total_frames"] == 83 and len(puke6[0]["pages"]) == 2,
+          f"T_FAM_PUKE_A_06 frames={puke6[0]['total_frames'] if puke6 else 0}, pages={len(puke6[0]['pages']) if puke6 else 0}")
+
+    # 2. Sprites manifest (no CG/comics/2D hands)
+    sprites = json.loads((DATA_DIR / "sprites_manifest.json").read_text(encoding="utf-8"))
+    check(sprites["count"] == 93, f"sprites_count={sprites['count']} (expected 93)")
+    bad_sprites = [e["file"] for e in sprites["entries"] if any(x in e["file"].lower() for x in ("comic", "ending", "player/media", "event_"))]
+    check(len(bad_sprites) == 0, f"no story CG/comics/2D hands in sprites (bad={len(bad_sprites)})")
+
+    # 3. Audio manifest (exact counts + exclusions)
+    audio = json.loads((DATA_DIR / "audio_manifest.json").read_text(encoding="utf-8"))
+    asum = audio["summary"]
+    check(asum["BGM"] == 15, f"audio BGM={asum['BGM']} (expected 15)")
+    check(asum["Voice_Gameplay"] == 505, f"audio Voice_Gameplay={asum['Voice_Gameplay']} (expected 505)")
+    check(asum["SE"] == 145, f"audio SE={asum['SE']} (expected 145)")
+    check(asum["ME"] == 6, f"audio ME={asum['ME']} (expected 6)")
+    check(asum["total"] == 671, f"audio total={asum['total']} (expected 671)")
+    excluded_bgm = {"bgm070", "bgm080", "bgm090", "bgm100", "bgm140"}
+    found_excl_bgm = [e["asset_name"] for e in audio["entries"] if any(x in e["asset_name"].lower() for x in excluded_bgm)]
+    found_story_v = [e["asset_name"] for e in audio["entries"] if e["category"] == "Voice_Gameplay" and ("_EVE_" in e["asset_name"] or "_PAST_" in e["asset_name"])]
+    check(len(found_excl_bgm) == 0, f"no SearchBGM included (found={len(found_excl_bgm)})")
+    check(len(found_story_v) == 0, f"no Voice_Story EVE/PAST included (found={len(found_story_v)})")
+
+    # 4. DataTables manifest & 15 languages
+    tables = json.loads((DATA_DIR / "tables_manifest.json").read_text(encoding="utf-8"))
+    expected_rows = {
+        "DT_DGR_FamAnims": 69, "DT_DGR_FamAnimChooser": 127, "DT_DGR_FamMouthTable": 11, "DT_DGR_Flipbooks": 28,
+        "DT_DGR_Drinks": 12, "DT_DGR_SkillCards": 18, "DT_DGR_FamTricks": 20, "DT_DGR_Souls": 54,
+        "DT_DGR_PlayerLevelStatus": 20, "DT_DGR_GameLevels": 5, "DT_DGR_DeckTemplates": 4, "DT_DGR_MainGameRule": 1,
+    }
+    check(len(tables) == 24, f"total DataTables={len(tables)} (expected 24: 12 gameplay/media + 12 loc)")
+    for k, exp in expected_rows.items():
+        act = tables.get(k, {}).get("row_count", -1)
+        check(act == exp, f"{k} rows={act} (expected {exp})")
+
+    loc_tables = [k for k, v in tables.items() if v["is_localization"]]
+    check(len(loc_tables) == 12, f"localization tables={len(loc_tables)} (expected 12)")
+    for lt in loc_tables:
+        rows = json.loads((DATA_DIR / "tables" / f"{lt}.json").read_text(encoding="utf-8"))
+        lang_cols = [c for c in rows[0].keys() if c != "Name"]
+        check(len(lang_cols) == 15, f"{lt} languages={len(lang_cols)} (expected 15)")
+
+    # 5. UE 4.27.2 imported & cooked assets + real OggS header in cooked SoundWaves
+    subuv_uassets = list((CONTENT_DIR / "Media" / "SubUV").rglob("*.uasset"))
+    sprite_uassets = list((CONTENT_DIR / "Media" / "Sprites").rglob("*.uasset"))
+    audio_uassets = list((CONTENT_DIR / "Audio").rglob("*.uasset"))
+    dt_uassets = list((CONTENT_DIR / "Data" / "Tables").rglob("*.uasset"))
+    struct_uassets = list((CONTENT_DIR / "Data" / "Structs").rglob("*.uasset"))
+    check(len(subuv_uassets) == 92, f"UE4 SubUV .uasset={len(subuv_uassets)} (expected 92)")
+    check(len(sprite_uassets) == 93, f"UE4 Sprites .uasset={len(sprite_uassets)} (expected 93)")
+    check(len(audio_uassets) == 671, f"UE4 Audio .uasset={len(audio_uassets)} (expected 671)")
+    check(len(dt_uassets) == 24, f"UE4 DataTables .uasset={len(dt_uassets)} (expected 24)")
+    check(len(struct_uassets) == 13, f"UE4 UserDefinedStructs .uasset={len(struct_uassets)} (expected 13)")
+
+    for rel_sw in [
+        "Audio/BGM/SW_DGR_bgm020_1.uexp",
+        "Audio/Voice/SW_DGR_BAR_F_NEXTBATTLE_PHASE000_000.uexp",
+        "Audio/SE/SW_DGR_CheckButton.uexp",
+        "Audio/ME/SW_DGR_me001.uexp",
+    ]:
+        p = COOKED_DIR / rel_sw
+        raw = p.read_bytes() if p.exists() else b""
+        check(b"OggS" in raw, f"Cooked {rel_sw} contains real OggS Vorbis stream (size={len(raw)} B)")
+
+    # 6. Pak budgets & repak integrity
+    total_pak = DIST_DIR / "DGR_Session3_Media_P.pak"
+    subuv_pak = DIST_DIR / "DGR_Session3_SubUV_Only.pak"
+    total_mb = total_pak.stat().st_size / (1024 * 1024) if total_pak.exists() else 9999.0
+    subuv_mb = subuv_pak.stat().st_size / (1024 * 1024) if subuv_pak.exists() else 9999.0
+    check(10.0 < total_mb <= 430.0, f"TotalMediaPak={total_mb:.2f} MB (limit <= 430 MB)")
+    check(5.0 < subuv_mb <= 375.0, f"SubUVOnlyPak={subuv_mb:.2f} MB (limit <= 375 MB)")
+    repak_out = subprocess.check_output([str(REPO / "tools" / "repak" / "repak.exe"), "list", str(total_pak)], text=True)
+    pak_files = [l for l in repak_out.splitlines() if l.strip()]
+    check(len(pak_files) >= 1800, f"repak list DGR_Session3_Media_P.pak entries={len(pak_files)} (>=1800)")
+
+    # 7. UE 4.27.2 logs & D3D11 previews
+    imp_log = (LOGS_DIR / "dgr_session3_import.log").read_text(encoding="utf-8", errors="ignore")
+    cook_log = (LOGS_DIR / "dgr_session3_cook.log").read_text(encoding="utf-8", errors="ignore")
+    prev_log = (LOGS_DIR / "dgr_session3_ue4_previews.log").read_text(encoding="utf-8", errors="ignore")
+    check("SubUV=92 Sprites=93 Audio=671 Tables=24 Errors=0" in imp_log, "dgr_session3_import.log reports 0 errors")
+    check("Success - 0 error(s)" in cook_log, "dgr_session3_cook.log reports Success - 0 error(s)")
+    check("DGR_S3_VERIFICATION_DONE: previews=9/9 audio=5/5 tables=15/15" in prev_log,
+          "dgr_session3_ue4_previews.log reports 9/9 previews, 5/5 audio, 15/15 tables")
+
+    prev_pngs = sorted(PREV_DIR.glob("*_ue4.png"))
+    check(len(prev_pngs) == 9, f"D3D11 preview PNGs={len(prev_pngs)} (expected 9)")
+    for pp in prev_pngs:
+        check(pp.stat().st_size > 20000, f"Preview {pp.name} size={pp.stat().st_size} B (>20 KB)")
+
+    if failures:
+        print(f"\nVERIFY_SESSION3_FAILED ({len(failures)} failures)")
+        sys.exit(1)
+    print("\nVERIFY_SESSION3_ALL_CHECKS_PASS")
+
+
+if __name__ == "__main__":
+    main()

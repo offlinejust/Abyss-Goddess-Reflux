@@ -2,6 +2,7 @@
 drg_extracted/
 extracted/
 tools/
+assets_src/media_build/
 
 # Unreal Engine intermediate / generated files
 Saved/

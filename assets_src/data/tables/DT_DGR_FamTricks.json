@@ -1,0 +1,202 @@
+[
+  {
+    "Name": "DA_FamSkillItem_0001",
+    "SkillItemID": 1,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_01_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_01.RuleIcon_01",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 1, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_01_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_01'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_01.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_01'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_01.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_01'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_01.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_01'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_01.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_01_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0001:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0001.1\"}, {\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0001:BCS_SkillEffect_ActivateDirectorAbility_Fam_1'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0001.2\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_01_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0002",
+    "SkillItemID": 2,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_02_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_02.RuleIcon_02",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 2, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_02_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_02'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_02.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_02'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_02.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_02'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_02.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_02'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_02.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_02_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0002:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0002.1\"}, {\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0002:BCS_SkillEffect_ActivateDirectorAbility_Fam_1'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0002.2\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_02_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0003",
+    "SkillItemID": 3,
+    "CutInCategory": "EBCS_FamTrickCategory::Bottle",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_03_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_03.RuleIcon_03",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Bottle\", \"SkillItemID\": 3, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_03_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_03'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_03.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_03'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_03.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_03'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_03.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_03'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_03.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_03_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0003:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0003.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_03_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0004",
+    "SkillItemID": 4,
+    "CutInCategory": "EBCS_FamTrickCategory::Bottle",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_04_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Bottle\", \"SkillItemID\": 4, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_04_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_04_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0004:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0004.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_04_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0005",
+    "SkillItemID": 5,
+    "CutInCategory": "",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_05_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_05.RuleIcon_05",
+    "RawPropsJSON": "{\"RequiredUnlockedSpecialDrinkCount\": 1, \"bIsEnabled\": false, \"SkillItemID\": 5, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_05_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_05'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_05.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_05'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_05.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_05'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_05.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_05'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_05.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_05_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0005:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0005.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_05_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0006",
+    "SkillItemID": 6,
+    "CutInCategory": "EBCS_FamTrickCategory::Bottle",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_06_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_06.RuleIcon_06",
+    "RawPropsJSON": "{\"RequiredUnlockedDrinks\": [{\"AssetPathName\": \"/Game/Bacchus/Gameplay/MainGame/Drink/DA_Drink_0120.DA_Drink_0120\", \"SubPathString\": \"\"}], \"RequiredFamAlcoholPercent\": 50, \"CutInCategory\": \"EBCS_FamTrickCategory::Bottle\", \"SkillItemID\": 6, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_06_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_06'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_06.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_06'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_06.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_06'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_06.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_06'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_06.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_06_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0006:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0006.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_06_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0007",
+    "SkillItemID": 7,
+    "CutInCategory": "EBCS_FamTrickCategory::Card",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_07_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"RequiredUnlockedSpecialDrinkCount\": 2, \"CutInCategory\": \"EBCS_FamTrickCategory::Card\", \"SkillItemID\": 7, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_07_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_07_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0007:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0007.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_07_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0008",
+    "SkillItemID": 8,
+    "CutInCategory": "EBCS_FamTrickCategory::Bottle",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_08_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_08.RuleIcon_08",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Bottle\", \"SkillItemID\": 8, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_08_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_08'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_08.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_08'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_08.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_08'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_08.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_08'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_08.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_08_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0008:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0008.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_08_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0009",
+    "SkillItemID": 9,
+    "CutInCategory": "EBCS_FamTrickCategory::Card",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_09_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_09.RuleIcon_09",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Card\", \"SkillItemID\": 9, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_09_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_09'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_09.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_09'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_09.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_09'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_09.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_09'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_09.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_09_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0009:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0009.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_09_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0010",
+    "SkillItemID": 10,
+    "CutInCategory": "",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_10_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/RuleIcon_10.RuleIcon_10",
+    "RawPropsJSON": "{\"bIsEnabled\": false, \"SkillItemID\": 10, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_10_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'RuleIcon_10'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_10.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'RuleIcon_10'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_10.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_10'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_10.0\"}, {\"ObjectName\": \"Texture2D'RuleIcon_10'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Skill/Texture/Rule/RuleIcon_10.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_10_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_10_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0011",
+    "SkillItemID": 11,
+    "CutInCategory": "EBCS_FamTrickCategory::Bottle",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_11_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Bottle\", \"SkillItemID\": 11, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_11_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_11_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0011:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0011.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_11_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0012",
+    "SkillItemID": 12,
+    "CutInCategory": "EBCS_FamTrickCategory::Card",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_12_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Card\", \"SkillItemID\": 12, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_12_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_12_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0012:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0012.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_12_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0013",
+    "SkillItemID": 13,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_13_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 13, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_13_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_13_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0013:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0013.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_13_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0014",
+    "SkillItemID": 14,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_14_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 14, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_14_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_14_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0014:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0014.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_14_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0015",
+    "SkillItemID": 15,
+    "CutInCategory": "EBCS_FamTrickCategory::Card",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_15_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Card\", \"SkillItemID\": 15, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_15_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_15_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0015:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0015.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_15_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0016",
+    "SkillItemID": 16,
+    "CutInCategory": "EBCS_FamTrickCategory::Card",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_16_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Card\", \"bIsEnabled\": false, \"SkillItemID\": 16, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_16_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_16_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0016:BCS_SkillEffect_ActivateDirectorAbility_Fam_1'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0016.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_16_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0017",
+    "SkillItemID": 17,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_17_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 17, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_17_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_17_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0017:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0017.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_17_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0018",
+    "SkillItemID": 18,
+    "CutInCategory": "",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_18_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"SkillItemID\": 18, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_18_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_18_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0018:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0018.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_18_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_0019",
+    "SkillItemID": 19,
+    "CutInCategory": "EBCS_FamTrickCategory::Rule",
+    "LocTable": "DA_LocalizeTextData_FamRule",
+    "LocKey": "SYS_01RUL_19_00",
+    "ChangeCost": 0,
+    "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/FamTricks/T_Bowl01_C.T_Bowl01_C",
+    "RawPropsJSON": "{\"CutInCategory\": \"EBCS_FamTrickCategory::Rule\", \"SkillItemID\": 19, \"ItemName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_19_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Icon\": {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, \"SkillDataMap\": [{\"Key\": \"EBCS_SkillType::ActiveSkill\", \"Value\": {\"Icons\": [{\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}, {\"ObjectName\": \"Texture2D'T_Bowl01_C'\", \"ObjectPath\": \"/Game/Bacchus/Art/Enviroment/Prop/Texture/T_Bowl01_C.0\"}], \"SkillName\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_19_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"SkillType\": \"EBCS_SkillType::ActiveSkill\", \"bForceMoveToSelectGlass\": false, \"RankDataMap\": [{\"Key\": \"0\", \"Value\": {\"SkillEffects\": [{\"ObjectName\": \"BCS_SkillEffect_ActivateDirectorAbility_Fam'DA_FamSkillItem_0019:BCS_SkillEffect_ActivateDirectorAbility_Fam_0'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/FamSkill/DA_FamSkillItem_0019.1\"}], \"SkillDescriptionMain\": {\"TableId\": \"DA_LocalizeTextData_FamRule\", \"Key\": \"SYS_01RUL_19_01\", \"SourceString\": null, \"LocalizedString\": \"\"}}}], \"SkillVideo\": null, \"SkillScript\": null, \"ReactionScript\": null, \"AfterCheerScript\": null}}]}"
+  },
+  {
+    "Name": "DA_FamSkillItem_Deck",
+    "SkillItemID": 0,
+    "CutInCategory": "",
+    "LocTable": "",
+    "LocKey": "",
+    "ChangeCost": 0,
+    "IconTexture": "",
+    "RawPropsJSON": "{\"DeckItems\": [{\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}, {\"SkillItemDataAsset\": null, \"NeedRoundCount\": 0}]}"
+  }
+]
