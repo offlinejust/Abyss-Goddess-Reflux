@@ -6,11 +6,16 @@
     "LocKey": "SYS_02BOT_10_00",
     "Alcohol": 1,
     "TP": 1,
+    "bIsSpecial": false,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_00_Hellmouth_010.T_BOTTLE_I_00_Hellmouth_010",
     "DRGBeerName": "Oily Oaf Brew",
     "DRGVisualEffect": "Standard",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 10, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_10_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Alcohol\": 1, \"TP\": 1, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_00_Hellmouth_010'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_00_Hellmouth_010.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]}"
   },
   {
     "Name": "DA_Drink_0020",
@@ -19,11 +24,16 @@
     "LocKey": "SYS_02BOT_20_00",
     "Alcohol": 5,
     "TP": 1,
+    "bIsSpecial": false,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_00_Hellquila_020.T_BOTTLE_I_00_Hellquila_020",
     "DRGBeerName": "Glyphid Slammer",
     "DRGVisualEffect": "Standard",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 20, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_20_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"Alcohol\": 5, \"TP\": 1, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_00_Hellquila_020'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_00_Hellquila_020.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]}"
   },
   {
     "Name": "DA_Drink_0030",
@@ -32,11 +42,16 @@
     "LocKey": "SYS_02BOT_30_00",
     "Alcohol": -3,
     "TP": 1,
+    "bIsSpecial": false,
+    "bDrawOnlyByTransform": true,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": true,
+    "AdditionalSpecialSkill": "",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Water_030.T_BOTTLE_I_01_Water_030",
     "DRGBeerName": "Leaf Lover's Special",
     "DRGVisualEffect": "LightVisualReset_Minus3Only",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 30, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_30_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bDrawOnlyByTransform\": true, \"Alcohol\": -3, \"bIgnorePerGlassAlcoholEffects\": true, \"TP\": 1, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Water_030'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Water_030.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]}"
   },
   {
     "Name": "DA_Drink_0040",
@@ -45,11 +60,16 @@
     "LocKey": "SYS_02BOT_40_00",
     "Alcohol": 9,
     "TP": 2,
+    "bIsSpecial": false,
+    "bDrawOnlyByTransform": true,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Hellspiritus_040.T_BOTTLE_I_01_Hellspiritus_040",
     "DRGBeerName": "Blackout Stout",
     "DRGVisualEffect": "P_BlackoutAroundDwarf_SFX_NoPassout",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 40, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_40_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bDrawOnlyByTransform\": true, \"Alcohol\": 9, \"TP\": 2, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Hellspiritus_040'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Hellspiritus_040.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]}"
   },
   {
     "Name": "DA_Drink_0050",
@@ -58,11 +78,16 @@
     "LocKey": "SYS_02BOT_50_00",
     "Alcohol": 1,
     "TP": 2,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0008",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Lucifabsinthe_050.T_BOTTLE_I_01_Lucifabsinthe_050",
     "DRGBeerName": "Wormhole Special",
     "DRGVisualEffect": "P_BeerEffect_WormHoleTeleport_SFX_NoTeleport",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 50, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_50_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 1, \"TP\": 2, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Lucifabsinthe_050'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Lucifabsinthe_050.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0008'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0008.0\"}}"
   },
   {
     "Name": "DA_Drink_0060",
@@ -71,11 +96,16 @@
     "LocKey": "SYS_02BOT_60_00",
     "Alcohol": 1,
     "TP": 2,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0005",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Belphemead_060.T_BOTTLE_I_01_Belphemead_060",
     "DRGBeerName": "Blackreach Blonde",
     "DRGVisualEffect": "DE_DiscoLight_6_10s",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 60, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_60_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 1, \"TP\": 2, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Belphemead_060'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Belphemead_060.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0005'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0005.0\"}}"
   },
   {
     "Name": "DA_Drink_0070",
@@ -84,11 +114,16 @@
     "LocKey": "SYS_02BOT_70_00",
     "Alcohol": 1,
     "TP": 3,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0009",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Asmoretto_070.T_BOTTLE_I_01_Asmoretto_070",
     "DRGBeerName": "Mactera Brew",
     "DRGVisualEffect": "P_MacteraDrunkInsectSwarm_6_10s",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 70, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_70_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 1, \"TP\": 3, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Asmoretto_070'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Asmoretto_070.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0009'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0009.0\"}}"
   },
   {
     "Name": "DA_Drink_0080",
@@ -97,11 +132,16 @@
     "LocKey": "SYS_02BOT_80_00",
     "Alcohol": 5,
     "TP": 0,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0006",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Satavodka_080.T_BOTTLE_I_01_Satavodka_080",
     "DRGBeerName": "Flintlocke's Delight",
     "DRGVisualEffect": "P_BeerEffect_Flintlocks_Trail_NoImpulse",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 80, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_80_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 5, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Satavodka_080'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Satavodka_080.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0006'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0006.0\"}}"
   },
   {
     "Name": "DA_Drink_0090",
@@ -110,11 +150,16 @@
     "LocKey": "SYS_02BOT_90_00",
     "Alcohol": 5,
     "TP": 2,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0004",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Mamontreau_090.T_BOTTLE_I_01_Mamontreau_090",
     "DRGBeerName": "Burning Love",
     "DRGVisualEffect": "P_BeerEffect_BurningLove_AfterburnTrail_8_12s",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 90, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_90_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 5, \"TP\": 2, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Mamontreau_090'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Mamontreau_090.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0004'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0004.0\"}}"
   },
   {
     "Name": "DA_Drink_0100",
@@ -123,11 +168,16 @@
     "LocKey": "SYS_02BOT_100_00",
     "Alcohol": 5,
     "TP": 3,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0010",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Leviavit_100.T_BOTTLE_I_01_Leviavit_100",
     "DRGBeerName": "Randoweisser",
     "DRGVisualEffect": "DE_RandoWeisser_NoBuff",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 100, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_100_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 5, \"TP\": 3, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Leviavit_100'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Leviavit_100.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0010'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0010.0\"}}"
   },
   {
     "Name": "DA_Drink_0110",
@@ -136,11 +186,16 @@
     "LocKey": "SYS_02BOT_110_00",
     "Alcohol": 5,
     "TP": 3,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": false,
+    "bAlcoholFollowsBartender": false,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "DA_SkillItemV2_0007",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Beelzebourbon_110.T_BOTTLE_I_01_Beelzebourbon_110",
     "DRGBeerName": "Malt Rockbearer",
     "DRGVisualEffect": "CustomScale_1_25_10s",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 110, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_110_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"Alcohol\": 5, \"TP\": 3, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Beelzebourbon_110'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Beelzebourbon_110.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}], \"AdditionalSpecialSkill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0007'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0007.0\"}}"
   },
   {
     "Name": "DA_Drink_0120",
@@ -149,10 +204,15 @@
     "LocKey": "SYS_02BOT_120_00",
     "Alcohol": 1,
     "TP": 3,
+    "bIsSpecial": true,
+    "bDrawOnlyByTransform": true,
+    "bAlcoholFollowsBartender": true,
     "bIgnorePerGlassAlcoholEffects": false,
+    "AdditionalSpecialSkill": "",
     "IconTexture": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_I_01_Astarquila_120.T_BOTTLE_I_01_Astarquila_120",
     "DRGBeerName": "Blacklock Lager",
     "DRGVisualEffect": "PP_BlackLockVisualEffect_6_10s",
-    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]"
+    "AdditionalSkillsJSON": "[{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]",
+    "RawPropsJSON": "{\"DrinkID\": 120, \"DrinkName\": {\"TableId\": \"DA_LocalizeTextData_Drink\", \"Key\": \"SYS_02BOT_120_00\", \"SourceString\": null, \"LocalizedString\": \"\"}, \"bIsSpecial\": true, \"bDrawOnlyByTransform\": true, \"Alcohol\": 1, \"TP\": 3, \"bAlcoholFollowsBartender\": true, \"Icon\": {\"ObjectName\": \"Texture2D'T_BOTTLE_I_01_Astarquila_120'\", \"ObjectPath\": \"/Game/Bacchus/Art/Prop/Drink/Texture/T_BOTTLE_I_01_Astarquila_120.0\"}, \"AdditionalSkills\": [{\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0001'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0001.0\"}, \"Weight\": 70}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0002'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0002.0\"}, \"Weight\": 20}, {\"Skill\": {\"ObjectName\": \"BCS_SkillItemDataAsset'DA_SkillItemV2_0003'\", \"ObjectPath\": \"/Game/Bacchus/Gameplay/MainGame/SkillItem/DA_SkillItemV2_0003.0\"}, \"Weight\": 10}]}"
   }
 ]

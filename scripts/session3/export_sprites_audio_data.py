@@ -333,6 +333,10 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
                 icon_ue = copy_sprite(png, "Icons/Drinks", "", sprites_map)
         dn = props.get("DrinkName", {})
         drg_beer, drg_vfx = DRINK_DRG_MAP.get(did, ("Oily Oaf Brew", "Standard"))
+        add_sp = props.get("AdditionalSpecialSkill")
+        add_sp_name = ""
+        if isinstance(add_sp, dict) and add_sp.get("ObjectPath"):
+            add_sp_name = add_sp["ObjectPath"].split("/")[-1].split(".")[0]
         drink_rows.append({
             "Name": p.stem,
             "DrinkID": did,
@@ -340,11 +344,16 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
             "LocKey": dn.get("Key", ""),
             "Alcohol": int(props.get("Alcohol", 0)),
             "TP": int(props.get("TP", 0)),
+            "bIsSpecial": bool(props.get("bIsSpecial", False)),
+            "bDrawOnlyByTransform": bool(props.get("bDrawOnlyByTransform", False)),
+            "bAlcoholFollowsBartender": bool(props.get("bAlcoholFollowsBartender", False)),
             "bIgnorePerGlassAlcoholEffects": bool(props.get("bIgnorePerGlassAlcoholEffects", False)),
+            "AdditionalSpecialSkill": add_sp_name,
             "IconTexture": icon_ue,
             "DRGBeerName": drg_beer,
             "DRGVisualEffect": drg_vfx,
             "AdditionalSkillsJSON": json.dumps(props.get("AdditionalSkills", []), ensure_ascii=False),
+            "RawPropsJSON": json.dumps(props, ensure_ascii=False),
         })
 
     # 3. Skill Cards (DA_SkillItemV2_*, 18)
@@ -448,7 +457,7 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
         is_silver_gold = ("Silver01" in p.stem or "Gold01" in p.stem)
         is_cursed = ("Ice0" in p.stem)
         is_lust = ("Lust0" in p.stem)
-        price = 0 if is_silver_gold else (10 if is_cursed else int(props.get("Cost", 50)))
+        price = 0 if is_silver_gold else int(props.get("RequiredCoin", 10 if is_cursed else 50))
         weight = 10 if is_silver_gold else int(props.get("DrawWeight", 10))
         soul_rows.append({
             "Name": p.stem,

@@ -121,6 +121,16 @@ def main():
     check(m0["SmallFrameOffsetY_CSV"].startswith("846,846,"),
           f"STANDBY_A_TYPEA_01 SmallFrameOffsetY starts with TexturePosition.Y=846")
 
+    # Regression assertions: Drinks special flags & AdditionalSpecialSkill
+    dr_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_Drinks.json").read_text(encoding="utf-8"))}
+    special_dr = sorted(k for k, v in dr_rows.items() if v["bIsSpecial"])
+    transform_only = sorted(k for k, v in dr_rows.items() if v["bDrawOnlyByTransform"])
+    check(len(special_dr) == 8 and "DA_Drink_0050" in special_dr and "DA_Drink_0120" in special_dr, f"Special Drinks count={len(special_dr)}")
+    check(transform_only == ["DA_Drink_0030", "DA_Drink_0040", "DA_Drink_0120"], f"DrawOnlyByTransform Drinks={transform_only}")
+    check(dr_rows["DA_Drink_0120"]["bAlcoholFollowsBartender"] is True, "DA_Drink_0120 bAlcoholFollowsBartender=True")
+    check(dr_rows["DA_Drink_0050"]["AdditionalSpecialSkill"] == "DA_SkillItemV2_0008",
+          f"DA_Drink_0050 AdditionalSpecialSkill={dr_rows['DA_Drink_0050']['AdditionalSpecialSkill']}")
+
     loc_tables = [k for k, v in tables.items() if v["is_localization"]]
     check(len(loc_tables) == 12, f"localization tables={len(loc_tables)} (expected 12)")
     for lt in loc_tables:
