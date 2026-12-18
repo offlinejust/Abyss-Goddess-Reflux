@@ -102,9 +102,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             FVector(0.0f, 0.0f, -1.0f),
             FVector(1.0f, 0.0f, 0.0f),
             FVector::ZeroVector);
-        MeshTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+        MeshTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 90.0f));
         MeshTpl->SetRelativeRotation(OrientMat.Rotator());
-        MeshTpl->SetRelativeScale3D(FVector(2.0f, 2.0f, 1.0f));
+        // Source 16:9 clips are packed into square 512x512 SubUV tiles; restore exact 16:9 aspect (320 x 180 uu)
+        MeshTpl->SetRelativeScale3D(FVector(3.2f, 1.8f, 1.0f));
         MeshTpl->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         MeshTpl->SetCastShadow(false);
     }
@@ -168,6 +169,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("LargeOffsetYStrings"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_String, nullptr, EPinContainerType::Array));
     DGRBP::AddVariable(BP, TEXT("LastEnvelopeValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("PeakEnvelopeValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("EnvelopeCallbackCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("CurrentMouthState"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("bIsSpeaking"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
 
@@ -398,6 +401,35 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
+    // --- Function: PlayVoiceByPath(InAssetPath: FString, OptionalClipRow: FName) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("PlayVoiceByPath"), Entry);
+        UEdGraphPin* InPathPin = Entry->CreateUserDefinedPin(
+            TEXT("InAssetPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        UEdGraphPin* InClipPin = Entry->CreateUserDefinedPin(
+            TEXT("OptionalClipRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        UK2Node_CallFunction* MakeSoft = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 260, 140);
+        DGRBP::Connect(InPathPin, MakeSoft->FindPin(TEXT("PathString")));
+        UK2Node_CallFunction* ToSoftRef = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 500, 140);
+        DGRBP::Connect(MakeSoft->GetReturnValuePin(), ToSoftRef->FindPin(TEXT("SoftObjectPath")));
+        UK2Node_CallFunction* LoadBlk = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 760, 0);
+        DGRBP::Connect(ToSoftRef->GetReturnValuePin(), LoadBlk->FindPin(TEXT("Asset")));
+        DGRBP::Exec(Entry, LoadBlk);
+
+        UK2Node_DynamicCast* CastSW = DGRBP::AddCast(G, USoundWave::StaticClass(), 1060, 0);
+        DGRBP::Connect(LoadBlk->GetReturnValuePin(), CastSW->GetCastSourcePin());
+        DGRBP::Exec(LoadBlk, CastSW);
+
+        UK2Node_CallFunction* CallPlay = DGRBP::AddSelfCall(G, TEXT("PlayVoiceLine"), 1360, 0);
+        DGRBP::Connect(CastSW->GetCastResultPin(), CallPlay->FindPin(TEXT("InSound")));
+        DGRBP::Connect(InClipPin, CallPlay->FindPin(TEXT("OptionalClipRow")));
+        DGRBP::Exec(CastSW, CallPlay);
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
     // --- EventGraph ---
     UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
 
@@ -426,30 +458,47 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(EnvValPin, SetLast->FindPin(TEXT("LastEnvelopeValue")));
         DGRBP::Exec(EvEnv, SetLast);
 
+        // Track EnvelopeCallbackCount++ and PeakEnvelopeValue = Max(PeakEnvelopeValue, EnvelopeValue)
+        UK2Node_VariableGet* GetCnt = DGRBP::AddVarGet(EG, TEXT("EnvelopeCallbackCount"), 320, 740);
+        UK2Node_CallFunction* IncCnt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 480, 740);
+        DGRBP::Connect(GetCnt->FindPin(TEXT("EnvelopeCallbackCount")), IncCnt->FindPin(TEXT("A")));
+        IncCnt->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(EG, TEXT("EnvelopeCallbackCount"), 520, 620);
+        DGRBP::Connect(IncCnt->GetReturnValuePin(), SetCnt->FindPin(TEXT("EnvelopeCallbackCount")));
+        DGRBP::Exec(SetLast, SetCnt);
+
+        UK2Node_VariableGet* GetPeak = DGRBP::AddVarGet(EG, TEXT("PeakEnvelopeValue"), 580, 820);
+        UK2Node_CallFunction* MaxPeak = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FMax"), 740, 820);
+        DGRBP::Connect(GetPeak->FindPin(TEXT("PeakEnvelopeValue")), MaxPeak->FindPin(TEXT("A")));
+        DGRBP::Connect(EnvValPin, MaxPeak->FindPin(TEXT("B")));
+        UK2Node_VariableSet* SetPeak = DGRBP::AddVarSet(EG, TEXT("PeakEnvelopeValue"), 760, 620);
+        DGRBP::Connect(MaxPeak->GetReturnValuePin(), SetPeak->FindPin(TEXT("PeakEnvelopeValue")));
+        DGRBP::Exec(SetCnt, SetPeak);
+
         // >= 0.14 -> 2 (Large), >= 0.03 -> 1 (Small), else 0 (Closed)
-        UK2Node_CallFunction* GeLarge = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 520, 740);
+        UK2Node_CallFunction* GeLarge = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 980, 740);
         DGRBP::Connect(EnvValPin, GeLarge->FindPin(TEXT("A")));
         GeLarge->FindPin(TEXT("B"))->DefaultValue = TEXT("0.14");
-        UK2Node_IfThenElse* BrLarge = DGRBP::AddBranch(EG, 720, 620);
-        DGRBP::Exec(SetLast, BrLarge);
+        UK2Node_IfThenElse* BrLarge = DGRBP::AddBranch(EG, 1180, 620);
+        DGRBP::Exec(SetPeak, BrLarge);
         DGRBP::Connect(GeLarge->GetReturnValuePin(), BrLarge->GetConditionPin());
 
-        UK2Node_VariableSet* SetLarge = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 980, 560);
+        UK2Node_VariableSet* SetLarge = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 1440, 560);
         SetLarge->FindPin(TEXT("CurrentMouthState"))->DefaultValue = TEXT("2");
         DGRBP::Exec(BrLarge, SetLarge, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* GeSmall = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 960, 820);
+        UK2Node_CallFunction* GeSmall = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 1420, 820);
         DGRBP::Connect(EnvValPin, GeSmall->FindPin(TEXT("A")));
         GeSmall->FindPin(TEXT("B"))->DefaultValue = TEXT("0.03");
-        UK2Node_IfThenElse* BrSmall = DGRBP::AddBranch(EG, 1180, 720);
+        UK2Node_IfThenElse* BrSmall = DGRBP::AddBranch(EG, 1640, 720);
         DGRBP::Exec(BrLarge, BrSmall, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GeSmall->GetReturnValuePin(), BrSmall->GetConditionPin());
 
-        UK2Node_VariableSet* SetSmall = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 1420, 680);
+        UK2Node_VariableSet* SetSmall = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 1880, 680);
         SetSmall->FindPin(TEXT("CurrentMouthState"))->DefaultValue = TEXT("1");
         DGRBP::Exec(BrSmall, SetSmall, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableSet* SetClosed = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 1420, 840);
+        UK2Node_VariableSet* SetClosed = DGRBP::AddVarSet(EG, TEXT("CurrentMouthState"), 1880, 840);
         SetClosed->FindPin(TEXT("CurrentMouthState"))->DefaultValue = TEXT("0");
         DGRBP::Exec(BrSmall, SetClosed, UEdGraphSchema_K2::PN_Else);
     }
@@ -653,7 +702,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrMID, BrPage0, UEdGraphSchema_K2::PN_Then);
             DGRBP::Connect(LtF0->GetReturnValuePin(), BrPage0->GetConditionPin());
 
-            // Page 0
+            // Page 0: update SubUVTex, Cols, Rows, FrameIndex
             UK2Node_VariableGet* GetA0 = DGRBP::AddVarGet(EG, TEXT("CurrentAtlas0"), 3880, -680);
             UK2Node_CallFunction* SetT0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), 4060, -620);
             DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetT0->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -661,15 +710,33 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(GetA0->FindPin(TEXT("CurrentAtlas0")), SetT0->FindPin(TEXT("Value")));
             DGRBP::Exec(BrPage0, SetT0, UEdGraphSchema_K2::PN_Then);
 
-            UK2Node_CallFunction* Fr0F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4240, -480);
+            UK2Node_VariableGet* GetC0 = DGRBP::AddVarGet(EG, TEXT("Cols0"), 4240, -760);
+            UK2Node_CallFunction* C0F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4380, -760);
+            DGRBP::Connect(GetC0->FindPin(TEXT("Cols0")), C0F->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* SetC0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4380, -620);
+            DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetC0->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetC0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Cols");
+            DGRBP::Connect(C0F->GetReturnValuePin(), SetC0->FindPin(TEXT("Value")));
+            DGRBP::Exec(SetT0, SetC0);
+
+            UK2Node_VariableGet* GetR0 = DGRBP::AddVarGet(EG, TEXT("Rows0"), 4580, -760);
+            UK2Node_CallFunction* R0F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4720, -760);
+            DGRBP::Connect(GetR0->FindPin(TEXT("Rows0")), R0F->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* SetR0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4720, -620);
+            DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetR0->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetR0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Rows");
+            DGRBP::Connect(R0F->GetReturnValuePin(), SetR0->FindPin(TEXT("Value")));
+            DGRBP::Exec(SetC0, SetR0);
+
+            UK2Node_CallFunction* Fr0F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4940, -760);
             DGRBP::Connect(GetCurFr->FindPin(TEXT("CurrentFrameIdx")), Fr0F->FindPin(TEXT("InInt")));
-            UK2Node_CallFunction* SetFr0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4380, -620);
+            UK2Node_CallFunction* SetFr0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 5060, -620);
             DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetFr0->FindPin(UEdGraphSchema_K2::PN_Self));
             SetFr0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
             DGRBP::Connect(Fr0F->GetReturnValuePin(), SetFr0->FindPin(TEXT("Value")));
-            DGRBP::Exec(SetT0, SetFr0);
+            DGRBP::Exec(SetR0, SetFr0);
 
-            // Page 1
+            // Page 1: update SubUVTex, Cols, Rows, FrameIndex
             UK2Node_VariableGet* GetA1 = DGRBP::AddVarGet(EG, TEXT("CurrentAtlas1"), 3880, -340);
             UK2Node_CallFunction* SetT1 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), 4060, -380);
             DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetT1->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -677,16 +744,34 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(GetA1->FindPin(TEXT("CurrentAtlas1")), SetT1->FindPin(TEXT("Value")));
             DGRBP::Exec(BrPage0, SetT1, UEdGraphSchema_K2::PN_Else);
 
-            UK2Node_CallFunction* SubF0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 4240, -260);
+            UK2Node_VariableGet* GetC1 = DGRBP::AddVarGet(EG, TEXT("Cols1"), 4240, -240);
+            UK2Node_CallFunction* C1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4380, -240);
+            DGRBP::Connect(GetC1->FindPin(TEXT("Cols1")), C1F->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* SetC1 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4380, -380);
+            DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetC1->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetC1->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Cols");
+            DGRBP::Connect(C1F->GetReturnValuePin(), SetC1->FindPin(TEXT("Value")));
+            DGRBP::Exec(SetT1, SetC1);
+
+            UK2Node_VariableGet* GetR1 = DGRBP::AddVarGet(EG, TEXT("Rows1"), 4580, -240);
+            UK2Node_CallFunction* R1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4720, -240);
+            DGRBP::Connect(GetR1->FindPin(TEXT("Rows1")), R1F->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* SetR1 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4720, -380);
+            DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetR1->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetR1->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Rows");
+            DGRBP::Connect(R1F->GetReturnValuePin(), SetR1->FindPin(TEXT("Value")));
+            DGRBP::Exec(SetC1, SetR1);
+
+            UK2Node_CallFunction* SubF0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 4900, -240);
             DGRBP::Connect(GetCurFr->FindPin(TEXT("CurrentFrameIdx")), SubF0->FindPin(TEXT("A")));
             DGRBP::Connect(GetF0->FindPin(TEXT("Frames0")), SubF0->FindPin(TEXT("B")));
-            UK2Node_CallFunction* Fr1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4420, -260);
+            UK2Node_CallFunction* Fr1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 5060, -240);
             DGRBP::Connect(SubF0->GetReturnValuePin(), Fr1F->FindPin(TEXT("InInt")));
-            UK2Node_CallFunction* SetFr1 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4560, -380);
+            UK2Node_CallFunction* SetFr1 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 5180, -380);
             DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetFr1->FindPin(UEdGraphSchema_K2::PN_Self));
             SetFr1->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
             DGRBP::Connect(Fr1F->GetReturnValuePin(), SetFr1->FindPin(TEXT("Value")));
-            DGRBP::Exec(SetT1, SetFr1);
+            DGRBP::Exec(SetR1, SetFr1);
         }
 
         // --- Branch 2: Lipsync Mouth Overlay with per-frame FrameOffsetY[frame] ---

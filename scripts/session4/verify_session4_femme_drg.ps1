@@ -1,15 +1,17 @@
 ﻿<#
 .SYNOPSIS
   End-to-end verification of BP_DGR_FemmeBillboard (v0.4.0) in the real Deep Rock Galactic client:
-  spawn position (2323,-775.4,-693), SubUV MID (Brightness<=0.95), loaded atlas & mouth textures
-  from DT_DGR_FamAnims/DT_DGR_FamMouthTable, live frame progression, local Yaw toward camera,
-  and real-time lipsync state transitions.
+  spawn position (2323,-775.4,-693), 16:9 billboard scale, SubUV MID (Brightness<=0.95),
+  loaded atlas & mouth textures from DT_DGR_FamAnims/DT_DGR_FamMouthTable, live frame progression,
+  2-page SubUV Cols/Rows switching (DA_FamAnim_Puke_03: 8x8 -> 4x3), local Yaw toward camera,
+  and real audio playback via PlayVoiceLine triggering native UAudioComponent::OnAudioSingleEnvelopeValue
+  and updating MouthEnable/MouthPosV on BillboardMID (with real Audio Mixer, no -nosound).
 #>
 [CmdletBinding()]
 param(
     [string]$DRGRoot = 'C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic',
     [string]$PakPath = '',
-    [int]$TimeoutSeconds = 95
+    [int]$TimeoutSeconds = 110
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +37,7 @@ if (-not (Get-Process steam -ErrorAction SilentlyContinue)) {
     throw 'Steam is not running. Start Steam first and re-run verify_session4_femme_drg.ps1.'
 }
 
-# Static metadata check on BP_DGR_FemmeBillboard.CurrentClipRowName & BP_DGR_GameManager.FemmeBillboard
+# Static metadata check on BP_DGR_FemmeBillboard.CurrentClipRowName
 $MetaTmp = Join-Path $env:TEMP ("dgr_s4_femme_meta_{0}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
 try {
     New-Item -ItemType Directory -Force -Path $MetaTmp | Out-Null
@@ -108,14 +110,18 @@ local function inspectFemme()
     local fb = fbs[1]
     local loc = fb:K2_GetActorLocation()
     local rot = fb:K2_GetActorRotation()
-    print(string.format("[DGR_S4F_OBS] FemmeLoc=(%.1f,%.1f,%.1f) Yaw=%.1f\n", loc.X, loc.Y, loc.Z, rot.Yaw))
+    local mesh = fb.BillboardMesh
+    local sc = mesh:K2_GetComponentScale()
+    local aspect = (sc.Y > 0.001) and (sc.X / sc.Y) or 0.0
+    print(string.format("[DGR_S4F_OBS] FemmeLoc=(%.1f,%.1f,%.1f) Yaw=%.1f Scale=(%.2f,%.2f,%.2f) Aspect=%.4f\n",
+        loc.X, loc.Y, loc.Z, rot.Yaw, sc.X, sc.Y, sc.Z, aspect))
 
     local mid = fb.BillboardMID
     local a0 = fb.CurrentAtlas0
     local ms = fb.MouthSmallTex
     local ml = fb.MouthLargeTex
     local hasMouth = fb.bHasMouthData
-    local bright = fb.Brightness
+    local brightMid = mid:K2_GetScalarParameterValue(FName("Brightness"))
     local el1 = fb.AnimElapsed
     local fr1 = fb.CurrentFrameIdx
     local tot = fb.TotalFrames
@@ -126,7 +132,7 @@ local function inspectFemme()
 
     print(string.format("[DGR_S4F_OBS] MID=%s Brightness=%.2f Atlas0=%s Cols=%d Rows=%d Total=%d Elapsed1=%.2f Frame1=%d\n",
         (mid and mid:IsValid()) and "VALID" or "NIL",
-        bright or -1,
+        brightMid or -1,
         (a0 and a0:IsValid()) and a0:GetFName():ToString() or "NIL",
         c0 or 0, r0 or 0, tot or 0, el1 or -1, fr1 or -1))
 
@@ -150,23 +156,60 @@ local function inspectFemme()
         end
     end
 
-    -- Exercise lipsync envelope callback transitions
-    fb.bIsSpeaking = true
-    fb:HandleVoiceEnvelope(nil, 0.20)
-    local stLarge = fb.CurrentMouthState
-    fb:HandleVoiceEnvelope(nil, 0.05)
-    local stSmall = fb.CurrentMouthState
-    fb:HandleVoiceFinished()
-    local stClosed = fb.CurrentMouthState
-    local spkAfter = fb.bIsSpeaking
-    print(string.format("[DGR_S4F_OBS] LipsyncStates large=%d small=%d closed=%d spkAfter=%s\n",
-        stLarge, stSmall, stClosed, tostring(spkAfter)))
+    -- Move local player pawn in front of Abyss Bar (2323, -565, -625) so listener is within bar 3D audio attenuation radius (~210 uu)
+    if pcs and #pcs >= 1 then
+        local pawn = pcs[1]:K2_GetPawn()
+        if pawn and pawn:IsValid() then
+            pawn:K2_SetActorLocation({X = 2323.0, Y = -565.0, Z = -625.0}, false, {}, true)
+        end
+    end
 
-    -- Check SubUV frame progression after 500ms
-    ExecuteWithDelay(500, function()
-        local el2 = fb.AnimElapsed
-        local fr2 = fb.CurrentFrameIdx
-        print(string.format("[DGR_S4F_OBS] FrameProgress el1=%.2f el2=%.2f fr1=%d fr2=%d\n", el1, el2, fr1, fr2))
+    -- Real audio playback via PlayVoiceByPath -> PlayVoiceLine (triggers native UAudioComponent::OnAudioSingleEnvelopeValue)
+    local okPlay, errPlay = pcall(function()
+        fb:PlayVoiceByPath("/Game/DGR_Mod/Audio/Voice/SW_DGR_BAR_F_START000_PHASE000_000.SW_DGR_BAR_F_START000_PHASE000_000", FName("None"))
+    end)
+    local va = fb.VoiceAudio
+    local isPlaying = (va and va:IsValid()) and va:IsPlaying() or false
+    print(string.format("[DGR_S4F_OBS] TriggeredPlayVoiceByPath ok=%s err=%s bIsSpeaking=%s isPlaying=%s\n",
+        tostring(okPlay), tostring(errPlay), tostring(fb.bIsSpeaking), tostring(isPlaying)))
+
+    local maxMouthEnable = 0.0
+    local sampleMouthPosV = -1.0
+    local sampleSteps = {150, 300, 450, 600, 800, 1000}
+    for _, msDelay in ipairs(sampleSteps) do
+        ExecuteWithDelay(msDelay, function()
+            ExecuteInGameThread(function()
+                local me = mid:K2_GetScalarParameterValue(FName("MouthEnable"))
+                if me and me > maxMouthEnable then
+                    maxMouthEnable = me
+                    sampleMouthPosV = mid:K2_GetScalarParameterValue(FName("MouthPosV"))
+                end
+            end)
+        end)
+    end
+
+    ExecuteWithDelay(1400, function()
+        ExecuteInGameThread(function()
+            local el2 = fb.AnimElapsed
+            local fr2 = fb.CurrentFrameIdx
+            print(string.format("[DGR_S4F_OBS] RealLipsync envCount=%d peakEnv=%.4f maxMouthEnable=%.2f mouthPosV=%.4f\n",
+                fb.EnvelopeCallbackCount or 0, fb.PeakEnvelopeValue or 0.0, maxMouthEnable, sampleMouthPosV))
+            print(string.format("[DGR_S4F_OBS] FrameProgress el1=%.2f el2=%.2f fr1=%d fr2=%d\n", el1, el2, fr1, fr2))
+
+            -- Test 2-page SubUV atlas Cols/Rows switching (DA_FamAnim_Puke_03: Page0=8x8, Page1=4x3)
+            fb:ApplyClipByRowName(FName("DA_FamAnim_Puke_03"))
+            local p0Cols = mid:K2_GetScalarParameterValue(FName("Cols"))
+            local p0Rows = mid:K2_GetScalarParameterValue(FName("Rows"))
+            fb.AnimElapsed = 4.4
+            ExecuteWithDelay(200, function()
+                ExecuteInGameThread(function()
+                    local p1Cols = mid:K2_GetScalarParameterValue(FName("Cols"))
+                    local p1Rows = mid:K2_GetScalarParameterValue(FName("Rows"))
+                    print(string.format("[DGR_S4F_OBS] TwoPageCheck p0=(%.0fx%.0f) p1=(%.0fx%.0f)\n",
+                        p0Cols or 0, p0Rows or 0, p1Cols or 0, p1Rows or 0))
+                end)
+            end)
+        end)
     end)
 end
 
@@ -175,7 +218,12 @@ RegisterHook("/Script/Engine.PlayerController:ClientRestart", function(self, New
     local wname = world and world:GetFullName() or "nil"
     if string.find(wname, "LVL_SpaceRig") then
         ExecuteWithDelay(4000, function()
-            inspectFemme()
+            ExecuteInGameThread(function()
+                local ok, err = pcall(inspectFemme)
+                if not ok then
+                    print(string.format("[DGR_S4F_OBS] LUA_ERROR: %s\n", tostring(err)))
+                end
+            end)
         end)
     end
 end)
@@ -192,13 +240,13 @@ end)
     }
     if (Test-Path $OutLogCopy) { Remove-Item $OutLogCopy -Force }
 
-    Write-Host '=== Launching FSD-Win64-Shipping.exe (-nohmd -disablemodding) ==='
-    $DrgProc = Start-Process -FilePath $FsdExe -WorkingDirectory $BinDir -ArgumentList '-nohmd','-disablemodding','-ResX=800','-ResY=600','-windowed','-nosound' -PassThru
+    Write-Host '=== Launching FSD-Win64-Shipping.exe with real Audio Mixer (-nohmd -disablemodding) ==='
+    $DrgProc = Start-Process -FilePath $FsdExe -WorkingDirectory $BinDir -ArgumentList '-nohmd','-disablemodding','-ResX=800','-ResY=600','-windowed' -PassThru
 
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class Win32KeySenderS4F {
+public static class Win32KeySenderS4F2 {
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 }
@@ -222,7 +270,7 @@ public static class Win32KeySenderS4F {
             $txt = $sr.ReadToEnd()
             $sr.Close(); $fs.Close()
 
-            if ($txt -match '\[DGR_S4F_OBS\] FrameProgress ') {
+            if ($txt -match '\[DGR_S4F_OBS\] TwoPageCheck ') {
                 $done = $true
                 break
             }
@@ -234,9 +282,9 @@ public static class Win32KeySenderS4F {
                     $skipAttempts++
                     $lastSkipSentAt = Get-Date
                     Write-Host "Detected LVL_StartingScreen ready (attempt $skipAttempts) — sending Space..."
-                    [void][Win32KeySenderS4F]::PostMessage($hwnd, $WM_KEYDOWN, $VK_SPACE, [IntPtr]::Zero)
+                    [void][Win32KeySenderS4F2]::PostMessage($hwnd, $WM_KEYDOWN, $VK_SPACE, [IntPtr]::Zero)
                     Start-Sleep -Milliseconds 120
-                    [void][Win32KeySenderS4F]::PostMessage($hwnd, $WM_KEYUP, $VK_SPACE, [IntPtr]::Zero)
+                    [void][Win32KeySenderS4F2]::PostMessage($hwnd, $WM_KEYUP, $VK_SPACE, [IntPtr]::Zero)
                 }
             }
         }
@@ -272,15 +320,27 @@ public static class Win32KeySenderS4F {
     $logText = Get-Content $OutLogCopy -Raw
     if (-not $done) { throw 'Timed out waiting for FemmeBillboard inspection in LVL_SpaceRig.' }
     if ($logText -notmatch 'Counts GameManager=1 FemmeBillboard=1') { throw 'Expected GameManager=1 FemmeBillboard=1' }
-    if ($logText -notmatch 'FemmeLoc=\(2323\.0,-775\.4,-693\.0\)') { throw 'FemmeBillboard location mismatch (expected 2323.0,-775.4,-693.0)' }
+    if ($logText -notmatch 'FemmeLoc=\(2323\.0,-775\.4,-693\.0\).*Aspect=1\.7778') {
+        throw 'FemmeBillboard location or 16:9 aspect ratio mismatch (expected 2323.0,-775.4,-693.0 and Aspect=1.7778)'
+    }
     if ($logText -notmatch 'MID=VALID Brightness=0\.92 Atlas0=T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_01 Cols=6 Rows=5 Total=30') {
         throw 'FemmeBillboard MID/SubUV atlas check failed'
     }
     if ($logText -notmatch 'Mouth hasData=true Small=T_FamMouth_STANDBY_A_TYPEA_01_A1 Large=T_FamMouth_STANDBY_A_TYPEA_01_A2 Offsets=48') {
         throw 'FemmeBillboard mouth table/textures check failed'
     }
-    if ($logText -notmatch 'LipsyncStates large=2 small=1 closed=0 spkAfter=false') {
-        throw 'FemmeBillboard lipsync state transitions failed'
+    if ($logText -match 'RealLipsync envCount=(\d+) peakEnv=([0-9]+\.[0-9]+) maxMouthEnable=([0-9]+\.[0-9]+) mouthPosV=([0-9]+\.[0-9]+)') {
+        $envCount = [int]$Matches[1]
+        $peakEnv = [double]$Matches[2]
+        $maxME = [double]$Matches[3]
+        if ($envCount -lt 1 -or $peakEnv -lt 0.03 -or $maxME -lt 0.99) {
+            throw "Real OnAudioSingleEnvelopeValue lipsync check failed: envCount=$envCount peakEnv=$peakEnv maxMouthEnable=$maxME"
+        }
+    } else {
+        throw 'RealLipsync line missing or invalid in log'
+    }
+    if ($logText -notmatch 'TwoPageCheck p0=\(8x8\) p1=\(4x3\)') {
+        throw 'Two-page SubUV Cols/Rows switching failed (expected p0=(8x8) p1=(4x3))'
     }
     if ($logText -match 'YawCheck actual=.* diff=([0-9]+\.[0-9]+)') {
         $diff = [double]$Matches[1]
@@ -294,7 +354,7 @@ public static class Win32KeySenderS4F {
         throw 'FrameProgress line missing in log'
     }
 
-    Write-Host 'DRG_SESSION4_FEMME_VERIFY_PASS: FemmeBillboard=1@(2323,-775.4,-693), MID=VALID(0.92), SubUV=30f@15fps, Mouth=48offsets(A1/A2), Lipsync=2/1/0, YawAligned=OK, Crashes=0!'
+    Write-Host 'DRG_SESSION4_FEMME_VERIFY_PASS: FemmeBillboard=1@(2323,-775.4,-693), Aspect=16:9, MID=VALID(0.92), SubUV=30f@15fps, TwoPage=8x8->4x3, RealEnvelopeLipsync=OK, YawAligned=OK, Crashes=0!'
 }
 finally {
     Get-Process 'FSD-Win64-Shipping' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

@@ -128,6 +128,14 @@ if ($IncludeMedia) {
     New-Item -ItemType Directory -Force -Path $subuvDst | Out-Null
     Get-ChildItem $subuvSrc -Filter 'T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_0*' | Copy-Item -Destination $subuvDst -Force
     Get-ChildItem $subuvSrc -Filter 'T_DGR_SubUV_T_FAM_BOW_A*' | Copy-Item -Destination $subuvDst -Force
+    Get-ChildItem $subuvSrc -Filter 'T_DGR_SubUV_T_FAM_PUKE_A_04*' | Copy-Item -Destination $subuvDst -Force
+    # Include Femme bar voice lines (for real OnAudioSingleEnvelopeValue lipsync, Greet, and Tip-C)
+    $voiceSrc = Join-Path $CookedModDir 'Audio\Voice'
+    $voiceDst = Join-Path $StagingDir 'FSD\Content\DGR_Mod\Audio\Voice'
+    if (Test-Path $voiceSrc) {
+        New-Item -ItemType Directory -Force -Path $voiceDst | Out-Null
+        Get-ChildItem $voiceSrc -Filter 'SW_DGR_BAR_F_*' | Copy-Item -Destination $voiceDst -Force
+    }
 }
 
 # Stage 25 Lloyd data-only overrides
