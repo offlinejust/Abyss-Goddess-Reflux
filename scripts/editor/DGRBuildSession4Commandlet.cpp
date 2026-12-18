@@ -400,10 +400,10 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
         DGRBP::Connect(GetKeysMap->FindPin(TEXT("PlayerKeysByState")), MapFindKey->FindPin(TEXT("TargetMap")));
         DGRBP::Connect(CastPS->GetCastResultPin(), MapFindKey->FindPin(TEXT("Key")));
 
-        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 2, 600, 900);
+        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 3, 600, 900);
         DGRBP::Exec(CastPS, Seq);
 
-        // Seq 0: record DisconnectTimestamp if key found
+        // Seq 0: record DisconnectTimestamp if key found, then remove PlayerState from PlayerKeysByState
         UK2Node_IfThenElse* BrKeyFound = DGRBP::AddBranch(EG, 980, 900);
         DGRBP::Exec(Seq, BrKeyFound, TEXT("then_0"));
         DGRBP::Connect(MapFindKey->GetReturnValuePin(), BrKeyFound->GetConditionPin());
@@ -439,6 +439,19 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
         DGRBP::Connect(GetBrMap->FindPin(TEXT("PlayerBridges")), MapRemBr->FindPin(TEXT("TargetMap")));
         DGRBP::Connect(CastPS->GetCastResultPin(), MapRemBr->FindPin(TEXT("Key")));
         DGRBP::Exec(DestroyBr, MapRemBr);
+
+        // Seq 2: remove owning AFSDPlayerController from BoundControllers to prevent stale UObject retention
+        UK2Node_CallFunction* GetPSOwn = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("GetOwner"), 820, 1460);
+        DGRBP::Connect(CastPS->GetCastResultPin(), GetPSOwn->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastFsdPCDel = DGRBP::AddCast(EG, AFSDPlayerController::StaticClass(), 1060, 1440);
+        DGRBP::Connect(GetPSOwn->GetReturnValuePin(), CastFsdPCDel->GetCastSourcePin());
+        DGRBP::Exec(Seq, CastFsdPCDel, TEXT("then_2"));
+
+        UK2Node_VariableGet* GetBoundDel = DGRBP::AddVarGet(EG, TEXT("BoundControllers"), 1320, 1520);
+        UK2Node_CallArrayFunction* ArrRemPC = DGRBP::AddArrayCall(EG, TEXT("Array_RemoveItem"), 1540, 1440);
+        DGRBP::Connect(GetBoundDel->FindPin(TEXT("BoundControllers")), ArrRemPC->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(CastFsdPCDel->GetCastResultPin(), ArrRemPC->FindPin(TEXT("Item")));
+        DGRBP::Exec(CastFsdPCDel, ArrRemPC);
     }
 
     // --- Function: PollPlayerArray() ---
@@ -1151,19 +1164,24 @@ bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GameManagerBP, UBlue
         DGRBP::Exec(SaveSG, CallReg2);
     }
 
-    // ReceiveBeginPlay -> TryInitLocalClient; if still !bLocalClientInitialized, start 0.25s timer (cleared on init)
+    // ReceiveBeginPlay -> TryInitLocalClient; on remote clients (!HasAuthority && !bLocalClientInitialized), start 0.25s retry timer (cleared on init)
     {
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, -240);
         UK2Node_CallFunction* CallTry = DGRBP::AddSelfCall(EG, TEXT("TryInitLocalClient"), 260, -240);
         DGRBP::Exec(BeginPlay, CallTry);
 
-        UK2Node_VariableGet* GetInitAfter = DGRBP::AddVarGet(EG, TEXT("bLocalClientInitialized"), 480, -140);
-        UK2Node_IfThenElse* BrNeedTimer = DGRBP::AddBranch(EG, 680, -240);
-        DGRBP::Exec(CallTry, BrNeedTimer);
+        UK2Node_CallFunction* HasAuthBP = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 480, -340);
+        UK2Node_IfThenElse* BrIsAuthBP = DGRBP::AddBranch(EG, 680, -240);
+        DGRBP::Exec(CallTry, BrIsAuthBP);
+        DGRBP::Connect(HasAuthBP->GetReturnValuePin(), BrIsAuthBP->GetConditionPin());
+
+        UK2Node_VariableGet* GetInitAfter = DGRBP::AddVarGet(EG, TEXT("bLocalClientInitialized"), 860, -140);
+        UK2Node_IfThenElse* BrNeedTimer = DGRBP::AddBranch(EG, 1060, -240);
+        DGRBP::Exec(BrIsAuthBP, BrNeedTimer, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetInitAfter->FindPin(TEXT("bLocalClientInitialized")), BrNeedTimer->GetConditionPin());
 
         UK2Node_CallFunction* TimerTry = DGRBP::AddCall(
-            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 920, -240);
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 1300, -240);
         TimerTry->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TryInitLocalClient");
         TimerTry->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
         TimerTry->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
