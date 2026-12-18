@@ -30,8 +30,10 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "RenderingThread.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "ShaderCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -57,7 +59,8 @@ UMaterial* CreateSimpleMaterial(
     bool bTranslucent = false,
     float Opacity = 1.0f,
     bool bSeparateTranslucency = false,
-    const FLinearColor& EmissiveColor = FLinearColor::Black) {
+    const FLinearColor& EmissiveColor = FLinearColor::Black,
+    bool bUsedWithSkeletalMesh = false) {
     const FString FullPkg = PackagePath / AssetName;
     UPackage* Pkg = CreatePackage(*FullPkg);
     if (!Pkg) return nullptr;
@@ -74,6 +77,9 @@ UMaterial* CreateSimpleMaterial(
         Mat->bEnableSeparateTranslucency = bSeparateTranslucency;
     } else {
         Mat->BlendMode = BLEND_Opaque;
+    }
+    if (bUsedWithSkeletalMesh) {
+        Mat->bUsedWithSkeletalMesh = true;
     }
 
     auto* ColorExpr = NewObject<UMaterialExpressionConstant3Vector>(Mat);
@@ -204,6 +210,7 @@ UObject* ImportFbxAsset(
 bool RenderObjectThumbnailToPng(UObject* Asset, const FString& OutPngPath, int32 Size = 512) {
     if (!Asset) return false;
     FObjectThumbnail Thumb;
+    // Pass 1: trigger shader compilation jobs for all materials referenced by Asset
     ThumbnailTools::RenderThumbnail(
         Asset,
         Size,
@@ -211,6 +218,20 @@ bool RenderObjectThumbnailToPng(UObject* Asset, const FString& OutPngPath, int32
         ThumbnailTools::EThumbnailTextureFlushMode::AlwaysFlush,
         nullptr,
         &Thumb);
+    if (GShaderCompilingManager) {
+        GShaderCompilingManager->FinishAllCompilation();
+    }
+    FlushRenderingCommands();
+
+    // Pass 2: render final shaded thumbnail with all shaders compiled
+    ThumbnailTools::RenderThumbnail(
+        Asset,
+        Size,
+        Size,
+        ThumbnailTools::EThumbnailTextureFlushMode::AlwaysFlush,
+        nullptr,
+        &Thumb);
+    FlushRenderingCommands();
 
     const TArray<uint8>& RawBytes = Thumb.GetUncompressedImageData();
     if (RawBytes.Num() != Size * Size * 4) {
@@ -292,10 +313,10 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     TArray<TSharedPtr<FJsonValue>> AnimEntries;
     int32 ErrorCount = 0;
 
-    // 1. Create Materials
+    // 1. Create Materials (M_DGR_ShotGlass_Glass & Liquid explicitly enable bUsedWithSkeletalMesh=true)
     const FString MatPkg = TEXT("/Game/DGR_Mod/Art/Materials");
-    UMaterial* MatShotGlass = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Glass"), FLinearColor(0.78f, 0.88f, 0.96f), 0.05f, 0.08f, true, 0.38f, true);
-    UMaterial* MatShotLiquid = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Liquid"), FLinearColor(0.48f, 0.08f, 0.78f), 0.0f, 0.15f, false, 1.0f, false, FLinearColor(0.32f, 0.05f, 0.55f));
+    UMaterial* MatShotGlass = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Glass"), FLinearColor(0.78f, 0.88f, 0.96f), 0.05f, 0.08f, true, 0.38f, true, FLinearColor::Black, true);
+    UMaterial* MatShotLiquid = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ShotGlass_Liquid"), FLinearColor(0.48f, 0.08f, 0.78f), 0.0f, 0.15f, false, 1.0f, false, FLinearColor(0.32f, 0.05f, 0.55f), true);
     UMaterial* MatTrayBlack = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Tray_Black"), FLinearColor(0.035f, 0.038f, 0.045f), 0.35f, 0.42f);
     UMaterial* MatTrayTrim = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Tray_Trim"), FLinearColor(0.28f, 0.24f, 0.36f), 0.75f, 0.30f);
     UMaterial* MatCoinHeaven = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Coin_Heaven"), FLinearColor(0.95f, 0.80f, 0.28f), 0.88f, 0.22f, false, 1.0f, false, FLinearColor(0.25f, 0.20f, 0.05f));
@@ -319,13 +340,15 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         TArray<UMaterial*> Mats;
     };
     const TArray<FStaticSpec> StaticSpecs = {
-        { TEXT("SM_DGR_ShotGlass"),       { MatShotGlass, MatShotLiquid } },
-        { TEXT("SM_DGR_Tray"),            { MatTrayBlack, MatTrayTrim } },
-        { TEXT("SM_DGR_Coin"),            { MatCoinHeaven, MatCoinHell, MatCoinRim } },
-        { TEXT("SM_DGR_BarCounter_Base"), { MatBar01, MatBar02 } },
-        { TEXT("SM_DGR_BarCounter_Lid"),  { MatBar01, MatBar02 } },
-        { TEXT("SM_DGR_BeerTaps"),        { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
-        { TEXT("SM_DGR_ScreenFrame"),     { MatScreenBody, MatScreenAccent, MatScreenFace } },
+        { TEXT("SM_DGR_ShotGlass"),            { MatShotGlass, MatShotLiquid } },
+        { TEXT("SM_DGR_Tray"),                 { MatTrayBlack, MatTrayTrim } },
+        { TEXT("SM_DGR_Coin"),                 { MatCoinHeaven, MatCoinHell, MatCoinRim } },
+        { TEXT("SM_DGR_BarCounter_Base"),      { MatBar01, MatBar02 } },
+        { TEXT("SM_DGR_BarCounter_Lid"),       { MatBar01, MatBar02 } },
+        { TEXT("SM_DGR_BeerTaps"),             { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
+        { TEXT("SM_DGR_BeerTaps_MugNozzles"),  { MatTapsMetal, MatTapsBrass } },
+        { TEXT("SM_DGR_BeerTaps_ShotNozzles"), { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
+        { TEXT("SM_DGR_ScreenFrame"),          { MatScreenBody, MatScreenAccent, MatScreenFace } },
     };
 
     const FString MeshPkg = TEXT("/Game/DGR_Mod/Art/Meshes");
@@ -380,8 +403,9 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
                 SKShot->Materials[1].MaterialInterface = MatShotLiquid;
             }
             SKShot->PostEditChange();
+            SKShot->GetSkeleton()->SetPreviewMesh(SKShot);
             SaveAssetPackage(SKShot);
-            SaveAssetPackage(SKShot->Skeleton);
+            SaveAssetPackage(SKShot->GetSkeleton());
 
             const FVector SizeUU = SKShot->GetImportedBounds().BoxExtent * 2.0f;
             const bool bThumbOk = RenderObjectThumbnailToPng(SKShot, FPaths::Combine(UePrevDir, TEXT("SK_DGR_ShotGlass_ue4.png")));
@@ -438,8 +462,9 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
             Sock->BoneName = FName(TEXT("Dwarf_HandR_Attach"));
             SK->Skeleton->Sockets.Add(Sock);
         }
-        SK->Skeleton->RegisterSlotNode(MontageSlot);
-        SaveAssetPackage(SK->Skeleton);
+        SK->GetSkeleton()->RegisterSlotNode(MontageSlot);
+        SK->GetSkeleton()->SetPreviewMesh(SK);
+        SaveAssetPackage(SK->GetSkeleton());
         SaveAssetPackage(SK);
 
         const bool bRigThumb = RenderObjectThumbnailToPng(SK, FPaths::Combine(UePrevDir, FbxName + TEXT("_ue4.png")));
@@ -492,6 +517,8 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
 
     ReportRoot->SetNumberField(TEXT("error_count"), ErrorCount);
+    ReportRoot->SetBoolField(TEXT("shotglass_glass_skeletal_usage"), MatShotGlass ? MatShotGlass->bUsedWithSkeletalMesh : false);
+    ReportRoot->SetBoolField(TEXT("shotglass_liquid_skeletal_usage"), MatShotLiquid ? MatShotLiquid->bUsedWithSkeletalMesh : false);
     ReportRoot->SetArrayField(TEXT("static_meshes"), MeshEntries);
     ReportRoot->SetArrayField(TEXT("skeletal_meshes"), SkelEntries);
     ReportRoot->SetArrayField(TEXT("animations"), AnimEntries);

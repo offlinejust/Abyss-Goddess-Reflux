@@ -1,8 +1,9 @@
 ﻿<#
 .SYNOPSIS
   Read-only verification of all Pre-Session 2 deliverables (SPEC.md §9.1 & PLAN.md):
-  Blender source scripts/.blend, 24 FBX exports (8 meshes + 2 shot-glass liquid anims + 2 dwarf rigs + 12 1P/3P gestures),
-  22 Blender preview renders + 10 UE 4.27.2 D3D11 preview renders, UE 4.27.2 imported .uassets,
+  Blender source scripts/.blend, 26 FBX exports (10 meshes + 2 shot-glass liquid anims + 2 dwarf rigs + 12 1P/3P gestures),
+  22 Blender preview renders + 17 shaded UE 4.27.2 D3D11 preview renders (meshes, rigs, and animations),
+  UE 4.27.2 imported .uassets, bUsedWithSkeletalMesh, 0 FBX IMPORT TRANSFORM ERRORs,
   exact bounds/UVs/collisions/skeletons/montages in dgr_session2_import_report.json, and 0-error cook log.
 #>
 [CmdletBinding()]
@@ -33,7 +34,7 @@ foreach ($rel in @(
     Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 0)) "Blender source exists: $rel"
 }
 
-# 2. Mesh & ShotGlass animation FBXs (10 files)
+# 2. Mesh & ShotGlass animation FBXs (12 files)
 foreach ($fbx in @(
     'SM_DGR_ShotGlass.fbx',
     'SK_DGR_ShotGlass.fbx',
@@ -44,6 +45,8 @@ foreach ($fbx in @(
     'SM_DGR_BarCounter_Base.fbx',
     'SM_DGR_BarCounter_Lid.fbx',
     'SM_DGR_BeerTaps.fbx',
+    'SM_DGR_BeerTaps_MugNozzles.fbx',
+    'SM_DGR_BeerTaps_ShotNozzles.fbx',
     'SM_DGR_ScreenFrame.fbx'
 )) {
     $p = Join-Path $RepoRoot "assets_src\fbx\meshes\$fbx"
@@ -61,7 +64,7 @@ foreach ($rig in @('1P', '3P')) {
     }
 }
 
-# 4. Preview renders: Blender (meshes + shot drain + 1P/3P gestures) & UE 4.27.2 D3D11
+# 4. Preview renders: Blender (meshes + shot drain + 1P/3P gestures) & UE 4.27.2 D3D11 (meshes + rigs + anims)
 $blenderMeshPrevs = @(
     'SM_DGR_ShotGlass.png', 'SK_DGR_ShotGlass_Drink_Full.png', 'SK_DGR_ShotGlass_Drink_Half.png',
     'SK_DGR_ShotGlass_Drink_Empty.png', 'SM_DGR_Tray.png', 'SM_DGR_Coin_Heaven.png',
@@ -80,11 +83,14 @@ foreach ($rig in @('1P', '3P')) {
 $ue4Prevs = @(
     'SM_DGR_ShotGlass_ue4.png', 'SK_DGR_ShotGlass_ue4.png', 'SM_DGR_Tray_ue4.png', 'SM_DGR_Coin_ue4.png',
     'SM_DGR_BarCounter_Base_ue4.png', 'SM_DGR_BarCounter_Lid_ue4.png', 'SM_DGR_BeerTaps_ue4.png',
-    'SM_DGR_ScreenFrame_ue4.png', 'SK_1P_Dwarf_Rig_ue4.png', 'SK_3P_Dwarf_Rig_ue4.png'
+    'SM_DGR_BeerTaps_MugNozzles_ue4.png', 'SM_DGR_BeerTaps_ShotNozzles_ue4.png',
+    'SM_DGR_ScreenFrame_ue4.png', 'SK_1P_Dwarf_Rig_ue4.png', 'SK_3P_Dwarf_Rig_ue4.png',
+    'ANIM_DGR_ShotGlass_Drink_ue4.png', '1P_AM_DGR_Blessing_ue4.png', '1P_AM_DGR_CoinFlip_ue4.png',
+    '3P_AM_DGR_Blessing_ue4.png', '3P_AM_DGR_CoinFlip_ue4.png'
 )
 foreach ($png in $ue4Prevs) {
     $p = Join-Path $RepoRoot "assets_src\previews\ue4\$png"
-    Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 10000)) "UE 4.27.2 D3D11 preview exists: $png"
+    Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 10000)) "UE 4.27.2 shaded D3D11 preview exists: $png"
 }
 
 # 5. UE 4.27.2 imported .uassets (Meshes, Materials, Skeletons, Animations, Montages)
@@ -97,6 +103,8 @@ $uassetChecks = @(
     'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BarCounter_Base.uasset',
     'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BarCounter_Lid.uasset',
     'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps.uasset',
+    'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps_MugNozzles.uasset',
+    'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps_ShotNozzles.uasset',
     'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_ScreenFrame.uasset',
     'FSD-Template\Content\DGR_Mod\Art\Materials\M_DGR_ShotGlass_Glass.uasset',
     'FSD-Template\Content\DGR_Mod\Art\Materials\M_DGR_ShotGlass_Liquid.uasset',
@@ -116,13 +124,15 @@ foreach ($g in $gestures) {
     Check-Condition (Test-Path (Join-Path $RepoRoot "FSD-Template\Content\DGR_Mod\Animations\TP\3P_${g}_Montage.uasset")) "UE4 TP montage exists: 3P_${g}_Montage"
 }
 
-# 6. UE 4.27.2 Import Report JSON geometry/skeleton/animation invariants
+# 6. UE 4.27.2 Import Report JSON & Import Log invariants
 $reportPath = Join-Path $RepoRoot 'FSD-Template\Saved\Logs\dgr_session2_import_report.json'
 Check-Condition (Test-Path $reportPath) "UE 4.27.2 import report JSON exists"
 if (Test-Path $reportPath) {
     $rep = Get-Content $reportPath -Raw | ConvertFrom-Json
     Check-Condition ($rep.error_count -eq 0) "UE4 import report error_count == 0"
-    Check-Condition ($rep.static_meshes.Count -eq 7) "UE4 imported 7 StaticMeshes"
+    Check-Condition ($rep.shotglass_glass_skeletal_usage -eq $true) "M_DGR_ShotGlass_Glass has bUsedWithSkeletalMesh = true"
+    Check-Condition ($rep.shotglass_liquid_skeletal_usage -eq $true) "M_DGR_ShotGlass_Liquid has bUsedWithSkeletalMesh = true"
+    Check-Condition ($rep.static_meshes.Count -eq 9) "UE4 imported 9 StaticMeshes (including modular BeerTaps Mug/Shot nozzles)"
     Check-Condition ($rep.skeletal_meshes.Count -eq 3) "UE4 imported 3 SkeletalMeshes (SK_DGR_ShotGlass + 1P + 3P)"
     Check-Condition ($rep.animations.Count -eq 14) "UE4 imported 14 AnimSequences (2 ShotGlass + 6 FP + 6 TP)"
 
@@ -136,6 +146,9 @@ if (Test-Path $reportPath) {
     $bar = $rep.static_meshes | Where-Object { $_.name -eq 'SM_DGR_BarCounter_Base' }
     Check-Condition ([Math]::Abs($bar.size_x_uu - 257.3) -le 0.2 -and [Math]::Abs($bar.size_y_uu - 88.1) -le 0.2 -and [Math]::Abs($bar.size_z_uu - 86.7) -le 0.2) "SM_DGR_BarCounter_Base exact SM_Bar_2 envelope 257.3x88.1x86.7 uu"
 
+    $scr = $rep.static_meshes | Where-Object { $_.name -eq 'SM_DGR_ScreenFrame' }
+    Check-Condition ($scr.size_x_uu -le 36.0 -and $scr.size_y_uu -le 12.0 -and $scr.size_z_uu -le 48.0) "SM_DGR_ScreenFrame fits cleanly inside 22x42x52.7 uu counter side slot ($([Math]::Round($scr.size_x_uu,1))x$([Math]::Round($scr.size_y_uu,1))x$([Math]::Round($scr.size_z_uu,1)) uu)"
+
     $skShot = $rep.skeletal_meshes | Where-Object { $_.name -eq 'SK_DGR_ShotGlass' }
     Check-Condition ($skShot.bones -eq 2 -and $skShot.materials -eq 2) "SK_DGR_ShotGlass has clean 2-bone liquid rig (bones=$($skShot.bones), mats=$($skShot.materials))"
 
@@ -143,6 +156,13 @@ if (Test-Path $reportPath) {
     $sk3p = $rep.skeletal_meshes | Where-Object { $_.name -eq 'SK_3P_Dwarf_Rig' }
     Check-Condition ($sk1p.bones -eq 61 -and $sk1p.root_bone -eq 'Dwarf_RootBone' -and $sk1p.skeleton -match '1P_Dwarf_Rig_Skeleton') "1P_Dwarf_Rig_Skeleton exact 61 bones, root Dwarf_RootBone"
     Check-Condition ($sk3p.bones -eq 83 -and $sk3p.root_bone -eq 'Dwarf_RootBone' -and $sk3p.skeleton -match '3P_Dwarf_Rig_Skeleton') "3P_Dwarf_Rig_Skeleton exact 83 core bones, root Dwarf_RootBone"
+}
+
+$importLog = Join-Path $RepoRoot 'FSD-Template\Saved\Logs\dgr_session2_import.log'
+Check-Condition (Test-Path $importLog) "UE 4.27.2 Session 2 import log exists"
+if (Test-Path $importLog) {
+    $iteCount = (Select-String -Path $importLog -Pattern 'IMPORT TRANSFORM ERROR').Count
+    Check-Condition ($iteCount -eq 0) "Zero FBX IMPORT TRANSFORM ERROR warnings in UE4 import log (count=$iteCount)"
 }
 
 # 7. UE 4.27.2 Cook Log (0 errors)
