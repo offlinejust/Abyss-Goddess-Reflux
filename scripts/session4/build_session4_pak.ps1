@@ -48,6 +48,7 @@ $CmdSrcDir = Join-Path $RepoRoot 'scripts\editor'
 $CmdDstDir = Join-Path $TemplateDir 'Source\FSDSDKEditor\Private'
 Copy-Item (Join-Path $CmdSrcDir 'DGRBlueprintBuilder.h') $CmdDstDir -Force
 Copy-Item (Join-Path $CmdSrcDir 'DGRBuildFemmeBillboard.h') $CmdDstDir -Force
+Copy-Item (Join-Path $CmdSrcDir 'DGRBuildSubtitlesWidget.h') $CmdDstDir -Force
 Copy-Item (Join-Path $CmdSrcDir 'DGRBuildSession4Commandlet.h') $CmdDstDir -Force
 Copy-Item (Join-Path $CmdSrcDir 'DGRBuildSession4Commandlet.cpp') $CmdDstDir -Force
 
@@ -83,7 +84,8 @@ $RequiredCooked = @(
     'Core\BP_DGR_ClientIdSave.uasset',
     'Core\BP_DGR_PlayerBridge.uasset',
     'Core\BP_DGR_FemmeBillboard.uasset',
-    'Core\BP_DGR_GameManager.uasset'
+    'Core\BP_DGR_GameManager.uasset',
+    'UI\W_DGR_SubtitlesOverlay.uasset'
 )
 foreach ($rel in $RequiredCooked) {
     $u = Join-Path $CookedModDir $rel
@@ -114,6 +116,7 @@ if ($IncludeMedia) {
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uasset') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uexp') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'Core') (Join-Path $StagingDir 'FSD\Content\DGR_Mod\Core') -Recurse -Force
+    Copy-Item (Join-Path $CookedModDir 'UI') (Join-Path $StagingDir 'FSD\Content\DGR_Mod\UI') -Recurse -Force
     # Include Session 4 Femme billboard material, DataTables/Structs, Standby SubUVs, and Mouth sprites
     foreach ($sub in @('Data', 'Media\Materials', 'Media\Sprites\Mouth')) {
         $srcSub = Join-Path $CookedModDir $sub

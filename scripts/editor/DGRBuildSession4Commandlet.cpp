@@ -1,9 +1,15 @@
 #include "DGRBuildSession4Commandlet.h"
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildFemmeBillboard.h"
+#include "DGRBuildSubtitlesWidget.h"
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/ActorComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "EInputKeys.h"
+#include "Engine/EngineTypes.h"
 #include "FindInBlueprintManager.h"
 #include "FSDPlayerController.h"
 #include "GameFramework/Actor.h"
@@ -12,6 +18,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/SaveGame.h"
+#include "InstantUsable.h"
 #include "Kismet/BlueprintMapLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetArrayLibrary.h"
@@ -19,6 +26,7 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "PlayerCharacter.h"
 #include "SpaceRigBar.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRSession4, Log, All);
@@ -79,7 +87,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 }
 
 // 3. BP_DGR_GameManager (AActor, bReplicates=true, bAlwaysRelevant=true)
-UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString& OutErr) {
+UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP, FString& OutErr) {
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_GameManager"), AActor::StaticClass());
     if (!BP) {
@@ -91,12 +99,27 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString&
 
     UClass* BridgeClass = BridgeBP->GeneratedClass;
     UClass* FemmeClass = FemmeBP->GeneratedClass;
+    UClass* SubtitlesClass = SubtitlesWBP->GeneratedClass;
 
     // Member variables
     DGRBP::AddVariable(BP, TEXT("bHideLloydVisuals"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("true"), true, true);
     DGRBP::AddVariable(BP, TEXT("FemmeBillboard"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, FemmeClass), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("SubtitlesWidget"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SubtitlesClass));
+    DGRBP::AddVariable(BP, TEXT("TipJarUsable"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UInstantUsable::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("GreetBox"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UBoxComponent::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("LastGreetTime"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("-100.0"));
+    DGRBP::AddVariable(BP, TEXT("TipReactionCount"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("GreetReactionCount"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("bBarInteractionsBound"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("BartenderActor"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ASpaceRigBar::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("LloydHiddenCount"),
@@ -558,6 +581,384 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString&
         DGRBP::Exec(BindPos, IncIdx);
     }
 
+    // --- EventGraph: Multicast_FemmeSpeak, HandleTipJarUsed, HandleGreetBeginOverlap, EnsureSubtitlesWidget ---
+    UK2Node_CustomEvent* EvMcSpeak = DGRBP::AddCustomEvent(
+        EG, TEXT("Multicast_FemmeSpeak"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 1600);
+    UEdGraphPin* McLocRowPin = DGRBP::AddCustomEventParam(
+        EvMcSpeak, TEXT("LocRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+    UEdGraphPin* McClipRowPin = DGRBP::AddCustomEventParam(
+        EvMcSpeak, TEXT("ClipRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+    UEdGraphPin* McDurPin = DGRBP::AddCustomEventParam(
+        EvMcSpeak, TEXT("Duration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float));
+
+    UK2Node_CustomEvent* EvTipUsed = DGRBP::AddCustomEvent(EG, TEXT("HandleTipJarUsed"), 0, 0, 2200);
+    DGRBP::AddCustomEventParam(
+        EvTipUsed, TEXT("User"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()));
+    DGRBP::AddCustomEventParam(
+        EvTipUsed, TEXT("Key"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Byte, StaticEnum<EInputKeys>()));
+
+    UK2Node_CustomEvent* EvGreetOverlap = DGRBP::AddCustomEvent(EG, TEXT("HandleGreetBeginOverlap"), 0, 0, 2700);
+    DGRBP::AddCustomEventParam(
+        EvGreetOverlap, TEXT("OverlappedComponent"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    UEdGraphPin* GreetOtherActorPin = DGRBP::AddCustomEventParam(
+        EvGreetOverlap, TEXT("OtherActor"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass()));
+    DGRBP::AddCustomEventParam(
+        EvGreetOverlap, TEXT("OtherComp"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UPrimitiveComponent::StaticClass()));
+    DGRBP::AddCustomEventParam(
+        EvGreetOverlap, TEXT("OtherBodyIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRBP::AddCustomEventParam(
+        EvGreetOverlap, TEXT("bFromSweep"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+    FEdGraphPinType HitPinType = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Struct, FHitResult::StaticStruct());
+    HitPinType.bIsReference = true;
+    HitPinType.bIsConst = true;
+    DGRBP::AddCustomEventParam(EvGreetOverlap, TEXT("SweepResult"), HitPinType);
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+    // Body: Multicast_FemmeSpeak
+    {
+        UK2Node_VariableGet* GetFB = DGRBP::AddVarGet(EG, TEXT("FemmeBillboard"), 240, 1740);
+        UK2Node_CallFunction* ValidFB = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 1740);
+        DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), ValidFB->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFB = DGRBP::AddBranch(EG, 600, 1600);
+        DGRBP::Exec(EvMcSpeak, BrFB);
+        DGRBP::Connect(ValidFB->GetReturnValuePin(), BrFB->GetConditionPin());
+
+        // Build AudioPath = "/Game/DGR_Mod/Audio/Voice/SW_DGR_" + LocRow + ".SW_DGR_" + LocRow
+        UK2Node_CallFunction* NameToStr = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), 820, 1760);
+        DGRBP::Connect(McLocRowPin, NameToStr->FindPin(TEXT("InName")));
+        UK2Node_CallFunction* P1 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1020, 1760);
+        P1->FindPin(TEXT("A"))->DefaultValue = TEXT("/Game/DGR_Mod/Audio/Voice/SW_DGR_");
+        DGRBP::Connect(NameToStr->GetReturnValuePin(), P1->FindPin(TEXT("B")));
+        UK2Node_CallFunction* P2 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1220, 1760);
+        DGRBP::Connect(P1->GetReturnValuePin(), P2->FindPin(TEXT("A")));
+        P2->FindPin(TEXT("B"))->DefaultValue = TEXT(".SW_DGR_");
+        UK2Node_CallFunction* P3 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1420, 1760);
+        DGRBP::Connect(P2->GetReturnValuePin(), P3->FindPin(TEXT("A")));
+        DGRBP::Connect(NameToStr->GetReturnValuePin(), P3->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* CallPlayVoice = DGRBP::AddCall(EG, FemmeClass, TEXT("PlayVoiceByPath"), 1660, 1600);
+        DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), CallPlayVoice->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(P3->GetReturnValuePin(), CallPlayVoice->FindPin(TEXT("InAssetPath")));
+        DGRBP::Connect(McClipRowPin, CallPlayVoice->FindPin(TEXT("OptionalClipRow")));
+        DGRBP::Exec(BrFB, CallPlayVoice, UEdGraphSchema_K2::PN_Then);
+
+        // Local subtitles within bar hearing radius (<= 1850 uu)
+        UK2Node_CallFunction* GetPC0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), 1920, 1760);
+        GetPC0->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* ValidPC = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2160, 1760);
+        DGRBP::Connect(GetPC0->GetReturnValuePin(), ValidPC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrPC = DGRBP::AddBranch(EG, 2360, 1600);
+        DGRBP::Exec(CallPlayVoice, BrPC);
+        DGRBP::Connect(ValidPC->GetReturnValuePin(), BrPC->GetConditionPin());
+
+        // Lazy create SubtitlesWidget if not valid
+        UK2Node_VariableGet* GetSub1 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 2560, 1760);
+        UK2Node_CallFunction* ValidSub = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2740, 1760);
+        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")), ValidSub->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrHasSub = DGRBP::AddBranch(EG, 2940, 1600);
+        DGRBP::Exec(BrPC, BrHasSub, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValidSub->GetReturnValuePin(), BrHasSub->GetConditionPin());
+
+        UK2Node_CallFunction* CreateSub = DGRBP::AddCall(EG, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 3180, 1780);
+        CreateSub->FindPin(TEXT("WidgetType"))->DefaultObject = SubtitlesClass;
+        DGRBP::Connect(GetPC0->GetReturnValuePin(), CreateSub->FindPin(TEXT("OwningPlayer")));
+        DGRBP::Exec(BrHasSub, CreateSub, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_DynamicCast* CastSub = DGRBP::AddCast(EG, SubtitlesClass, 3480, 1780);
+        DGRBP::Connect(CreateSub->GetReturnValuePin(), CastSub->GetCastSourcePin());
+        DGRBP::Exec(CreateSub, CastSub);
+
+        UK2Node_VariableSet* SetSub = DGRBP::AddVarSet(EG, TEXT("SubtitlesWidget"), 3760, 1780);
+        DGRBP::Connect(CastSub->GetCastResultPin(), SetSub->FindPin(TEXT("SubtitlesWidget")));
+        DGRBP::Exec(CastSub, SetSub);
+
+        UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 4020, 1780);
+        DGRBP::Connect(CastSub->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
+        AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("50");
+        DGRBP::Exec(SetSub, AddVP);
+
+        UK2Node_CallFunction* PrintSubFail = DGRBP::AddPrint(EG, TEXT("[DGR_MOD] ERROR: SubtitlesWidget Create/Cast failed"), 3760, 1980, false);
+        DGRBP::Exec(CastSub, PrintSubFail, UEdGraphSchema_K2::PN_CastFailed);
+
+        UK2Node_ExecutionSequence* AfterSub = DGRBP::AddSequence(EG, 1, 4300, 1600);
+        DGRBP::Exec(BrHasSub, AfterSub, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AddVP, AfterSub);
+
+        // Distance check: local PlayerPawn location vs FemmeBillboard location <= 1850.0 uu
+        UK2Node_CallFunction* GetPawn0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerPawn"), 4480, 1780);
+        GetPawn0->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* PawnLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4720, 1780);
+        DGRBP::Connect(GetPawn0->GetReturnValuePin(), PawnLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* FbLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4720, 1880);
+        DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), FbLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+
+        UK2Node_CallFunction* Dist = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 4980, 1820);
+        DGRBP::Connect(PawnLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v1")));
+        DGRBP::Connect(FbLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v2")));
+
+        UK2Node_CallFunction* InRange = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 5200, 1820);
+        DGRBP::Connect(Dist->GetReturnValuePin(), InRange->FindPin(TEXT("A")));
+        InRange->FindPin(TEXT("B"))->DefaultValue = TEXT("1850.0");
+
+        UK2Node_IfThenElse* BrRange = DGRBP::AddBranch(EG, 5400, 1600);
+        DGRBP::Exec(AfterSub, BrRange);
+        DGRBP::Connect(InRange->GetReturnValuePin(), BrRange->GetConditionPin());
+
+        // GetLocalizedBarFemmeText -> AddSubtitleLine("Femme", Text, Duration)
+        UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5620, 1760);
+        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, SubtitlesClass, TEXT("GetLocalizedBarFemmeText"), 5680, 1600);
+        DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), GetLocTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(McLocRowPin, GetLocTxt->FindPin(TEXT("RowName")));
+        GetLocTxt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(BrRange, GetLocTxt, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6060, 1600);
+        DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), AddLine->FindPin(UEdGraphSchema_K2::PN_Self));
+        AddLine->FindPin(TEXT("InSpeaker"))->DefaultValue = TEXT("Femme");
+        DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), AddLine->FindPin(TEXT("InText")));
+        DGRBP::Connect(McDurPin, AddLine->FindPin(TEXT("InDuration")));
+        DGRBP::Exec(GetLocTxt, AddLine);
+    }
+
+    // Body: HandleTipJarUsed -> TipReactionCount++ -> Multicast_FemmeSpeak(BAR_F_NEXTBATTLE_PHASE000_040, DA_FamAnim_Bow_A_01, 4.5)
+    {
+        UK2Node_VariableGet* GetTC = DGRBP::AddVarGet(EG, TEXT("TipReactionCount"), 260, 2320);
+        UK2Node_CallFunction* IncTC = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 420, 2320);
+        DGRBP::Connect(GetTC->FindPin(TEXT("TipReactionCount")), IncTC->FindPin(TEXT("A")));
+        IncTC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetTC = DGRBP::AddVarSet(EG, TEXT("TipReactionCount"), 460, 2200);
+        DGRBP::Connect(IncTC->GetReturnValuePin(), SetTC->FindPin(TEXT("TipReactionCount")));
+        DGRBP::Exec(EvTipUsed, SetTC);
+
+        UK2Node_CallFunction* CallMc = DGRBP::AddSelfCall(EG, TEXT("Multicast_FemmeSpeak"), 780, 2200);
+        CallMc->FindPin(TEXT("LocRowName"))->DefaultValue = TEXT("BAR_F_NEXTBATTLE_PHASE000_040");
+        CallMc->FindPin(TEXT("ClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Bow_A_01");
+        CallMc->FindPin(TEXT("Duration"))->DefaultValue = TEXT("4.5");
+        DGRBP::Exec(SetTC, CallMc);
+
+        UK2Node_CallFunction* PrintTip = DGRBP::AddPrint(EG, TEXT("[DGR_MOD] Tip-C Femme reaction triggered"), 1120, 2200, false);
+        DGRBP::Exec(CallMc, PrintTip);
+    }
+
+    // Body: HandleGreetBeginOverlap -> Cast<APlayerCharacter> -> Cooldown >= 10s -> Multicast_FemmeSpeak
+    {
+        UK2Node_DynamicCast* CastPl = DGRBP::AddCast(EG, APlayerCharacter::StaticClass(), 300, 2700);
+        DGRBP::Connect(GreetOtherActorPin, CastPl->GetCastSourcePin());
+        DGRBP::Exec(EvGreetOverlap, CastPl);
+
+        UK2Node_CallFunction* GetNow = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds"), 560, 2860);
+        UK2Node_VariableGet* GetLastG = DGRBP::AddVarGet(EG, TEXT("LastGreetTime"), 560, 2940);
+        UK2Node_CallFunction* DiffG = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 760, 2880);
+        DGRBP::Connect(GetNow->GetReturnValuePin(), DiffG->FindPin(TEXT("A")));
+        DGRBP::Connect(GetLastG->FindPin(TEXT("LastGreetTime")), DiffG->FindPin(TEXT("B")));
+        UK2Node_CallFunction* CdOk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 960, 2880);
+        DGRBP::Connect(DiffG->GetReturnValuePin(), CdOk->FindPin(TEXT("A")));
+        CdOk->FindPin(TEXT("B"))->DefaultValue = TEXT("10.0");
+
+        UK2Node_IfThenElse* BrCd = DGRBP::AddBranch(EG, 1140, 2700);
+        DGRBP::Exec(CastPl, BrCd);
+        DGRBP::Connect(CdOk->GetReturnValuePin(), BrCd->GetConditionPin());
+
+        UK2Node_VariableSet* SetLastG = DGRBP::AddVarSet(EG, TEXT("LastGreetTime"), 1380, 2700);
+        DGRBP::Connect(GetNow->GetReturnValuePin(), SetLastG->FindPin(TEXT("LastGreetTime")));
+        DGRBP::Exec(BrCd, SetLastG, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetGC = DGRBP::AddVarGet(EG, TEXT("GreetReactionCount"), 1600, 2840);
+        UK2Node_CallFunction* IncGC = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1760, 2840);
+        DGRBP::Connect(GetGC->FindPin(TEXT("GreetReactionCount")), IncGC->FindPin(TEXT("A")));
+        IncGC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetGC = DGRBP::AddVarSet(EG, TEXT("GreetReactionCount"), 1780, 2700);
+        DGRBP::Connect(IncGC->GetReturnValuePin(), SetGC->FindPin(TEXT("GreetReactionCount")));
+        DGRBP::Exec(SetLastG, SetGC);
+
+        UK2Node_CallFunction* CallMc = DGRBP::AddSelfCall(EG, TEXT("Multicast_FemmeSpeak"), 2080, 2700);
+        CallMc->FindPin(TEXT("LocRowName"))->DefaultValue = TEXT("BAR_F_START010_PHASE000_000");
+        CallMc->FindPin(TEXT("ClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_01");
+        CallMc->FindPin(TEXT("Duration"))->DefaultValue = TEXT("4.5");
+        DGRBP::Exec(SetGC, CallMc);
+
+        UK2Node_CallFunction* PrintGreet = DGRBP::AddPrint(EG, TEXT("[DGR_MOD] GreetColliderBox Femme greeting triggered"), 2420, 2700, false);
+        DGRBP::Exec(CallMc, PrintGreet);
+    }
+
+    // --- Function: BindBarInteractions() (Authority: binds BP_TipJarUsable::OnUsedBy & GreetColliderBox::OnComponentBeginOverlap) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("BindBarInteractions"), Entry);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Actors"),
+                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass(), EPinContainerType::Array));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Idx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_BarComps"),
+                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UActorComponent::StaticClass(), EPinContainerType::Array));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_BIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+
+        // Guard: if bBarInteractionsBound -> return
+        UK2Node_VariableGet* GetBound = DGRBP::AddVarGet(G, TEXT("bBarInteractionsBound"), 180, 120);
+        UK2Node_IfThenElse* BrBound = DGRBP::AddBranch(G, 360, 0);
+        DGRBP::Exec(Entry, BrBound);
+        DGRBP::Connect(GetBound->FindPin(TEXT("bBarInteractionsBound")), BrBound->GetConditionPin());
+
+        UK2Node_VariableSet* SetBound = DGRBP::AddVarSet(G, TEXT("bBarInteractionsBound"), 580, 0);
+        SetBound->FindPin(TEXT("bBarInteractionsBound"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BrBound, SetBound, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(G, 2, 860, 0);
+        DGRBP::Exec(SetBound, Seq);
+
+        // Seq 0: Find TipJar actor -> UInstantUsable -> Bind OnUsedBy -> HandleTipJarUsed
+        {
+            UK2Node_CallFunction* GetAll = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), 1100, -300);
+            GetAll->FindPin(TEXT("ActorClass"))->DefaultObject = AActor::StaticClass();
+            DGRBP::Exec(Seq, GetAll, TEXT("then_0"));
+
+            UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_Actors"), 1380, -300);
+            DGRBP::Connect(GetAll->FindPin(TEXT("OutActors")), SetArr->FindPin(TEXT("L_Actors")));
+            DGRBP::Exec(GetAll, SetArr);
+
+            UK2Node_VariableSet* ResetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 1620, -300);
+            ResetI->FindPin(TEXT("L_Idx"))->DefaultValue = TEXT("0");
+            DGRBP::Exec(SetArr, ResetI);
+
+            UK2Node_VariableGet* GetArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_Actors"), 1820, -140);
+            UK2Node_CallArrayFunction* ArrLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 2000, -140);
+            DGRBP::Connect(GetArr->FindPin(TEXT("L_Actors")), ArrLen->FindPin(TEXT("TargetArray")));
+            UK2Node_VariableGet* GetI = DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 2000, -220);
+            UK2Node_CallFunction* Less = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 2200, -180);
+            DGRBP::Connect(GetI->FindPin(TEXT("L_Idx")), Less->FindPin(TEXT("A")));
+            DGRBP::Connect(ArrLen->GetReturnValuePin(), Less->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrLoop = DGRBP::AddBranch(G, 2400, -300);
+            DGRBP::Exec(ResetI, BrLoop);
+            DGRBP::Connect(Less->GetReturnValuePin(), BrLoop->GetConditionPin());
+
+            UK2Node_CallArrayFunction* ArrGet = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 2620, -180);
+            DGRBP::Connect(GetArr->FindPin(TEXT("L_Actors")), ArrGet->FindPin(TEXT("TargetArray")));
+            DGRBP::Connect(GetI->FindPin(TEXT("L_Idx")), ArrGet->FindPin(TEXT("Index")));
+
+            UK2Node_CallFunction* GetName = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), 2840, -180);
+            DGRBP::Connect(ArrGet->FindPin(TEXT("Item")), GetName->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* HasTip = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Contains"), 3080, -180);
+            DGRBP::Connect(GetName->GetReturnValuePin(), HasTip->FindPin(TEXT("SearchIn")));
+            HasTip->FindPin(TEXT("Substring"))->DefaultValue = TEXT("TipJar");
+            HasTip->FindPin(TEXT("bUseCase"))->DefaultValue = TEXT("false");
+
+            UK2Node_IfThenElse* BrTip = DGRBP::AddBranch(G, 3340, -300);
+            DGRBP::Exec(BrLoop, BrTip, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(HasTip->GetReturnValuePin(), BrTip->GetConditionPin());
+
+            UK2Node_CallFunction* GetComp = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 3580, -180);
+            DGRBP::Connect(ArrGet->FindPin(TEXT("Item")), GetComp->FindPin(UEdGraphSchema_K2::PN_Self));
+            GetComp->FindPin(TEXT("ComponentClass"))->DefaultObject = UInstantUsable::StaticClass();
+
+            UK2Node_DynamicCast* CastUsable = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 3860, -360);
+            DGRBP::Connect(GetComp->GetReturnValuePin(), CastUsable->GetCastSourcePin());
+            DGRBP::Exec(BrTip, CastUsable, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableSet* SetTipU = DGRBP::AddVarSet(G, TEXT("TipJarUsable"), 4140, -360);
+            DGRBP::Connect(CastUsable->GetCastResultPin(), SetTipU->FindPin(TEXT("TipJarUsable")));
+            DGRBP::Exec(CastUsable, SetTipU);
+
+            UK2Node_CreateDelegate* DelTip = DGRBP::SpawnNode<UK2Node_CreateDelegate>(G, 4380, -480);
+            DelTip->SelectedFunctionName = TEXT("HandleTipJarUsed");
+            DelTip->AllocateDefaultPins();
+            UK2Node_AddDelegate* BindTip = DGRBP::SpawnNode<UK2Node_AddDelegate>(G, 4580, -360);
+            BindTip->SetFromProperty(UInstantUsable::StaticClass()->FindPropertyByName(TEXT("OnUsedBy")),
+                                     false, UInstantUsable::StaticClass());
+            BindTip->AllocateDefaultPins();
+            DGRBP::Connect(CastUsable->GetCastResultPin(), BindTip->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(DelTip->GetDelegateOutPin(), BindTip->GetDelegatePin());
+            DGRBP::Exec(SetTipU, BindTip);
+
+            // Next iteration
+            UK2Node_CallFunction* AddI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 4600, -140);
+            DGRBP::Connect(GetI->FindPin(TEXT("L_Idx")), AddI->FindPin(TEXT("A")));
+            AddI->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_VariableSet* IncI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 4800, -200);
+            DGRBP::Connect(AddI->GetReturnValuePin(), IncI->FindPin(TEXT("L_Idx")));
+            DGRBP::Exec(BrTip, IncI, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(CastUsable, IncI, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(IncI, BrLoop);
+        }
+
+        // Seq 1: Find GreetColliderBox on BartenderActor -> Bind OnComponentBeginOverlap -> HandleGreetBeginOverlap
+        {
+            UK2Node_VariableGet* GetBar = DGRBP::AddVarGet(G, TEXT("BartenderActor"), 1100, 420);
+            UK2Node_CallFunction* ValidBar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1280, 420);
+            DGRBP::Connect(GetBar->FindPin(TEXT("BartenderActor")), ValidBar->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrBar = DGRBP::AddBranch(G, 1460, 300);
+            DGRBP::Exec(Seq, BrBar, TEXT("then_1"));
+            DGRBP::Connect(ValidBar->GetReturnValuePin(), BrBar->GetConditionPin());
+
+            UK2Node_CallFunction* GetBoxes = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("K2_GetComponentsByClass"), 1700, 300);
+            DGRBP::Connect(GetBar->FindPin(TEXT("BartenderActor")), GetBoxes->FindPin(UEdGraphSchema_K2::PN_Self));
+            GetBoxes->FindPin(TEXT("ComponentClass"))->DefaultObject = UBoxComponent::StaticClass();
+            UK2Node_VariableSet* SetBoxes = DGRBP::AddLocalVarSet(G, G, TEXT("L_BarComps"), 2000, 300);
+            DGRBP::Connect(GetBoxes->GetReturnValuePin(), SetBoxes->FindPin(TEXT("L_BarComps")));
+            DGRBP::Exec(BrBar, SetBoxes, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableSet* ResetBI = DGRBP::AddLocalVarSet(G, G, TEXT("L_BIdx"), 2240, 300);
+            ResetBI->FindPin(TEXT("L_BIdx"))->DefaultValue = TEXT("0");
+            DGRBP::Exec(SetBoxes, ResetBI);
+
+            UK2Node_VariableGet* GetBArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_BarComps"), 2440, 460);
+            UK2Node_CallArrayFunction* BArrLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 2620, 460);
+            DGRBP::Connect(GetBArr->FindPin(TEXT("L_BarComps")), BArrLen->FindPin(TEXT("TargetArray")));
+            UK2Node_VariableGet* GetBI = DGRBP::AddLocalVarGet(G, G, TEXT("L_BIdx"), 2620, 380);
+            UK2Node_CallFunction* BLess = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 2820, 420);
+            DGRBP::Connect(GetBI->FindPin(TEXT("L_BIdx")), BLess->FindPin(TEXT("A")));
+            DGRBP::Connect(BArrLen->GetReturnValuePin(), BLess->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrBLoop = DGRBP::AddBranch(G, 3020, 300);
+            DGRBP::Exec(ResetBI, BrBLoop);
+            DGRBP::Connect(BLess->GetReturnValuePin(), BrBLoop->GetConditionPin());
+
+            UK2Node_CallArrayFunction* BArrGet = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 3240, 420);
+            DGRBP::Connect(GetBArr->FindPin(TEXT("L_BarComps")), BArrGet->FindPin(TEXT("TargetArray")));
+            DGRBP::Connect(GetBI->FindPin(TEXT("L_BIdx")), BArrGet->FindPin(TEXT("Index")));
+
+            UK2Node_CallFunction* GetBName = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), 3460, 420);
+            DGRBP::Connect(BArrGet->FindPin(TEXT("Item")), GetBName->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* IsGreet = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("StartsWith"), 3700, 420);
+            DGRBP::Connect(GetBName->GetReturnValuePin(), IsGreet->FindPin(TEXT("SourceString")));
+            IsGreet->FindPin(TEXT("InPrefix"))->DefaultValue = TEXT("GreetColliderBox");
+            IsGreet->FindPin(TEXT("SearchCase"))->DefaultValue = TEXT("IgnoreCase");
+
+            UK2Node_IfThenElse* BrGreet = DGRBP::AddBranch(G, 3960, 300);
+            DGRBP::Exec(BrBLoop, BrGreet, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(IsGreet->GetReturnValuePin(), BrGreet->GetConditionPin());
+
+            UK2Node_DynamicCast* CastBox = DGRBP::AddCast(G, UBoxComponent::StaticClass(), 4220, 260);
+            DGRBP::Connect(BArrGet->FindPin(TEXT("Item")), CastBox->GetCastSourcePin());
+            DGRBP::Exec(BrGreet, CastBox, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableSet* SetGB = DGRBP::AddVarSet(G, TEXT("GreetBox"), 4500, 260);
+            DGRBP::Connect(CastBox->GetCastResultPin(), SetGB->FindPin(TEXT("GreetBox")));
+            DGRBP::Exec(CastBox, SetGB);
+
+            UK2Node_CreateDelegate* DelGreet = DGRBP::SpawnNode<UK2Node_CreateDelegate>(G, 4740, 140);
+            DelGreet->SelectedFunctionName = TEXT("HandleGreetBeginOverlap");
+            DelGreet->AllocateDefaultPins();
+            UK2Node_AddDelegate* BindGreet = DGRBP::SpawnNode<UK2Node_AddDelegate>(G, 4940, 260);
+            BindGreet->SetFromProperty(UPrimitiveComponent::StaticClass()->FindPropertyByName(TEXT("OnComponentBeginOverlap")),
+                                       false, UPrimitiveComponent::StaticClass());
+            BindGreet->AllocateDefaultPins();
+            DGRBP::Connect(CastBox->GetCastResultPin(), BindGreet->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(DelGreet->GetDelegateOutPin(), BindGreet->GetDelegatePin());
+            DGRBP::Exec(SetGB, BindGreet);
+
+            // Next iteration
+            UK2Node_CallFunction* AddBI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 4960, 480);
+            DGRBP::Connect(GetBI->FindPin(TEXT("L_BIdx")), AddBI->FindPin(TEXT("A")));
+            AddBI->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_VariableSet* IncBI = DGRBP::AddLocalVarSet(G, G, TEXT("L_BIdx"), 5160, 420);
+            DGRBP::Connect(AddBI->GetReturnValuePin(), IncBI->FindPin(TEXT("L_BIdx")));
+            DGRBP::Exec(BrGreet, IncBI, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(CastBox, IncBI, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(IncBI, BrBLoop);
+        }
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
     // --- EventGraph: ReceiveBeginPlay ---
     {
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
@@ -572,7 +973,7 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString&
         TimerHide->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CallHide, TimerHide);
 
-        // Authority check -> Spawn BP_DGR_FemmeBillboard at (2323.0, -775.4, -693.0) + PollPlayerArray + 0.25s timer
+        // Authority check -> Spawn BP_DGR_FemmeBillboard at (2323.0, -775.4, -693.0) + BindBarInteractions + PollPlayerArray + 0.25s timer
         UK2Node_CallFunction* HasAuth = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 780, 120);
         UK2Node_IfThenElse* BrAuth = DGRBP::AddBranch(EG, 960, 0);
         DGRBP::Exec(TimerHide, BrAuth);
@@ -586,18 +987,21 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString&
         DGRBP::Connect(SpawnFemme->GetResultPin(), SetFemme->FindPin(TEXT("FemmeBillboard")));
         DGRBP::Exec(SpawnFemme, SetFemme);
 
-        UK2Node_CallFunction* CallPoll = DGRBP::AddSelfCall(EG, TEXT("PollPlayerArray"), 1800, 0);
-        DGRBP::Exec(SetFemme, CallPoll);
+        UK2Node_CallFunction* CallBindBar = DGRBP::AddSelfCall(EG, TEXT("BindBarInteractions"), 1780, 0);
+        DGRBP::Exec(SetFemme, CallBindBar);
+
+        UK2Node_CallFunction* CallPoll = DGRBP::AddSelfCall(EG, TEXT("PollPlayerArray"), 2040, 0);
+        DGRBP::Exec(CallBindBar, CallPoll);
 
         UK2Node_CallFunction* TimerPoll = DGRBP::AddCall(
-            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2060, 0);
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2300, 0);
         TimerPoll->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("PollPlayerArray");
         TimerPoll->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
         TimerPoll->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CallPoll, TimerPoll);
 
         UK2Node_CallFunction* PrintReady = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized"), 2360, 0, false);
+            EG, TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized"), 2600, 0, false);
         DGRBP::Exec(TimerPoll, PrintReady);
     }
 
@@ -828,7 +1232,13 @@ int32 UDGRBuildSession4Commandlet::Main(const FString& Params) {
         return 1;
     }
 
-    UBlueprint* GameManagerBP = BuildGameManager(BridgeBP, FemmeBP, Err);
+    UWidgetBlueprint* SubtitlesWBP = DGRSubtitles::BuildSubtitlesOverlay(Err);
+    if (!SubtitlesWBP) {
+        UE_LOG(LogDGRSession4, Error, TEXT("BuildSubtitlesOverlay failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* GameManagerBP = BuildGameManager(BridgeBP, FemmeBP, SubtitlesWBP, Err);
     if (!GameManagerBP) {
         UE_LOG(LogDGRSession4, Error, TEXT("BuildGameManager failed: %s"), *Err);
         return 1;
@@ -846,6 +1256,6 @@ int32 UDGRBuildSession4Commandlet::Main(const FString& Params) {
     }
 
     UE_LOG(LogDGRSession4, Display,
-           TEXT("DGR_BUILD_SESSION4_PASS: built BP_DGR_ClientIdSave, BP_DGR_PlayerBridge, BP_DGR_FemmeBillboard, BP_DGR_GameManager, InitSpacerig"));
+           TEXT("DGR_BUILD_SESSION4_PASS: built BP_DGR_ClientIdSave, BP_DGR_PlayerBridge, BP_DGR_FemmeBillboard, W_DGR_SubtitlesOverlay, BP_DGR_GameManager, InitSpacerig"));
     return 0;
 }
