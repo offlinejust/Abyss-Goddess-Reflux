@@ -347,7 +347,7 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         { TEXT("SM_DGR_BarCounter_Lid"),       { MatBar01, MatBar02 } },
         { TEXT("SM_DGR_BeerTaps"),             { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
         { TEXT("SM_DGR_BeerTaps_MugNozzles"),  { MatTapsMetal, MatTapsBrass } },
-        { TEXT("SM_DGR_BeerTaps_ShotNozzles"), { MatTapsMetal, MatTapsBrass, MatTapsViolet } },
+        { TEXT("SM_DGR_BeerTaps_ShotNozzles"), { MatTapsMetal, MatTapsViolet } },
         { TEXT("SM_DGR_ScreenFrame"),          { MatScreenBody, MatScreenAccent, MatScreenFace } },
     };
 

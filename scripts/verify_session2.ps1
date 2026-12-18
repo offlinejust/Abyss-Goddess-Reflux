@@ -13,12 +13,36 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $failures = @()
 
+Add-Type -AssemblyName System.Drawing
+
 function Check-Condition([bool]$Cond, [string]$Label) {
     if ($Cond) {
         Write-Host "[PASS] $Label"
     } else {
         Write-Host "[FAIL] $Label"
         $script:failures += $Label
+    }
+}
+
+function Test-ImageNonEmpty([string]$Path) {
+    if (-not (Test-Path $Path)) { return $false }
+    if ((Get-Item $Path).Length -le 5000) { return $false }
+    $bmp = [System.Drawing.Bitmap]::FromFile($Path)
+    try {
+        $minL = 255; $maxL = 0
+        $stepX = [Math]::Max(1, [int]($bmp.Width / 24))
+        $stepY = [Math]::Max(1, [int]($bmp.Height / 24))
+        for ($x = 0; $x -lt $bmp.Width; $x += $stepX) {
+            for ($y = 0; $y -lt $bmp.Height; $y += $stepY) {
+                $c = $bmp.GetPixel($x, $y)
+                $lum = [int](0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B)
+                if ($lum -lt $minL) { $minL = $lum }
+                if ($lum -gt $maxL) { $maxL = $lum }
+            }
+        }
+        return (($maxL - $minL) -ge 25)
+    } finally {
+        $bmp.Dispose()
     }
 }
 
@@ -72,12 +96,12 @@ $blenderMeshPrevs = @(
 )
 foreach ($png in $blenderMeshPrevs) {
     $p = Join-Path $RepoRoot "assets_src\previews\meshes\$png"
-    Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 5000)) "Blender mesh preview exists: $png"
+    Check-Condition (Test-ImageNonEmpty $p) "Blender mesh preview non-empty: $png"
 }
 foreach ($rig in @('1P', '3P')) {
     foreach ($g in $gestures) {
         $p = Join-Path $RepoRoot "assets_src\previews\animations\${rig}_${g}_peak.png"
-        Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 5000)) "Blender gesture preview exists: ${rig}_${g}_peak.png"
+        Check-Condition (Test-ImageNonEmpty $p) "Blender gesture preview non-empty: ${rig}_${g}_peak.png"
     }
 }
 $ue4Prevs = @(
@@ -90,7 +114,7 @@ $ue4Prevs = @(
 )
 foreach ($png in $ue4Prevs) {
     $p = Join-Path $RepoRoot "assets_src\previews\ue4\$png"
-    Check-Condition ((Test-Path $p) -and ((Get-Item $p).Length -gt 10000)) "UE 4.27.2 shaded D3D11 preview exists: $png"
+    Check-Condition (Test-ImageNonEmpty $p) "UE 4.27.2 shaded D3D11 preview non-empty: $png"
 }
 
 # 5. UE 4.27.2 imported .uassets (Meshes, Materials, Skeletons, Animations, Montages)
