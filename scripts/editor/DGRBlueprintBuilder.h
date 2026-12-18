@@ -7,10 +7,12 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/DataTable.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "HAL/FileManager.h"
 #include "K2Node_AddDelegate.h"
+#include "K2Node_BreakStruct.h"
 #include "K2Node_CallArrayFunction.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
@@ -20,8 +22,10 @@
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_GetDataTableRow.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Knot.h"
+#include "K2Node_MakeStruct.h"
 #include "K2Node_SpawnActorFromClass.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
@@ -173,7 +177,11 @@ inline bool Connect(UEdGraphPin* A, UEdGraphPin* B) {
 
 inline bool Exec(UEdGraphNode* From, UEdGraphNode* To, FName OutPin = UEdGraphSchema_K2::PN_Then) {
     if (!From || !To) return false;
-    return Connect(From->FindPin(OutPin), To->FindPin(UEdGraphSchema_K2::PN_Execute));
+    UEdGraphPin* SrcPin = From->FindPin(OutPin);
+    if (!SrcPin && OutPin == UEdGraphSchema_K2::PN_Then) {
+        SrcPin = From->FindPin(TEXT("then_0"));
+    }
+    return Connect(SrcPin, To->FindPin(UEdGraphSchema_K2::PN_Execute));
 }
 
 template <typename TNode>
@@ -344,7 +352,8 @@ inline UK2Node_DynamicCast* AddCast(UEdGraph* Graph, UClass* TargetClass, int32 
     return Node;
 }
 
-inline UK2Node_SpawnActorFromClass* AddSpawnActor(UEdGraph* Graph, UClass* ActorClass, int32 X = 0, int32 Y = 0) {
+inline UK2Node_SpawnActorFromClass* AddSpawnActor(UEdGraph* Graph, UClass* ActorClass, int32 X = 0, int32 Y = 0,
+                                                  const FVector& Location = FVector::ZeroVector) {
     UK2Node_SpawnActorFromClass* Node = SpawnNode<UK2Node_SpawnActorFromClass>(Graph, X, Y);
     Node->AllocateDefaultPins();
     if (UEdGraphPin* ClassPin = Node->GetClassPin()) {
@@ -355,10 +364,48 @@ inline UK2Node_SpawnActorFromClass* AddSpawnActor(UEdGraph* Graph, UClass* Actor
         UK2Node_CallFunction* MakeTr = AddCall(
             Graph, UKismetMathLibrary::StaticClass(), TEXT("MakeTransform"), X - 240, Y + 140);
         if (MakeTr) {
+            if (!Location.IsNearlyZero()) {
+                if (UEdGraphPin* LocPin = MakeTr->FindPin(TEXT("Location"))) {
+                    LocPin->DefaultValue = FString::Printf(TEXT("%.2f,%.2f,%.2f"), Location.X, Location.Y, Location.Z);
+                }
+            }
             Connect(MakeTr->GetReturnValuePin(), TransPin);
         }
     }
     return Node;
+}
+
+inline UK2Node_GetDataTableRow* AddGetDataTableRow(UEdGraph* Graph, UDataTable* Table, int32 X = 0, int32 Y = 0) {
+    UK2Node_GetDataTableRow* Node = SpawnNode<UK2Node_GetDataTableRow>(Graph, X, Y);
+    Node->AllocateDefaultPins();
+    if (Table) {
+        if (UEdGraphPin* TablePin = Node->GetDataTablePin()) {
+            TablePin->DefaultObject = Table;
+            Node->PinDefaultValueChanged(TablePin);
+        }
+    }
+    return Node;
+}
+
+inline UK2Node_BreakStruct* AddBreakStruct(UEdGraph* Graph, UScriptStruct* StructType, int32 X = 0, int32 Y = 0) {
+    UK2Node_BreakStruct* Node = SpawnNode<UK2Node_BreakStruct>(Graph, X, Y);
+    Node->StructType = StructType;
+    Node->AllocateDefaultPins();
+    return Node;
+}
+
+inline UEdGraphPin* FindStructPin(UK2Node_BreakStruct* Node, const FString& FieldName) {
+    if (!Node) return nullptr;
+    for (UEdGraphPin* P : Node->Pins) {
+        if (!P || P->Direction != EGPD_Output) continue;
+        if (P->PinName.ToString() == FieldName ||
+            P->GetDisplayName().ToString() == FieldName ||
+            P->PinName.ToString().StartsWith(FieldName + TEXT("_"))) {
+            return P;
+        }
+    }
+    UE_LOG(LogTemp, Error, TEXT("DGRBP::FindStructPin: field '%s' not found on BreakStruct"), *FieldName);
+    return nullptr;
 }
 
 inline UK2Node_CallFunction* AddPrint(UEdGraph* Graph, const FString& Msg, int32 X = 0, int32 Y = 0,

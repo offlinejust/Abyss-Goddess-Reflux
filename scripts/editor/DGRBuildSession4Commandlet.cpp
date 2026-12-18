@@ -1,5 +1,6 @@
 #include "DGRBuildSession4Commandlet.h"
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildFemmeBillboard.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
@@ -78,7 +79,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 }
 
 // 3. BP_DGR_GameManager (AActor, bReplicates=true, bAlwaysRelevant=true)
-UBlueprint* BuildGameManager(UBlueprint* BridgeBP, FString& OutErr) {
+UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, FString& OutErr) {
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_GameManager"), AActor::StaticClass());
     if (!BP) {
@@ -89,10 +90,13 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, FString& OutErr) {
     DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
 
     UClass* BridgeClass = BridgeBP->GeneratedClass;
+    UClass* FemmeClass = FemmeBP->GeneratedClass;
 
     // Member variables
     DGRBP::AddVariable(BP, TEXT("bHideLloydVisuals"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("true"), true, true);
+    DGRBP::AddVariable(BP, TEXT("FemmeBillboard"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, FemmeClass), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("BartenderActor"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ASpaceRigBar::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("LloydHiddenCount"),
@@ -568,24 +572,32 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, FString& OutErr) {
         TimerHide->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CallHide, TimerHide);
 
-        // Authority check -> PollPlayerArray immediately + 0.25s timer
+        // Authority check -> Spawn BP_DGR_FemmeBillboard at (2323.0, -775.4, -693.0) + PollPlayerArray + 0.25s timer
         UK2Node_CallFunction* HasAuth = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 780, 120);
         UK2Node_IfThenElse* BrAuth = DGRBP::AddBranch(EG, 960, 0);
         DGRBP::Exec(TimerHide, BrAuth);
         DGRBP::Connect(HasAuth->GetReturnValuePin(), BrAuth->GetConditionPin());
 
-        UK2Node_CallFunction* CallPoll = DGRBP::AddSelfCall(EG, TEXT("PollPlayerArray"), 1200, 0);
-        DGRBP::Exec(BrAuth, CallPoll, UEdGraphSchema_K2::PN_Then);
+        UK2Node_SpawnActorFromClass* SpawnFemme = DGRBP::AddSpawnActor(
+            EG, FemmeClass, 1220, 0, FVector(2323.0f, -775.4f, -693.0f));
+        DGRBP::Exec(BrAuth, SpawnFemme, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetFemme = DGRBP::AddVarSet(EG, TEXT("FemmeBillboard"), 1540, 0);
+        DGRBP::Connect(SpawnFemme->GetResultPin(), SetFemme->FindPin(TEXT("FemmeBillboard")));
+        DGRBP::Exec(SpawnFemme, SetFemme);
+
+        UK2Node_CallFunction* CallPoll = DGRBP::AddSelfCall(EG, TEXT("PollPlayerArray"), 1800, 0);
+        DGRBP::Exec(SetFemme, CallPoll);
 
         UK2Node_CallFunction* TimerPoll = DGRBP::AddCall(
-            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 1460, 0);
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2060, 0);
         TimerPoll->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("PollPlayerArray");
         TimerPoll->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
         TimerPoll->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CallPoll, TimerPoll);
 
         UK2Node_CallFunction* PrintReady = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized"), 1760, 0, false);
+            EG, TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized"), 2360, 0, false);
         DGRBP::Exec(TimerPoll, PrintReady);
     }
 
@@ -810,7 +822,13 @@ int32 UDGRBuildSession4Commandlet::Main(const FString& Params) {
         return 1;
     }
 
-    UBlueprint* GameManagerBP = BuildGameManager(BridgeBP, Err);
+    UBlueprint* FemmeBP = DGRFemme::BuildFemmeBillboard(Err);
+    if (!FemmeBP) {
+        UE_LOG(LogDGRSession4, Error, TEXT("BuildFemmeBillboard failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* GameManagerBP = BuildGameManager(BridgeBP, FemmeBP, Err);
     if (!GameManagerBP) {
         UE_LOG(LogDGRSession4, Error, TEXT("BuildGameManager failed: %s"), *Err);
         return 1;
@@ -828,6 +846,6 @@ int32 UDGRBuildSession4Commandlet::Main(const FString& Params) {
     }
 
     UE_LOG(LogDGRSession4, Display,
-           TEXT("DGR_BUILD_SESSION4_PASS: built BP_DGR_ClientIdSave, BP_DGR_PlayerBridge, BP_DGR_GameManager, InitSpacerig"));
+           TEXT("DGR_BUILD_SESSION4_PASS: built BP_DGR_ClientIdSave, BP_DGR_PlayerBridge, BP_DGR_FemmeBillboard, BP_DGR_GameManager, InitSpacerig"));
     return 0;
 }
