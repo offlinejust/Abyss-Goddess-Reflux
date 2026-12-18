@@ -71,13 +71,38 @@ def main():
     tables = json.loads((DATA_DIR / "tables_manifest.json").read_text(encoding="utf-8"))
     expected_rows = {
         "DT_DGR_FamAnims": 69, "DT_DGR_FamAnimChooser": 127, "DT_DGR_FamMouthTable": 11, "DT_DGR_Flipbooks": 28,
-        "DT_DGR_Drinks": 12, "DT_DGR_SkillCards": 18, "DT_DGR_FamTricks": 20, "DT_DGR_Souls": 54,
+        "DT_DGR_Drinks": 12, "DT_DGR_SkillCards": 18, "DT_DGR_FamTricks": 19, "DT_DGR_Souls": 54,
         "DT_DGR_PlayerLevelStatus": 20, "DT_DGR_GameLevels": 5, "DT_DGR_DeckTemplates": 4, "DT_DGR_MainGameRule": 1,
     }
     check(len(tables) == 24, f"total DataTables={len(tables)} (expected 24: 12 gameplay/media + 12 loc)")
     for k, exp in expected_rows.items():
         act = tables.get(k, {}).get("row_count", -1)
         check(act == exp, f"{k} rows={act} (expected {exp})")
+
+    # Semantic content assertions for GameLevels, SkillCards, FamTricks, FamAnimChooser
+    gl_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_GameLevels.json").read_text(encoding="utf-8"))}
+    exp_combo = {"DA_GameLevel_01": 0.0, "DA_GameLevel_02": 0.4, "DA_GameLevel_03": 0.7, "DA_GameLevel_04": 1.0, "DA_GameLevel_05": 1.0}
+    for lname, ec in exp_combo.items():
+        check(abs(gl_rows[lname]["ComboChance"] - ec) < 1e-6, f"{lname} ComboChance={gl_rows[lname]['ComboChance']} (expected {ec})")
+
+    sc_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_SkillCards.json").read_text(encoding="utf-8"))}
+    forced = sorted(k for k, v in sc_rows.items() if v["bForceMoveToSelectGlass"])
+    check(forced == ["DA_SkillItemV2_0002", "DA_SkillItemV2_0005", "DA_SkillItemV2_0006", "DA_SkillItemV2_0009"],
+          f"Forced SkillCards={forced}")
+
+    ft_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_FamTricks.json").read_text(encoding="utf-8"))}
+    disabled_ft = sorted(k for k, v in ft_rows.items() if not v["bIsEnabled"])
+    check(disabled_ft == ["DA_FamSkillItem_0005", "DA_FamSkillItem_0010", "DA_FamSkillItem_0016"],
+          f"Disabled FamTricks={disabled_ft}")
+    check(ft_rows["DA_FamSkillItem_0001"]["ChangeCost"] == 100 and ft_rows["DA_FamSkillItem_0014"]["ChangeCost"] == 300,
+          f"FamTricks ChangeCost 0001={ft_rows['DA_FamSkillItem_0001']['ChangeCost']}, 0014={ft_rows['DA_FamSkillItem_0014']['ChangeCost']}")
+
+    ch_rows = json.loads((DATA_DIR / "tables" / "DT_DGR_FamAnimChooser.json").read_text(encoding="utf-8"))
+    idle0 = next(r for r in ch_rows if r["TableName"] == "Idle" and r["RowIndex"] == 0)
+    idle0_conds = json.loads(idle0["ConditionsJSON"])
+    idle0_bindings = [c.get("binding") for c in idle0_conds]
+    check(idle0_bindings == ["GameplayTag", "AlcoholCurrent", "CurrentGameLevel", "bIsMultipleOfTenRound", "CurrentPhase"],
+          f"FamAnimChooser Idle[0] bindings={idle0_bindings}")
 
     loc_tables = [k for k, v in tables.items() if v["is_localization"]]
     check(len(loc_tables) == 12, f"localization tables={len(loc_tables)} (expected 12)")

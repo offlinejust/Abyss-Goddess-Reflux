@@ -208,9 +208,23 @@ def export_fam_anims_and_chooser(subuv_manifest: dict):
                     asset_ref = on.split(":")[-1].rstrip("'") if ":" in on else on
             conds = []
             for col in columns:
-                c_vals = col.get("RowValues") or col.get("Value", {}).get("RowValues") or []
+                c_vals = col.get("RowValues") or col.get("RowValuesWithAny") or col.get("Value", {}).get("RowValues") or []
                 if r_i < len(c_vals):
-                    conds.append(c_vals[r_i])
+                    binding_info = col.get("InputValue", {}).get("Binding", {})
+                    chain = list(binding_info.get("PropertyBindingChain", []))
+                    ctx_idx = binding_info.get("ContextIndex", 0)
+                    if not chain and binding_info.get("IsBoundToRoot", False) and ctx_idx == 0:
+                        chain = ["GameplayTag"]
+                    match_params = {
+                        k: v for k, v in col.items()
+                        if k not in ("InputValue", "RowValues", "RowValuesWithAny", "Value")
+                    }
+                    conds.append({
+                        "binding": ".".join(chain) if chain else f"Context_{ctx_idx}",
+                        "context_index": ctx_idx,
+                        "match_params": match_params,
+                        "value": c_vals[r_i],
+                    })
             chooser_rows.append({
                 "Name": f"{sanitize_ue_name(table_name)}_{r_i:02d}",
                 "TableName": table_name,
@@ -346,6 +360,10 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
         for i in range(1, 4):
             if not icon_r[i]:
                 icon_r[i] = icon_r[0]
+        force_move = bool(props.get("bForceMoveToSelectGlass", False)) or any(
+            bool(entry.get("Value", {}).get("bForceMoveToSelectGlass", False))
+            for entry in props.get("SkillDataMap", [])
+        )
         rreq = props.get("RankRequiredAlcohol", [])
         inm = props.get("ItemName", {})
         card_rows.append({
@@ -360,7 +378,7 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
             "RankReqR3": int(rreq[2]) if len(rreq) > 2 else int(props.get("RequiredAlcohol", 0)),
             "RankReqR4": int(rreq[3]) if len(rreq) > 3 else int(props.get("RequiredAlcohol", 0)),
             "bRequiresUnopenedGlass": bool(props.get("bRequiresUnopenedGlass", False)),
-            "bForceMoveToSelectGlass": bool(props.get("bForceMoveToSelectGlass", False)),
+            "bForceMoveToSelectGlass": force_move,
             "IconR1": icon_r[0],
             "IconR2": icon_r[1],
             "IconR3": icon_r[2],
@@ -368,10 +386,24 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
             "RawPropsJSON": json.dumps(props, ensure_ascii=False),
         })
 
-    # 4. Fam Tricks (DA_FamSkillItem_*, 20)
+    # Preload GameLevels to resolve FamSkill ChangeCost and L4 combos for L5+ (SPEC.md §5.1, §5.2)
+    level_props_list = []
+    fam_skill_change_cost = {}
+    for i in range(1, 6):
+        lp = load_json(EXTRACTED_JSON / "Gameplay" / "MainGame" / "Level" / f"DA_GameLevel_0{i}.json")[0]["Properties"]
+        level_props_list.append((i, lp))
+        for item in lp.get("FamSkillItems", []):
+            ap = item.get("SkillItem", {}).get("AssetPathName", "")
+            si_name = ap.split("/")[-1].split(".")[0] if ap else ""
+            if si_name and "ChangeCost" in item:
+                fam_skill_change_cost[si_name] = int(item["ChangeCost"])
+
+    # 4. Fam Tricks (DA_FamSkillItem_0001..0019, excluding empty DA_FamSkillItem_Deck)
     fam_trick_rows = []
     for fp in sorted(glob.glob(str(EXTRACTED_JSON / "Gameplay" / "MainGame" / "SkillItem" / "FamSkill" / "DA_FamSkillItem_*.json"))):
         p = Path(fp)
+        if p.stem == "DA_FamSkillItem_Deck":
+            continue
         props = load_json(p)[0]["Properties"]
         icon_ue = ""
         if isinstance(props.get("Icon"), dict):
@@ -382,10 +414,11 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
         fam_trick_rows.append({
             "Name": p.stem,
             "SkillItemID": int(props.get("SkillItemID", 0)),
+            "bIsEnabled": bool(props.get("bIsEnabled", True)),
             "CutInCategory": str(props.get("CutInCategory", "")),
             "LocTable": inm.get("TableId", ""),
             "LocKey": inm.get("Key", ""),
-            "ChangeCost": int(props.get("ChangeCost", 0)),
+            "ChangeCost": int(fam_skill_change_cost.get(p.stem, props.get("ChangeCost", 0))),
             "IconTexture": icon_ue,
             "RawPropsJSON": json.dumps(props, ensure_ascii=False),
         })
@@ -443,18 +476,22 @@ def export_gameplay_tables_and_icons(sprites_map: dict):
             "SoulVariety": int(v.get("SoulVariety", 7)),
         })
 
-    # 7. GameLevels (DA_GameLevel_01..05)
+    # 7. GameLevels (DA_GameLevel_01..05; L5+ uses L4 combos & ComboChance=1.0 per SPEC.md §5.1)
+    l4_combos = level_props_list[3][1].get("FamSkillCombos", [])
     gl_rows = []
-    for i in range(1, 6):
-        props = load_json(EXTRACTED_JSON / "Gameplay" / "MainGame" / "Level" / f"DA_GameLevel_0{i}.json")[0]["Properties"]
+    for i, props in level_props_list:
+        raw_combo = props.get("FamSkillComboBaseChance")
+        combo_chance = 1.0 if i >= 5 else (float(raw_combo) if raw_combo is not None else 0.0)
+        combos = l4_combos if (i >= 5 and not props.get("FamSkillCombos")) else props.get("FamSkillCombos", [])
         gl_rows.append({
             "Name": f"DA_GameLevel_0{i}",
             "LevelIndex": i,
             "RerollCostBase": int(props.get("RerollCostBase", i * 10)),
-            "ComboChance": float(props.get("FamSkillComboChance", props.get("ComboChance", 0.0))),
+            "ComboChance": combo_chance,
             "RoundsJSON": json.dumps(props.get("Rounds", []), ensure_ascii=False),
             "BattleBGMJSON": json.dumps(props.get("BattleBGMByAlcohol", []), ensure_ascii=False),
             "FamSkillItemsJSON": json.dumps(props.get("FamSkillItems", []), ensure_ascii=False),
+            "ComboPairsJSON": json.dumps(combos, ensure_ascii=False),
             "RawPropsJSON": json.dumps({k: v for k, v in props.items() if k not in ("SearchBGM",)}, ensure_ascii=False),
         })
 
