@@ -416,6 +416,11 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
         DGRBP::Connect(GetTime->GetReturnValuePin(), MapAddDisc->FindPin(TEXT("Value")));
         DGRBP::Exec(BrKeyFound, MapAddDisc, UEdGraphSchema_K2::PN_Then);
 
+        UK2Node_CallFunction* MapRemKey = DGRBP::AddCall(EG, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Remove"), 1720, 900);
+        DGRBP::Connect(GetKeysMap->FindPin(TEXT("PlayerKeysByState")), MapRemKey->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(CastPS->GetCastResultPin(), MapRemKey->FindPin(TEXT("Key")));
+        DGRBP::Exec(MapAddDisc, MapRemKey);
+
         // Seq 1: destroy and remove PlayerBridge
         UK2Node_VariableGet* GetBrMap = DGRBP::AddVarGet(EG, TEXT("PlayerBridges"), 820, 1280);
         UK2Node_CallFunction* MapFindBr = DGRBP::AddCall(EG, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 1020, 1260);
@@ -685,35 +690,41 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
         DGRBP::Exec(BrHasSub, AfterSub, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddVP, AfterSub);
 
-        // Distance check: local PlayerPawn location vs FemmeBillboard location <= 1850.0 uu
+        // Distance check: local PlayerPawn location vs FemmeBillboard location <= 1850.0 uu (with IsValid guard)
         UK2Node_CallFunction* GetPawn0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerPawn"), 4480, 1780);
         GetPawn0->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* PawnLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4720, 1780);
+        UK2Node_CallFunction* ValidPawn0 = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4660, 1720);
+        DGRBP::Connect(GetPawn0->GetReturnValuePin(), ValidPawn0->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrValidPawn = DGRBP::AddBranch(EG, 4860, 1600);
+        DGRBP::Exec(AfterSub, BrValidPawn);
+        DGRBP::Connect(ValidPawn0->GetReturnValuePin(), BrValidPawn->GetConditionPin());
+
+        UK2Node_CallFunction* PawnLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4980, 1780);
         DGRBP::Connect(GetPawn0->GetReturnValuePin(), PawnLoc->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* FbLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4720, 1880);
+        UK2Node_CallFunction* FbLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4980, 1880);
         DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), FbLoc->FindPin(UEdGraphSchema_K2::PN_Self));
 
-        UK2Node_CallFunction* Dist = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 4980, 1820);
+        UK2Node_CallFunction* Dist = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 5240, 1820);
         DGRBP::Connect(PawnLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v1")));
         DGRBP::Connect(FbLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v2")));
 
-        UK2Node_CallFunction* InRange = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 5200, 1820);
+        UK2Node_CallFunction* InRange = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 5460, 1820);
         DGRBP::Connect(Dist->GetReturnValuePin(), InRange->FindPin(TEXT("A")));
         InRange->FindPin(TEXT("B"))->DefaultValue = TEXT("1850.0");
 
-        UK2Node_IfThenElse* BrRange = DGRBP::AddBranch(EG, 5400, 1600);
-        DGRBP::Exec(AfterSub, BrRange);
+        UK2Node_IfThenElse* BrRange = DGRBP::AddBranch(EG, 5660, 1600);
+        DGRBP::Exec(BrValidPawn, BrRange, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(InRange->GetReturnValuePin(), BrRange->GetConditionPin());
 
         // GetLocalizedBarFemmeText -> AddSubtitleLine("Femme", Text, Duration)
-        UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5620, 1760);
-        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, SubtitlesClass, TEXT("GetLocalizedBarFemmeText"), 5680, 1600);
+        UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5880, 1760);
+        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, SubtitlesClass, TEXT("GetLocalizedBarFemmeText"), 5940, 1600);
         DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), GetLocTxt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(McLocRowPin, GetLocTxt->FindPin(TEXT("RowName")));
         GetLocTxt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrRange, GetLocTxt, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6060, 1600);
+        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6320, 1600);
         DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), AddLine->FindPin(UEdGraphSchema_K2::PN_Self));
         AddLine->FindPin(TEXT("InSpeaker"))->DefaultValue = TEXT("Femme");
         DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), AddLine->FindPin(TEXT("InText")));
@@ -721,7 +732,7 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
         DGRBP::Exec(GetLocTxt, AddLine);
     }
 
-    // Body: HandleTipJarUsed -> TipReactionCount++ -> Multicast_FemmeSpeak(BAR_F_NEXTBATTLE_PHASE000_040, DA_FamAnim_Bow_A_01, 4.5)
+    // Body: HandleTipJarUsed -> TipReactionCount++ -> Multicast_FemmeSpeak(BAR_F_NEXTBATTLE_PHASE000_040, DA_FamAnim_Idle_A_03, 4.5)
     {
         UK2Node_VariableGet* GetTC = DGRBP::AddVarGet(EG, TEXT("TipReactionCount"), 260, 2320);
         UK2Node_CallFunction* IncTC = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 420, 2320);
@@ -1074,17 +1085,22 @@ bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GameManagerBP, UBlue
         DGRBP::Exec(BrInit, BrIsLocal, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(EqOwn->GetReturnValuePin(), BrIsLocal->GetConditionPin());
 
-        // Set bLocalClientInitialized = true
+        // Set bLocalClientInitialized = true -> K2_ClearTimer("TryInitLocalClient")
         UK2Node_VariableSet* SetInit = DGRBP::AddVarSet(EG, TEXT("bLocalClientInitialized"), 1280, 0);
         SetInit->FindPin(TEXT("bLocalClientInitialized"))->DefaultValue = TEXT("true");
         DGRBP::Exec(BrIsLocal, SetInit, UEdGraphSchema_K2::PN_Then);
 
+        UK2Node_CallFunction* ClearTryTimer = DGRBP::AddCall(
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), 1540, 0);
+        ClearTryTimer->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TryInitLocalClient");
+        DGRBP::Exec(SetInit, ClearTryTimer);
+
         // DoesSaveGameExist("DGR_ClientId", 0)
-        UK2Node_CallFunction* DoesExist = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("DoesSaveGameExist"), 1520, 0);
+        UK2Node_CallFunction* DoesExist = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("DoesSaveGameExist"), 1820, 0);
         DoesExist->FindPin(TEXT("SlotName"))->DefaultValue = TEXT("DGR_ClientId");
         DoesExist->FindPin(TEXT("UserIndex"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 1780, 0);
-        DGRBP::Exec(SetInit, DoesExist);
+        UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 2080, 0);
+        DGRBP::Exec(ClearTryTimer, DoesExist);
         DGRBP::Exec(DoesExist, BrExist);
         DGRBP::Connect(DoesExist->GetReturnValuePin(), BrExist->GetConditionPin());
 
@@ -1135,18 +1151,23 @@ bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GameManagerBP, UBlue
         DGRBP::Exec(SaveSG, CallReg2);
     }
 
-    // ReceiveBeginPlay -> TryInitLocalClient + 0.25s timer (in case Owner replicates slightly after BeginPlay)
+    // ReceiveBeginPlay -> TryInitLocalClient; if still !bLocalClientInitialized, start 0.25s timer (cleared on init)
     {
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, -240);
         UK2Node_CallFunction* CallTry = DGRBP::AddSelfCall(EG, TEXT("TryInitLocalClient"), 260, -240);
         DGRBP::Exec(BeginPlay, CallTry);
 
+        UK2Node_VariableGet* GetInitAfter = DGRBP::AddVarGet(EG, TEXT("bLocalClientInitialized"), 480, -140);
+        UK2Node_IfThenElse* BrNeedTimer = DGRBP::AddBranch(EG, 680, -240);
+        DGRBP::Exec(CallTry, BrNeedTimer);
+        DGRBP::Connect(GetInitAfter->FindPin(TEXT("bLocalClientInitialized")), BrNeedTimer->GetConditionPin());
+
         UK2Node_CallFunction* TimerTry = DGRBP::AddCall(
-            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 540, -240);
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 920, -240);
         TimerTry->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TryInitLocalClient");
         TimerTry->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
         TimerTry->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(CallTry, TimerTry);
+        DGRBP::Exec(BrNeedTimer, TimerTry, UEdGraphSchema_K2::PN_Else);
     }
 
     return DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr);
