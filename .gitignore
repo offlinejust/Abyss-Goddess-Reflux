@@ -1,0 +1,40 @@
+# Extracted game assets & third-party tools
+drg_extracted/
+extracted/
+tools/
+
+# Unreal Engine intermediate / generated files
+Saved/
+Intermediate/
+DerivedDataCache/
+Build/
+Binaries/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.pdb
+*.obj
+*.exp
+*.lib
+*.ilk
+*.log
+*.tmp
+
+# Packaged mod builds
+dist/
+*.pak
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# FSD-Template upstream SDK (large generated C++ headers & binaries); track only mod content/scripts if placed outside or explicitly unignored
+FSD-Template/
