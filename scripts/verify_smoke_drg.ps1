@@ -113,10 +113,26 @@ end)
     Write-Host '=== Launching FSD-Win64-Shipping.exe with steam_appid.txt=548430 (-nohmd -disablemodding) ==='
     $DrgProc = Start-Process -FilePath $FsdExe -WorkingDirectory $BinDir -ArgumentList '-nohmd','-disablemodding','-ResX=800','-ResY=600','-windowed','-nosound' -PassThru
 
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Win32KeySender {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+}
+'@ -ErrorAction SilentlyContinue
+
+    $WM_KEYDOWN = [uint32]0x0100
+    $WM_KEYUP   = [uint32]0x0101
+    $VK_SPACE   = [IntPtr]0x20
+    $VK_RETURN  = [IntPtr]0x0D
+
     $ueLog = Join-Path $DstUe4ss 'UE4SS.log'
     $marker = '[DGR_MOD] InitSpacerig_C spawned in SpaceRig!'
     $foundPrint = $false
     $foundPostDelay = $false
+    $lastSkipSentAt = [datetime]::MinValue
+    $skipAttempts = 0
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 
     while ((Get-Date) -lt $deadline) {
@@ -128,6 +144,20 @@ end)
             $sr.Close(); $fs.Close()
             if ($txt.Contains($marker)) { $foundPrint = $true }
             if ($txt -match 'PostDelay4s InitSpacerig_C count=[1-9]') { $foundPostDelay = $true }
+
+            # Automatically pass LVL_StartingScreen ("Press any key") strictly after StartingScreen is ready
+            if ($skipAttempts -lt 5 -and ($txt -match 'StartingScreen - No Invite') -and ($txt -notmatch 'LVL_SpaceRig') -and (((Get-Date) - $lastSkipSentAt).TotalSeconds -ge 4)) {
+                $DrgProc.Refresh()
+                $hwnd = $DrgProc.MainWindowHandle
+                if ($hwnd -ne [IntPtr]::Zero) {
+                    $skipAttempts++
+                    $lastSkipSentAt = Get-Date
+                    Write-Host "Detected LVL_StartingScreen ready (attempt $skipAttempts) — sending Space via PostMessage..."
+                    [void][Win32KeySender]::PostMessage($hwnd, $WM_KEYDOWN, $VK_SPACE, [IntPtr]::Zero)
+                    Start-Sleep -Milliseconds 120
+                    [void][Win32KeySender]::PostMessage($hwnd, $WM_KEYUP, $VK_SPACE, [IntPtr]::Zero)
+                }
+            }
         }
         if ($foundPrint -and $foundPostDelay) {
             Write-Host "Verified PrintString marker and PostDelay4s InitSpacerig_C actor at $(Get-Date -Format 'HH:mm:ss')!"

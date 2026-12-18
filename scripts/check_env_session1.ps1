@@ -75,9 +75,14 @@ if ((Test-Path $pakPath) -and (Test-Path $repak)) {
     Check-Condition (($pakList -contains 'FSD/Content/DGR_Mod/InitSpacerig.uasset') -and ($pakList -contains 'FSD/Content/DGR_Mod/InitSpacerig.uexp')) "Pak contains cooked InitSpacerig.uasset and .uexp"
 }
 
-# 7. Real DRG client Space Rig smoke log
+# 7. Real DRG client Space Rig smoke log (must be generated from current DGR_InitSmoke_P.pak)
 $drgLog = Join-Path $RepoRoot 'dist\drg_smoke_test.log'
 Check-Condition (Test-Path $drgLog) "Real DRG client run log (dist/drg_smoke_test.log) exists"
+if ((Test-Path $drgLog) -and (Test-Path $pakPath)) {
+    $pakTime = (Get-Item $pakPath).LastWriteTimeUtc
+    $logTime = (Get-Item $drgLog).LastWriteTimeUtc
+    Check-Condition ($logTime -ge $pakTime) "DRG smoke log timestamp ($($logTime.ToString('s'))) >= current pak timestamp ($($pakTime.ToString('s')))"
+}
 if (Test-Path $drgLog) {
     $drgTxt = Get-Content $drgLog -Raw
     Check-Condition ($drgTxt -match 'World=World /Game/Maps/SpaceRig/LVL_SpaceRig\.LVL_SpaceRig') "DRG loaded LVL_SpaceRig.umap"
