@@ -47,6 +47,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $CmdSrcDir = Join-Path $RepoRoot 'scripts\editor'
 $CmdDstDir = Join-Path $TemplateDir 'Source\FSDSDKEditor\Private'
 Copy-Item (Join-Path $CmdSrcDir 'DGRBlueprintBuilder.h') $CmdDstDir -Force
+Copy-Item (Join-Path $CmdSrcDir 'DGRBuildFemmeBillboard.h') $CmdDstDir -Force
 Copy-Item (Join-Path $CmdSrcDir 'DGRBuildSession4Commandlet.h') $CmdDstDir -Force
 Copy-Item (Join-Path $CmdSrcDir 'DGRBuildSession4Commandlet.cpp') $CmdDstDir -Force
 
@@ -81,6 +82,7 @@ $RequiredCooked = @(
     'InitSpacerig.uasset',
     'Core\BP_DGR_ClientIdSave.uasset',
     'Core\BP_DGR_PlayerBridge.uasset',
+    'Core\BP_DGR_FemmeBillboard.uasset',
     'Core\BP_DGR_GameManager.uasset'
 )
 foreach ($rel in $RequiredCooked) {
@@ -112,6 +114,20 @@ if ($IncludeMedia) {
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uasset') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uexp') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'Core') (Join-Path $StagingDir 'FSD\Content\DGR_Mod\Core') -Recurse -Force
+    # Include Session 4 Femme billboard material, DataTables/Structs, Standby SubUVs, and Mouth sprites
+    foreach ($sub in @('Data', 'Media\Materials', 'Media\Sprites\Mouth')) {
+        $srcSub = Join-Path $CookedModDir $sub
+        $dstSub = Join-Path $StagingDir ("FSD\Content\DGR_Mod\" + $sub)
+        if (Test-Path $srcSub) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $dstSub) | Out-Null
+            Copy-Item $srcSub $dstSub -Recurse -Force
+        }
+    }
+    $subuvSrc = Join-Path $CookedModDir 'Media\SubUV\FamMP4'
+    $subuvDst = Join-Path $StagingDir 'FSD\Content\DGR_Mod\Media\SubUV\FamMP4'
+    New-Item -ItemType Directory -Force -Path $subuvDst | Out-Null
+    Get-ChildItem $subuvSrc -Filter 'T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_0*' | Copy-Item -Destination $subuvDst -Force
+    Get-ChildItem $subuvSrc -Filter 'T_DGR_SubUV_T_FAM_BOW_A*' | Copy-Item -Destination $subuvDst -Force
 }
 
 # Stage 25 Lloyd data-only overrides
