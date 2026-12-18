@@ -153,13 +153,17 @@ local function runE2E()
     local greetValid = (gm.GreetBox and gm.GreetBox:IsValid())
     print(string.format("[DGR_S4E2E] Bindings TipJarUsable=%s GreetBox=%s\n", tostring(tipValid), tostring(greetValid)))
 
-    -- Check FemmeBillboard loc, 16:9 scale, brightness
+    -- Check FemmeBillboard loc, 16:9 scale, brightness, native DRG SoundClass & AttenuationSettings
     local loc = fb:K2_GetActorLocation()
     local sc = fb.BillboardMesh:K2_GetComponentScale()
     local mid = fb.BillboardMID
     local bright = mid:K2_GetScalarParameterValue(FName("Brightness"))
-    print(string.format("[DGR_S4E2E] Femme Loc=(%.1f,%.1f,%.1f) Aspect=%.4f Bright=%.2f\n",
-        loc.X, loc.Y, loc.Z, sc.X / sc.Y, bright or -1))
+    local va = fb.VoiceAudio
+    local scName = (va and va.SoundClassOverride and va.SoundClassOverride:IsValid()) and va.SoundClassOverride:GetFName():ToString() or "NIL"
+    local attName = (va and va.AttenuationSettings and va.AttenuationSettings:IsValid()) and va.AttenuationSettings:GetFName():ToString() or "NIL"
+    local ovAtt = va and va.bOverrideAttenuation
+    print(string.format("[DGR_S4E2E] Femme Loc=(%.1f,%.1f,%.1f) Aspect=%.4f Bright=%.2f SoundClass=%s Attenuation=%s OverrideAtt=%s\n",
+        loc.X, loc.Y, loc.Z, sc.X / sc.Y, bright or -1, scName, attName, tostring(ovAtt)))
 
     -- Ensure subtitles setting is ON for the scenario test (restore afterwards)
     local settings = StaticFindObject("/Script/FSD.Default__FSDGameUserSettings"):GetFSDGameUserSettings()
@@ -191,25 +195,38 @@ local function runE2E()
             local greetCnt = gm.GreetReactionCount or 0
             local subCnt1 = subValid and (subW.DisplayedLineCount or 0) or 0
             local subTxt1 = subValid and subW.LastDisplayedText:ToString() or ""
-            print(string.format("[DGR_S4E2E] AfterGreet greetCnt=%d envCount=%d maxMouthEnable=%.2f subValid=%s subCnt=%d subLen=%d showSubs=%s\n",
-                greetCnt, fb.EnvelopeCallbackCount or 0, maxMouthEnable, tostring(subValid), subCnt1, #subTxt1, tostring(settings:GetShowSubtitles())))
+            print(string.format("[DGR_S4E2E] AfterGreet greetCnt=%d envCount=%d peakEnv=%.4f maxMouthEnable=%.2f subValid=%s subCnt=%d subLen=%d showSubs=%s\n",
+                greetCnt, fb.EnvelopeCallbackCount or 0, fb.PeakEnvelopeValue or 0.0, maxMouthEnable, tostring(subValid), subCnt1, #subTxt1, tostring(settings:GetShowSubtitles())))
 
             -- Trigger real Tip-C interaction (BP_TipJarUsable::BeginUse -> OnUsedBy -> HandleTipJarUsed)
+            local envBeforeTip = fb.EnvelopeCallbackCount or 0
+            local tipMaxMouthEnable = 0.0
             if tipValid and pawn and pawn:IsValid() then
                 gm.TipJarUsable:BeginUse(pawn, 0)
             end
+            for _, td in ipairs({150, 300, 450, 600, 750}) do
+                ExecuteWithDelay(td, function()
+                    ExecuteInGameThread(function()
+                        local me = mid:K2_GetScalarParameterValue(FName("MouthEnable"))
+                        if me and me > tipMaxMouthEnable then tipMaxMouthEnable = me end
+                    end)
+                end)
+            end
 
-            ExecuteWithDelay(600, function()
+            ExecuteWithDelay(900, function()
                 ExecuteInGameThread(function()
                     local ok2, err2 = pcall(function()
                         local subW2 = gm.SubtitlesWidget
                         local subV2 = (subW2 and subW2:IsValid())
                         local tipCnt = gm.TipReactionCount or 0
+                        local tipEnvDelta = (fb.EnvelopeCallbackCount or 0) - envBeforeTip
                         local subCnt2 = subV2 and (subW2.DisplayedLineCount or 0) or 0
                         local subTxt2 = subV2 and subW2.LastDisplayedText:ToString() or ""
                         local hasLloyd = string.find(string.lower(subTxt2), "lloyd") ~= nil
-                        print(string.format("[DGR_S4E2E] AfterTipC tipCnt=%d subValid=%s subCnt=%d subLen=%d hasLloyd=%s\n",
-                            tipCnt, tostring(subV2), subCnt2, #subTxt2, tostring(hasLloyd)))
+                        local fontObj = subV2 and subW2.Line0Text and subW2.Line0Text.Font and subW2.Line0Text.Font.FontObject or nil
+                        local fontName = (fontObj and fontObj:IsValid()) and fontObj:GetFName():ToString() or "NIL"
+                        print(string.format("[DGR_S4E2E] AfterTipC tipCnt=%d tipEnvDelta=%d tipMaxMouthEnable=%.2f tipHasMouth=%s subValid=%s subCnt=%d subLen=%d hasLloyd=%s font=%s\n",
+                            tipCnt, tipEnvDelta, tipMaxMouthEnable, tostring(fb.bHasMouthData), tostring(subV2), subCnt2, #subTxt2, tostring(hasLloyd), fontName))
 
                         if not subV2 then
                             print("[DGR_S4E2E] LocaleCheck SKIPPED_SUBW_NIL\n")
@@ -369,20 +386,22 @@ public static class Win32KeySenderS4E2E {
     if ($logText -notmatch '\[DGR_MOD\] Registered PlayerKey=.+_[0-9A-Fa-f]{32}') { throw 'PlayerKey registration failed' }
     if ($logText -notmatch 'LloydHidden=17 VisibleFail=0 BarUsable=true AvailSlots=[1-9]\d*') { throw 'Lloyd hiding or vanilla bar check failed' }
     if ($logText -notmatch 'Bindings TipJarUsable=true GreetBox=true') { throw 'TipJarUsable / GreetBox binding check failed' }
-    if ($logText -notmatch 'Femme Loc=\(2323\.0,-775\.4,-693\.0\) Aspect=1\.7778 Bright=0\.92') { throw 'FemmeBillboard transform/aspect/brightness failed' }
-    if ($logText -match 'AfterGreet greetCnt=(\d+) envCount=(\d+) maxMouthEnable=([0-9]+\.[0-9]+) subValid=true subCnt=(\d+) subLen=(\d+)') {
-        if ([int]$Matches[1] -lt 1 -or [int]$Matches[2] -lt 1 -or [double]$Matches[3] -lt 0.99 -or [int]$Matches[4] -lt 1 -or [int]$Matches[5] -lt 5) {
+    if ($logText -notmatch 'Femme Loc=\(2323\.0,-775\.4,-693\.0\) Aspect=1\.7778 Bright=0\.92 SoundClass=SpeakDwarf Attenuation=StereoGenericSoundAttenuation OverrideAtt=false') {
+        throw 'FemmeBillboard transform/aspect/brightness/SoundClass/Attenuation check failed'
+    }
+    if ($logText -match 'AfterGreet greetCnt=(\d+) envCount=(\d+) peakEnv=([0-9]+\.[0-9]+) maxMouthEnable=([0-9]+\.[0-9]+) subValid=true subCnt=(\d+) subLen=(\d+)') {
+        if ([int]$Matches[1] -lt 1 -or [int]$Matches[2] -lt 1 -or [double]$Matches[4] -lt 0.99 -or [int]$Matches[5] -lt 1 -or [int]$Matches[6] -lt 5) {
             throw "GreetColliderBox trigger / lipsync / subtitles check failed"
         }
     } else {
         throw 'AfterGreet line missing or subValid!=true'
     }
-    if ($logText -match 'AfterTipC tipCnt=(\d+) subValid=true subCnt=(\d+) subLen=(\d+) hasLloyd=(true|false)') {
-        if ([int]$Matches[1] -lt 1 -or [int]$Matches[2] -lt 2 -or [int]$Matches[3] -lt 5 -or $Matches[4] -ne 'false') {
-            throw "Tip-C trigger / subtitles check failed"
+    if ($logText -match 'AfterTipC tipCnt=(\d+) tipEnvDelta=(\d+) tipMaxMouthEnable=([0-9]+\.[0-9]+) tipHasMouth=true subValid=true subCnt=(\d+) subLen=(\d+) hasLloyd=(true|false) font=Acumin_Pro_Condensed') {
+        if ([int]$Matches[1] -lt 1 -or [int]$Matches[2] -lt 1 -or [double]$Matches[3] -lt 0.99 -or [int]$Matches[4] -lt 2 -or [int]$Matches[5] -lt 5 -or $Matches[6] -ne 'false') {
+            throw "Tip-C trigger / lipsync / subtitles / font check failed"
         }
     } else {
-        throw 'AfterTipC line missing or subValid!=true'
+        throw 'AfterTipC line missing or lipsync/font mismatch'
     }
     if ($logText -notmatch 'LocaleCheck passed=13/13 enOk=true ruNonEmpty=true hideGateOk=true') {
         throw 'W_DGR_SubtitlesOverlay locale mapping or GetShowSubtitles gate check failed'

@@ -11,6 +11,8 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/DataTable.h"
+#include "Engine/Font.h"
+#include "Fonts/SlateFontInfo.h"
 #include "FSDGameUserSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetInternationalizationLibrary.h"
@@ -471,16 +473,50 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
-    // EventGraph: Construct -> looping 0.1s timer RefreshExpiredLines
+    // EventGraph: Construct -> load native DRG font (/Game/Art/Fonts/Acumin_Pro_Condensed) & apply to Line0..Line2 + 0.1s timer RefreshExpiredLines
     {
         UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(WBP);
         UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
+
+        UK2Node_CallFunction* MakeSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 240, 180);
+        MakeSoft->FindPin(TEXT("PathString"))->DefaultValue = TEXT("/Game/Art/Fonts/Acumin_Pro_Condensed.Acumin_Pro_Condensed");
+        UK2Node_CallFunction* ToSoftRef = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 500, 180);
+        DGRBP::Connect(MakeSoft->GetReturnValuePin(), ToSoftRef->FindPin(TEXT("SoftObjectPath")));
+        UK2Node_CallFunction* LoadFont = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 760, 0);
+        DGRBP::Connect(ToSoftRef->GetReturnValuePin(), LoadFont->FindPin(TEXT("Asset")));
+        DGRBP::Exec(ConstructEv, LoadFont);
+
+        UK2Node_DynamicCast* CastFont = DGRBP::AddCast(EG, UFont::StaticClass(), 1060, 0);
+        DGRBP::Connect(LoadFont->GetReturnValuePin(), CastFont->GetCastSourcePin());
+        DGRBP::Exec(LoadFont, CastFont);
+
+        UK2Node_MakeStruct* MakeFontInfo = DGRBP::SpawnNode<UK2Node_MakeStruct>(EG, 1340, 180);
+        MakeFontInfo->StructType = FSlateFontInfo::StaticStruct();
+        MakeFontInfo->AllocateDefaultPins();
+        DGRBP::Connect(CastFont->GetCastResultPin(), MakeFontInfo->FindPin(TEXT("FontObject")));
+        if (UEdGraphPin* SizePin = MakeFontInfo->FindPin(TEXT("Size"))) {
+            SizePin->DefaultValue = TEXT("22");
+        }
+
+        const TArray<FName> LineVars = { TEXT("Line0Text"), TEXT("Line1Text"), TEXT("Line2Text") };
+        UEdGraphNode* PrevFontExec = CastFont;
+        for (int32 i = 0; i < LineVars.Num(); ++i) {
+            const int32 X = 1400 + i * 320;
+            UK2Node_VariableGet* GetTB = DGRBP::AddVarGet(EG, LineVars[i], X - 60, -120);
+            UK2Node_CallFunction* SetFnt = DGRBP::AddCall(EG, UTextBlock::StaticClass(), TEXT("SetFont"), X, 0);
+            DGRBP::Connect(GetTB->FindPin(LineVars[i]), SetFnt->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MakeFontInfo->FindPin(FSlateFontInfo::StaticStruct()->GetFName()), SetFnt->FindPin(TEXT("InFontInfo")));
+            DGRBP::Exec(PrevFontExec, SetFnt);
+            PrevFontExec = SetFnt;
+        }
+
         UK2Node_CallFunction* TimerRef = DGRBP::AddCall(
-            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 280, 0);
+            EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2460, 0);
         TimerRef->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("RefreshExpiredLines");
         TimerRef->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.1");
         TimerRef->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(ConstructEv, TimerRef);
+        DGRBP::Exec(PrevFontExec, TimerRef);
+        DGRBP::Exec(CastFont, TimerRef, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;

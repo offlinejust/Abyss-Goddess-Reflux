@@ -15,7 +15,9 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 
 namespace DGRFemme {
@@ -66,6 +68,26 @@ inline UEdGraphNode* WireLoadTextureFromString(
     return BrNonEmpty;
 }
 
+inline UObject* GetOrCreateVanillaStubAsset(const FString& PackagePath, const FString& AssetName, UClass* AssetClass) {
+    const FString FullObjPath = FString::Printf(TEXT("%s/%s.%s"), *PackagePath, *AssetName, *AssetName);
+    if (UObject* Existing = LoadObject<UObject>(nullptr, *FullObjPath)) {
+        return Existing;
+    }
+    const FString FullPkgName = PackagePath / AssetName;
+    UPackage* Pkg = CreatePackage(*FullPkgName);
+    if (!Pkg) return nullptr;
+    UObject* Obj = NewObject<UObject>(Pkg, AssetClass, FName(*AssetName), RF_Public | RF_Standalone);
+    if (!Obj) return nullptr;
+    Pkg->MarkPackageDirty();
+    const FString Filename = FPackageName::LongPackageNameToFilename(
+        FullPkgName, FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    FAssetRegistryModule::AssetCreated(Obj);
+    UPackage::SavePackage(Pkg, Obj, RF_Public | RF_Standalone, *Filename,
+                          GError, nullptr, false, true, SAVE_NoError);
+    return Obj;
+}
+
 inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* SubUVMat = LoadObject<UMaterialInterface>(
@@ -110,14 +132,17 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         MeshTpl->SetCastShadow(false);
     }
 
+    USoundClass* SpeakDwarfClass = Cast<USoundClass>(GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("SpeakDwarf"), USoundClass::StaticClass()));
+    USoundAttenuation* StereoAtten = Cast<USoundAttenuation>(GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("StereoGenericSoundAttenuation"), USoundAttenuation::StaticClass()));
+
     if (UAudioComponent* AudioTpl = Cast<UAudioComponent>(AudioNode->ComponentTemplate)) {
         AudioTpl->bAutoActivate = false;
         AudioTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 155.0f));
-        AudioTpl->bOverrideAttenuation = true;
-        AudioTpl->AttenuationOverrides.bAttenuate = true;
-        AudioTpl->AttenuationOverrides.bSpatialize = true;
-        AudioTpl->AttenuationOverrides.AttenuationShapeExtents = FVector(350.0f, 0.0f, 0.0f);
-        AudioTpl->AttenuationOverrides.FalloffDistance = 1500.0f;
+        AudioTpl->SoundClassOverride = SpeakDwarfClass;
+        AudioTpl->AttenuationSettings = StereoAtten;
+        AudioTpl->bOverrideAttenuation = false;
     }
 
     // Member variables
@@ -475,10 +500,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(MaxPeak->GetReturnValuePin(), SetPeak->FindPin(TEXT("PeakEnvelopeValue")));
         DGRBP::Exec(SetCnt, SetPeak);
 
-        // >= 0.14 -> 2 (Large), >= 0.03 -> 1 (Small), else 0 (Closed)
+        // >= 0.025 -> 2 (Large), >= 0.002 -> 1 (Small), else 0 (Closed) — calibrated for SpeakDwarf + StereoGenericSoundAttenuation
         UK2Node_CallFunction* GeLarge = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 980, 740);
         DGRBP::Connect(EnvValPin, GeLarge->FindPin(TEXT("A")));
-        GeLarge->FindPin(TEXT("B"))->DefaultValue = TEXT("0.14");
+        GeLarge->FindPin(TEXT("B"))->DefaultValue = TEXT("0.025");
         UK2Node_IfThenElse* BrLarge = DGRBP::AddBranch(EG, 1180, 620);
         DGRBP::Exec(SetPeak, BrLarge);
         DGRBP::Connect(GeLarge->GetReturnValuePin(), BrLarge->GetConditionPin());
@@ -489,7 +514,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
         UK2Node_CallFunction* GeSmall = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 1420, 820);
         DGRBP::Connect(EnvValPin, GeSmall->FindPin(TEXT("A")));
-        GeSmall->FindPin(TEXT("B"))->DefaultValue = TEXT("0.03");
+        GeSmall->FindPin(TEXT("B"))->DefaultValue = TEXT("0.002");
         UK2Node_IfThenElse* BrSmall = DGRBP::AddBranch(EG, 1640, 720);
         DGRBP::Exec(BrLarge, BrSmall, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GeSmall->GetReturnValuePin(), BrSmall->GetConditionPin());
@@ -549,16 +574,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(ClampBr->GetReturnValuePin(), SetBrParam->FindPin(TEXT("Value")));
         DGRBP::Exec(SetMID, SetBrParam);
 
-        // VoiceAudio->SetVolumeMultiplier(GetFSDGameUserSettings()->volumeCharacterVoice)
-        UK2Node_CallFunction* GetSettings = DGRBP::AddCall(EG, UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"), 1320, 160);
-        UK2Node_VariableGet* GetVol = DGRBP::AddVarGet(EG, TEXT("volumeCharacterVoice"), 1540, 160, UFSDGameUserSettings::StaticClass());
-        DGRBP::Connect(GetSettings->GetReturnValuePin(), GetVol->FindPin(UEdGraphSchema_K2::PN_Self));
-
         UK2Node_VariableGet* GetAudio = DGRBP::AddVarGet(EG, TEXT("VoiceAudio"), 1540, 240);
-        UK2Node_CallFunction* SetAudioVol = DGRBP::AddCall(EG, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1780, 0);
-        DGRBP::Connect(GetAudio->FindPin(TEXT("VoiceAudio")), SetAudioVol->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(GetVol->FindPin(TEXT("volumeCharacterVoice")), SetAudioVol->FindPin(TEXT("NewVolumeMultiplier")));
-        DGRBP::Exec(SetBrParam, SetAudioVol);
 
         // Bind OnAudioSingleEnvelopeValue -> HandleVoiceEnvelope
         UK2Node_CreateDelegate* DelEnv = DGRBP::SpawnNode<UK2Node_CreateDelegate>(EG, 2040, -140);
@@ -570,7 +586,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         BindEnv->AllocateDefaultPins();
         DGRBP::Connect(GetAudio->FindPin(TEXT("VoiceAudio")), BindEnv->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(DelEnv->GetDelegateOutPin(), BindEnv->GetDelegatePin());
-        DGRBP::Exec(SetAudioVol, BindEnv);
+        DGRBP::Exec(SetBrParam, BindEnv);
 
         // Bind OnAudioFinished -> HandleVoiceFinished
         UK2Node_CreateDelegate* DelFin = DGRBP::SpawnNode<UK2Node_CreateDelegate>(EG, 2500, -140);

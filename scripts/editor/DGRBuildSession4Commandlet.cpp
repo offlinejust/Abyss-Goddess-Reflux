@@ -733,7 +733,7 @@ UBlueprint* BuildGameManager(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetB
 
         UK2Node_CallFunction* CallMc = DGRBP::AddSelfCall(EG, TEXT("Multicast_FemmeSpeak"), 780, 2200);
         CallMc->FindPin(TEXT("LocRowName"))->DefaultValue = TEXT("BAR_F_NEXTBATTLE_PHASE000_040");
-        CallMc->FindPin(TEXT("ClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Bow_A_01");
+        CallMc->FindPin(TEXT("ClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_03");
         CallMc->FindPin(TEXT("Duration"))->DefaultValue = TEXT("4.5");
         DGRBP::Exec(SetTC, CallMc);
 
