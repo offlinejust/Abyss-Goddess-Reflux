@@ -1,5 +1,5 @@
 {
-  "count": 93,
+  "count": 97,
   "entries": [
     {
       "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL1.png",
@@ -534,10 +534,38 @@
       "category": "Mouth"
     },
     {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1_V1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A1_V1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1_V1.T_FamMouth_STANDBY_A_TYPEA_03_A1_V1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1_V2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A1_V2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A1_V2.T_FamMouth_STANDBY_A_TYPEA_03_A1_V2",
+      "category": "Mouth"
+    },
+    {
       "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2.png",
       "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A2",
       "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
       "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2.T_FamMouth_STANDBY_A_TYPEA_03_A2",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2_V1.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A2_V1",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2_V1.T_FamMouth_STANDBY_A_TYPEA_03_A2_V1",
+      "category": "Mouth"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2_V2.png",
+      "asset_name": "T_FamMouth_STANDBY_A_TYPEA_03_A2_V2",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Mouth",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Mouth/T_FamMouth_STANDBY_A_TYPEA_03_A2_V2.T_FamMouth_STANDBY_A_TYPEA_03_A2_V2",
       "category": "Mouth"
     },
     {

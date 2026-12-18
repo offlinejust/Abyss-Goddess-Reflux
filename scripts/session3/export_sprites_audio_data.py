@@ -254,6 +254,20 @@ def export_mouth_table(sprites_map: dict):
         sm_ue = copy_sprite(sm_png, "Mouth", "", sprites_map)
         lg_ue = copy_sprite(lg_png, "Mouth", "", sprites_map)
 
+        sm_extra_ues = []
+        for ex in sm.get("ExtraTextures", []):
+            ex_png = resolve_tex_png(ex.get("ObjectPath", ""))
+            if not ex_png:
+                raise RuntimeError(f"Missing SmallOpen extra mouth texture for {clip_name}: {ex}")
+            sm_extra_ues.append(copy_sprite(ex_png, "Mouth", "", sprites_map))
+
+        lg_extra_ues = []
+        for ex in lg.get("ExtraTextures", []):
+            ex_png = resolve_tex_png(ex.get("ObjectPath", ""))
+            if not ex_png:
+                raise RuntimeError(f"Missing LargeOpen extra mouth texture for {clip_name}: {ex}")
+            lg_extra_ues.append(copy_sprite(ex_png, "Mouth", "", sprites_map))
+
         sm_tex_pos = sm.get("TexturePosition", sm["ImagePosition"])
         sm_tex_size = sm.get("TextureSize", sm["ImageSize"])
         sm_dy = int(sm_tex_pos["Y"]) - int(sm["ImagePosition"]["Y"])
@@ -272,17 +286,21 @@ def export_mouth_table(sprites_map: dict):
             "FrameCount": int(c["FrameCount"]),
             "FrameRate": float(c["FrameRate"]),
             "SmallTexture": sm_ue,
+            "SmallExtraTextures_CSV": ",".join(sm_extra_ues),
             "SmallPosU": float(sm_tex_pos["X"]) / sw,
             "SmallPosV": float(sm_tex_pos["Y"]) / sh,
             "SmallSizeU": float(sm_tex_size["X"]) / sw,
             "SmallSizeV": float(sm_tex_size["Y"]) / sh,
             "SmallFrameOffsetY_CSV": ",".join(str(x) for x in sm_offsets),
+            "SmallFrameVariants_CSV": ",".join(str(int(v)) for v in sm.get("FrameVariants", [])),
             "LargeTexture": lg_ue,
+            "LargeExtraTextures_CSV": ",".join(lg_extra_ues),
             "LargePosU": float(lg_tex_pos["X"]) / sw,
             "LargePosV": float(lg_tex_pos["Y"]) / sh,
             "LargeSizeU": float(lg_tex_size["X"]) / sw,
             "LargeSizeV": float(lg_tex_size["Y"]) / sh,
             "LargeFrameOffsetY_CSV": ",".join(str(x) for x in lg_offsets),
+            "LargeFrameVariants_CSV": ",".join(str(int(v)) for v in lg.get("FrameVariants", [])),
         })
     return rows
 

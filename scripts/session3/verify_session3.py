@@ -49,7 +49,7 @@ def main():
 
     # 2. Sprites manifest (no CG/comics/2D hands)
     sprites = json.loads((DATA_DIR / "sprites_manifest.json").read_text(encoding="utf-8"))
-    check(sprites["count"] == 93, f"sprites_count={sprites['count']} (expected 93)")
+    check(sprites["count"] == 97, f"sprites_count={sprites['count']} (expected 97)")
     bad_sprites = [e["file"] for e in sprites["entries"] if any(x in e["file"].lower() for x in ("comic", "ending", "player/media", "event_"))]
     check(len(bad_sprites) == 0, f"no story CG/comics/2D hands in sprites (bad={len(bad_sprites)})")
 
@@ -120,6 +120,13 @@ def main():
           f"STANDBY_A_TYPEA_01 SmallTexUV posU={m0['SmallPosU']:.6f} sizeU={m0['SmallSizeU']:.6f}")
     check(m0["SmallFrameOffsetY_CSV"].startswith("846,846,"),
           f"STANDBY_A_TYPEA_01 SmallFrameOffsetY starts with TexturePosition.Y=846")
+    m03 = mt_rows["STANDBY_A_TYPEA_03"]
+    check("A1_V1" in m03["SmallExtraTextures_CSV"] and "A1_V2" in m03["SmallExtraTextures_CSV"],
+          f"STANDBY_A_TYPEA_03 SmallExtraTextures_CSV has V1 & V2")
+    check("A2_V1" in m03["LargeExtraTextures_CSV"] and "A2_V2" in m03["LargeExtraTextures_CSV"],
+          f"STANDBY_A_TYPEA_03 LargeExtraTextures_CSV has V1 & V2")
+    check(len(m03["SmallFrameVariants_CSV"].split(",")) == 48 and len(m03["LargeFrameVariants_CSV"].split(",")) == 48,
+          f"STANDBY_A_TYPEA_03 Small/Large FrameVariants len=48")
 
     # Regression assertions: Drinks special flags & AdditionalSpecialSkill
     dr_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_Drinks.json").read_text(encoding="utf-8"))}
@@ -145,7 +152,7 @@ def main():
     dt_uassets = list((CONTENT_DIR / "Data" / "Tables").rglob("*.uasset"))
     struct_uassets = list((CONTENT_DIR / "Data" / "Structs").rglob("*.uasset"))
     check(len(subuv_uassets) == 92, f"UE4 SubUV .uasset={len(subuv_uassets)} (expected 92)")
-    check(len(sprite_uassets) == 93, f"UE4 Sprites .uasset={len(sprite_uassets)} (expected 93)")
+    check(len(sprite_uassets) == 97, f"UE4 Sprites .uasset={len(sprite_uassets)} (expected 97)")
     check(len(audio_uassets) == 671, f"UE4 Audio .uasset={len(audio_uassets)} (expected 671)")
     check(len(dt_uassets) == 24, f"UE4 DataTables .uasset={len(dt_uassets)} (expected 24)")
     check(len(struct_uassets) == 13, f"UE4 UserDefinedStructs .uasset={len(struct_uassets)} (expected 13)")
@@ -175,7 +182,7 @@ def main():
     imp_log = (LOGS_DIR / "dgr_session3_import.log").read_text(encoding="utf-8", errors="ignore")
     cook_log = (LOGS_DIR / "dgr_session3_cook.log").read_text(encoding="utf-8", errors="ignore")
     prev_log = (LOGS_DIR / "dgr_session3_ue4_previews.log").read_text(encoding="utf-8", errors="ignore")
-    check("SubUV=92 Sprites=93 Audio=671 Tables=24 Errors=0" in imp_log, "dgr_session3_import.log reports 0 errors")
+    check("SubUV=92 Sprites=97 Audio=671 Tables=24 Errors=0" in imp_log, "dgr_session3_import.log reports 0 errors")
     check("Success - 0 error(s)" in cook_log, "dgr_session3_cook.log reports Success - 0 error(s)")
     check("DGR_S3_VERIFICATION_DONE: previews=9/9 audio=5/5 tables=15/15" in prev_log,
           "dgr_session3_ue4_previews.log reports 9/9 previews, 5/5 audio, 15/15 tables")
