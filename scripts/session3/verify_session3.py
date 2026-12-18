@@ -104,6 +104,23 @@ def main():
     check(idle0_bindings == ["GameplayTag", "AlcoholCurrent", "CurrentGameLevel", "bIsMultipleOfTenRound", "CurrentPhase"],
           f"FamAnimChooser Idle[0] bindings={idle0_bindings}")
 
+    # Regression assertions: FamAnims bLooping (one-shot MP4s must be False, looping Idle/Standby True)
+    fa_rows = {r["Name"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_FamAnims.json").read_text(encoding="utf-8"))}
+    for oneshot in ("DA_FamAnim_Puke_02", "DA_FamAnim_Puke_05", "DA_FamAnim_Cheer_A_00", "DA_FamAnim_Drink_Strong_A_00", "DA_FamAnim_Bow_A_01", "DA_FamAnim_Shuffle_A_00", "DA_FamAnim_Suggest_A_00"):
+        check(fa_rows[oneshot]["bLooping"] is False, f"{oneshot} bLooping={fa_rows[oneshot]['bLooping']} (expected False)")
+    for looping in ("DA_FamAnim_Idle_A_00", "DA_FamAnim_STANDBY_A_TYPEA_01", "DA_FamAnim_Win_01", "DA_FamAnim_Idle_C_02"):
+        check(fa_rows[looping]["bLooping"] is True, f"{looping} bLooping={fa_rows[looping]['bLooping']} (expected True)")
+    loop_mp4_cnt = sum(1 for r in fa_rows.values() if r["SourceType"] == "MP4" and r["bLooping"])
+    check(loop_mp4_cnt == 36, f"Looping MP4 FamAnims count={loop_mp4_cnt} (expected 36)")
+
+    # Regression assertions: FamMouthTable uses TexturePosition/TextureSize (with padding) and shifted FrameOffsetY
+    mt_rows = {r["ClipName"]: r for r in json.loads((DATA_DIR / "tables" / "DT_DGR_FamMouthTable.json").read_text(encoding="utf-8"))}
+    m0 = mt_rows["STANDBY_A_TYPEA_01"]
+    check(abs(m0["SmallPosU"] - 1864.0 / 3840.0) < 1e-6 and abs(m0["SmallSizeU"] - 116.0 / 3840.0) < 1e-6,
+          f"STANDBY_A_TYPEA_01 SmallTexUV posU={m0['SmallPosU']:.6f} sizeU={m0['SmallSizeU']:.6f}")
+    check(m0["SmallFrameOffsetY_CSV"].startswith("846,846,"),
+          f"STANDBY_A_TYPEA_01 SmallFrameOffsetY starts with TexturePosition.Y=846")
+
     loc_tables = [k for k, v in tables.items() if v["is_localization"]]
     check(len(loc_tables) == 12, f"localization tables={len(loc_tables)} (expected 12)")
     for lt in loc_tables:

@@ -115,19 +115,18 @@ def export_fam_anims_and_chooser(subuv_manifest: dict):
         data = load_json(p)
         props = data[0].get("Properties", {})
         anim_data = props.get("FamAnimationData", props)
-        b_looping = bool(anim_data.get("bLooping", True))
-        mpo = anim_data.get("MediaPlayerOptions")
-        if isinstance(mpo, dict) and "Loop" in mpo:
-            loop_str = str(mpo["Loop"])
-            if "Disabled" in loop_str:
-                b_looping = False
-            elif "Enabled" in loop_str:
-                b_looping = True
+        ms = anim_data.get("MediaSource")
+        if isinstance(ms, dict) and ms.get("ObjectPath"):
+            # UMediaPlayer (MP_MainGame_Fam_00) defaults to Loop=false; only explicit Enabled loops
+            mpo = anim_data.get("MediaPlayerOptions")
+            loop_str = str(mpo.get("Loop", "")) if isinstance(mpo, dict) else ""
+            b_looping = ("Enabled" in loop_str)
+        else:
+            b_looping = bool(anim_data.get("bLooping", False))
 
         clip_entry = None
         source_type = "MP4"
         clip_id = ""
-        ms = anim_data.get("MediaSource")
         if isinstance(ms, dict) and ms.get("ObjectPath"):
             ms_rel = ms["ObjectPath"].replace("/Game/Bacchus/", "").split(".")[0]
             clip_id = ms_rel.split("/")[-1]
@@ -255,6 +254,16 @@ def export_mouth_table(sprites_map: dict):
         sm_ue = copy_sprite(sm_png, "Mouth", "", sprites_map)
         lg_ue = copy_sprite(lg_png, "Mouth", "", sprites_map)
 
+        sm_tex_pos = sm.get("TexturePosition", sm["ImagePosition"])
+        sm_tex_size = sm.get("TextureSize", sm["ImageSize"])
+        sm_dy = int(sm_tex_pos["Y"]) - int(sm["ImagePosition"]["Y"])
+        sm_offsets = [int(y) + sm_dy for y in sm.get("FrameOffsetY", [])]
+
+        lg_tex_pos = lg.get("TexturePosition", lg["ImagePosition"])
+        lg_tex_size = lg.get("TextureSize", lg["ImageSize"])
+        lg_dy = int(lg_tex_pos["Y"]) - int(lg["ImagePosition"]["Y"])
+        lg_offsets = [int(y) + lg_dy for y in lg.get("FrameOffsetY", [])]
+
         rows.append({
             "Name": sanitize_ue_name(clip_name),
             "ClipName": clip_name,
@@ -263,17 +272,17 @@ def export_mouth_table(sprites_map: dict):
             "FrameCount": int(c["FrameCount"]),
             "FrameRate": float(c["FrameRate"]),
             "SmallTexture": sm_ue,
-            "SmallPosU": float(sm["ImagePosition"]["X"]) / sw,
-            "SmallPosV": float(sm["ImagePosition"]["Y"]) / sh,
-            "SmallSizeU": float(sm["ImageSize"]["X"]) / sw,
-            "SmallSizeV": float(sm["ImageSize"]["Y"]) / sh,
-            "SmallFrameOffsetY_CSV": ",".join(str(x) for x in sm.get("FrameOffsetY", [])),
+            "SmallPosU": float(sm_tex_pos["X"]) / sw,
+            "SmallPosV": float(sm_tex_pos["Y"]) / sh,
+            "SmallSizeU": float(sm_tex_size["X"]) / sw,
+            "SmallSizeV": float(sm_tex_size["Y"]) / sh,
+            "SmallFrameOffsetY_CSV": ",".join(str(x) for x in sm_offsets),
             "LargeTexture": lg_ue,
-            "LargePosU": float(lg["ImagePosition"]["X"]) / sw,
-            "LargePosV": float(lg["ImagePosition"]["Y"]) / sh,
-            "LargeSizeU": float(lg["ImageSize"]["X"]) / sw,
-            "LargeSizeV": float(lg["ImageSize"]["Y"]) / sh,
-            "LargeFrameOffsetY_CSV": ",".join(str(x) for x in lg.get("FrameOffsetY", [])),
+            "LargePosU": float(lg_tex_pos["X"]) / sw,
+            "LargePosV": float(lg_tex_pos["Y"]) / sh,
+            "LargeSizeU": float(lg_tex_size["X"]) / sw,
+            "LargeSizeV": float(lg_tex_size["Y"]) / sh,
+            "LargeFrameOffsetY_CSV": ",".join(str(x) for x in lg_offsets),
         })
     return rows
 
