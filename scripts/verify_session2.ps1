@@ -175,12 +175,49 @@ if (Test-Path $reportPath) {
 
     $skShot = $rep.skeletal_meshes | Where-Object { $_.name -eq 'SK_DGR_ShotGlass' }
     Check-Condition ($skShot.bones -eq 2 -and $skShot.materials -eq 2) "SK_DGR_ShotGlass has clean 2-bone liquid rig (bones=$($skShot.bones), mats=$($skShot.materials))"
+    Check-Condition ($skShot.box_min_z_uu -le -7.5 -and $skShot.box_max_z_uu -le 0.5 -and $skShot.root_quat_abs_w -ge 0.9999) "SK_DGR_ShotGlass oriented along -Z for Dwarf_HandR_AttachSocket (Z=[$([Math]::Round($skShot.box_min_z_uu,2))..$([Math]::Round($skShot.box_max_z_uu,2))], rootW=$([Math]::Round($skShot.root_quat_abs_w,4)))"
 
     $sk1p = $rep.skeletal_meshes | Where-Object { $_.name -eq 'SK_1P_Dwarf_Rig' }
     $sk3p = $rep.skeletal_meshes | Where-Object { $_.name -eq 'SK_3P_Dwarf_Rig' }
     Check-Condition ($sk1p.bones -eq 61 -and $sk1p.root_bone -eq 'Dwarf_RootBone' -and $sk1p.skeleton -match '1P_Dwarf_Rig_Skeleton') "1P_Dwarf_Rig_Skeleton exact 61 bones, root Dwarf_RootBone"
     Check-Condition ($sk3p.bones -eq 83 -and $sk3p.root_bone -eq 'Dwarf_RootBone' -and $sk3p.skeleton -match '3P_Dwarf_Rig_Skeleton') "3P_Dwarf_Rig_Skeleton exact 83 core bones, root Dwarf_RootBone"
+    Check-Condition ($rep.bone_pose_parity_1p.checked_bones -eq 61 -and $rep.bone_pose_parity_1p.mismatched_bones -eq 0) "1P_Dwarf_Rig_Skeleton FinalRefBonePose 100% vanilla parity (checked=$($rep.bone_pose_parity_1p.checked_bones), mismatched=$($rep.bone_pose_parity_1p.mismatched_bones), maxPosErr=$([Math]::Round($rep.bone_pose_parity_1p.max_pos_err_uu,4)), minQDot=$([Math]::Round($rep.bone_pose_parity_1p.min_quat_dot,6)))"
+    Check-Condition ($rep.bone_pose_parity_3p.checked_bones -eq 83 -and $rep.bone_pose_parity_3p.mismatched_bones -eq 0) "3P_Dwarf_Rig_Skeleton FinalRefBonePose 100% vanilla parity (checked=$($rep.bone_pose_parity_3p.checked_bones), mismatched=$($rep.bone_pose_parity_3p.mismatched_bones), maxPosErr=$([Math]::Round($rep.bone_pose_parity_3p.max_pos_err_uu,4)), minQDot=$([Math]::Round($rep.bone_pose_parity_3p.min_quat_dot,6)))"
 }
+
+# 6b. Timestamp freshness: every imported .uasset must be >= its source .fbx
+$fbxToUasset = @(
+    @('assets_src\fbx\meshes\SM_DGR_ShotGlass.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_ShotGlass.uasset'),
+    @('assets_src\fbx\meshes\SK_DGR_ShotGlass.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SK_DGR_ShotGlass.uasset'),
+    @('assets_src\fbx\meshes\ANIM_DGR_ShotGlass_Drink.fbx', 'FSD-Template\Content\DGR_Mod\Animations\ShotGlass\ANIM_DGR_ShotGlass_Drink.uasset'),
+    @('assets_src\fbx\meshes\ANIM_DGR_ShotGlass_Fill.fbx', 'FSD-Template\Content\DGR_Mod\Animations\ShotGlass\ANIM_DGR_ShotGlass_Fill.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_Tray.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_Tray.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_Coin.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_Coin.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_BarCounter_Base.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BarCounter_Base.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_BarCounter_Lid.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BarCounter_Lid.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_BeerTaps.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_BeerTaps_MugNozzles.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps_MugNozzles.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_BeerTaps_ShotNozzles.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_BeerTaps_ShotNozzles.uasset'),
+    @('assets_src\fbx\meshes\SM_DGR_ScreenFrame.fbx', 'FSD-Template\Content\DGR_Mod\Art\Meshes\SM_DGR_ScreenFrame.uasset'),
+    @('assets_src\fbx\animations\SK_1P_Dwarf_Rig.fbx', 'FSD-Template\Content\CharacterStructure\Rig\1P_Dwarf_Rig_Skeleton.uasset'),
+    @('assets_src\fbx\animations\SK_3P_Dwarf_Rig.fbx', 'FSD-Template\Content\CharacterStructure\Rig\3P_Dwarf_Rig_Skeleton.uasset')
+)
+foreach ($g in $gestures) {
+    $fbxToUasset += ,@("assets_src\fbx\animations\1P_${g}.fbx", "FSD-Template\Content\DGR_Mod\Animations\FP\1P_${g}.uasset")
+    $fbxToUasset += ,@("assets_src\fbx\animations\3P_${g}.fbx", "FSD-Template\Content\DGR_Mod\Animations\TP\3P_${g}.uasset")
+}
+$staleCount = 0
+foreach ($pair in $fbxToUasset) {
+    $fp = Join-Path $RepoRoot $pair[0]
+    $up = Join-Path $RepoRoot $pair[1]
+    if ((Test-Path $fp) -and (Test-Path $up)) {
+        if ((Get-Item $up).LastWriteTimeUtc -lt (Get-Item $fp).LastWriteTimeUtc) {
+            $staleCount++
+            Write-Host "  [STALE] $($pair[1]) older than $($pair[0])"
+        }
+    }
+}
+Check-Condition ($staleCount -eq 0) "All 26 imported .uassets are up-to-date (>= source .fbx timestamps, stale=$staleCount)"
 
 $importLog = Join-Path $RepoRoot 'FSD-Template\Saved\Logs\dgr_session2_import.log'
 Check-Condition (Test-Path $importLog) "UE 4.27.2 Session 2 import log exists"

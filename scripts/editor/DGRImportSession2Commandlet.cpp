@@ -31,6 +31,7 @@
 #include "ObjectTools.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "RenderingThread.h"
+#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "ShaderCompiler.h"
@@ -287,6 +288,116 @@ UAnimMontage* CreateGestureMontage(UAnimSequence* Seq, const FString& DestPkgPat
     return Montage;
 }
 
+TSharedPtr<FJsonObject> VerifySkeletonRefPoseParity(
+    USkeleton* Skeleton,
+    const FString& VanillaJsonPath,
+    int32& InOutErrorCount) {
+    TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
+    int32 Checked = 0;
+    int32 Mismatched = 0;
+    float MaxPosErr = 0.0f;
+    float MinQuatDot = 1.0f;
+
+    FString RawJson;
+    if (!Skeleton || !FFileHelper::LoadFileToString(RawJson, *VanillaJsonPath)) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2_PARITY: Failed to load vanilla skeleton JSON: %s"), *VanillaJsonPath);
+        InOutErrorCount++;
+        Out->SetNumberField(TEXT("checked_bones"), 0);
+        Out->SetNumberField(TEXT("mismatched_bones"), -1);
+        Out->SetNumberField(TEXT("max_pos_err_uu"), 999.0);
+        Out->SetNumberField(TEXT("min_quat_dot"), 0.0);
+        return Out;
+    }
+
+    TArray<TSharedPtr<FJsonValue>> RootArr;
+    TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(RawJson);
+    if (!FJsonSerializer::Deserialize(Reader, RootArr)) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2_PARITY: Failed to parse JSON: %s"), *VanillaJsonPath);
+        InOutErrorCount++;
+        Out->SetNumberField(TEXT("checked_bones"), 0);
+        Out->SetNumberField(TEXT("mismatched_bones"), -1);
+        Out->SetNumberField(TEXT("max_pos_err_uu"), 999.0);
+        Out->SetNumberField(TEXT("min_quat_dot"), 0.0);
+        return Out;
+    }
+
+    TMap<FName, FTransform> VanillaPoses;
+    for (const TSharedPtr<FJsonValue>& Val : RootArr) {
+        const TSharedPtr<FJsonObject>* ObjPtr = nullptr;
+        if (!Val.IsValid() || !Val->TryGetObject(ObjPtr) || !ObjPtr) continue;
+        FString TypeStr;
+        if (!(*ObjPtr)->TryGetStringField(TEXT("Type"), TypeStr) || TypeStr != TEXT("Skeleton")) continue;
+        const TSharedPtr<FJsonObject>* RefSkelPtr = nullptr;
+        if (!(*ObjPtr)->TryGetObjectField(TEXT("ReferenceSkeleton"), RefSkelPtr) || !RefSkelPtr) continue;
+        const TArray<TSharedPtr<FJsonValue>>* InfoArr = nullptr;
+        const TArray<TSharedPtr<FJsonValue>>* PoseArr = nullptr;
+        if (!(*RefSkelPtr)->TryGetArrayField(TEXT("FinalRefBoneInfo"), InfoArr) ||
+            !(*RefSkelPtr)->TryGetArrayField(TEXT("FinalRefBonePose"), PoseArr)) continue;
+        const int32 Count = FMath::Min(InfoArr->Num(), PoseArr->Num());
+        for (int32 i = 0; i < Count; ++i) {
+            const TSharedPtr<FJsonObject> InfoObj = (*InfoArr)[i]->AsObject();
+            const TSharedPtr<FJsonObject> PoseObj = (*PoseArr)[i]->AsObject();
+            if (!InfoObj.IsValid() || !PoseObj.IsValid()) continue;
+            const FName BoneName(*InfoObj->GetStringField(TEXT("Name")));
+            const TSharedPtr<FJsonObject> TObj = PoseObj->GetObjectField(TEXT("Translation"));
+            const TSharedPtr<FJsonObject> RObj = PoseObj->GetObjectField(TEXT("Rotation"));
+            const FVector T(
+                static_cast<float>(TObj->GetNumberField(TEXT("X"))),
+                static_cast<float>(TObj->GetNumberField(TEXT("Y"))),
+                static_cast<float>(TObj->GetNumberField(TEXT("Z"))));
+            FQuat Q(
+                static_cast<float>(RObj->GetNumberField(TEXT("X"))),
+                static_cast<float>(RObj->GetNumberField(TEXT("Y"))),
+                static_cast<float>(RObj->GetNumberField(TEXT("Z"))),
+                static_cast<float>(RObj->GetNumberField(TEXT("W"))));
+            Q.Normalize();
+            VanillaPoses.Add(BoneName, FTransform(Q, T, FVector::OneVector));
+        }
+        break;
+    }
+
+    const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
+    const TArray<FTransform>& ImpPoses = RefSkel.GetRefBonePose();
+    for (int32 i = 0; i < RefSkel.GetNum(); ++i) {
+        const FName BoneName = RefSkel.GetBoneName(i);
+        const FTransform* Van = VanillaPoses.Find(BoneName);
+        if (!Van) {
+            UE_LOG(LogTemp, Error, TEXT("DGR_S2_PARITY: Bone %s missing from vanilla JSON %s"), *BoneName.ToString(), *VanillaJsonPath);
+            Mismatched++;
+            continue;
+        }
+        Checked++;
+        const FVector ImpT = ImpPoses[i].GetTranslation();
+        const FVector VanT = Van->GetTranslation();
+        const float PosErr = FVector::Dist(ImpT, VanT);
+        const FQuat ImpQ = ImpPoses[i].GetRotation().GetNormalized();
+        const FQuat VanQ = Van->GetRotation().GetNormalized();
+        const float QDot = FMath::Abs(ImpQ | VanQ);
+        MaxPosErr = FMath::Max(MaxPosErr, PosErr);
+        MinQuatDot = FMath::Min(MinQuatDot, QDot);
+        if (PosErr > 0.05f || QDot < 0.9999f) {
+            Mismatched++;
+            UE_LOG(LogTemp, Error,
+                TEXT("DGR_S2_PARITY_MISMATCH [%s] bone=%s posErr=%.4f uu qDot=%.6f impT=(%.3f,%.3f,%.3f) vanT=(%.3f,%.3f,%.3f) impQ=(%.4f,%.4f,%.4f,%.4f) vanQ=(%.4f,%.4f,%.4f,%.4f)"),
+                *Skeleton->GetName(), *BoneName.ToString(), PosErr, QDot,
+                ImpT.X, ImpT.Y, ImpT.Z, VanT.X, VanT.Y, VanT.Z,
+                ImpQ.W, ImpQ.X, ImpQ.Y, ImpQ.Z, VanQ.W, VanQ.X, VanQ.Y, VanQ.Z);
+        }
+    }
+
+    if (Checked == 0 || Mismatched > 0) {
+        InOutErrorCount++;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DGR_S2_PARITY [%s]: checked=%d mismatched=%d maxPosErr=%.5f uu minQuatDot=%.6f"),
+        *Skeleton->GetName(), Checked, Mismatched, MaxPosErr, MinQuatDot);
+
+    Out->SetNumberField(TEXT("checked_bones"), Checked);
+    Out->SetNumberField(TEXT("mismatched_bones"), Mismatched);
+    Out->SetNumberField(TEXT("max_pos_err_uu"), MaxPosErr);
+    Out->SetNumberField(TEXT("min_quat_dot"), MinQuatDot);
+    return Out;
+}
+
 }  // namespace
 
 UDGRImportSession2Commandlet::UDGRImportSession2Commandlet() {
@@ -407,7 +518,13 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
             SaveAssetPackage(SKShot);
             SaveAssetPackage(SKShot->GetSkeleton());
 
-            const FVector SizeUU = SKShot->GetImportedBounds().BoxExtent * 2.0f;
+            const FBoxSphereBounds ShotBounds = SKShot->GetImportedBounds();
+            const FVector SizeUU = ShotBounds.BoxExtent * 2.0f;
+            const float BoxMinZ = ShotBounds.Origin.Z - ShotBounds.BoxExtent.Z;
+            const float BoxMaxZ = ShotBounds.Origin.Z + ShotBounds.BoxExtent.Z;
+            const FQuat RootQ = SKShot->RefSkeleton.GetRefBonePose().Num() > 0
+                ? SKShot->RefSkeleton.GetRefBonePose()[0].GetRotation().GetNormalized()
+                : FQuat::Identity;
             const bool bThumbOk = RenderObjectThumbnailToPng(SKShot, FPaths::Combine(UePrevDir, TEXT("SK_DGR_ShotGlass_ue4.png")));
             TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
             Obj->SetStringField(TEXT("name"), TEXT("SK_DGR_ShotGlass"));
@@ -416,6 +533,9 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
             Obj->SetNumberField(TEXT("size_x_uu"), SizeUU.X);
             Obj->SetNumberField(TEXT("size_y_uu"), SizeUU.Y);
             Obj->SetNumberField(TEXT("size_z_uu"), SizeUU.Z);
+            Obj->SetNumberField(TEXT("box_min_z_uu"), BoxMinZ);
+            Obj->SetNumberField(TEXT("box_max_z_uu"), BoxMaxZ);
+            Obj->SetNumberField(TEXT("root_quat_abs_w"), FMath::Abs(RootQ.W));
             Obj->SetNumberField(TEXT("materials"), SKShot->Materials.Num());
             Obj->SetBoolField(TEXT("ue4_preview_ok"), bThumbOk);
             SkelEntries.Add(MakeShared<FJsonValueObject>(Obj));
@@ -467,12 +587,19 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         SaveAssetPackage(SK->GetSkeleton());
         SaveAssetPackage(SK);
 
+        const FString VanillaJson = FPaths::Combine(
+            RepoRoot,
+            FString::Printf(TEXT("drg_extracted/json/FSD/Content/CharacterStructure/Rig/%s_Dwarf_Rig_Skeleton.json"), *RigLabel));
+        TSharedPtr<FJsonObject> ParityObj = VerifySkeletonRefPoseParity(SK->GetSkeleton(), VanillaJson, ErrorCount);
+        ReportRoot->SetObjectField(FString::Printf(TEXT("bone_pose_parity_%s"), *RigLabel.ToLower()), ParityObj);
+
         const bool bRigThumb = RenderObjectThumbnailToPng(SK, FPaths::Combine(UePrevDir, FbxName + TEXT("_ue4.png")));
         TSharedPtr<FJsonObject> RObj = MakeShared<FJsonObject>();
         RObj->SetStringField(TEXT("name"), FbxName);
         RObj->SetStringField(TEXT("skeleton"), SK->Skeleton->GetPathName());
         RObj->SetNumberField(TEXT("bones"), SK->RefSkeleton.GetNum());
         RObj->SetStringField(TEXT("root_bone"), SK->RefSkeleton.GetNum() > 0 ? SK->RefSkeleton.GetBoneName(0).ToString() : TEXT("NONE"));
+        RObj->SetObjectField(TEXT("bone_pose_parity"), ParityObj);
         RObj->SetBoolField(TEXT("ue4_preview_ok"), bRigThumb);
         SkelEntries.Add(MakeShared<FJsonValueObject>(RObj));
 
