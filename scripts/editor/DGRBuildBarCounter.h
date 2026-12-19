@@ -722,6 +722,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         BoxC->SetBoxExtent(FVector(95.0f, 50.0f, 50.0f));
         BoxC->SetRelativeLocation(FVector(0.0f, 0.0f, 95.0f));
         BoxC->SetCollisionProfileName(TEXT("Useable"));
+        BoxC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
     if (UInstantUsable* UC = Cast<UInstantUsable>(UsableNode->ComponentTemplate)) {
         UC->SetCanUse(false);
@@ -1314,9 +1315,26 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), SetCU->FindPin(TEXT("CanUse")));
             DGRBP::Exec(VisTray, SetCU);
 
-            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 1720, 0);
+            // Toggle CounterUsableCollider collision (QueryOnly in Side B, NoCollision in Side A so BarUsable raycast is never blocked)
+            UK2Node_VariableGet* GetCCol = DGRBP::AddVarGet(G, TEXT("CounterUsableCollider"), 1660, 160);
+            UK2Node_IfThenElse* BrCCol = DGRBP::AddBranch(G, 1720, 0);
+            DGRBP::Exec(SetCU, BrCCol);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), BrCCol->GetConditionPin());
+
+            UK2Node_CallFunction* ColOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 1980, -80);
+            DGRBP::Connect(GetCCol->FindPin(TEXT("CounterUsableCollider")), ColOn->FindPin(UEdGraphSchema_K2::PN_Self));
+            ColOn->FindPin(TEXT("NewType"))->DefaultValue = TEXT("QueryOnly");
+            DGRBP::Exec(BrCCol, ColOn, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallFunction* ColOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 1980, 100);
+            DGRBP::Connect(GetCCol->FindPin(TEXT("CounterUsableCollider")), ColOff->FindPin(UEdGraphSchema_K2::PN_Self));
+            ColOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
+            DGRBP::Exec(BrCCol, ColOff, UEdGraphSchema_K2::PN_Else);
+
+            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 2320, 0);
             FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = ASpaceRigBar::StaticClass();
-            DGRBP::Exec(SetCU, FindBar);
+            DGRBP::Exec(ColOn, FindBar);
+            DGRBP::Exec(ColOff, FindBar);
 
             UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 1980, 0);
             DGRBP::Connect(FindBar->GetReturnValuePin(), CastBar->GetCastSourcePin());

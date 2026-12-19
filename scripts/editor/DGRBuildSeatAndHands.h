@@ -281,10 +281,10 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
     USCS_Node* RootNode = BP->SimpleConstructionScript->CreateNode(USceneComponent::StaticClass(), TEXT("Root"));
     BP->SimpleConstructionScript->AddNode(RootNode);
 
-    // Replicated state
+    // Replicated state (SeatedCharacter uses RepNotify so owning remote clients switch to FirstPersonCamera locally)
     DGRBP::AddVariable(BP, TEXT("SeatedCharacter"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()),
-                       TEXT(""), true, false);
+                       TEXT(""), true, true);
     DGRBP::AddVariable(BP, TEXT("SeatedPlayerState"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()),
                        TEXT(""), true, false);
@@ -367,7 +367,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
         TEXT("bShowShotGlass"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
-    // BeginPlay: HasAuthority -> Spawn ITM_DGR_ShotGlass_Item
+    // BeginPlay: HasAuthority -> Spawn ITM_DGR_ShotGlass_Item; Remote -> OnRep_SeatedCharacter (Late Join / client camera sync)
     {
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
         UK2Node_CallFunction* HasAuth = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 240, 120);
@@ -382,6 +382,45 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
         UK2Node_VariableSet* SetShot = DGRBP::AddVarSet(EG, TEXT("ShotGlassItem"), 1060, 0);
         DGRBP::Connect(SpawnShot->GetResultPin(), SetShot->FindPin(TEXT("ShotGlassItem")));
         DGRBP::Exec(SpawnShot, SetShot);
+
+        UK2Node_CallFunction* CallRepCam = DGRBP::AddSelfCall(EG, TEXT("OnRep_SeatedCharacter"), 700, 180);
+        DGRBP::Exec(BrAuth, CallRepCam, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // Wire OnRep_SeatedCharacter: if IsValid(SeatedCharacter) && local PC->Pawn == SeatedCharacter -> SetCameraMode(FirstPerson)
+    {
+        UK2Node_FunctionEntry* RepEntry = nullptr;
+        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_SeatedCharacter"), RepEntry);
+        if (RepG && RepEntry) {
+            UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(RepG, TEXT("SeatedCharacter"), 200, 140);
+            UK2Node_CallFunction* ValChar = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 400, 140);
+            DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrChar = DGRBP::AddBranch(RepG, 600, 0);
+            DGRBP::Exec(RepEntry, BrChar);
+            DGRBP::Connect(ValChar->GetReturnValuePin(), BrChar->GetConditionPin());
+
+            UK2Node_CallFunction* GetPC = DGRBP::AddCall(RepG, UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), 820, 140);
+            GetPC->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* ValPC = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1040, 140);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), ValPC->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* GetPawn = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("K2_GetPawn"), 1040, 240);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), GetPawn->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* EqPawn = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 1260, 220);
+            DGRBP::Connect(GetPawn->GetReturnValuePin(), EqPawn->FindPin(TEXT("A")));
+            DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), EqPawn->FindPin(TEXT("B")));
+            UK2Node_CallFunction* AndLocal = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1480, 160);
+            DGRBP::Connect(ValPC->GetReturnValuePin(), AndLocal->FindPin(TEXT("A")));
+            DGRBP::Connect(EqPawn->GetReturnValuePin(), AndLocal->FindPin(TEXT("B")));
+
+            UK2Node_IfThenElse* BrLocal = DGRBP::AddBranch(RepG, 1680, 0);
+            DGRBP::Exec(BrChar, BrLocal, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(AndLocal->GetReturnValuePin(), BrLocal->GetConditionPin());
+
+            UK2Node_CallFunction* SetCamLocal = DGRBP::AddCall(RepG, APlayerCharacter::StaticClass(), TEXT("SetCameraMode"), 1940, 0);
+            DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), SetCamLocal->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetCamLocal->FindPin(TEXT("NewCameraMode"))->DefaultValue = TEXT("FirstPerson");
+            DGRBP::Exec(BrLocal, SetCamLocal, UEdGraphSchema_K2::PN_Then);
+        }
     }
 
     // ReceiveTick(DeltaSeconds): if bIsSeated && IsValid(SeatedCharacter) && local PC->Pawn == SeatedCharacter -> RInterpTo(ControlRotation, BaseControlRotation, DeltaSeconds, CameraReturnInterpSpeed)
