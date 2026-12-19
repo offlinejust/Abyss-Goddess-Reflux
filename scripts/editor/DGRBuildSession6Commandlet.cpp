@@ -2,6 +2,8 @@
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildBattleMath.h"
 #include "DGRBuildDeckAndRules.h"
+#include "DGRBuildSession5Stubs.h"
+#include "DGRBuildVFXAndCoin.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRSession6, Log, All);
 
@@ -29,6 +31,26 @@ int32 UDGRBuildSession6Commandlet::Main(const FString& Params) {
         return 1;
     }
     UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *DeckRulesBP->GetPathName());
+
+    UBlueprint* PCStubBP = DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err);
+    if (!PCStubBP) {
+        UE_LOG(LogDGRSession6, Error, TEXT("GetOrCreatePlayerControllerSpaceRigStub failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* DrinkVFXBP = DGRVFXCoin::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
+    if (!DrinkVFXBP) {
+        UE_LOG(LogDGRSession6, Error, TEXT("BuildDrinkVFXControllerBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *DrinkVFXBP->GetPathName());
+
+    UBlueprint* CoinBP = DGRVFXCoin::BuildCoinFlipActorBlueprint(Err);
+    if (!CoinBP) {
+        UE_LOG(LogDGRSession6, Error, TEXT("BuildCoinFlipActorBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *CoinBP->GetPathName());
 
     UE_LOG(LogDGRSession6, Display, TEXT("=== DGR Session 6 Builder SUCCEEDED ==="));
     return 0;
