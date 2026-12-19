@@ -55,6 +55,7 @@ foreach ($f in @(
     'DGRBuildSession4Commandlet.cpp',
     'DGRBuildSession5Stubs.h',
     'DGRBuildBarCounter.h',
+    'DGRBuildBarMenuPanel.h',
     'DGRBuildSession5Commandlet.h',
     'DGRBuildSession5Commandlet.cpp'
 )) {
@@ -96,7 +97,8 @@ $RequiredCooked = @(
     'Core\BP_DGR_GameManager.uasset',
     'Core\BP_DGR_BeerTaps.uasset',
     'Core\BP_DGR_BarCounter.uasset',
-    'UI\W_DGR_SubtitlesOverlay.uasset'
+    'UI\W_DGR_SubtitlesOverlay.uasset',
+    'UI\W_DGR_BarMenuPanel.uasset'
 )
 foreach ($rel in $RequiredCooked) {
     $u = Join-Path $CookedModDir $rel
