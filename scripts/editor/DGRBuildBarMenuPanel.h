@@ -163,6 +163,63 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         DGRBP::Exec(SetLast, SetTxt);
     }
 
+    // --- Function: GetExchangeRate(WonLevel: int32, bHardMode: bool) -> float ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("GetExchangeRate"), Entry);
+        Entry->AddExtraFlags(FUNC_BlueprintPure);
+        UEdGraphPin* InLvl = Entry->CreateUserDefinedPin(TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 1800, 0);
+        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        UEdGraphPin* OutRate = Res->CreateUserDefinedPin(TEXT("Rate"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+
+        // L1=5.5, L2=8.0, L3=12.0, L4=18.0, L5+=25.0
+        auto Cmp = [&](const TCHAR* Op, int32 Val, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), Op, 220, Y);
+            DGRBP::Connect(InLvl, N->FindPin(TEXT("A")));
+            N->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(Val);
+            return N->GetReturnValuePin();
+        };
+        UEdGraphPin* Ge5 = Cmp(TEXT("GreaterEqual_IntInt"), 5, -160);
+        UEdGraphPin* Eq4 = Cmp(TEXT("EqualEqual_IntInt"), 4, -60);
+        UEdGraphPin* Eq3 = Cmp(TEXT("EqualEqual_IntInt"), 3, 40);
+        UEdGraphPin* Eq2 = Cmp(TEXT("EqualEqual_IntInt"), 2, 140);
+
+        UK2Node_CallFunction* S2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 480, 140);
+        S2->FindPin(TEXT("A"))->DefaultValue = TEXT("8.0");
+        S2->FindPin(TEXT("B"))->DefaultValue = TEXT("5.5");
+        DGRBP::Connect(Eq2, S2->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* S3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 720, 40);
+        S3->FindPin(TEXT("A"))->DefaultValue = TEXT("12.0");
+        DGRBP::Connect(S2->GetReturnValuePin(), S3->FindPin(TEXT("B")));
+        DGRBP::Connect(Eq3, S3->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* S4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 960, -60);
+        S4->FindPin(TEXT("A"))->DefaultValue = TEXT("18.0");
+        DGRBP::Connect(S3->GetReturnValuePin(), S4->FindPin(TEXT("B")));
+        DGRBP::Connect(Eq4, S4->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* S5 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1200, -160);
+        S5->FindPin(TEXT("A"))->DefaultValue = TEXT("25.0");
+        DGRBP::Connect(S4->GetReturnValuePin(), S5->FindPin(TEXT("B")));
+        DGRBP::Connect(Ge5, S5->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* HardMult = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1200, 160);
+        HardMult->FindPin(TEXT("A"))->DefaultValue = TEXT("1.25");
+        HardMult->FindPin(TEXT("B"))->DefaultValue = TEXT("1.0");
+        DGRBP::Connect(InHard, HardMult->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* FinalRate = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1480, 0);
+        DGRBP::Connect(S5->GetReturnValuePin(), FinalRate->FindPin(TEXT("A")));
+        DGRBP::Connect(HardMult->GetReturnValuePin(), FinalRate->FindPin(TEXT("B")));
+
+        DGRBP::Connect(FinalRate->GetReturnValuePin(), OutRate);
+        DGRBP::Exec(Entry, Res);
+    }
+
     // --- Function: RefreshFromGameState(...) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -172,6 +229,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         UEdGraphPin* InHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InLvl = Entry->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InRnd = Entry->CreateUserDefinedPin(TEXT("Round"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InWonLvl = Entry->CreateUserDefinedPin(TEXT("LastWonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InCanCash = Entry->CreateUserDefinedPin(TEXT("bCanCashOut"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
@@ -244,6 +302,56 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         DGRBP::Connect(And2->GetReturnValuePin(), SetCashEn->FindPin(TEXT("bInIsEnabled")));
         DGRBP::Exec(SetChkVal, SetCashEn);
         DGRBP::Exec(BrSyncHard, SetCashEn, UEdGraphSchema_K2::PN_Else);
+
+        // Update CashOutText with balance, level exchange rate, and credits payout (SPEC.md §3.3, §8.3)
+        UK2Node_CallFunction* GetRate = DGRBP::AddSelfCall(G, TEXT("GetExchangeRate"), 3420, 220);
+        DGRBP::Connect(InWonLvl, GetRate->FindPin(TEXT("WonLevel")));
+        DGRBP::Connect(InHard, GetRate->FindPin(TEXT("bHardMode")));
+
+        UK2Node_CallFunction* CoinsFlt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 3420, 340);
+        DGRBP::Connect(InCoins, CoinsFlt->FindPin(TEXT("InInt")));
+
+        UK2Node_CallFunction* RawPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 3640, 280);
+        DGRBP::Connect(CoinsFlt->GetReturnValuePin(), RawPay->FindPin(TEXT("A")));
+        DGRBP::Connect(GetRate->FindPin(TEXT("Rate")), RawPay->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* FloorPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 3840, 280);
+        DGRBP::Connect(RawPay->GetReturnValuePin(), FloorPay->FindPin(TEXT("A")));
+
+        UK2Node_CallFunction* CoinsS = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 4020, 180);
+        DGRBP::Connect(InCoins, CoinsS->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* RateS = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_FloatToString"), 4020, 280);
+        DGRBP::Connect(GetRate->FindPin(TEXT("Rate")), RateS->FindPin(TEXT("InFloat")));
+        UK2Node_CallFunction* PayS = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 4020, 380);
+        DGRBP::Connect(FloorPay->GetReturnValuePin(), PayS->FindPin(TEXT("InInt")));
+
+        UK2Node_CallFunction* M1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4240, 220);
+        M1->FindPin(TEXT("A"))->DefaultValue = TEXT("Обналичить: ");
+        DGRBP::Connect(CoinsS->GetReturnValuePin(), M1->FindPin(TEXT("B")));
+        UK2Node_CallFunction* M2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4440, 220);
+        DGRBP::Connect(M1->GetReturnValuePin(), M2->FindPin(TEXT("A")));
+        M2->FindPin(TEXT("B"))->DefaultValue = TEXT(" мон. (x");
+        UK2Node_CallFunction* M3 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4640, 220);
+        DGRBP::Connect(M2->GetReturnValuePin(), M3->FindPin(TEXT("A")));
+        DGRBP::Connect(RateS->GetReturnValuePin(), M3->FindPin(TEXT("B")));
+        UK2Node_CallFunction* M4 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4840, 220);
+        DGRBP::Connect(M3->GetReturnValuePin(), M4->FindPin(TEXT("A")));
+        M4->FindPin(TEXT("B"))->DefaultValue = TEXT(") -> ");
+        UK2Node_CallFunction* M5 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 5040, 220);
+        DGRBP::Connect(M4->GetReturnValuePin(), M5->FindPin(TEXT("A")));
+        DGRBP::Connect(PayS->GetReturnValuePin(), M5->FindPin(TEXT("B")));
+        UK2Node_CallFunction* M6 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 5240, 220);
+        DGRBP::Connect(M5->GetReturnValuePin(), M6->FindPin(TEXT("A")));
+        M6->FindPin(TEXT("B"))->DefaultValue = TEXT(" кр.");
+
+        UK2Node_CallFunction* CashTxtConv = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 5460, 220);
+        DGRBP::Connect(M6->GetReturnValuePin(), CashTxtConv->FindPin(TEXT("InString")));
+
+        UK2Node_VariableGet* GetCashTxt = DGRBP::AddVarGet(G, TEXT("CashOutText"), 5500, -100);
+        UK2Node_CallFunction* SetCashTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 5720, 0);
+        DGRBP::Connect(GetCashTxt->FindPin(TEXT("CashOutText")), SetCashTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CashTxtConv->GetReturnValuePin(), SetCashTxt->FindPin(TEXT("InText")));
+        DGRBP::Exec(SetCashEn, SetCashTxt);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;

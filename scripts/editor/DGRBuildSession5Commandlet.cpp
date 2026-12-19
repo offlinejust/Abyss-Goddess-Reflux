@@ -220,7 +220,7 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("Server_HandleCashOutRequest"), Entry);
-        Entry->CreateUserDefinedPin(
+        UEdGraphPin* InPS = Entry->CreateUserDefinedPin(
             TEXT("RequesterPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()), EGPD_Output);
 
         UK2Node_VariableGet* GetInter = DGRBP::AddVarGet(G, TEXT("bInIntermission"), 200, 120);
@@ -228,15 +228,112 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         DGRBP::Exec(Entry, BrInter);
         DGRBP::Connect(GetInter->FindPin(TEXT("bInIntermission")), BrInter->GetConditionPin());
 
-        UK2Node_VariableGet* GetCC = DGRBP::AddVarGet(G, TEXT("CashOutRequestCount"), 580, 120);
-        UK2Node_CallFunction* IncCC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 740, 120);
+        // Lookup requester's PlayerBridge in PlayerBridges
+        UK2Node_VariableGet* GetBrMap = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 540, 140);
+        UK2Node_CallFunction* MapFind = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 740, 140);
+        DGRBP::Connect(GetBrMap->FindPin(TEXT("PlayerBridges")), MapFind->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(InPS, MapFind->FindPin(TEXT("Key")));
+
+        UK2Node_IfThenElse* BrFound = DGRBP::AddBranch(G, 980, 0);
+        DGRBP::Exec(BrInter, BrFound, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(MapFind->GetReturnValuePin(), BrFound->GetConditionPin());
+
+        // Check per-player eligibility: bParticipatedInWonRound == true && HellCoins > 0
+        UK2Node_VariableGet* GetPart = DGRBP::AddVarGet(G, TEXT("bParticipatedInWonRound"), 1180, 140, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), GetPart->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableGet* GetCoins = DGRBP::AddVarGet(G, TEXT("HellCoins"), 1180, 240, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), GetCoins->FindPin(UEdGraphSchema_K2::PN_Self));
+
+        UK2Node_CallFunction* CoinsGt0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1420, 240);
+        DGRBP::Connect(GetCoins->FindPin(TEXT("HellCoins")), CoinsGt0->FindPin(TEXT("A")));
+        CoinsGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+
+        UK2Node_CallFunction* Eligible = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1620, 180);
+        DGRBP::Connect(GetPart->FindPin(TEXT("bParticipatedInWonRound")), Eligible->FindPin(TEXT("A")));
+        DGRBP::Connect(CoinsGt0->GetReturnValuePin(), Eligible->FindPin(TEXT("B")));
+
+        UK2Node_IfThenElse* BrElig = DGRBP::AddBranch(G, 1820, 0);
+        DGRBP::Exec(BrFound, BrElig, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(Eligible->GetReturnValuePin(), BrElig->GetConditionPin());
+
+        // Compute ExchangeRate(LastWonLevel, bHardMode): L1=5.5, L2=8, L3=12, L4=18, L5+=25, Hard x1.25
+        UK2Node_VariableGet* GetWonLvl = DGRBP::AddVarGet(G, TEXT("LastWonLevel"), 1820, 320);
+        UK2Node_VariableGet* GetHard = DGRBP::AddVarGet(G, TEXT("bHardMode"), 1820, 420);
+        auto CmpL = [&](const TCHAR* Op, int32 Val, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), Op, 2040, Y);
+            DGRBP::Connect(GetWonLvl->FindPin(TEXT("LastWonLevel")), N->FindPin(TEXT("A")));
+            N->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(Val);
+            return N->GetReturnValuePin();
+        };
+        UEdGraphPin* Ge5 = CmpL(TEXT("GreaterEqual_IntInt"), 5, 220);
+        UEdGraphPin* Eq4 = CmpL(TEXT("EqualEqual_IntInt"), 4, 300);
+        UEdGraphPin* Eq3 = CmpL(TEXT("EqualEqual_IntInt"), 3, 380);
+        UEdGraphPin* Eq2 = CmpL(TEXT("EqualEqual_IntInt"), 2, 460);
+
+        UK2Node_CallFunction* S2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2280, 460);
+        S2->FindPin(TEXT("A"))->DefaultValue = TEXT("8.0");
+        S2->FindPin(TEXT("B"))->DefaultValue = TEXT("5.5");
+        DGRBP::Connect(Eq2, S2->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* S3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2480, 380);
+        S3->FindPin(TEXT("A"))->DefaultValue = TEXT("12.0");
+        DGRBP::Connect(S2->GetReturnValuePin(), S3->FindPin(TEXT("B")));
+        DGRBP::Connect(Eq3, S3->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* S4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2680, 300);
+        S4->FindPin(TEXT("A"))->DefaultValue = TEXT("18.0");
+        DGRBP::Connect(S3->GetReturnValuePin(), S4->FindPin(TEXT("B")));
+        DGRBP::Connect(Eq4, S4->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* S5 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2880, 220);
+        S5->FindPin(TEXT("A"))->DefaultValue = TEXT("25.0");
+        DGRBP::Connect(S4->GetReturnValuePin(), S5->FindPin(TEXT("B")));
+        DGRBP::Connect(Ge5, S5->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* HMult = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2880, 400);
+        HMult->FindPin(TEXT("A"))->DefaultValue = TEXT("1.25");
+        HMult->FindPin(TEXT("B"))->DefaultValue = TEXT("1.0");
+        DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), HMult->FindPin(TEXT("bPickA")));
+
+        UK2Node_CallFunction* RateF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 3100, 280);
+        DGRBP::Connect(S5->GetReturnValuePin(), RateF->FindPin(TEXT("A")));
+        DGRBP::Connect(HMult->GetReturnValuePin(), RateF->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* CoinsF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 3100, 180);
+        DGRBP::Connect(GetCoins->FindPin(TEXT("HellCoins")), CoinsF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* RawPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 3300, 220);
+        DGRBP::Connect(CoinsF->GetReturnValuePin(), RawPay->FindPin(TEXT("A")));
+        DGRBP::Connect(RateF->GetReturnValuePin(), RawPay->FindPin(TEXT("B")));
+        UK2Node_CallFunction* FloorPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 3480, 220);
+        DGRBP::Connect(RawPay->GetReturnValuePin(), FloorPay->FindPin(TEXT("A")));
+
+        // Apply per-player payout & reset HellCoins=0, bHasPaidEntry=false, bParticipatedInWonRound=false
+        UK2Node_VariableSet* SetPay = DGRBP::AddVarSet(G, TEXT("LastCashOutPayout"), 2160, 0, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), SetPay->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FloorPay->GetReturnValuePin(), SetPay->FindPin(TEXT("LastCashOutPayout")));
+        DGRBP::Exec(BrElig, SetPay, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* ZeroCoins = DGRBP::AddVarSet(G, TEXT("HellCoins"), 2460, 0, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ZeroCoins->FindPin(UEdGraphSchema_K2::PN_Self));
+        ZeroCoins->FindPin(TEXT("HellCoins"))->DefaultValue = TEXT("0");
+        DGRBP::Exec(SetPay, ZeroCoins);
+
+        UK2Node_VariableSet* ClrPaid = DGRBP::AddVarSet(G, TEXT("bHasPaidEntry"), 2760, 0, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ClrPaid->FindPin(UEdGraphSchema_K2::PN_Self));
+        ClrPaid->FindPin(TEXT("bHasPaidEntry"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(ZeroCoins, ClrPaid);
+
+        UK2Node_VariableSet* ClrPart = DGRBP::AddVarSet(G, TEXT("bParticipatedInWonRound"), 3060, 0, BridgeClass);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ClrPart->FindPin(UEdGraphSchema_K2::PN_Self));
+        ClrPart->FindPin(TEXT("bParticipatedInWonRound"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(ClrPaid, ClrPart);
+
+        UK2Node_VariableGet* GetCC = DGRBP::AddVarGet(G, TEXT("CashOutRequestCount"), 3340, 120);
+        UK2Node_CallFunction* IncCC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3500, 120);
         DGRBP::Connect(GetCC->FindPin(TEXT("CashOutRequestCount")), IncCC->FindPin(TEXT("A")));
         IncCC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_VariableSet* SetCC = DGRBP::AddVarSet(G, TEXT("CashOutRequestCount"), 660, 0);
+        UK2Node_VariableSet* SetCC = DGRBP::AddVarSet(G, TEXT("CashOutRequestCount"), 3420, 0);
         DGRBP::Connect(IncCC->GetReturnValuePin(), SetCC->FindPin(TEXT("CashOutRequestCount")));
-        DGRBP::Exec(BrInter, SetCC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(ClrPart, SetCC);
 
-        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 960, 0, false);
+        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 3740, 0, false);
         DGRBP::Exec(SetCC, PrintCash);
     }
 
@@ -481,11 +578,15 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
         UK2Node_VariableGet* GHard = DGRBP::AddVarGet(EG, TEXT("bHardMode"), 6700, 2220, GMClass);
         UK2Node_VariableGet* GLvl = DGRBP::AddVarGet(EG, TEXT("CurrentLevel"), 6700, 2300, GMClass);
         UK2Node_VariableGet* GRnd = DGRBP::AddVarGet(EG, TEXT("CurrentRound"), 6700, 2380, GMClass);
+        UK2Node_VariableGet* GWonLvl = DGRBP::AddVarGet(EG, TEXT("LastWonLevel"), 6700, 2460, GMClass);
+        UK2Node_VariableGet* GMyPart = DGRBP::AddVarGet(EG, TEXT("bParticipatedInWonRound"), 6700, 2540);
+        UK2Node_VariableGet* GMyCoins = DGRBP::AddVarGet(EG, TEXT("HellCoins"), 6700, 2620);
         DGRBP::Connect(CastGM->GetCastResultPin(), GRun->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GInt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GHard->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GLvl->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GRnd->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CastGM->GetCastResultPin(), GWonLvl->FindPin(UEdGraphSchema_K2::PN_Self));
 
         UK2Node_CallFunction* CallRef = DGRBP::AddCall(EG, PanelClass, TEXT("RefreshFromGameState"), 7020, 1950);
         DGRBP::Connect(GetCurP->FindPin(TEXT("InjectedBarMenuPanel")), CallRef->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -494,8 +595,9 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
         DGRBP::Connect(GHard->FindPin(TEXT("bHardMode")), CallRef->FindPin(TEXT("bHardMode")));
         DGRBP::Connect(GLvl->FindPin(TEXT("CurrentLevel")), CallRef->FindPin(TEXT("Level")));
         DGRBP::Connect(GRnd->FindPin(TEXT("CurrentRound")), CallRef->FindPin(TEXT("Round")));
-        CallRef->FindPin(TEXT("bCanCashOut"))->DefaultValue = TEXT("false");
-        CallRef->FindPin(TEXT("HellCoins"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(GWonLvl->FindPin(TEXT("LastWonLevel")), CallRef->FindPin(TEXT("LastWonLevel")));
+        DGRBP::Connect(GMyPart->FindPin(TEXT("bParticipatedInWonRound")), CallRef->FindPin(TEXT("bCanCashOut")));
+        DGRBP::Connect(GMyCoins->FindPin(TEXT("HellCoins")), CallRef->FindPin(TEXT("HellCoins")));
         DGRBP::Exec(CastGM, CallRef);
     }
 
@@ -618,8 +720,12 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         return 1;
     }
 
-    // Pre-declare Client_ShowBarMenuNotice on PlayerBridge to break GM <-> Bridge cycle cleanly
+    // Pre-declare Client_ShowBarMenuNotice & owner-replicated economy fields on PlayerBridge to break GM <-> Bridge cycle cleanly
     {
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("bParticipatedInWonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("bHasPaidEntry"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("LastCashOutPayout"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
         UEdGraph* BridgeEG = FBlueprintEditorUtils::FindEventGraph(PlayerBridgeBP);
         UK2Node_CustomEvent* EvNoticeDecl = DGRBP::AddCustomEvent(
             BridgeEG, TEXT("Client_ShowBarMenuNotice"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1600);

@@ -137,6 +137,49 @@ local function runTest()
                     print(string.format("[DGR_S5BM] AfterStart RoundAct=%s RunInProg=%s Hard=%s StartCnt=%d IsSideB=%s AnyOpen=%s\n",
                         tostring(gm.bRoundActive), tostring(gm.bRunInProgress), tostring(gm.bHardMode),
                         gm.StartRequestCount or -1, tostring(bc.bIsSideB), tostring(anyOpen2)))
+
+                    -- Transition to intermission after winning L2 R1 (Next = L2 R2) with 100 HellCoins & participation
+                    gm.bRoundActive = false
+                    gm.bInIntermission = true
+                    gm.LastWonLevel = 2
+                    gm.CurrentLevel = 2
+                    gm.CurrentRound = 2
+                    br.HellCoins = 100
+                    br.bParticipatedInWonRound = true
+                    br.bHasPaidEntry = true
+                    bc:FlipToSideA()
+
+                    ExecuteWithDelay(500, function()
+                        ExecuteInGameThread(function()
+                            -- Re-open UI_Bar_OrderMenu in intermission
+                            bar.BarUsable:BeginUse(pawn, 0)
+                            ExecuteWithDelay(600, function()
+                                ExecuteInGameThread(function()
+                                    local p2 = br.InjectedBarMenuPanel
+                                    local hardEn2 = p2.ChkHardMode:GetIsEnabled()
+                                    local hardChk2 = p2.ChkHardMode:IsChecked()
+                                    local cashEn2 = p2.BtnCashOut:GetIsEnabled()
+                                    local startLbl2 = p2.StartContinueText:GetText():ToString()
+                                    local cashLbl2 = p2.CashOutText:GetText():ToString()
+                                    print(string.format("[DGR_S5BM] Intermission HardEn=%s HardChk=%s CashEn=%s StartHasL2R2=%s CashHas1000=%s\n",
+                                        tostring(hardEn2), tostring(hardChk2), tostring(cashEn2),
+                                        tostring(string.find(startLbl2, "2") ~= nil),
+                                        tostring(string.find(cashLbl2, "100") ~= nil and string.find(cashLbl2, "1000") ~= nil)))
+
+                                    -- Click CashOut once (valid: 100 * 8.0 * 1.25 = 1000 credits) and again (must be rejected)
+                                    p2:HandleCashOutClicked()
+                                    p2:HandleCashOutClicked()
+                                    ExecuteWithDelay(300, function()
+                                        ExecuteInGameThread(function()
+                                            print(string.format("[DGR_S5BM] AfterCashOut CashCnt=%d Payout=%d CoinsLeft=%d PartLeft=%s PaidLeft=%s\n",
+                                                gm.CashOutRequestCount or -1, br.LastCashOutPayout or -1,
+                                                br.HellCoins or -1, tostring(br.bParticipatedInWonRound), tostring(br.bHasPaidEntry)))
+                                        end)
+                                    end)
+                                end)
+                            end)
+                        end)
+                    end)
                 end)
             end)
         end)
@@ -194,7 +237,7 @@ public static class Win32KeySenderS5BM {
             $txt = $sr.ReadToEnd()
             $sr.Close(); $fs.Close()
 
-            if ($txt -match '\[DGR_S5BM\] AfterStart ') { $done = $true; break }
+            if ($txt -match '\[DGR_S5BM\] AfterCashOut ') { $done = $true; break }
 
             if ($skipAttempts -lt 5 -and ($txt -match 'StartingScreen - No Invite') -and ($txt -notmatch 'LVL_SpaceRig') -and (((Get-Date) - $lastSkipSentAt).TotalSeconds -ge 4)) {
                 $DrgProc.Refresh()
@@ -234,8 +277,10 @@ public static class Win32KeySenderS5BM {
     if ($logText -notmatch 'Init WMBound=true AnyOpen=false') { throw 'WindowManager binding check failed' }
     if ($logText -notmatch 'AfterOpen AnyOpen=true InjCnt=1 PanelValid=true ParentCls=CanvasPanel HardEn=true CashEn=false') { throw 'W_DGR_BarMenuPanel runtime CanvasPanel injection check failed' }
     if ($logText -notmatch 'AfterStart RoundAct=true RunInProg=true Hard=true StartCnt=1 IsSideB=true AnyOpen=false') { throw 'Start game / FlipToSideB / CloseBarMenus / concurrency guard check failed' }
+    if ($logText -notmatch 'Intermission HardEn=false HardChk=true CashEn=true StartHasL2R2=true CashHas1000=true') { throw 'Intermission re-open / Continue label / Hard indicator / CashOut payout text check failed' }
+    if ($logText -notmatch 'AfterCashOut CashCnt=1 Payout=1000 CoinsLeft=0 PartLeft=false PaidLeft=false') { throw 'Individual CashOut calculation / state reset / duplicate rejection check failed' }
 
-    Write-Host 'DRG_SESSION5_BARMENU_PASS: UI_Bar_OrderMenu Injection=OK, HardMode=OK, Start->FlipToSideB->CloseMenus=OK, ConcurrencyGuard=OK, Crashes=0!'
+    Write-Host 'DRG_SESSION5_BARMENU_PASS: UI_Bar_OrderMenu Injection=OK, HardMode=OK, Start->FlipToSideB->CloseMenus=OK, Intermission+CashOut(100*10=1000)=OK, DuplicateReject=OK, Crashes=0!'
 }
 finally {
     Get-Process 'FSD-Win64-Shipping' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
