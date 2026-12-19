@@ -125,9 +125,9 @@ local function runTest()
 
     -- Ensure Music volume > 0 for playback test (restore at end)
     local settings = StaticFindObject("/Script/FSD.Default__FSDGameUserSettings"):GetFSDGameUserSettings()
-    local origVol = settings:GetVolume(2) -- EVolumeType::Music = 2
+    local origVol = settings:GetVolume(3) -- EVolumeType::Music = 3
     local origStreamer = settings.bJukeboxStreamerMode
-    if origVol < 0.1 then settings:SetVolume(2, 0.8) end
+    if origVol < 0.1 then settings:SetVolume(3, 0.8) end
 
     -- Force vanilla JukeBox ON first (MusicIndex = 1) to prove StopJukebox actually resets it to -1
     jb.MusicIndex = 1
@@ -182,7 +182,7 @@ local function runTest()
                                     gm:EndRoundToSideA()
                                     ExecuteWithDelay(300, function()
                                         ExecuteInGameThread(function()
-                                            settings:SetVolume(2, origVol)
+                                            settings:SetVolume(3, origVol)
                                             local jbUsableA = jb.InstantUsable.Usable
                                             local dsOvA = jb.DanceSphere:GetGenerateOverlapEvents()
                                             local dsColA = jb.DanceSphere:GetCollisionEnabled()
