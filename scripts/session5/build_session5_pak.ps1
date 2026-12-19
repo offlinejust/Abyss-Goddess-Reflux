@@ -56,6 +56,7 @@ foreach ($f in @(
     'DGRBuildSession5Stubs.h',
     'DGRBuildBarCounter.h',
     'DGRBuildBarMenuPanel.h',
+    'DGRBuildJukeboxController.h',
     'DGRBuildSession5Commandlet.h',
     'DGRBuildSession5Commandlet.cpp'
 )) {
@@ -97,6 +98,7 @@ $RequiredCooked = @(
     'Core\BP_DGR_GameManager.uasset',
     'Core\BP_DGR_BeerTaps.uasset',
     'Core\BP_DGR_BarCounter.uasset',
+    'Core\BP_DGR_JukeboxController.uasset',
     'UI\W_DGR_SubtitlesOverlay.uasset',
     'UI\W_DGR_BarMenuPanel.uasset'
 )

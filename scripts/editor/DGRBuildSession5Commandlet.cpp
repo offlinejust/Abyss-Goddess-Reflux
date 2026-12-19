@@ -2,6 +2,7 @@
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildBarCounter.h"
 #include "DGRBuildBarMenuPanel.h"
+#include "DGRBuildJukeboxController.h"
 #include "DGRBuildSession4Commandlet.h"
 #include "DGRBuildSession5Stubs.h"
 
@@ -27,18 +28,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogDGRSession5, Log, All);
 
 namespace {
 
-bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UBlueprint* BridgeBP, FString& OutErr) {
-    if (!GMBP || !BarCounterBP || !BridgeBP) {
+bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP, UBlueprint* BridgeBP, FString& OutErr) {
+    if (!GMBP || !BarCounterBP || !JukeboxCtrlBP || !BridgeBP) {
         OutErr = TEXT("Null Blueprint passed to ExtendGameManagerForSession5");
         return false;
     }
 
     UClass* CounterClass = BarCounterBP->GeneratedClass;
+    UClass* JukeboxCtrlClass = JukeboxCtrlBP->GeneratedClass;
     UClass* BridgeClass = BridgeBP->GeneratedClass;
 
     // Session 5 replicated table/run state
     DGRBP::AddVariable(GMBP, TEXT("BarCounter"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, CounterClass), TEXT(""), true, false);
+    DGRBP::AddVariable(GMBP, TEXT("JukeboxController"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, JukeboxCtrlClass), TEXT(""), true, false);
     DGRBP::AddVariable(GMBP, TEXT("bRoundActive"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
     DGRBP::AddVariable(GMBP, TEXT("bRunInProgress"),
@@ -92,7 +96,7 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
     UK2Node_CallFunction* CallInitS5 = DGRBP::AddSelfCall(EG, TEXT("InitSession5Systems"), 2900, 0);
     DGRBP::Exec(PrintReady, CallInitS5);
 
-    // Body of InitSession5Systems: Spawn BP_DGR_BarCounter at exact SM_Bar_2 transform
+    // Body of InitSession5Systems: Spawn BP_DGR_BarCounter at exact SM_Bar_2 transform + BP_DGR_JukeboxController at BP_JukeBox_2742
     {
         UK2Node_SpawnActorFromClass* SpawnCounter = DGRBP::AddSpawnActor(
             EG, CounterClass, 340, 3200, FVector(2312.6f, -693.6f, -687.6f), FRotator(0.0f, -180.0f, 0.0f));
@@ -102,9 +106,17 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         DGRBP::Connect(SpawnCounter->GetResultPin(), SetCounter->FindPin(TEXT("BarCounter")));
         DGRBP::Exec(SpawnCounter, SetCounter);
 
+        UK2Node_SpawnActorFromClass* SpawnJB = DGRBP::AddSpawnActor(
+            EG, JukeboxCtrlClass, 1020, 3200, FVector(2329.8f, 427.7f, -699.5f), FRotator(0.0f, -180.0f, 0.0f));
+        DGRBP::Exec(SetCounter, SpawnJB);
+
+        UK2Node_VariableSet* SetJB = DGRBP::AddVarSet(EG, TEXT("JukeboxController"), 1380, 3200);
+        DGRBP::Connect(SpawnJB->GetResultPin(), SetJB->FindPin(TEXT("JukeboxController")));
+        DGRBP::Exec(SpawnJB, SetJB);
+
         UK2Node_CallFunction* PrintS5 = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] Session 5 BarCounter spawned"), 980, 3200, false);
-        DGRBP::Exec(SetCounter, PrintS5);
+            EG, TEXT("[DGR_MOD] Session 5 BarCounter and JukeboxController spawned"), 1720, 3200, false);
+        DGRBP::Exec(SetJB, PrintS5);
     }
 
     // Body of Multicast_CloseBarMenus: GetWindowManager -> GetCurrentWindow -> Cast<UBarMenuWidget> -> CloseWindow
@@ -212,8 +224,61 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         UK2Node_CallFunction* CallClose = DGRBP::AddSelfCall(G, TEXT("Multicast_CloseBarMenus"), 3560, 0);
         DGRBP::Exec(SetSC, CallClose);
 
-        UK2Node_CallFunction* PrintStart = DGRBP::AddPrint(G, TEXT("[DGR_MOD] Round started via BarMenuPanel"), 3880, 0, false);
-        DGRBP::Exec(CallClose, PrintStart);
+        // Start DGR BGM on BP_DGR_JukeboxController for CurrentLevel (phase 0)
+        UK2Node_VariableGet* GetJBC = DGRBP::AddVarGet(G, TEXT("JukeboxController"), 3820, 140);
+        UK2Node_CallFunction* ValJBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4020, 140);
+        DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), ValJBC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrJBC = DGRBP::AddBranch(G, 4200, 0);
+        DGRBP::Exec(CallClose, BrJBC);
+        DGRBP::Connect(ValJBC->GetReturnValuePin(), BrJBC->GetConditionPin());
+
+        UK2Node_VariableGet* GetCurLvl = DGRBP::AddVarGet(G, TEXT("CurrentLevel"), 4380, 140);
+        UK2Node_CallFunction* StartBgm = DGRBP::AddCall(G, JukeboxCtrlClass, TEXT("StartRoundBGM"), 4500, -40);
+        DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), StartBgm->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetCurLvl->FindPin(TEXT("CurrentLevel")), StartBgm->FindPin(TEXT("Level")));
+        StartBgm->FindPin(TEXT("AlcoholPhase"))->DefaultValue = TEXT("0");
+        DGRBP::Exec(BrJBC, StartBgm, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* PrintStart = DGRBP::AddPrint(G, TEXT("[DGR_MOD] Round started via BarMenuPanel"), 4840, 0, false);
+        DGRBP::Exec(StartBgm, PrintStart);
+        DGRBP::Exec(BrJBC, PrintStart, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // --- Function: EndRoundToSideA() (Authority: ends active round, flips counter to Side A, unlocks BP_JukeBox) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("EndRoundToSideA"), Entry);
+
+        UK2Node_VariableSet* SetActF = DGRBP::AddVarSet(G, TEXT("bRoundActive"), 260, 0);
+        SetActF->FindPin(TEXT("bRoundActive"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(Entry, SetActF);
+
+        UK2Node_VariableSet* SetIntT = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 520, 0);
+        SetIntT->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(SetActF, SetIntT);
+
+        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BarCounter"), 760, 120);
+        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 940, 120);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), ValBC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 1120, 0);
+        DGRBP::Exec(SetIntT, BrBC);
+        DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
+
+        UK2Node_CallFunction* FlipA = DGRBP::AddCall(G, CounterClass, TEXT("FlipToSideA"), 1380, -40);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), FlipA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrBC, FlipA, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetJBC = DGRBP::AddVarGet(G, TEXT("JukeboxController"), 1620, 120);
+        UK2Node_CallFunction* ValJBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1800, 120);
+        DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), ValJBC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrJBC = DGRBP::AddBranch(G, 1980, 0);
+        DGRBP::Exec(FlipA, BrJBC);
+        DGRBP::Exec(BrBC, BrJBC, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ValJBC->GetReturnValuePin(), BrJBC->GetConditionPin());
+
+        UK2Node_CallFunction* StopBgm = DGRBP::AddCall(G, JukeboxCtrlClass, TEXT("StopRoundBGM"), 2240, 0);
+        DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), StopBgm->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrJBC, StopBgm, UEdGraphSchema_K2::PN_Then);
     }
 
     // --- Function: Server_HandleCashOutRequest(RequesterPS: APlayerState*) ---
@@ -720,8 +785,13 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         UE_LOG(LogDGRSession5, Error, TEXT("GetOrCreateBarOrderMenuStub failed: %s"), *Err);
         return 1;
     }
+    UBlueprint* JukeboxStub = DGRStubs::GetOrCreateJukeboxStub(Err);
+    if (!JukeboxStub) {
+        UE_LOG(LogDGRSession5, Error, TEXT("GetOrCreateJukeboxStub failed: %s"), *Err);
+        return 1;
+    }
 
-    // 3. Build BP_DGR_BeerTaps, BP_DGR_BarCounter, W_DGR_BarMenuPanel skeleton
+    // 3. Build BP_DGR_BeerTaps, BP_DGR_BarCounter, BP_DGR_JukeboxController, W_DGR_BarMenuPanel skeleton
     UBlueprint* BeerTapsBP = DGRBarCounter::BuildBeerTaps(DrinksBoxStub, Err);
     if (!BeerTapsBP) {
         UE_LOG(LogDGRSession5, Error, TEXT("BuildBeerTaps failed: %s"), *Err);
@@ -730,6 +800,11 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
     UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(BeerTapsBP, DrinksBoxStub, BartenderStub, Err);
     if (!BarCounterBP) {
         UE_LOG(LogDGRSession5, Error, TEXT("BuildBarCounter failed: %s"), *Err);
+        return 1;
+    }
+    UBlueprint* JukeboxCtrlBP = DGRJukebox::BuildJukeboxController(JukeboxStub, Err);
+    if (!JukeboxCtrlBP) {
+        UE_LOG(LogDGRSession5, Error, TEXT("BuildJukeboxController failed: %s"), *Err);
         return 1;
     }
     UWidgetBlueprint* BarMenuPanelWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(Err);
@@ -766,7 +841,7 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         }
     }
 
-    if (!ExtendGameManagerForSession5(GameManagerBP, BarCounterBP, PlayerBridgeBP, Err)) {
+    if (!ExtendGameManagerForSession5(GameManagerBP, BarCounterBP, JukeboxCtrlBP, PlayerBridgeBP, Err)) {
         UE_LOG(LogDGRSession5, Error, TEXT("ExtendGameManagerForSession5 failed: %s"), *Err);
         return 1;
     }

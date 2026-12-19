@@ -5,8 +5,11 @@
 #include "BarMenuWidget.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Components/AudioComponent.h"
+#include "Components/SphereComponent.h"
 #include "DrinkableActor.h"
 #include "GameFramework/Actor.h"
+#include "InstantUsable.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
 #include "SpaceRigBar.h"
@@ -159,6 +162,46 @@ inline UWidgetBlueprint* GetOrCreateBarOrderMenuStub(FString& OutErr) {
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
     return WBP;
+}
+
+// Vanilla stub for /Game/Art/Environments/ShipTesting/BP_JukeBox
+// NOT packaged into mod .pak; resolves to vanilla FSD BP_JukeBox_C at runtime.
+inline UBlueprint* GetOrCreateJukeboxStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/Art/Environments/ShipTesting/BP_JukeBox.BP_JukeBox");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindFunctionByName(TEXT("StopJukebox"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/Art/Environments/ShipTesting"),
+        TEXT("BP_JukeBox"),
+        AActor::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create BP_JukeBox stub");
+        return nullptr;
+    }
+
+    DGRBP::AddVariable(BP, TEXT("InstantUsable"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UInstantUsable::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("DanceSphere"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, USphereComponent::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("JukeBox_Random_Cue"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UAudioComponent::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("MusicIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
+
+    // Function StopJukebox()
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("StopJukebox"), Entry);
+        UK2Node_VariableSet* SetIdx = DGRBP::AddVarSet(G, TEXT("MusicIndex"), 280, 0);
+        SetIdx->FindPin(TEXT("MusicIndex"))->DefaultValue = TEXT("-1");
+        DGRBP::Exec(Entry, SetIdx);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
 }
 
 } // namespace DGRStubs
