@@ -656,6 +656,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* InM2 = Entry->CreateUserDefinedPin(TEXT("CoinMult2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
 
         DGRBP::AddLocalVariable(BP, G, TEXT("L_StrongCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_PatRoll"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_ID0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_ID1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_ID2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
@@ -668,18 +669,24 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* IsSD = IntOp(G, TEXT("BooleanOR"),
             IntOp(G, TEXT("EqualEqual_IntInt"), InTA, nullptr, TEXT("8"), 200, 160),
             IntOp(G, TEXT("EqualEqual_IntInt"), InTB, nullptr, TEXT("8"), 200, 220), nullptr, 380, 180);
+        // Cache pure RNG into L_PatRoll before comparisons so Kismet VM evaluates it exactly once (45/45/5/5%)
         UK2Node_CallFunction* PatRoll = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 200, 300);
         PatRoll->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
         PatRoll->FindPin(TEXT("Max"))->DefaultValue = TEXT("99");
+        UK2Node_VariableSet* CachePat = DGRBP::AddLocalVarSet(G, G, TEXT("L_PatRoll"), 420, 0);
+        DGRBP::Connect(PatRoll->GetReturnValuePin(), CachePat->FindPin(TEXT("L_PatRoll")));
+        DGRBP::Exec(Entry, CachePat);
+
+        UEdGraphPin* PatPin = DGRBP::AddLocalVarGet(G, G, TEXT("L_PatRoll"), 200, 380)->FindPin(TEXT("L_PatRoll"));
         // <45 -> 1; <90 -> 2; <95 -> 0; else -> 3
-        UEdGraphPin* S95 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatRoll->GetReturnValuePin(), nullptr, TEXT("95"), 400, 380), nullptr, TEXT("0"), nullptr, TEXT("3"), 580, 380);
-        UEdGraphPin* S90 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatRoll->GetReturnValuePin(), nullptr, TEXT("90"), 400, 320), nullptr, TEXT("2"), S95, nullptr, 760, 340);
-        UEdGraphPin* S45 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatRoll->GetReturnValuePin(), nullptr, TEXT("45"), 400, 260), nullptr, TEXT("1"), S90, nullptr, 940, 300);
+        UEdGraphPin* S95 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatPin, nullptr, TEXT("95"), 400, 420), nullptr, TEXT("0"), nullptr, TEXT("3"), 580, 420);
+        UEdGraphPin* S90 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatPin, nullptr, TEXT("90"), 400, 340), nullptr, TEXT("2"), S95, nullptr, 760, 360);
+        UEdGraphPin* S45 = SelInt(G, IntOp(G, TEXT("Less_IntInt"), PatPin, nullptr, TEXT("45"), 400, 260), nullptr, TEXT("1"), S90, nullptr, 940, 300);
         UEdGraphPin* FinalStrong = SelInt(G, IsSD, nullptr, TEXT("3"), S45, nullptr, 1120, 240);
 
         UK2Node_VariableSet* SetSC = DGRBP::AddLocalVarSet(G, G, TEXT("L_StrongCount"), 1320, 0);
         DGRBP::Connect(FinalStrong, SetSC->FindPin(TEXT("L_StrongCount")));
-        DGRBP::Exec(Entry, SetSC);
+        DGRBP::Exec(CachePat, SetSC);
 
         // Generate 3 slots (i = 0, 1, 2): bWantStrong = (i < L_StrongCount)
         const TCHAR* IDVars[3] = { TEXT("L_ID0"), TEXT("L_ID1"), TEXT("L_ID2") };
@@ -1591,6 +1598,152 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* OHand = Res->CreateUserDefinedPin(TEXT("InitialCards"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Input);
         DGRBP::Connect(GHand->FindPin(TEXT("L_Hand")), OHand);
         DGRBP::Exec(BrL, Res, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // -----------------------------------------------------------------------
+    // 17. DrawRandomAvailableActiveCard(Copies1, Copies2, Copies3, Roll01) -> SkillID: int
+    //     Pool = base cards (1:70, 2:20*0.7^C2, 3:10*0.7^C3) + unlocked special cards
+    //     (50->8, 60->5, 70->9, 80->6, 90->4, 100->10, 110->7, weight 15.0 each)
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("DrawRandomAvailableActiveCard"), Entry);
+        UEdGraphPin* InC1 = Entry->CreateUserDefinedPin(TEXT("Copies1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InC2 = Entry->CreateUserDefinedPin(TEXT("Copies2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InC3 = Entry->CreateUserDefinedPin(TEXT("Copies3"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InRoll = Entry->CreateUserDefinedPin(TEXT("Roll01"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
+
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_CandIDs"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_CandW"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float, nullptr, EPinContainerType::Array));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_TotalW"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Target"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Acc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Idx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Result"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+
+        UK2Node_CallFunction* W1 = DGRBP::AddCall(G, MathClass, TEXT("CalcHandCountDrawWeight"), 220, 0);
+        W1->FindPin(TEXT("BaseWeight"))->DefaultValue = TEXT("70.0");
+        W1->FindPin(TEXT("HandCountDrawDecay"))->DefaultValue = TEXT("1.0");
+        DGRBP::Connect(InC1, W1->FindPin(TEXT("CopiesInHand")));
+        DGRBP::Exec(Entry, W1);
+
+        UK2Node_CallFunction* W2 = DGRBP::AddCall(G, MathClass, TEXT("CalcHandCountDrawWeight"), 520, 0);
+        W2->FindPin(TEXT("BaseWeight"))->DefaultValue = TEXT("20.0");
+        W2->FindPin(TEXT("HandCountDrawDecay"))->DefaultValue = TEXT("0.7");
+        DGRBP::Connect(InC2, W2->FindPin(TEXT("CopiesInHand")));
+        DGRBP::Exec(W1, W2);
+
+        UK2Node_CallFunction* W3 = DGRBP::AddCall(G, MathClass, TEXT("CalcHandCountDrawWeight"), 820, 0);
+        W3->FindPin(TEXT("BaseWeight"))->DefaultValue = TEXT("10.0");
+        W3->FindPin(TEXT("HandCountDrawDecay"))->DefaultValue = TEXT("0.7");
+        DGRBP::Connect(InC3, W3->FindPin(TEXT("CopiesInHand")));
+        DGRBP::Exec(W2, W3);
+
+        auto AddCand = [&](const TCHAR* IDStr, UEdGraphPin* WPin, UEdGraphNode* Prev, FName PPin, int32 X, int32 Y) -> UEdGraphNode* {
+            UK2Node_CallArrayFunction* AId = DGRBP::AddArrayCall(G, TEXT("Array_Add"), X, Y);
+            DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CandIDs"), X - 140, Y + 100)->FindPin(TEXT("L_CandIDs")), AId->FindPin(TEXT("TargetArray")));
+            AId->FindPin(TEXT("NewItem"))->DefaultValue = IDStr;
+            UK2Node_CallArrayFunction* AW = DGRBP::AddArrayCall(G, TEXT("Array_Add"), X + 220, Y);
+            DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CandW"), X + 80, Y + 100)->FindPin(TEXT("L_CandW")), AW->FindPin(TEXT("TargetArray")));
+            if (WPin) DGRBP::Connect(WPin, AW->FindPin(TEXT("NewItem")));
+            else AW->FindPin(TEXT("NewItem"))->DefaultValue = TEXT("15.0");
+
+            UEdGraphPin* NewTW = FloatOp(G, TEXT("Add_FloatFloat"),
+                DGRBP::AddLocalVarGet(G, G, TEXT("L_TotalW"), X + 380, Y + 120)->FindPin(TEXT("L_TotalW")),
+                WPin, WPin ? nullptr : TEXT("15.0"), X + 520, Y + 120);
+            UK2Node_VariableSet* SetTW = DGRBP::AddLocalVarSet(G, G, TEXT("L_TotalW"), X + 700, Y);
+            DGRBP::Connect(NewTW, SetTW->FindPin(TEXT("L_TotalW")));
+            DGRBP::Exec(Prev, AId, PPin);
+            DGRBP::Exec(AId, AW);
+            DGRBP::Exec(AW, SetTW);
+            return SetTW;
+        };
+
+        UEdGraphNode* Cur = AddCand(TEXT("1"), W1->GetReturnValuePin(), W3, UEdGraphSchema_K2::PN_Then, 1200, 0);
+        Cur = AddCand(TEXT("2"), W2->GetReturnValuePin(), Cur, UEdGraphSchema_K2::PN_Then, 2100, 0);
+        Cur = AddCand(TEXT("3"), W3->GetReturnValuePin(), Cur, UEdGraphSchema_K2::PN_Then, 3000, 0);
+
+        // Unlocked special drink -> active skill card mapping (exact DT_DGR_Drinks)
+        struct FSpecMap { const TCHAR* DrinkID; const TCHAR* SkillID; };
+        const FSpecMap SpecMaps[7] = {
+            { TEXT("50"), TEXT("8") }, { TEXT("60"), TEXT("5") }, { TEXT("70"), TEXT("9") },
+            { TEXT("80"), TEXT("6") }, { TEXT("90"), TEXT("4") }, { TEXT("100"), TEXT("10") },
+            { TEXT("110"), TEXT("7") }
+        };
+        FName CurPin = UEdGraphSchema_K2::PN_Then;
+        for (int32 s = 0; s < 7; ++s) {
+            int32 SX = 4000 + s * 1300;
+            UK2Node_CallFunction* CallUnl = DGRBP::AddSelfCall(G, TEXT("IsDrinkUnlocked"), SX, 0);
+            CallUnl->FindPin(TEXT("DrinkID"))->DefaultValue = SpecMaps[s].DrinkID;
+            DGRBP::Exec(Cur, CallUnl, CurPin);
+
+            UK2Node_IfThenElse* BrU = DGRBP::AddBranch(G, SX + 260, 0);
+            DGRBP::Exec(CallUnl, BrU);
+            DGRBP::Connect(CallUnl->FindPin(TEXT("bUnlocked")), BrU->GetConditionPin());
+
+            UEdGraphNode* AddedS = AddCand(SpecMaps[s].SkillID, nullptr, BrU, UEdGraphSchema_K2::PN_Then, SX + 500, -100);
+            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, SX + 1220, 0);
+            DGRBP::Exec(AddedS, Merge);
+            DGRBP::Exec(BrU, Merge, UEdGraphSchema_K2::PN_Else);
+            Cur = Merge;
+            CurPin = Merge->GetThenPinGivenIndex(0)->PinName;
+        }
+
+        // L_Target = Clamp(Roll01, 0.0, 0.9999) * L_TotalW
+        const int32 LX = 13400;
+        UK2Node_CallFunction* ClR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), LX, 140);
+        DGRBP::Connect(InRoll, ClR->FindPin(TEXT("Value")));
+        ClR->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        ClR->FindPin(TEXT("Max"))->DefaultValue = TEXT("0.9999");
+        UEdGraphPin* TgtVal = FloatOp(G, TEXT("Multiply_FloatFloat"), ClR->GetReturnValuePin(),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_TotalW"), LX, 240)->FindPin(TEXT("L_TotalW")), nullptr, LX + 200, 180);
+        UK2Node_VariableSet* SetTgt = DGRBP::AddLocalVarSet(G, G, TEXT("L_Target"), LX + 400, 0);
+        DGRBP::Connect(TgtVal, SetTgt->FindPin(TEXT("L_Target")));
+        DGRBP::Exec(Cur, SetTgt, CurPin);
+
+        // Weighted scan loop
+        UK2Node_CallArrayFunction* LenC = DGRBP::AddArrayCall(G, TEXT("Array_Length"), LX + 640, 140);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CandIDs"), LX + 480, 140)->FindPin(TEXT("L_CandIDs")), LenC->FindPin(TEXT("TargetArray")));
+        UEdGraphPin* LoopCond = IntOp(G, TEXT("Less_IntInt"),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), LX + 640, 220)->FindPin(TEXT("L_Idx")), LenC->GetReturnValuePin(), nullptr, LX + 840, 160);
+        UK2Node_IfThenElse* BrLoop = DGRBP::AddBranch(G, LX + 1020, 0);
+        DGRBP::Exec(SetTgt, BrLoop);
+        DGRBP::Connect(LoopCond, BrLoop->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetW = DGRBP::AddArrayCall(G, TEXT("Array_Get"), LX + 1240, 140);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CandW"), LX + 1080, 140)->FindPin(TEXT("L_CandW")), GetW->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), LX + 1080, 220)->FindPin(TEXT("L_Idx")), GetW->FindPin(TEXT("Index")));
+        UEdGraphPin* NewAcc = FloatOp(G, TEXT("Add_FloatFloat"),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_Acc"), LX + 1240, 240)->FindPin(TEXT("L_Acc")), GetW->FindPin(TEXT("Item")), nullptr, LX + 1440, 180);
+        UK2Node_VariableSet* SetAcc = DGRBP::AddLocalVarSet(G, G, TEXT("L_Acc"), LX + 1640, -40);
+        DGRBP::Connect(NewAcc, SetAcc->FindPin(TEXT("L_Acc")));
+        DGRBP::Exec(BrLoop, SetAcc, UEdGraphSchema_K2::PN_Then);
+
+        UEdGraphPin* HitW = FloatOp(G, TEXT("Less_FloatFloat"),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_Target"), LX + 1840, 140)->FindPin(TEXT("L_Target")),
+            SetAcc->FindPin(TEXT("Output_Get")), nullptr, LX + 2020, 140);
+        UK2Node_IfThenElse* BrHit = DGRBP::AddBranch(G, LX + 2200, -40);
+        DGRBP::Exec(SetAcc, BrHit);
+        DGRBP::Connect(HitW, BrHit->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetID = DGRBP::AddArrayCall(G, TEXT("Array_Get"), LX + 2400, 140);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CandIDs"), LX + 2240, 140)->FindPin(TEXT("L_CandIDs")), GetID->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), LX + 2240, 220)->FindPin(TEXT("L_Idx")), GetID->FindPin(TEXT("Index")));
+        UK2Node_VariableSet* SetRes = DGRBP::AddLocalVarSet(G, G, TEXT("L_Result"), LX + 2600, -100);
+        DGRBP::Connect(GetID->FindPin(TEXT("Item")), SetRes->FindPin(TEXT("L_Result")));
+        DGRBP::Exec(BrHit, SetRes, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* IncI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), LX + 2440, 40);
+        DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), LX + 2260, 300)->FindPin(TEXT("L_Idx")),
+                             nullptr, TEXT("1"), LX + 2400, 300), IncI->FindPin(TEXT("L_Idx")));
+        DGRBP::Exec(BrHit, IncI, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(IncI, BrLoop);
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, LX + 2900, 0);
+        UEdGraphPin* OutID = Res->CreateUserDefinedPin(TEXT("SkillID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Result"), LX + 2700, 160)->FindPin(TEXT("L_Result")), OutID);
+        DGRBP::Exec(SetRes, Res);
+        DGRBP::Exec(BrLoop, Res, UEdGraphSchema_K2::PN_Else);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) {

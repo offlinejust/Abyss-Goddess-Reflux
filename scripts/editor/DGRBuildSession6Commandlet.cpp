@@ -8,21 +8,26 @@
 #include "DGRBuildVFXAndCoin.h"
 
 #include "FindInBlueprintManager.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "K2Node_Self.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRSession6, Log, All);
 
 namespace {
 
-bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
-                                  UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP, FString& OutErr) {
-    if (!GMBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !BattleCoreBP) {
+bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP,
+                                  UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP,
+                                  FString& OutErr) {
+    if (!GMBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !BattleCoreBP) {
         OutErr = TEXT("Null Blueprint passed to ExtendGameManagerForSession6");
         return false;
     }
 
+    UClass* MathClass = BattleMathBP->GeneratedClass;
     UClass* DeckClass = DeckRulesBP->GeneratedClass;
     UClass* VFXClass = DrinkVFXBP->GeneratedClass;
     UClass* CoinClass = CoinFlipBP->GeneratedClass;
@@ -43,22 +48,26 @@ bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBl
         return false;
     }
 
-    // Locate PrintS5 at the end of InitSession5Systems
+    // Locate PrintS5 at the end of InitSession5Systems and pre-declared HandleBattleRoundEnded
     UK2Node_CallFunction* PrintS5 = nullptr;
+    UK2Node_CustomEvent* EvRoundEnded = nullptr;
     for (UEdGraphNode* N : EG->Nodes) {
         if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(N)) {
             if (Call->FunctionReference.GetMemberName() == TEXT("PrintString")) {
                 if (UEdGraphPin* StrPin = Call->FindPin(TEXT("InString"))) {
                     if (StrPin->DefaultValue.Contains(TEXT("Session 5 BarCounter"))) {
                         PrintS5 = Call;
-                        break;
                     }
                 }
             }
+        } else if (UK2Node_CustomEvent* Ev = Cast<UK2Node_CustomEvent>(N)) {
+            if (Ev->CustomFunctionName == TEXT("HandleBattleRoundEnded")) {
+                EvRoundEnded = Ev;
+            }
         }
     }
-    if (!PrintS5) {
-        OutErr = TEXT("Could not locate PrintS5 node in BP_DGR_GameManager");
+    if (!PrintS5 || !EvRoundEnded) {
+        OutErr = TEXT("Could not locate PrintS5 or HandleBattleRoundEnded node in BP_DGR_GameManager");
         return false;
     }
 
@@ -90,21 +99,27 @@ bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBl
         UK2Node_VariableSet* SetCore = DGRBP::AddVarSet(EG, TEXT("BattleCore"), 2580, 4400);
         DGRBP::Connect(SpawnCore->GetResultPin(), SetCore->FindPin(TEXT("BattleCore")));
 
-        // Wire BattleCore subsystem references
-        UK2Node_VariableSet* LinkDeck = DGRBP::AddVarSet(EG, TEXT("DeckAndRules"), 2880, 4400, CoreClass);
+        // Wire BattleCore subsystem references including OwnerGameManager = Self
+        UK2Node_Self* SelfNode = DGRBP::SpawnNode<UK2Node_Self>(EG, 2660, 4560);
+        SelfNode->AllocateDefaultPins();
+        UK2Node_VariableSet* LinkGM = DGRBP::AddVarSet(EG, TEXT("OwnerGameManager"), 2880, 4400, CoreClass);
+        DGRBP::Connect(SpawnCore->GetResultPin(), LinkGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelfNode->FindPin(UEdGraphSchema_K2::PN_Self), LinkGM->FindPin(TEXT("OwnerGameManager")));
+
+        UK2Node_VariableSet* LinkDeck = DGRBP::AddVarSet(EG, TEXT("DeckAndRules"), 3180, 4400, CoreClass);
         DGRBP::Connect(SpawnCore->GetResultPin(), LinkDeck->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(SpawnDeck->GetResultPin(), LinkDeck->FindPin(TEXT("DeckAndRules")));
 
-        UK2Node_VariableSet* LinkVFX = DGRBP::AddVarSet(EG, TEXT("DrinkVFXController"), 3180, 4400, CoreClass);
+        UK2Node_VariableSet* LinkVFX = DGRBP::AddVarSet(EG, TEXT("DrinkVFXController"), 3480, 4400, CoreClass);
         DGRBP::Connect(SpawnCore->GetResultPin(), LinkVFX->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(SpawnVFX->GetResultPin(), LinkVFX->FindPin(TEXT("DrinkVFXController")));
 
-        UK2Node_VariableSet* LinkCoin = DGRBP::AddVarSet(EG, TEXT("CoinFlipActor"), 3480, 4400, CoreClass);
+        UK2Node_VariableSet* LinkCoin = DGRBP::AddVarSet(EG, TEXT("CoinFlipActor"), 3780, 4400, CoreClass);
         DGRBP::Connect(SpawnCore->GetResultPin(), LinkCoin->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(SpawnCoin->GetResultPin(), LinkCoin->FindPin(TEXT("CoinFlipActor")));
 
         UK2Node_CallFunction* PrintS6 = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController and CoinFlipActor spawned"), 3820, 4400, false);
+            EG, TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController and CoinFlipActor spawned"), 4120, 4400, false);
 
         DGRBP::Exec(EvInitS6, SpawnDeck);
         DGRBP::Exec(SpawnDeck, SetDeck);
@@ -114,13 +129,63 @@ bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBl
         DGRBP::Exec(SpawnCoin, SetCoin);
         DGRBP::Exec(SetCoin, SpawnCore);
         DGRBP::Exec(SpawnCore, SetCore);
-        DGRBP::Exec(SetCore, LinkDeck);
+        DGRBP::Exec(SetCore, LinkGM);
+        DGRBP::Exec(LinkGM, LinkDeck);
         DGRBP::Exec(LinkDeck, LinkVFX);
         DGRBP::Exec(LinkVFX, LinkCoin);
         DGRBP::Exec(LinkCoin, PrintS6);
     }
 
-    // Hook Server_HandleStartOrContinueRequest -> BattleCore->StartBattleRound
+    // Body of HandleBattleRoundEnded(Outcome, WonLevel):
+    // If Outcome == 2 (Win): LastWonLevel = WonLevel, advance CurrentRound (1..3 -> Level+1, R1), call EndRoundToSideA()
+    {
+        UEdGraphPin* OutPin = EvRoundEnded->FindPin(TEXT("Outcome"));
+        UEdGraphPin* WonPin = EvRoundEnded->FindPin(TEXT("WonLevel"));
+        UK2Node_CallFunction* IsWin = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 280, 5020);
+        DGRBP::Connect(OutPin, IsWin->FindPin(TEXT("A")));
+        IsWin->FindPin(TEXT("B"))->DefaultValue = TEXT("2");
+        UK2Node_IfThenElse* BrWin = DGRBP::AddBranch(EG, 480, 4900);
+        DGRBP::Exec(EvRoundEnded, BrWin);
+        DGRBP::Connect(IsWin->GetReturnValuePin(), BrWin->GetConditionPin());
+
+        UK2Node_VariableSet* SetWonL = DGRBP::AddVarSet(EG, TEXT("LastWonLevel"), 720, 4900);
+        DGRBP::Connect(WonPin, SetWonL->FindPin(TEXT("LastWonLevel")));
+        DGRBP::Exec(BrWin, SetWonL, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetCurR = DGRBP::AddVarGet(EG, TEXT("CurrentRound"), 960, 5040);
+        UK2Node_CallFunction* RndLt3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 1140, 5040);
+        DGRBP::Connect(GetCurR->FindPin(TEXT("CurrentRound")), RndLt3->FindPin(TEXT("A")));
+        RndLt3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
+        UK2Node_IfThenElse* BrRnd = DGRBP::AddBranch(EG, 1340, 4900);
+        DGRBP::Exec(SetWonL, BrRnd);
+        DGRBP::Connect(RndLt3->GetReturnValuePin(), BrRnd->GetConditionPin());
+
+        // CurrentRound < 3 -> CurrentRound++
+        UK2Node_CallFunction* IncR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1560, 4800);
+        DGRBP::Connect(GetCurR->FindPin(TEXT("CurrentRound")), IncR->FindPin(TEXT("A")));
+        IncR->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetRInc = DGRBP::AddVarSet(EG, TEXT("CurrentRound"), 1760, 4820);
+        DGRBP::Connect(IncR->GetReturnValuePin(), SetRInc->FindPin(TEXT("CurrentRound")));
+        DGRBP::Exec(BrRnd, SetRInc, UEdGraphSchema_K2::PN_Then);
+
+        // CurrentRound >= 3 -> CurrentRound = 1, CurrentLevel++
+        UK2Node_VariableSet* SetR1 = DGRBP::AddVarSet(EG, TEXT("CurrentRound"), 1580, 5040);
+        SetR1->FindPin(TEXT("CurrentRound"))->DefaultValue = TEXT("1");
+        UK2Node_VariableGet* GetCurL = DGRBP::AddVarGet(EG, TEXT("CurrentLevel"), 1780, 5160);
+        UK2Node_CallFunction* IncL = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1960, 5160);
+        DGRBP::Connect(GetCurL->FindPin(TEXT("CurrentLevel")), IncL->FindPin(TEXT("A")));
+        IncL->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetLInc = DGRBP::AddVarSet(EG, TEXT("CurrentLevel"), 2140, 5040);
+        DGRBP::Connect(IncL->GetReturnValuePin(), SetLInc->FindPin(TEXT("CurrentLevel")));
+        DGRBP::Exec(BrRnd, SetR1, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetR1, SetLInc);
+
+        UK2Node_CallFunction* CallEnd = DGRBP::AddSelfCall(EG, TEXT("EndRoundToSideA"), 2440, 4900);
+        DGRBP::Exec(SetRInc, CallEnd);
+        DGRBP::Exec(SetLInc, CallEnd);
+    }
+
+    // Hook Server_HandleStartOrContinueRequest -> preserve accumulated PlayerTotalXP & PlayerCoins via CalcLiverLevelFromXP
     {
         UK2Node_FunctionEntry* StartEntry = nullptr;
         UEdGraph* StartG = DGRBP::FindFunctionGraph(GMBP, TEXT("Server_HandleStartOrContinueRequest"), StartEntry);
@@ -146,34 +211,46 @@ bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBl
                 DGRBP::Exec(PrintStart, BrBC);
                 DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
 
-                UK2Node_CallFunction* CallStartR = DGRBP::AddCall(StartG, CoreClass, TEXT("StartBattleRound"), 7640, -40);
+                // Read accumulated PlayerTotalXP and PlayerCoins from BattleCore and derive AlcoholMax/TrickCount/HandLimit
+                UK2Node_VariableGet* GetXP = DGRBP::AddVarGet(StartG, TEXT("PlayerTotalXP"), 7520, 260, CoreClass);
+                DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetXP->FindPin(UEdGraphSchema_K2::PN_Self));
+                UK2Node_VariableGet* GetCoins = DGRBP::AddVarGet(StartG, TEXT("PlayerCoins"), 7520, 340, CoreClass);
+                DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetCoins->FindPin(UEdGraphSchema_K2::PN_Self));
+                UK2Node_VariableGet* GetHard = DGRBP::AddVarGet(StartG, TEXT("bHardMode"), 7520, 420);
+
+                UK2Node_CallFunction* CallLv = DGRBP::AddCall(StartG, MathClass, TEXT("CalcLiverLevelFromXP"), 7760, -40);
+                DGRBP::Connect(GetXP->FindPin(TEXT("PlayerTotalXP")), CallLv->FindPin(TEXT("TotalXP")));
+                DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), CallLv->FindPin(TEXT("bHardMode")));
+                DGRBP::Exec(BrBC, CallLv, UEdGraphSchema_K2::PN_Then);
+
+                UK2Node_CallFunction* CallStartR = DGRBP::AddCall(StartG, CoreClass, TEXT("StartBattleRound"), 8120, -40);
                 DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallStartR->FindPin(UEdGraphSchema_K2::PN_Self));
-                DGRBP::Connect(DGRBP::AddVarGet(StartG, TEXT("CurrentLevel"), 7440, 180)->FindPin(TEXT("CurrentLevel")), CallStartR->FindPin(TEXT("Level")));
-                DGRBP::Connect(DGRBP::AddVarGet(StartG, TEXT("CurrentRound"), 7440, 240)->FindPin(TEXT("CurrentRound")), CallStartR->FindPin(TEXT("Round")));
-                DGRBP::Connect(DGRBP::AddVarGet(StartG, TEXT("bHardMode"), 7440, 300)->FindPin(TEXT("bHardMode")), CallStartR->FindPin(TEXT("bInHardMode")));
-                CallStartR->FindPin(TEXT("InPlayerAlcMax"))->DefaultValue = TEXT("15");
-                CallStartR->FindPin(TEXT("InPlayerTrickCount"))->DefaultValue = TEXT("0");
-                CallStartR->FindPin(TEXT("InPlayerHandLimit"))->DefaultValue = TEXT("2");
-                CallStartR->FindPin(TEXT("InPlayerCoins"))->DefaultValue = TEXT("100");
-                CallStartR->FindPin(TEXT("InPlayerTotalXP"))->DefaultValue = TEXT("0");
-                DGRBP::Exec(BrBC, CallStartR, UEdGraphSchema_K2::PN_Then);
+                DGRBP::Connect(DGRBP::AddVarGet(StartG, TEXT("CurrentLevel"), 7880, 180)->FindPin(TEXT("CurrentLevel")), CallStartR->FindPin(TEXT("Level")));
+                DGRBP::Connect(DGRBP::AddVarGet(StartG, TEXT("CurrentRound"), 7880, 240)->FindPin(TEXT("CurrentRound")), CallStartR->FindPin(TEXT("Round")));
+                DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), CallStartR->FindPin(TEXT("bInHardMode")));
+                DGRBP::Connect(CallLv->FindPin(TEXT("AlcoholMax")), CallStartR->FindPin(TEXT("InPlayerAlcMax")));
+                DGRBP::Connect(CallLv->FindPin(TEXT("TrickCount")), CallStartR->FindPin(TEXT("InPlayerTrickCount")));
+                DGRBP::Connect(CallLv->FindPin(TEXT("HandLimit")), CallStartR->FindPin(TEXT("InPlayerHandLimit")));
+                DGRBP::Connect(GetCoins->FindPin(TEXT("PlayerCoins")), CallStartR->FindPin(TEXT("InPlayerCoins")));
+                DGRBP::Connect(GetXP->FindPin(TEXT("PlayerTotalXP")), CallStartR->FindPin(TEXT("InPlayerTotalXP")));
+                DGRBP::Exec(CallLv, CallStartR);
 
                 // Sync ActiveDrinkerChar from RequesterPS->GetOwner()->GetPawn() if available
-                UK2Node_CallFunction* GetPSOwn = DGRBP::AddCall(StartG, AActor::StaticClass(), TEXT("GetOwner"), 7900, 180);
+                UK2Node_CallFunction* GetPSOwn = DGRBP::AddCall(StartG, AActor::StaticClass(), TEXT("GetOwner"), 8400, 180);
                 if (UEdGraphPin* ReqPSPin = StartEntry ? StartEntry->FindPin(TEXT("RequesterPS")) : nullptr) {
                     DGRBP::Connect(ReqPSPin, GetPSOwn->FindPin(UEdGraphSchema_K2::PN_Self));
                 }
-                UK2Node_DynamicCast* CastC = DGRBP::AddCast(StartG, AController::StaticClass(), 8080, -40);
+                UK2Node_DynamicCast* CastC = DGRBP::AddCast(StartG, AController::StaticClass(), 8580, -40);
                 DGRBP::Connect(GetPSOwn->GetReturnValuePin(), CastC->GetCastSourcePin());
                 DGRBP::Exec(CallStartR, CastC);
 
-                UK2Node_CallFunction* GetPwn = DGRBP::AddCall(StartG, AController::StaticClass(), TEXT("K2_GetPawn"), 8320, 180);
+                UK2Node_CallFunction* GetPwn = DGRBP::AddCall(StartG, AController::StaticClass(), TEXT("K2_GetPawn"), 8820, 180);
                 DGRBP::Connect(CastC->GetCastResultPin(), GetPwn->FindPin(UEdGraphSchema_K2::PN_Self));
-                UK2Node_DynamicCast* CastCh = DGRBP::AddCast(StartG, APlayerCharacter::StaticClass(), 8480, -40);
+                UK2Node_DynamicCast* CastCh = DGRBP::AddCast(StartG, APlayerCharacter::StaticClass(), 8980, -40);
                 DGRBP::Connect(GetPwn->GetReturnValuePin(), CastCh->GetCastSourcePin());
                 DGRBP::Exec(CastC, CastCh);
 
-                UK2Node_VariableSet* SetDrinker = DGRBP::AddVarSet(StartG, TEXT("ActiveDrinkerChar"), 8780, -40, CoreClass);
+                UK2Node_VariableSet* SetDrinker = DGRBP::AddVarSet(StartG, TEXT("ActiveDrinkerChar"), 9280, -40, CoreClass);
                 DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), SetDrinker->FindPin(UEdGraphSchema_K2::PN_Self));
                 DGRBP::Connect(CastCh->GetCastResultPin(), SetDrinker->FindPin(TEXT("ActiveDrinkerChar")));
                 DGRBP::Exec(CastCh, SetDrinker);
@@ -243,25 +320,51 @@ bool ExtendGameManagerForSession6(UBlueprint* GMBP, UBlueprint* DeckRulesBP, UBl
     }
 
     // Function: Server_HandleStopCoinFlip(RequesterPS, ClientStopPhase)
+    // Authoritative owner check: RequesterPS must match BattleCore->ActiveDrinkerChar->PlayerState!
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("Server_HandleStopCoinFlip"), Entry);
-        Entry->CreateUserDefinedPin(TEXT("RequesterPS"),
-                                    DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()), EGPD_Output);
+        UEdGraphPin* InPS = Entry->CreateUserDefinedPin(
+            TEXT("RequesterPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()), EGPD_Output);
         UEdGraphPin* InPhase = Entry->CreateUserDefinedPin(
             TEXT("ClientStopPhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
-        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 200, 140);
-        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 400, 140);
+        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 180, 140);
+        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 140);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 580, 0);
-        DGRBP::Exec(Entry, BrBC);
-        DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
+        UK2Node_CallFunction* ValPS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 220);
+        DGRBP::Connect(InPS, ValPS->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* And1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 540, 180);
+        DGRBP::Connect(ValBC->GetReturnValuePin(), And1->FindPin(TEXT("A")));
+        DGRBP::Connect(ValPS->GetReturnValuePin(), And1->FindPin(TEXT("B")));
 
-        UK2Node_CallFunction* CallCF = DGRBP::AddCall(G, CoreClass, TEXT("CompleteCoinFlip"), 840, -40);
+        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 720, 0);
+        DGRBP::Exec(Entry, BrBC);
+        DGRBP::Connect(And1->GetReturnValuePin(), BrBC->GetConditionPin());
+
+        // Check ActiveDrinkerChar valid & ActiveDrinkerChar->PlayerState == RequesterPS
+        UK2Node_VariableGet* GetDr = DGRBP::AddVarGet(G, TEXT("ActiveDrinkerChar"), 920, 140, CoreClass);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetDr->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValDr = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1140, 140);
+        DGRBP::Connect(GetDr->FindPin(TEXT("ActiveDrinkerChar")), ValDr->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrDr = DGRBP::AddBranch(G, 1340, -40);
+        DGRBP::Exec(BrBC, BrDr, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValDr->GetReturnValuePin(), BrDr->GetConditionPin());
+
+        UK2Node_VariableGet* GetDrPS = DGRBP::AddVarGet(G, TEXT("PlayerState"), 1540, 140, APawn::StaticClass());
+        DGRBP::Connect(GetDr->FindPin(TEXT("ActiveDrinkerChar")), GetDrPS->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* EqPS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 1760, 140);
+        DGRBP::Connect(GetDrPS->FindPin(TEXT("PlayerState")), EqPS->FindPin(TEXT("A")));
+        DGRBP::Connect(InPS, EqPS->FindPin(TEXT("B")));
+
+        UK2Node_IfThenElse* BrOwn = DGRBP::AddBranch(G, 1980, -40);
+        DGRBP::Exec(BrDr, BrOwn, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(EqPS->GetReturnValuePin(), BrOwn->GetConditionPin());
+
+        UK2Node_CallFunction* CallCF = DGRBP::AddCall(G, CoreClass, TEXT("CompleteCoinFlip"), 2260, -80);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallCF->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(InPhase, CallCF->FindPin(TEXT("ClientStopPhase")));
-        DGRBP::Exec(BrBC, CallCF, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrOwn, CallCF, UEdGraphSchema_K2::PN_Then);
     }
 
     return DGRBP::CompileAndSaveBlueprint(GMBP, OutErr);
@@ -360,14 +463,6 @@ int32 UDGRBuildSession6Commandlet::Main(const FString& Params) {
     }
     UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *CoinBP->GetPathName());
 
-    UBlueprint* BattleCoreBP = DGRBattleCore::BuildBattleCoreBlueprint(
-        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, Err);
-    if (!BattleCoreBP) {
-        UE_LOG(LogDGRSession6, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err);
-        return 1;
-    }
-    UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *BattleCoreBP->GetPathName());
-
     UBlueprint* GameManagerBP = LoadObject<UBlueprint>(
         nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager"));
     UBlueprint* PlayerBridgeBP = LoadObject<UBlueprint>(
@@ -377,7 +472,27 @@ int32 UDGRBuildSession6Commandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!ExtendGameManagerForSession6(GameManagerBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP, Err)) {
+    // Pre-declare HandleBattleRoundEnded on GameManagerBP to break GM <-> BattleCore cycle cleanly
+    {
+        UEdGraph* GMEG = FBlueprintEditorUtils::FindEventGraph(GameManagerBP);
+        UK2Node_CustomEvent* EvEnded = DGRBP::AddCustomEvent(GMEG, TEXT("HandleBattleRoundEnded"), 0, 0, 4900);
+        DGRBP::AddCustomEventParam(EvEnded, TEXT("Outcome"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        DGRBP::AddCustomEventParam(EvEnded, TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        if (!DGRBP::CompileAndSaveBlueprint(GameManagerBP, Err)) {
+            UE_LOG(LogDGRSession6, Error, TEXT("Pre-declare HandleBattleRoundEnded failed: %s"), *Err);
+            return 1;
+        }
+    }
+
+    UBlueprint* BattleCoreBP = DGRBattleCore::BuildBattleCoreBlueprint(
+        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, GameManagerBP, Err);
+    if (!BattleCoreBP) {
+        UE_LOG(LogDGRSession6, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession6, Display, TEXT("Built and compiled: %s"), *BattleCoreBP->GetPathName());
+
+    if (!ExtendGameManagerForSession6(GameManagerBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP, Err)) {
         UE_LOG(LogDGRSession6, Error, TEXT("ExtendGameManagerForSession6 failed: %s"), *Err);
         return 1;
     }
