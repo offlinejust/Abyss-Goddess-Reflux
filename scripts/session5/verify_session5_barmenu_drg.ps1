@@ -166,14 +166,20 @@ local function runTest()
                                         tostring(string.find(startLbl2, "2") ~= nil),
                                         tostring(string.find(cashLbl2, "100") ~= nil and string.find(cashLbl2, "1000") ~= nil)))
 
+                                    -- Show a stale notice before CashOut to verify RefreshFromGameState clears it
+                                    p2:ShowNotice("StaleNoticeTest")
                                     -- Click CashOut once (valid: 100 * 8.0 * 1.25 = 1000 credits) and again (must be rejected)
                                     p2:HandleCashOutClicked()
                                     p2:HandleCashOutClicked()
                                     ExecuteWithDelay(300, function()
                                         ExecuteInGameThread(function()
-                                            print(string.format("[DGR_S5BM] AfterCashOut CashCnt=%d Payout=%d CoinsLeft=%d PartLeft=%s PaidLeft=%s\n",
+                                            local cashEnAfter = p2.BtnCashOut:GetIsEnabled()
+                                            local cashLblAfter = p2.CashOutText:GetText():ToString()
+                                            local noticeAfter = p2.LastNotice:ToString()
+                                            print(string.format("[DGR_S5BM] AfterCashOut CashCnt=%d Payout=%d CoinsLeft=%d PartLeft=%s PaidLeft=%s CashEnAfter=%s ZeroTxt=%s NoticeLen=%d\n",
                                                 gm.CashOutRequestCount or -1, br.LastCashOutPayout or -1,
-                                                br.HellCoins or -1, tostring(br.bParticipatedInWonRound), tostring(br.bHasPaidEntry)))
+                                                br.HellCoins or -1, tostring(br.bParticipatedInWonRound), tostring(br.bHasPaidEntry),
+                                                tostring(cashEnAfter), tostring(string.find(cashLblAfter, "0") ~= nil and string.find(cashLblAfter, "1000") == nil), #noticeAfter))
                                         end)
                                     end)
                                 end)
@@ -278,7 +284,7 @@ public static class Win32KeySenderS5BM {
     if ($logText -notmatch 'AfterOpen AnyOpen=true InjCnt=1 PanelValid=true ParentCls=CanvasPanel HardEn=true CashEn=false') { throw 'W_DGR_BarMenuPanel runtime CanvasPanel injection check failed' }
     if ($logText -notmatch 'AfterStart RoundAct=true RunInProg=true Hard=true StartCnt=1 IsSideB=true AnyOpen=false') { throw 'Start game / FlipToSideB / CloseBarMenus / concurrency guard check failed' }
     if ($logText -notmatch 'Intermission HardEn=false HardChk=true CashEn=true StartHasL2R2=true CashHas1000=true') { throw 'Intermission re-open / Continue label / Hard indicator / CashOut payout text check failed' }
-    if ($logText -notmatch 'AfterCashOut CashCnt=1 Payout=1000 CoinsLeft=0 PartLeft=false PaidLeft=false') { throw 'Individual CashOut calculation / state reset / duplicate rejection check failed' }
+    if ($logText -notmatch 'AfterCashOut CashCnt=1 Payout=1000 CoinsLeft=0 PartLeft=false PaidLeft=false CashEnAfter=false ZeroTxt=true NoticeLen=0') { throw 'Individual CashOut calculation / UI auto-refresh / notice reset / duplicate rejection check failed' }
 
     Write-Host 'DRG_SESSION5_BARMENU_PASS: UI_Bar_OrderMenu Injection=OK, HardMode=OK, Start->FlipToSideB->CloseMenus=OK, Intermission+CashOut(100*10=1000)=OK, DuplicateReject=OK, Crashes=0!'
 }

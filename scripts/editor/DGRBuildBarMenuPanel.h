@@ -352,6 +352,11 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         DGRBP::Connect(GetCashTxt->FindPin(TEXT("CashOutText")), SetCashTxt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CashTxtConv->GetReturnValuePin(), SetCashTxt->FindPin(TEXT("InText")));
         DGRBP::Exec(SetCashEn, SetCashTxt);
+
+        // Clear any stale notice text when refreshing menu state
+        UK2Node_CallFunction* ClrNotice = DGRBP::AddSelfCall(G, TEXT("ShowNotice"), 6020, 0);
+        ClrNotice->FindPin(TEXT("InNotice"))->DefaultValue = TEXT("");
+        DGRBP::Exec(SetCashTxt, ClrNotice);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;

@@ -333,8 +333,12 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         DGRBP::Connect(IncCC->GetReturnValuePin(), SetCC->FindPin(TEXT("CashOutRequestCount")));
         DGRBP::Exec(ClrPart, SetCC);
 
-        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 3740, 0, false);
-        DGRBP::Exec(SetCC, PrintCash);
+        UK2Node_CallFunction* CallRefClient = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RefreshBarMenuPanel"), 3740, 0);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), CallRefClient->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(SetCC, CallRefClient);
+
+        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 4060, 0, false);
+        DGRBP::Exec(CallRefClient, PrintCash);
     }
 
     return DGRBP::CompileAndSaveBlueprint(GMBP, OutErr);
@@ -370,19 +374,21 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
     UK2Node_CustomEvent* EvReqCash = DGRBP::AddCustomEvent(
         EG, TEXT("Server_RequestCashOut"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, 1300);
 
-    // Find pre-declared Client_ShowBarMenuNotice custom event
+    // Find pre-declared Client_ShowBarMenuNotice & Client_RefreshBarMenuPanel custom events
     UK2Node_CustomEvent* EvClientNotice = nullptr;
+    UK2Node_CustomEvent* EvClientRefresh = nullptr;
     for (UEdGraphNode* N : EG->Nodes) {
         if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
             if (CE->CustomFunctionName == TEXT("Client_ShowBarMenuNotice")) {
                 EvClientNotice = CE;
-                break;
+            } else if (CE->CustomFunctionName == TEXT("Client_RefreshBarMenuPanel")) {
+                EvClientRefresh = CE;
             }
         }
     }
     UEdGraphPin* NoticePin = EvClientNotice ? EvClientNotice->FindPin(TEXT("Notice")) : nullptr;
-    if (!EvClientNotice || !NoticePin) {
-        OutErr = TEXT("Pre-declared Client_ShowBarMenuNotice not found on BP_DGR_PlayerBridge");
+    if (!EvClientNotice || !NoticePin || !EvClientRefresh) {
+        OutErr = TEXT("Pre-declared Client_ShowBarMenuNotice or Client_RefreshBarMenuPanel not found on BP_DGR_PlayerBridge");
         return false;
     }
 
@@ -562,25 +568,37 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
         DGRBP::Connect(IncIC->GetReturnValuePin(), SetIC->FindPin(TEXT("BarMenuInjectionCount")));
         DGRBP::Exec(SetPos, SetIC);
 
-        // Merge -> RefreshFromGameState from BP_DGR_GameManager
-        UK2Node_CallFunction* FindGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 6200, 1950);
-        FindGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
-        DGRBP::Exec(BrAlready, FindGM, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SetIC, FindGM);
+        // Merge -> Client_RefreshBarMenuPanel (updates panel from live GameManager & PlayerBridge state)
+        UK2Node_CallFunction* CallRefFn = DGRBP::AddSelfCall(EG, TEXT("Client_RefreshBarMenuPanel"), 6200, 1950);
+        DGRBP::Exec(BrAlready, CallRefFn, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetIC, CallRefFn);
+    }
 
-        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 6480, 1950);
+    // Body: Client_RefreshBarMenuPanel() -> if IsValid(InjectedBarMenuPanel) -> RefreshFromGameState(...)
+    {
+        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 280, 2940);
+        UK2Node_CallFunction* ValP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 480, 2940);
+        DGRBP::Connect(GetCurP->FindPin(TEXT("InjectedBarMenuPanel")), ValP->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(EG, 680, 2820);
+        DGRBP::Exec(EvClientRefresh, BrP);
+        DGRBP::Connect(ValP->GetReturnValuePin(), BrP->GetConditionPin());
+
+        UK2Node_CallFunction* FindGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 920, 2820);
+        FindGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        DGRBP::Exec(BrP, FindGM, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 1200, 2820);
         DGRBP::Connect(FindGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
         DGRBP::Exec(FindGM, CastGM);
 
-        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 6700, 1820);
-        UK2Node_VariableGet* GRun = DGRBP::AddVarGet(EG, TEXT("bRunInProgress"), 6700, 2060, GMClass);
-        UK2Node_VariableGet* GInt = DGRBP::AddVarGet(EG, TEXT("bInIntermission"), 6700, 2140, GMClass);
-        UK2Node_VariableGet* GHard = DGRBP::AddVarGet(EG, TEXT("bHardMode"), 6700, 2220, GMClass);
-        UK2Node_VariableGet* GLvl = DGRBP::AddVarGet(EG, TEXT("CurrentLevel"), 6700, 2300, GMClass);
-        UK2Node_VariableGet* GRnd = DGRBP::AddVarGet(EG, TEXT("CurrentRound"), 6700, 2380, GMClass);
-        UK2Node_VariableGet* GWonLvl = DGRBP::AddVarGet(EG, TEXT("LastWonLevel"), 6700, 2460, GMClass);
-        UK2Node_VariableGet* GMyPart = DGRBP::AddVarGet(EG, TEXT("bParticipatedInWonRound"), 6700, 2540);
-        UK2Node_VariableGet* GMyCoins = DGRBP::AddVarGet(EG, TEXT("HellCoins"), 6700, 2620);
+        UK2Node_VariableGet* GRun = DGRBP::AddVarGet(EG, TEXT("bRunInProgress"), 1420, 2960, GMClass);
+        UK2Node_VariableGet* GInt = DGRBP::AddVarGet(EG, TEXT("bInIntermission"), 1420, 3040, GMClass);
+        UK2Node_VariableGet* GHard = DGRBP::AddVarGet(EG, TEXT("bHardMode"), 1420, 3120, GMClass);
+        UK2Node_VariableGet* GLvl = DGRBP::AddVarGet(EG, TEXT("CurrentLevel"), 1420, 3200, GMClass);
+        UK2Node_VariableGet* GRnd = DGRBP::AddVarGet(EG, TEXT("CurrentRound"), 1420, 3280, GMClass);
+        UK2Node_VariableGet* GWonLvl = DGRBP::AddVarGet(EG, TEXT("LastWonLevel"), 1420, 3360, GMClass);
+        UK2Node_VariableGet* GMyPart = DGRBP::AddVarGet(EG, TEXT("bParticipatedInWonRound"), 1420, 3440);
+        UK2Node_VariableGet* GMyCoins = DGRBP::AddVarGet(EG, TEXT("HellCoins"), 1420, 3520);
         DGRBP::Connect(CastGM->GetCastResultPin(), GRun->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GInt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GHard->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -588,7 +606,7 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
         DGRBP::Connect(CastGM->GetCastResultPin(), GRnd->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GWonLvl->FindPin(UEdGraphSchema_K2::PN_Self));
 
-        UK2Node_CallFunction* CallRef = DGRBP::AddCall(EG, PanelClass, TEXT("RefreshFromGameState"), 7020, 1950);
+        UK2Node_CallFunction* CallRef = DGRBP::AddCall(EG, PanelClass, TEXT("RefreshFromGameState"), 1760, 2820);
         DGRBP::Connect(GetCurP->FindPin(TEXT("InjectedBarMenuPanel")), CallRef->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(GRun->FindPin(TEXT("bRunInProgress")), CallRef->FindPin(TEXT("bRunInProgress")));
         DGRBP::Connect(GInt->FindPin(TEXT("bInIntermission")), CallRef->FindPin(TEXT("bInIntermission")));
@@ -730,6 +748,8 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         UK2Node_CustomEvent* EvNoticeDecl = DGRBP::AddCustomEvent(
             BridgeEG, TEXT("Client_ShowBarMenuNotice"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1600);
         DGRBP::AddCustomEventParam(EvNoticeDecl, TEXT("Notice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
+        DGRBP::AddCustomEvent(
+            BridgeEG, TEXT("Client_RefreshBarMenuPanel"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2820);
         if (!DGRBP::CompileAndSaveBlueprint(PlayerBridgeBP, Err)) {
             UE_LOG(LogDGRSession5, Error, TEXT("Pre-declare Client_ShowBarMenuNotice failed: %s"), *Err);
             return 1;
