@@ -13,9 +13,11 @@
 #include "FSDPostProcessingActor.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/GameStateBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -67,6 +69,8 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UParticleSystemComponent::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("ActiveNiagaraComp"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UNiagaraComponent::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("ActiveBlackLockMID"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInstanceDynamic::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("bBlackLockPPActive"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("LastAppliedDrinkID"),
@@ -184,6 +188,9 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
         UK2Node_VariableSet* ClrBL = DGRBP::AddVarSet(G, TEXT("bBlackLockPPActive"), 3160, -60);
         ClrBL->FindPin(TEXT("bBlackLockPPActive"))->DefaultValue = TEXT("false");
         DGRBP::Exec(UnPP, ClrBL);
+
+        UK2Node_VariableSet* ClrMID = DGRBP::AddVarSet(G, TEXT("ActiveBlackLockMID"), 3440, -60);
+        DGRBP::Exec(ClrBL, ClrMID);
     }
 
     // --- EventGraph: Multicast_PlayDrinkVFX, Multicast_PlayShrinkSFX, ResetMaltRockbearerScale, TriggerDrinkVFX ---
@@ -448,11 +455,28 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
             ApplyPP->FindPin(TEXT("InID"))->DefaultValue = TEXT("DGR_BlackLock");
             DGRBP::Exec(CastMat, ApplyPP);
 
-            UK2Node_VariableSet* SetBL = DGRBP::AddVarSet(EG, TEXT("bBlackLockPPActive"), 3940, 960);
-            SetBL->FindPin(TEXT("bBlackLockPPActive"))->DefaultValue = TEXT("true");
-            DGRBP::Exec(ApplyPP, SetBL);
+            UK2Node_VariableSet* SetMID = DGRBP::AddVarSet(EG, TEXT("ActiveBlackLockMID"), 3940, 960);
+            DGRBP::Connect(ApplyPP->GetReturnValuePin(), SetMID->FindPin(TEXT("ActiveBlackLockMID")));
+            DGRBP::Exec(ApplyPP, SetMID);
 
-            UK2Node_VariableSet* SetOk = DGRBP::AddVarSet(EG, TEXT("LastVFXAssetLoaded"), 4200, 960);
+            UK2Node_CallFunction* ValMID = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4160, 1100);
+            DGRBP::Connect(SetMID->FindPin(TEXT("Output_Get")), ValMID->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrMID = DGRBP::AddBranch(EG, 4340, 960);
+            DGRBP::Exec(SetMID, BrMID);
+            DGRBP::Connect(ValMID->GetReturnValuePin(), BrMID->GetConditionPin());
+
+            UK2Node_CallFunction* SetPow = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4600, 900);
+            DGRBP::Connect(SetMID->FindPin(TEXT("Output_Get")), SetPow->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetPow->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Power");
+            SetPow->FindPin(TEXT("Value"))->DefaultValue = TEXT("1.0");
+            DGRBP::Exec(BrMID, SetPow, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableSet* SetBL = DGRBP::AddVarSet(EG, TEXT("bBlackLockPPActive"), 4940, 960);
+            SetBL->FindPin(TEXT("bBlackLockPPActive"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(SetPow, SetBL);
+            DGRBP::Exec(BrMID, SetBL, UEdGraphSchema_K2::PN_Else);
+
+            UK2Node_VariableSet* SetOk = DGRBP::AddVarSet(EG, TEXT("LastVFXAssetLoaded"), 5220, 960);
             SetOk->FindPin(TEXT("LastVFXAssetLoaded"))->DefaultValue = TEXT("true");
             DGRBP::Exec(SetBL, SetOk);
         }
@@ -661,37 +685,70 @@ inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
         DGRBP::Exec(Entry, Res);
     }
 
+    // --- Function: GetSyncedServerTime() -> ServerTime: float (AGameStateBase::GetServerWorldTimeSeconds with GetTimeSeconds fallback) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetSyncedServerTime"), Entry);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Time"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+
+        UK2Node_CallFunction* GetGS = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetGameState"), 180, 140);
+        UK2Node_CallFunction* ValGS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 140);
+        DGRBP::Connect(GetGS->GetReturnValuePin(), ValGS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrGS = DGRBP::AddBranch(G, 620, 0);
+        DGRBP::Exec(Entry, BrGS);
+        DGRBP::Connect(ValGS->GetReturnValuePin(), BrGS->GetConditionPin());
+
+        UK2Node_CallFunction* GetST = DGRBP::AddCall(G, AGameStateBase::StaticClass(), TEXT("GetServerWorldTimeSeconds"), 840, 80);
+        DGRBP::Connect(GetGS->GetReturnValuePin(), GetST->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableSet* SetST = DGRBP::AddLocalVarSet(G, G, TEXT("L_Time"), 1140, -60);
+        DGRBP::Connect(GetST->GetReturnValuePin(), SetST->FindPin(TEXT("L_Time")));
+        DGRBP::Exec(BrGS, SetST, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* GetWT = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds"), 840, 260);
+        UK2Node_VariableSet* SetWT = DGRBP::AddLocalVarSet(G, G, TEXT("L_Time"), 1140, 140);
+        DGRBP::Connect(GetWT->GetReturnValuePin(), SetWT->FindPin(TEXT("L_Time")));
+        DGRBP::Exec(BrGS, SetWT, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_FunctionResult* Res = DGRBattleMath::AddFuncResult(G, 1460, 0);
+        UEdGraphPin* OT = Res->CreateUserDefinedPin(TEXT("ServerTime"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Time"), 1260, 280)->FindPin(TEXT("L_Time")), OT);
+        DGRBP::Exec(SetST, Res);
+        DGRBP::Exec(SetWT, Res);
+    }
+
     // --- Function: GetCurrentPhase() -> Phase: int (0..17) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetCurrentPhase"), Entry);
 
-        UK2Node_VariableGet* GetFin = DGRBP::AddVarGet(G, TEXT("FinalStopPhase"), 180, 100);
-        UK2Node_VariableGet* GetStart = DGRBP::AddVarGet(G, TEXT("CoinStartTime"), 180, 180);
-        UK2Node_VariableGet* GetSpd = DGRBP::AddVarGet(G, TEXT("RotateSpeedPercent"), 180, 260);
-        UK2Node_CallFunction* Now = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds"), 180, 340);
+        UK2Node_CallFunction* Now = DGRBP::AddSelfCall(G, TEXT("GetSyncedServerTime"), 220, 0);
+        DGRBP::Exec(Entry, Now);
+
+        UK2Node_VariableGet* GetFin = DGRBP::AddVarGet(G, TEXT("FinalStopPhase"), 220, 140);
+        UK2Node_VariableGet* GetStart = DGRBP::AddVarGet(G, TEXT("CoinStartTime"), 220, 220);
+        UK2Node_VariableGet* GetSpd = DGRBP::AddVarGet(G, TEXT("RotateSpeedPercent"), 220, 300);
 
         UEdGraphPin* Elapsed = FloatOp(G, TEXT("FMax"),
-            FloatOp(G, TEXT("Subtract_FloatFloat"), Now->GetReturnValuePin(), GetStart->FindPin(TEXT("CoinStartTime")), nullptr, 400, 280),
-            nullptr, TEXT("0.0"), 580, 280);
+            FloatOp(G, TEXT("Subtract_FloatFloat"), Now->FindPin(TEXT("ServerTime")), GetStart->FindPin(TEXT("CoinStartTime")), nullptr, 480, 220),
+            nullptr, TEXT("0.0"), 660, 220);
 
         // Map RotateSpeedPercent -> FPS (<=10 -> 12, <=25 -> 24, <=50 -> 40, else 60)
-        UEdGraphPin* Fps50 = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("50.0"), 400, 420), nullptr, TEXT("40.0"), nullptr, TEXT("60.0"), 600, 420);
-        UEdGraphPin* Fps25 = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("25.0"), 400, 500), nullptr, TEXT("24.0"), Fps50, nullptr, 780, 460);
-        UEdGraphPin* Fps = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("10.0"), 400, 580), nullptr, TEXT("12.0"), Fps25, nullptr, 960, 500);
+        UEdGraphPin* Fps50 = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("50.0"), 480, 380), nullptr, TEXT("40.0"), nullptr, TEXT("60.0"), 680, 380);
+        UEdGraphPin* Fps25 = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("25.0"), 480, 460), nullptr, TEXT("24.0"), Fps50, nullptr, 860, 420);
+        UEdGraphPin* Fps = SelFloat(G, FloatOp(G, TEXT("LessEqual_FloatFloat"), GetSpd->FindPin(TEXT("RotateSpeedPercent")), nullptr, TEXT("10.0"), 480, 540), nullptr, TEXT("12.0"), Fps25, nullptr, 1040, 460);
 
-        UEdGraphPin* FramesF = FloatOp(G, TEXT("Multiply_FloatFloat"), Elapsed, Fps, nullptr, 1140, 360);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1320, 360);
+        UEdGraphPin* FramesF = FloatOp(G, TEXT("Multiply_FloatFloat"), Elapsed, Fps, nullptr, 1220, 320);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1400, 320);
         DGRBP::Connect(FramesF, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* DynPhase = IntOp(G, TEXT("Percent_IntInt"), Flr->GetReturnValuePin(), nullptr, TEXT("18"), 1500, 360);
+        UEdGraphPin* DynPhase = IntOp(G, TEXT("Percent_IntInt"), Flr->GetReturnValuePin(), nullptr, TEXT("18"), 1580, 320);
 
-        UEdGraphPin* HasFin = IntOp(G, TEXT("GreaterEqual_IntInt"), GetFin->FindPin(TEXT("FinalStopPhase")), nullptr, TEXT("0"), 1500, 160);
-        UEdGraphPin* FinalP = SelInt(G, HasFin, GetFin->FindPin(TEXT("FinalStopPhase")), nullptr, DynPhase, nullptr, 1700, 220);
+        UEdGraphPin* HasFin = IntOp(G, TEXT("GreaterEqual_IntInt"), GetFin->FindPin(TEXT("FinalStopPhase")), nullptr, TEXT("0"), 1580, 140);
+        UEdGraphPin* FinalP = SelInt(G, HasFin, GetFin->FindPin(TEXT("FinalStopPhase")), nullptr, DynPhase, nullptr, 1780, 200);
 
-        UK2Node_FunctionResult* Res = DGRBattleMath::AddFuncResult(G, 1920, 0);
+        UK2Node_FunctionResult* Res = DGRBattleMath::AddFuncResult(G, 2000, 0);
         UEdGraphPin* OP = Res->CreateUserDefinedPin(TEXT("Phase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(FinalP, OP);
-        DGRBP::Exec(Entry, Res);
+        DGRBP::Exec(Now, Res);
     }
 
     // --- Function: SyncCoinVisual() ---
@@ -748,10 +805,11 @@ inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
         DGRBP::Connect(GetSpd->FindPin(TEXT("SpeedPercent")), SetSpd->FindPin(TEXT("RotateSpeedPercent")));
         DGRBP::Exec(GetSpd, SetSpd);
 
-        UK2Node_CallFunction* Now = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds"), 580, 140);
-        UK2Node_VariableSet* SetTime = DGRBP::AddVarSet(G, TEXT("CoinStartTime"), 820, 0);
-        DGRBP::Connect(Now->GetReturnValuePin(), SetTime->FindPin(TEXT("CoinStartTime")));
-        DGRBP::Exec(SetSpd, SetTime);
+        UK2Node_CallFunction* Now = DGRBP::AddSelfCall(G, TEXT("GetSyncedServerTime"), 760, 0);
+        DGRBP::Exec(SetSpd, Now);
+        UK2Node_VariableSet* SetTime = DGRBP::AddVarSet(G, TEXT("CoinStartTime"), 1060, 0);
+        DGRBP::Connect(Now->FindPin(TEXT("ServerTime")), SetTime->FindPin(TEXT("CoinStartTime")));
+        DGRBP::Exec(Now, SetTime);
 
         UK2Node_VariableSet* SetFin = DGRBP::AddVarSet(G, TEXT("FinalStopPhase"), 1080, 0);
         SetFin->FindPin(TEXT("FinalStopPhase"))->DefaultValue = TEXT("-1");

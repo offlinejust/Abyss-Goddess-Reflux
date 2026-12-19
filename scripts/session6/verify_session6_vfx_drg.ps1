@@ -224,10 +224,14 @@ local function RunVFXTests()
         vfx:ResetMaltRockbearerScale()
         chkTrue("D110_Reset100", math.abs(pawn:GetActorScale3D().X - 1.0) < 0.01, pawn:GetActorScale3D().X)
 
-        -- Blacklock Lager (120): local PP_BlackLockVisualEffect + Water (30) clears visual
+        -- Blacklock Lager (120): local PP_BlackLockVisualEffect with Power > 0 + Water (30) clears visual
         vfx:TriggerDrinkVFX(pawn, 120)
         chk("D120_PP", vfx.LastVFXAssetLoaded, true)
         chk("D120_PPActive", vfx.bBlackLockPPActive, true)
+        local blMid = vfx.ActiveBlackLockMID
+        chkTrue("D120_MIDValid", blMid ~= nil and blMid:IsValid(), tostring(blMid))
+        local blPower = (blMid and blMid:IsValid()) and blMid:K2_GetScalarParameterValue(FName("Power")) or 0.0
+        chkTrue("D120_PowerGt0", blPower > 0.5, string.format("Power=%.2f", blPower))
         chk("D120_SFX", vfx.LastSFXAssetLoaded, true)
         vfx:TriggerDrinkVFX(pawn, 30)
         chk("D30_ClearsPP", vfx.bBlackLockPPActive, false)
@@ -253,9 +257,14 @@ local function RunVFXTests()
         chk("Coin_9Heaven", heavenCnt, 9)
         chk("Coin_9Hell", hellCnt, 9)
 
-        -- StartCoinFlip -> invalid phases rejected -> valid phase accepted -> duplicate rejected -> HideCoin
+        -- StartCoinFlip -> uses GetSyncedServerTime -> invalid phases rejected -> valid phase accepted -> duplicate rejected -> HideCoin
+        local oST = {}
+        coin:GetSyncedServerTime(oST)
+        chkTrue("Coin_ServerTimeGt0", (oST.ServerTime or 0.0) > 0.0, oST.ServerTime)
         coin:StartCoinFlip(2)
         chk("Coin_Active", coin.bCoinActive, true)
+        chkTrue("Coin_StartTimeSynced", math.abs((coin.CoinStartTime or 0.0) - (oST.ServerTime or 0.0)) < 1.0,
+            string.format("start=%.2f srv=%.2f", coin.CoinStartTime or 0.0, oST.ServerTime or 0.0))
         chk("Coin_Spd50", coin.RotateSpeedPercent, 50.0)
         chk("Coin_FinNeg1", coin.FinalStopPhase, -1)
 
