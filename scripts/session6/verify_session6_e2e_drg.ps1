@@ -317,17 +317,40 @@ local function RunE2ETests()
     core:UseTrickCard(2, 1, oUseOk, oUseF)
     chk("Card0004_DemonBlessing_R3_x4", oUseOk.bSuccess == true and math.abs(core.BoardGlassMultipliers[2] - 4.0) < 0.01, core.BoardGlassMultipliers[2])
 
-    push_hand(core, 8, 0)
-    core:UseTrickCard(arr_len(core.HandCards) - 1, 2, oUseOk, oUseF)
-    chk("Card0008_CoinFlip_Phase4", oUseOk.bSuccess == true and core.BattlePhase == 4, core.BattlePhase)
+    -- Test CoinFlip rank speeds R1..R4 (100/50/25/10%) via UseTrickCard(0008)
+    local coinSpeeds = { {0, 100.0}, {1, 50.0}, {2, 25.0}, {3, 10.0} }
     local oCfAcc, oCfId = {}, {}
-    core:CompleteCoinFlip(3, oCfAcc, oCfId)
-    chk("Card0008_Phase3_HeavenWater", oCfAcc.bAccepted == true and oCfId.ResultDrinkID == 30 and core.BoardDrinkIDs[3] == 30 and core.BoardDrinkAlcohols[3] == -3 and core.BattlePhase == 3)
-
-    push_hand(core, 8, 0)
-    core:UseTrickCard(arr_len(core.HandCards) - 1, 2, oUseOk, oUseF)
-    core:CompleteCoinFlip(10, oCfAcc, oCfId)
+    core.PlayerCurrentAlcohol = 50
+    for _, cs in ipairs(coinSpeeds) do
+        core:SetSkillRank(8, cs[1])
+        push_hand(core, 8, 0)
+        core:UseTrickCard(arr_len(core.HandCards) - 1, 2, oUseOk, oUseF)
+        chk("Card0008_Speed_R" .. tostring(cs[1] + 1),
+            oUseOk.bSuccess == true and core.BattlePhase == 4 and math.abs(coin.RotateSpeedPercent - cs[2]) < 0.01,
+            string.format("got=%.1f,exp=%.1f", coin.RotateSpeedPercent, cs[2]))
+        core:CompleteCoinFlip(cs[1] == 0 and 3 or 10, oCfAcc, oCfId)
+    end
     chk("Card0008_Phase10_Hellspiritus", oCfAcc.bAccepted == true and oCfId.ResultDrinkID == 40 and core.BoardDrinkIDs[3] == 40 and core.BoardDrinkAlcohols[3] == 9)
+
+    -- Test ShuffleDrinksOnBoard actually permutes 3 glasses while preserving ID<->Alcohol pairing
+    local slotSeen = { [1]=false, [2]=false, [3]=false }
+    local shufIntact = true
+    for _ = 1, 60 do
+        core.BattlePhase = 1
+        core.BoardDrinkIDs = {10, 20, 40}
+        core.BoardDrinkAlcohols = {1, 5, 9}
+        core:PlayBoard(oPlayOk, oPlayBon)
+        local found40 = 0
+        for s = 1, 3 do
+            local id = core.BoardDrinkIDs[s]
+            local al = core.BoardDrinkAlcohols[s]
+            if (id == 10 and al ~= 1) or (id == 20 and al ~= 5) or (id == 40 and al ~= 9) then shufIntact = false end
+            if id == 40 then found40 = s end
+        end
+        if found40 > 0 then slotSeen[found40] = true else shufIntact = false end
+    end
+    chk("ShuffleDrinksOnBoard_RealPermutation", shufIntact and slotSeen[1] and slotSeen[2] and slotSeen[3],
+        string.format("intact=%s,slots=%s/%s/%s", tostring(shufIntact), tostring(slotSeen[1]), tostring(slotSeen[2]), tostring(slotSeen[3])))
 
     push_hand(core, 10, 0)
     core:UseTrickCard(arr_len(core.HandCards) - 1, 0, oUseOk, oUseF)
@@ -411,13 +434,41 @@ local function RunE2ETests()
     core:SubmitPlayerGlassChoice(0, -1, subOut)
     chk("LiverXP_Plus5", core.PlayerTotalXP == xpPre + 5, core.PlayerTotalXP)
     local has101 = false
-    for i = 1, arr_len(core.HandCards) do if core.HandCards[i] == 101 then has101 = true end end
-    chk("Card0007_GrantedPassive101", has101 == true)
+    local rem101 = 0
+    for i = 1, arr_len(core.HandCards) do
+        if core.HandCards[i] == 101 then has101 = true; rem101 = core.HandRemainTurns[i] end
+    end
+    chk("Card0007_GrantedPassive101_2Turns", has101 == true and rem101 == 2, rem101)
 
     local oAddB, oAddC = {}, {}
     local cPreD = core.PlayerCoins
     core:AddCardToHandOrCoins(1, 0, oAddB, oAddC)
     chk("DiscardOverflow_Plus20", oAddB.bAdded == false and oAddC.CoinsAdded == 20 and core.PlayerCoins == cPreD + 20)
+
+    -- Verify 101 survives Turn 1 (RemainTurns 2->1) and expires after Turn 2 (1->0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.BoardDrinkIDs = {10, 10, 10}; core.BoardDrinkAlcohols = {1, 1, 1}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    local remAfterT1 = -1
+    for i = 1, arr_len(core.HandCards) do
+        if core.HandCards[i] == 101 then remAfterT1 = core.HandRemainTurns[i] end
+    end
+    chk("Passive101_AfterTurn1_Remain1", remAfterT1 == 1, remAfterT1)
+
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.BoardDrinkIDs = {10, 10, 10}; core.BoardDrinkAlcohols = {1, 1, 1}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    if core.BattlePhase == 10 then
+        local tmpAcc = {}
+        core:AcceptSuggestedRule(tmpAcc)
+    end
+    local stillHas101 = false
+    for i = 1, arr_len(core.HandCards) do
+        if core.HandCards[i] == 101 then stillHas101 = true end
+    end
+    chk("Passive101_AfterTurn2_Expired", stillHas101 == false)
 
     core:StartBattleRound(2, 1, false, 60, 0, 4, 100, 0)
     core:PlayBoard(oPlayOk, oPlayBon)

@@ -1128,6 +1128,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_RollF"), FloatT, TEXT("0.0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_PickI"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_ActiveIds"), IntArrT, TEXT(""));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_SwapJ"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_TmpID"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_TmpAlc"), IntT, TEXT("0"));
 
         UEdGraphPin* IsPh1 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 140), nullptr, 360, 140, TEXT("1"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
@@ -1139,12 +1142,44 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
                                     GetVarPin(G, TEXT("LastDeckBonus"), 740, 220), 920, 160);
         UK2Node_VariableSet* SetPC = SetVarVal(G, TEXT("PlayerCoins"), MathClampInt(G, SumC, 0, 999, 1100, 160), 1280, -40);
         UK2Node_VariableSet* SetLB = SetLocVal(G, TEXT("L_Bon"), GetVarPin(G, TEXT("LastDeckBonus"), 1320, 140), 1500, -40);
-        // Transition 1 -> 2 (ShuffleDrinksOnBoard) -> 3 (SelectTrickCard)
+        // Transition 1 -> 2 (ShuffleDrinksOnBoard): Fisher-Yates shuffle of 3 glasses (IDs & Alcohols in sync)
         UK2Node_VariableSet* SetPh2 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 1720, -40, TEXT("2"));
+        DGRBP::Exec(BrPh, SetPC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetPC, SetLB); DGRBP::Exec(SetLB, SetPh2);
+
+        auto EmitSwapStep = [&](int32 SwapI, UEdGraphNode* Prev, int32 X, int32 Y) -> UEdGraphNode* {
+            FString SI = FString::FromInt(SwapI);
+            UK2Node_CallFunction* RndJ = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), X, Y + 120);
+            RndJ->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+            RndJ->FindPin(TEXT("Max"))->DefaultValue = SI;
+            UK2Node_VariableSet* CacheJ = SetLocVal(G, TEXT("L_SwapJ"), RndJ->GetReturnValuePin(), X + 200, Y);
+
+            UEdGraphPin* IdI = ArrGet(G, GetVarPin(G, TEXT("BoardDrinkIDs"), X + 380, Y + 120), nullptr, X + 520, Y + 120, *SI);
+            UEdGraphPin* AlcI = ArrGet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), X + 380, Y + 180), nullptr, X + 520, Y + 180, *SI);
+            UK2Node_VariableSet* SaveID = SetLocVal(G, TEXT("L_TmpID"), IdI, X + 680, Y);
+            UK2Node_VariableSet* SaveAlc = SetLocVal(G, TEXT("L_TmpAlc"), AlcI, X + 880, Y);
+
+            UEdGraphPin* IdJ = ArrGet(G, GetVarPin(G, TEXT("BoardDrinkIDs"), X + 1040, Y + 120), GetLocPin(G, TEXT("L_SwapJ"), X + 1040, Y + 180), X + 1200, Y + 140);
+            UEdGraphPin* AlcJ = ArrGet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), X + 1040, Y + 240), GetLocPin(G, TEXT("L_SwapJ"), X + 1040, Y + 300), X + 1200, Y + 260);
+            UK2Node_CallArrayFunction* SetIdI = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkIDs"), X + 1360, Y + 100), nullptr, IdJ, X + 1400, Y, *SI);
+            UK2Node_CallArrayFunction* SetAlcI = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), X + 1600, Y + 100), nullptr, AlcJ, X + 1640, Y, *SI);
+
+            UK2Node_CallArrayFunction* SetIdJ = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkIDs"), X + 1840, Y + 100), GetLocPin(G, TEXT("L_SwapJ"), X + 1840, Y + 180), GetLocPin(G, TEXT("L_TmpID"), X + 1840, Y + 240), X + 1900, Y);
+            UK2Node_CallArrayFunction* SetAlcJ = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), X + 2100, Y + 100), GetLocPin(G, TEXT("L_SwapJ"), X + 2100, Y + 180), GetLocPin(G, TEXT("L_TmpAlc"), X + 2100, Y + 240), X + 2160, Y);
+
+            DGRBP::Exec(Prev, CacheJ);
+            DGRBP::Exec(CacheJ, SaveID); DGRBP::Exec(SaveID, SaveAlc);
+            DGRBP::Exec(SaveAlc, SetIdI); DGRBP::Exec(SetIdI, SetAlcI);
+            DGRBP::Exec(SetAlcI, SetIdJ); DGRBP::Exec(SetIdJ, SetAlcJ);
+            return SetAlcJ;
+        };
+
+        UEdGraphNode* Shuf1 = EmitSwapStep(2, SetPh2, 1720, -420);
+        UEdGraphNode* Shuf2 = EmitSwapStep(1, Shuf1, 4120, -420);
+
         UK2Node_VariableSet* SetPh3 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 1940, -40, TEXT("3"));
         UK2Node_VariableSet* SetAll0 = SetVarVal(G, TEXT("AllowedTrickID"), nullptr, 2160, -40, TEXT("0"));
-        DGRBP::Exec(BrPh, SetPC, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SetPC, SetLB); DGRBP::Exec(SetLB, SetPh2); DGRBP::Exec(SetPh2, SetPh3); DGRBP::Exec(SetPh3, SetAll0);
+        DGRBP::Exec(Shuf2, SetPh3); DGRBP::Exec(SetPh3, SetAll0);
 
         // Apply 0018 Prohibition (or clear HandSealed)
         UK2Node_CallFunction* HasProh = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 2400, -40);
@@ -1558,9 +1593,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(SetPh4, BrC);
             DGRBP::Connect(ValC->GetReturnValuePin(), BrC->GetConditionPin());
 
+            // StartCoinFlip expects 1-based SkillRank (1..4 -> 100/50/25/10%); L_Rank is 0-based (0..3)
+            UEdGraphPin* Rank1Based = MathBin(G, TEXT("Add_IntInt"), GetLocPin(G, TEXT("L_Rank"), 1420, Y + 200), nullptr, 1580, Y + 200, TEXT("1"));
             UK2Node_CallFunction* CallCF = DGRBP::AddCall(G, CoinClass, TEXT("StartCoinFlip"), 1760, Y - 40);
             DGRBP::Connect(GetVarPin(G, TEXT("CoinFlipActor"), 1580, Y + 120), CallCF->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(GetLocPin(G, TEXT("L_Rank"), 1580, Y + 200), CallCF->FindPin(TEXT("SkillRank")));
+            DGRBP::Connect(Rank1Based, CallCF->FindPin(TEXT("SkillRank")));
             DGRBP::Exec(BrC, CallCF, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(CallCF, Bump);
             DGRBP::Exec(BrC, Bump, UEdGraphSchema_K2::PN_Else);
@@ -1859,8 +1896,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
                                                    GetLocPin(G, TEXT("L_PickH"), 5240, 180), nullptr, 5280, -80, nullptr, TEXT("201"));
         UK2Node_CallArrayFunction* SetS0 = ArrSet(G, GetVarPin(G, TEXT("HandSealed"), 5480, 100),
                                                   GetLocPin(G, TEXT("L_PickH"), 5480, 180), nullptr, 5520, -80, nullptr, TEXT("false"));
+        // RemainTurns=3 before end-of-turn ReduceAlcohol decrements it to 2 for full 2-turn duration
         UK2Node_CallArrayFunction* SetT2 = ArrSet(G, GetVarPin(G, TEXT("HandRemainTurns"), 5720, 100),
-                                                  GetLocPin(G, TEXT("L_PickH"), 5720, 180), nullptr, 5760, -80, nullptr, TEXT("2"));
+                                                  GetLocPin(G, TEXT("L_PickH"), 5720, 180), nullptr, 5760, -80, nullptr, TEXT("3"));
         DGRBP::Exec(Br15, CacheH, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(CacheH, Set201); DGRBP::Exec(Set201, SetS0); DGRBP::Exec(SetS0, SetT2);
 
@@ -1982,9 +2020,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetDC, BrDL);
         DGRBP::Connect(MathBin(G, TEXT("Greater_IntInt"), GetLocPin(G, TEXT("L_Cnt"), 6020, 760), nullptr, 6140, 760, TEXT("0")), BrDL->GetConditionPin());
         UEdGraphPin* DopID = MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("DopingRankLevel"), 6380, 720), nullptr, 6540, 720, TEXT("100"));
+        // RemainTurns=3 before end-of-turn ReduceAlcohol decrements it to 2 for full 2-turn duration
         UK2Node_CallFunction* AddD = DGRBP::AddSelfCall(G, TEXT("AddCardToHandOrCoins"), 6700, 540);
         DGRBP::Connect(DopID, AddD->FindPin(TEXT("SkillID")));
-        AddD->FindPin(TEXT("RemainTurns"))->DefaultValue = TEXT("2");
+        AddD->FindPin(TEXT("RemainTurns"))->DefaultValue = TEXT("3");
         UK2Node_VariableSet* DecD = SetLocVal(G, TEXT("L_Cnt"), MathBin(G, TEXT("Subtract_IntInt"), GetLocPin(G, TEXT("L_Cnt"), 6920, 680), nullptr, 7060, 680, TEXT("1")), 7200, 540);
         DGRBP::Exec(BrDL, AddD, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddD, DecD); DGRBP::Exec(DecD, BrDL);
