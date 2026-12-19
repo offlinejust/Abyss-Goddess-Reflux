@@ -175,11 +175,16 @@ local function RunMathTests()
         chk("RerollBase_L9", call1("GetRerollCostBase", 9), 60)
         chk("Reroll_Free", call1("GetRerollCost", 1, 1, 20, 1.0), 0)
         chk("Reroll_Paid2_Double", call1("GetRerollCost", 3, 1, 20, 2.0), 80)
+        chk("Reroll_InvalidMult0", call1("GetRerollCost", 3, 1, 20, 0.0), 40)
+        chk("Reroll_InvalidMultNeg", call1("GetRerollCost", 3, 1, 20, -2.0), 40)
 
         -- 4 & 5. Coin multipliers & CalcDrinkDeckBonus
         chk("CoinMult_Neg", call1("ApplyCoinGainedMultiplier", -5, 2.0, 2.0), 0)
         chk("CoinMult_Pos", call1("ApplyCoinGainedMultiplier", 15, 2.0, 2.0), 60)
+        chk("CoinMult_ZeroNorm", call1("ApplyCoinGainedMultiplier", 15, 0.0, 2.0), 30)
+        chk("CoinMult_DoubleNegNorm", call1("ApplyCoinGainedMultiplier", 15, -2.0, -2.0), 15)
         chk("DeckBonus_Distinct", call1("CalcDrinkDeckBonus", 1, 5, 9, 0, 1.0, 1.0), 15)
+        chk("DeckBonus_InvalidMult", call1("CalcDrinkDeckBonus", 1, 5, 9, 0, 0.0, -3.0), 15)
         chk("DeckBonus_Pair", call1("CalcDrinkDeckBonus", 1, 1, 5, 1, 1.0, 1.0), 18)
         chk("DeckBonus_Triple", call1("CalcDrinkDeckBonus", 1, 1, 1, 0, 2.0, 2.0), 24)
         chk("DeckBonus_NegClamp", call1("CalcDrinkDeckBonus", -3, -3, -3, 0, 1.0, 1.0), 0)
@@ -198,12 +203,16 @@ local function RunMathTests()
         cdo:CalcVictoryCoinReward(10, 28, 18, true, 1.0, 1.0, gm, outRew, outEx, outOK)
         chk("Win_BustNoOK_Rew", outRew.Reward, 76)
         chk("Win_BustNoOK_Flag", outOK.bIsFamOverkill, false)
+        cdo:CalcVictoryCoinReward(10, 20, 18, false, -2.0, -2.0, gm, outRew, outEx, outOK)
+        chk("Win_InvalidMult_Rew", outRew.Reward, 60)
 
         -- 7, 8, 9. Rule change & trick tax costs
         chk("RuleCost_Double", call1("GetFamRuleChangeCost", 200, 2.0), 400)
+        chk("RuleCost_InvalidMult", call1("GetFamRuleChangeCost", 200, 0.0), 200)
         chk("RandPair_70pct", call1("GetRandomPairBaseChangeCost", 100, 200), 210)
         chk("TrickTax_Off", call1("GetTrickUseCoinCost", false, 2.0), 0)
         chk("TrickTax_Triple", call1("GetTrickUseCoinCost", true, 3.0), 300)
+        chk("TrickTax_InvalidMult", call1("GetTrickUseCoinCost", true, -1.0), 100)
 
         -- 10 & 11. BaseDrinkRate & HandCountDrawWeight
         chk("BaseRate_0", call1("CalcBaseDrinkRate", 0, false), 100)

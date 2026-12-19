@@ -105,6 +105,11 @@ inline UEdGraphPin* MakeSelectFloat(UEdGraph* G, UEdGraphPin* Cond, UEdGraphPin*
     return N->GetReturnValuePin();
 }
 
+inline UEdGraphPin* NormalizePositiveMult(UEdGraph* G, UEdGraphPin* MultPin, int32 X, int32 Y) {
+    UEdGraphPin* Gt0 = MakeFloatBinOp(G, TEXT("Greater_FloatFloat"), MultPin, nullptr, TEXT("0.0"), X, Y);
+    return MakeSelectFloat(G, Gt0, MultPin, nullptr, nullptr, TEXT("1.0"), X + 180, Y);
+}
+
 inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
     UBlueprint* BP = CreateFreshFunctionLibrary(TEXT("/Game/DGR_Mod/Core"), TEXT("BPFL_DGR_BattleMath"));
     if (!BP) {
@@ -206,10 +211,11 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* SafeBase = MakeIntBinOp(G, TEXT("Max"), InBase, nullptr, TEXT("0"), 580, 200);
         UEdGraphPin* RawInt = MakeIntBinOp(G, TEXT("Multiply_IntInt"), Paid, SafeBase, nullptr, 760, 140);
         UEdGraphPin* RawF = IntToFloat(G, RawInt, 940, 140);
-        UEdGraphPin* ScaledF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), RawF, InMult, nullptr, 1120, 140);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1300, 140);
+        UEdGraphPin* SafeMult = NormalizePositiveMult(G, InMult, 940, 240);
+        UEdGraphPin* ScaledF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), RawF, SafeMult, nullptr, 1300, 140);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1480, 140);
         DGRBP::Connect(ScaledF, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* FinalCost = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 1480, 140);
+        UEdGraphPin* FinalCost = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 1660, 140);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 1700, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -229,12 +235,14 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
 
         UEdGraphPin* Gt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), InBase, nullptr, TEXT("0"), 220, 80);
         UEdGraphPin* BaseF = IntToFloat(G, InBase, 220, 180);
-        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), InM1, InM2, nullptr, 220, 260);
-        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, M12, nullptr, 440, 200);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 620, 200);
+        UEdGraphPin* SM1 = NormalizePositiveMult(G, InM1, 220, 280);
+        UEdGraphPin* SM2 = NormalizePositiveMult(G, InM2, 220, 380);
+        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), SM1, SM2, nullptr, 600, 320);
+        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, M12, nullptr, 780, 200);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 960, 200);
         DGRBP::Connect(Prod, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* Safe = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 800, 200);
-        UEdGraphPin* FinalVal = MakeSelectInt(G, Gt0, Safe, nullptr, nullptr, TEXT("0"), 980, 140);
+        UEdGraphPin* Safe = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 1140, 200);
+        UEdGraphPin* FinalVal = MakeSelectInt(G, Gt0, Safe, nullptr, nullptr, TEXT("0"), 1320, 140);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 1200, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -282,13 +290,15 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* After3 = MakeSelectInt(G, Same3, Base2, nullptr, After2, nullptr, 1500, 160);
         UEdGraphPin* ClampedBase = MakeIntBinOp(G, TEXT("Max"), After3, nullptr, TEXT("0"), 1680, 160);
 
-        // ApplyCoinGainedMultiplier inline: floor(ClampedBase * M1 * M2)
+        // ApplyCoinGainedMultiplier inline: floor(ClampedBase * SafeM1 * SafeM2)
         UEdGraphPin* CBFloat = IntToFloat(G, ClampedBase, 1860, 160);
-        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), M1, M2, nullptr, 1860, 260);
-        UEdGraphPin* FinalF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), CBFloat, M12, nullptr, 2040, 200);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 2220, 200);
+        UEdGraphPin* SM1 = NormalizePositiveMult(G, M1, 1860, 260);
+        UEdGraphPin* SM2 = NormalizePositiveMult(G, M2, 1860, 360);
+        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), SM1, SM2, nullptr, 2240, 300);
+        UEdGraphPin* FinalF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), CBFloat, M12, nullptr, 2420, 200);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 2600, 200);
         DGRBP::Connect(FinalF, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* FinalVal = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 2400, 200);
+        UEdGraphPin* FinalVal = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 2780, 200);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 2620, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -326,11 +336,13 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* SafeBase = MakeIntBinOp(G, TEXT("Max"), BaseSum, nullptr, TEXT("0"), 1320, 280);
 
         UEdGraphPin* BaseF = IntToFloat(G, SafeBase, 1500, 280);
-        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), M1, M2, nullptr, 1500, 380);
-        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, M12, nullptr, 1680, 320);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1860, 320);
+        UEdGraphPin* SM1 = NormalizePositiveMult(G, M1, 1500, 380);
+        UEdGraphPin* SM2 = NormalizePositiveMult(G, M2, 1500, 480);
+        UEdGraphPin* M12 = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), SM1, SM2, nullptr, 1880, 420);
+        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, M12, nullptr, 2060, 320);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 2240, 320);
         DGRBP::Connect(Prod, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* Reward = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 2040, 320);
+        UEdGraphPin* Reward = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 2420, 320);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 2260, 0);
         UEdGraphPin* OutRew = Res->CreateUserDefinedPin(TEXT("Reward"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -353,10 +365,11 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
 
         UEdGraphPin* Safe = MakeIntBinOp(G, TEXT("Max"), InBase, nullptr, TEXT("0"), 220, 100);
         UEdGraphPin* BF = IntToFloat(G, Safe, 400, 100);
-        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BF, InMult, nullptr, 580, 100);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 760, 100);
+        UEdGraphPin* SafeMult = NormalizePositiveMult(G, InMult, 400, 220);
+        UEdGraphPin* Prod = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BF, SafeMult, nullptr, 760, 100);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 940, 100);
         DGRBP::Connect(Prod, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* OutVal = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 940, 100);
+        UEdGraphPin* OutVal = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 1120, 100);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 1140, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -397,11 +410,12 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* InTax = Entry->CreateUserDefinedPin(TEXT("bTaxActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InMult = Entry->CreateUserDefinedPin(TEXT("CostCoinMultiplier"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
 
-        UEdGraphPin* RawF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), InMult, nullptr, TEXT("100.0"), 240, 140);
-        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 420, 140);
+        UEdGraphPin* SafeMult = NormalizePositiveMult(G, InMult, 200, 140);
+        UEdGraphPin* RawF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), SafeMult, nullptr, TEXT("100.0"), 560, 140);
+        UK2Node_CallFunction* Flr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 740, 140);
         DGRBP::Connect(RawF, Flr->FindPin(TEXT("A")));
-        UEdGraphPin* Safe = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 600, 140);
-        UEdGraphPin* OutVal = MakeSelectInt(G, InTax, Safe, nullptr, nullptr, TEXT("0"), 780, 100);
+        UEdGraphPin* Safe = MakeIntBinOp(G, TEXT("Max"), Flr->GetReturnValuePin(), nullptr, TEXT("0"), 920, 140);
+        UEdGraphPin* OutVal = MakeSelectInt(G, InTax, Safe, nullptr, nullptr, TEXT("0"), 1100, 100);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 980, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
