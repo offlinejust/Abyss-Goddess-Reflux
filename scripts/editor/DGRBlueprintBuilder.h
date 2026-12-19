@@ -353,7 +353,8 @@ inline UK2Node_DynamicCast* AddCast(UEdGraph* Graph, UClass* TargetClass, int32 
 }
 
 inline UK2Node_SpawnActorFromClass* AddSpawnActor(UEdGraph* Graph, UClass* ActorClass, int32 X = 0, int32 Y = 0,
-                                                  const FVector& Location = FVector::ZeroVector) {
+                                                  const FVector& Location = FVector::ZeroVector,
+                                                  const FRotator& Rotation = FRotator::ZeroRotator) {
     UK2Node_SpawnActorFromClass* Node = SpawnNode<UK2Node_SpawnActorFromClass>(Graph, X, Y);
     Node->AllocateDefaultPins();
     if (UEdGraphPin* ClassPin = Node->GetClassPin()) {
@@ -367,6 +368,11 @@ inline UK2Node_SpawnActorFromClass* AddSpawnActor(UEdGraph* Graph, UClass* Actor
             if (!Location.IsNearlyZero()) {
                 if (UEdGraphPin* LocPin = MakeTr->FindPin(TEXT("Location"))) {
                     LocPin->DefaultValue = FString::Printf(TEXT("%.2f,%.2f,%.2f"), Location.X, Location.Y, Location.Z);
+                }
+            }
+            if (!Rotation.IsNearlyZero()) {
+                if (UEdGraphPin* RotPin = MakeTr->FindPin(TEXT("Rotation"))) {
+                    RotPin->DefaultValue = FString::Printf(TEXT("%.2f,%.2f,%.2f"), Rotation.Pitch, Rotation.Yaw, Rotation.Roll);
                 }
             }
             Connect(MakeTr->GetReturnValuePin(), TransPin);
