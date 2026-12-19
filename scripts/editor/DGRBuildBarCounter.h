@@ -1207,20 +1207,26 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(GetCanEnd->FindPin(TEXT("L_CanFlip")), BrStillOk->GetConditionPin());
 
             UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 2760, 260);
-            FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = BartenderClass;
+            FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = ASpaceRigBar::StaticClass();
             DGRBP::Exec(BrStillOk, FindBar, UEdGraphSchema_K2::PN_Then);
 
-            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, BartenderClass, 3020, 260);
+            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 3020, 260);
             DGRBP::Connect(FindBar->GetReturnValuePin(), CastBar->GetCastSourcePin());
             DGRBP::Exec(FindBar, CastBar);
 
-            UK2Node_CallFunction* CallCanOrder = DGRBP::AddCall(G, BartenderClass, TEXT("CanOrderNewRound"), 3260, 380);
-            DGRBP::Connect(CastBar->GetCastResultPin(), CallCanOrder->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_CallFunction* CallHasUnc = DGRBP::AddCall(G, ASpaceRigBar::StaticClass(), TEXT("HasUnclaimedDrinkables"), 3260, 480);
+            // Active pouring check (independent of open UI_Bar_OrderMenu customer state):
+            // Pouring is in progress iff slots are occupied (< 4 available) while no finished drinks are standing yet.
+            UK2Node_CallFunction* CallAvail = DGRBP::AddCall(G, ASpaceRigBar::StaticClass(), TEXT("GetAvailableDrinkableSlots"), 3240, 380);
+            DGRBP::Connect(CastBar->GetCastResultPin(), CallAvail->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* CallHasUnc = DGRBP::AddCall(G, ASpaceRigBar::StaticClass(), TEXT("HasUnclaimedDrinkables"), 3240, 480);
             DGRBP::Connect(CastBar->GetCastResultPin(), CallHasUnc->FindPin(UEdGraphSchema_K2::PN_Self));
 
-            UK2Node_CallFunction* OrOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 3520, 420);
-            DGRBP::Connect(CallCanOrder->FindPin(TEXT("CanOrder")), OrOk->FindPin(TEXT("A")));
+            UK2Node_CallFunction* AllFree = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 3460, 380);
+            DGRBP::Connect(CallAvail->GetReturnValuePin(), AllFree->FindPin(TEXT("A")));
+            AllFree->FindPin(TEXT("B"))->DefaultValue = TEXT("4");
+
+            UK2Node_CallFunction* OrOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 3580, 430);
+            DGRBP::Connect(AllFree->GetReturnValuePin(), OrOk->FindPin(TEXT("A")));
             DGRBP::Connect(CallHasUnc->GetReturnValuePin(), OrOk->FindPin(TEXT("B")));
 
             UK2Node_IfThenElse* BrBarOk = DGRBP::AddBranch(G, 3680, 260);

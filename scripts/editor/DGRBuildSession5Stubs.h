@@ -2,11 +2,15 @@
 
 #include "DGRBlueprintBuilder.h"
 
+#include "BarMenuWidget.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "DrinkableActor.h"
 #include "GameFramework/Actor.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
 #include "SpaceRigBar.h"
+#include "WidgetBlueprint.h"
 
 namespace DGRStubs {
 
@@ -126,6 +130,35 @@ inline UBlueprint* GetOrCreateBartenderStub(FString& OutErr) {
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
     return BP;
+}
+
+// Vanilla stub for /Game/GameElements/Bar/UI/UI_Bar_OrderMenu (inherits UBarMenuWidget)
+// NOT packaged into mod .pak; resolves to vanilla FSD UI_Bar_OrderMenu_C at runtime.
+inline UWidgetBlueprint* GetOrCreateBarOrderMenuStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/GameElements/Bar/UI/UI_Bar_OrderMenu.UI_Bar_OrderMenu");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("MENU_SpaceRigTemplate"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BaseBP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/GameElements/Bar/UI"),
+        TEXT("UI_Bar_OrderMenu"),
+        UBarMenuWidget::StaticClass(),
+        UWidgetBlueprint::StaticClass(),
+        UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP) {
+        OutErr = TEXT("Failed to create UI_Bar_OrderMenu stub");
+        return nullptr;
+    }
+
+    DGRBP::AddVariable(WBP, TEXT("MENU_SpaceRigTemplate"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UUserWidget::StaticClass()));
+
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    return WBP;
 }
 
 } // namespace DGRStubs
