@@ -71,32 +71,35 @@ foreach ($req in $requiredInPak) {
     if ($pakList -notcontains $req) { throw "Required Session 5 asset missing from pak: $req" }
 }
 
-# Verify cooked RepNotify metadata on ITM_DGR_ShotGlass_Item
+# Verify cooked RepNotify metadata on ITM_DGR_ShotGlass_Item & BP_DGR_SeatController
 $MetaTmp = Join-Path $env:TEMP ("dgr_s5_e2e_meta_{0}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
 try {
     New-Item -ItemType Directory -Force -Path $MetaTmp | Out-Null
     & $RepakExe unpack -i "FSD/Content/DGR_Mod/Items/ITM_DGR_ShotGlass_Item.*" -o $MetaTmp $PakPath | Out-Null
-    $u = Join-Path $MetaTmp 'FSD\Content\DGR_Mod\Items\ITM_DGR_ShotGlass_Item.uasset'
-    $j = Join-Path $MetaTmp 'ITM_DGR_ShotGlass_Item.json'
-    Start-Process -FilePath $UAssetGuiExe -ArgumentList 'tojson', $u, $j, 'VER_UE4_27' -Wait -WindowStyle Hidden
-    $d = Get-Content $j -Raw | ConvertFrom-Json
-    foreach ($check in @(
-        @{ Prop='AttachedCharacter'; Rep='OnRep_AttachedCharacter' },
-        @{ Prop='bShotGlassVisible'; Rep='OnRep_bShotGlassVisible' }
+    & $RepakExe unpack -i "FSD/Content/DGR_Mod/Core/BP_DGR_SeatController.*" -o $MetaTmp $PakPath | Out-Null
+    foreach ($assetCheck in @(
+        @{ Rel='FSD\Content\DGR_Mod\Items\ITM_DGR_ShotGlass_Item.uasset'; Json='ITM_DGR_ShotGlass_Item.json'; Props=@(@{ Prop='AttachedCharacter'; Rep='OnRep_AttachedCharacter' }, @{ Prop='bShotGlassVisible'; Rep='OnRep_bShotGlassVisible' }) },
+        @{ Rel='FSD\Content\DGR_Mod\Core\BP_DGR_SeatController.uasset'; Json='BP_DGR_SeatController.json'; Props=@(@{ Prop='SeatedCharacter'; Rep='OnRep_SeatedCharacter' }) }
     )) {
-        $found = $null
-        foreach ($exp in $d.Exports) {
-            if ($exp.LoadedProperties) {
-                foreach ($p in $exp.LoadedProperties) {
-                    if ($p.Name -eq $check.Prop) { $found = $p; break }
+        $u = Join-Path $MetaTmp $assetCheck.Rel
+        $j = Join-Path $MetaTmp $assetCheck.Json
+        Start-Process -FilePath $UAssetGuiExe -ArgumentList 'tojson', $u, $j, 'VER_UE4_27' -Wait -WindowStyle Hidden
+        $d = Get-Content $j -Raw | ConvertFrom-Json
+        foreach ($check in $assetCheck.Props) {
+            $found = $null
+            foreach ($exp in $d.Exports) {
+                if ($exp.LoadedProperties) {
+                    foreach ($p in $exp.LoadedProperties) {
+                        if ($p.Name -eq $check.Prop) { $found = $p; break }
+                    }
                 }
             }
-        }
-        if (-not $found -or ($found.PropertyFlags -notmatch 'CPF_Net') -or ($found.PropertyFlags -notmatch 'CPF_RepNotify') -or ($found.RepNotifyFunc -ne $check.Rep)) {
-            throw "RepNotify metadata invalid for $($check.Prop) on ITM_DGR_ShotGlass_Item"
+            if (-not $found -or ($found.PropertyFlags -notmatch 'CPF_Net') -or ($found.PropertyFlags -notmatch 'CPF_RepNotify') -or ($found.RepNotifyFunc -ne $check.Rep)) {
+                throw "RepNotify metadata invalid for $($check.Prop) on $($assetCheck.Json)"
+            }
         }
     }
-    Write-Host 'Verified Session 5 pak contents, 12 custom AM_DGR_* montages, ITM_DGR_ShotGlass_Item RepNotify metadata (0 leaked stubs).'
+    Write-Host 'Verified Session 5 pak contents, 12 custom AM_DGR_* montages, ShotGlass & SeatController RepNotify metadata (0 leaked stubs).'
 }
 finally {
     if (Test-Path $MetaTmp) { Remove-Item $MetaTmp -Recurse -Force -ErrorAction SilentlyContinue }
@@ -178,6 +181,9 @@ local function RunE2E()
     local origVol = settings:GetVolume(3)
     if origVol < 0.1 then settings:SetVolume(3, 0.8) end
 
+    -- Verify CounterUsableCollider is NoCollision (0) in Side A before round start
+    local preCCol = bc.CounterUsableCollider:GetCollisionEnabled()
+
     -- Simulate Malt Rockbearer scale (1.5) before seating to verify scale reset
     pawn:SetActorScale3D({ X = 1.5, Y = 1.5, Z = 1.5 })
     local preScale = pawn:GetActorScale3D().X
@@ -194,14 +200,20 @@ local function RunE2E()
             local stateObj = pawn.ActiveCharacterState
             local stateName = (stateObj and stateObj:IsValid()) and stateObj:GetClass():GetFName():ToString() or "NIL"
             local camMode = pawn.CameraMode or -1
+            local cColB = bc.CounterUsableCollider:GetCollisionEnabled()
+            -- Verify RepNotify OnRep_SeatedCharacter restores FirstPerson (0) from ThirdPerson (1) on owning client
+            pawn:SetCameraMode(1)
+            local camMid = pawn.CameraMode or -1
+            sc:OnRep_SeatedCharacter()
+            local camRep = pawn.CameraMode or -1
             local fpSock = sg.FPShotMesh:GetAttachSocketName():ToString()
             local tpSock = sg.TPShotMesh:GetAttachSocketName():ToString()
             local fpOwnerOnly = sg.FPShotMesh.bOnlyOwnerSee
             local tpOwnerNo = sg.TPShotMesh.bOwnerNoSee
             local dgrPlay = jc.BgmAudioA:IsPlaying() or jc.BgmAudioB:IsPlaying()
-            print(string.format("[DGR_S5E2E] Seated SideB=%s CUsable=%s Seated=%s DistXY=%.1f dZ=%.1f PreScale=%.2f PostScale=%.2f State=%s Cam=%d ShotVis=%s FPSock=%s TPSock=%s OnlyOwn=%s OwnNo=%s JBIdx=%d DGRPlay=%s\n",
-                tostring(bc.bIsSideB), tostring(bc.CounterUsable.Usable), tostring(sc.bIsSeated), distXY, dz, preScale, postScale,
-                stateName, camMode, tostring(sg.bShotGlassVisible), fpSock, tpSock, tostring(fpOwnerOnly), tostring(tpOwnerNo),
+            print(string.format("[DGR_S5E2E] Seated SideB=%s CUsable=%s PreCCol=%d CColB=%d Seated=%s DistXY=%.1f dZ=%.1f PreScale=%.2f PostScale=%.2f State=%s Cam=%d CamMid=%d CamRep=%d ShotVis=%s FPSock=%s TPSock=%s OnlyOwn=%s OwnNo=%s JBIdx=%d DGRPlay=%s\n",
+                tostring(bc.bIsSideB), tostring(bc.CounterUsable.Usable), preCCol or -1, cColB or -1, tostring(sc.bIsSeated), distXY, dz, preScale, postScale,
+                stateName, camMode, camMid, camRep, tostring(sg.bShotGlassVisible), fpSock, tpSock, tostring(fpOwnerOnly), tostring(tpOwnerNo),
                 jb.MusicIndex or -99, tostring(dgrPlay)))
 
             -- Test RInterpTo camera return: offset Yaw to -35 deg and verify it interpolates toward -90 deg
@@ -240,8 +252,9 @@ local function RunE2E()
                             settings:SetVolume(3, origVol)
                             local endStateObj = pawn.ActiveCharacterState
                             local endStateName = (endStateObj and endStateObj:IsValid()) and endStateObj:GetClass():GetFName():ToString() or "NIL"
-                            print(string.format("[DGR_S5E2E] Restored SideB=%s Seated=%s EndState=%s ShotVis=%s JBUsable=%s DanceOv=%s\n",
-                                tostring(bc.bIsSideB), tostring(sc.bIsSeated), endStateName, tostring(sg.bShotGlassVisible),
+                            local endCCol = bc.CounterUsableCollider:GetCollisionEnabled()
+                            print(string.format("[DGR_S5E2E] Restored SideB=%s EndCCol=%d Seated=%s EndState=%s ShotVis=%s JBUsable=%s DanceOv=%s\n",
+                                tostring(bc.bIsSideB), endCCol or -1, tostring(sc.bIsSeated), endStateName, tostring(sg.bShotGlassVisible),
                                 tostring(jb.InstantUsable.Usable), tostring(jb.DanceSphere:GetGenerateOverlapEvents())))
                         end)
                     end)
@@ -329,8 +342,8 @@ public static class Win32KeySenderS5E2E {
     $logText = Get-Content $OutLogCopy -Raw
     if (-not $done) { throw 'Timed out waiting for Session 5 E2E Restored completion in LVL_SpaceRig.' }
     if ($logText -notmatch 'Counts GM=1 BC=1 BT=1 JB=1 SC=1 SG=1 VanJB=1') { throw 'Session 5 actor counts check failed' }
-    if ($logText -notmatch 'Seated SideB=true CUsable=true Seated=true DistXY=0\.\d dZ=([0-9\.]+) PreScale=1\.50 PostScale=1\.00 State=BP_NoMovementState_C Cam=0 ShotVis=true FPSock=Dwarf_HandR_AttachSocket TPSock=Dwarf_HandR_AttachSocket OnlyOwn=true OwnNo=true JBIdx=-1 DGRPlay=true') {
-        throw 'Seated / ScaleReset / NoMovementState / FirstPersonCamera / ShotGlass socket / SideB / BGM check failed'
+    if ($logText -notmatch 'Seated SideB=true CUsable=true PreCCol=0 CColB=1 Seated=true DistXY=0\.\d dZ=([0-9\.]+) PreScale=1\.50 PostScale=1\.00 State=BP_NoMovementState_C Cam=0 CamMid=1 CamRep=0 ShotVis=true FPSock=Dwarf_HandR_AttachSocket TPSock=Dwarf_HandR_AttachSocket OnlyOwn=true OwnNo=true JBIdx=-1 DGRPlay=true') {
+        throw 'Seated / CounterUsableCollider / RepNotify FirstPersonCamera / ScaleReset / NoMovementState / ShotGlass / SideB / BGM check failed'
     }
     if ([double]$Matches[1] -gt 20.0) { throw "Seated Z offset too large: dZ=$($Matches[1])" }
     if ($logText -match 'CamInterp Pitch=([\-\d\.]+) Yaw=([\-\d\.]+)') {
@@ -340,8 +353,8 @@ public static class Win32KeySenderS5E2E {
         throw 'CamInterp log line missing'
     }
     if ($logText -notmatch 'Gestures OK=10/10 Fails=NONE') { throw '1P/3P paired montage check failed (expected 10/10)' }
-    if ($logText -notmatch 'Restored SideB=false Seated=false EndState=BP_WalkingState_C ShotVis=false JBUsable=true DanceOv=true') {
-        throw 'EndRoundToSideA unseat / SideA / Jukebox restore check failed'
+    if ($logText -notmatch 'Restored SideB=false EndCCol=0 Seated=false EndState=BP_WalkingState_C ShotVis=false JBUsable=true DanceOv=true') {
+        throw 'EndRoundToSideA unseat / SideA / CounterUsableCollider NoCollision / Jukebox restore check failed'
     }
 
     Write-Host 'DRG_SESSION5_E2E_PASS: Scenario2=OK, Seat(NoMovement+ScaleReset+CamRInterpTo)=OK, ShotGlass(FP+TP Socket)=OK, Montages(10/10 1P+3P)=OK, Restore=OK, Crashes=0!'
