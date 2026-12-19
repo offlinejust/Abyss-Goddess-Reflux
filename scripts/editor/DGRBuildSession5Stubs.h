@@ -1,0 +1,131 @@
+#pragma once
+
+#include "DGRBlueprintBuilder.h"
+
+#include "DrinkableActor.h"
+#include "GameFramework/Actor.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundClass.h"
+#include "SpaceRigBar.h"
+
+namespace DGRStubs {
+
+inline void AddMulticastDelegateStub(UBlueprint* BP, FName DelegateName,
+                                     const TArray<TPair<FName, FEdGraphPinType>>& Params) {
+    FBlueprintEditorUtils::AddMemberVariable(BP, DelegateName, DGRBP::MakePinType(UEdGraphSchema_K2::PC_MCDelegate));
+    UEdGraph* SigGraph = FBlueprintEditorUtils::CreateNewGraph(
+        BP, DelegateName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+    SigGraph->bEditable = false;
+    const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
+    K2Schema->CreateDefaultNodesForGraph(*SigGraph);
+    K2Schema->CreateFunctionGraphTerminators(*SigGraph, static_cast<UClass*>(nullptr));
+    K2Schema->AddExtraFunctionFlags(SigGraph, FUNC_BlueprintCallable | FUNC_BlueprintEvent | FUNC_Public);
+    K2Schema->MarkFunctionEntryAsEditable(SigGraph, true);
+
+    UK2Node_FunctionEntry* Entry = nullptr;
+    for (UEdGraphNode* N : SigGraph->Nodes) {
+        if (UK2Node_FunctionEntry* E = Cast<UK2Node_FunctionEntry>(N)) {
+            Entry = E;
+            break;
+        }
+    }
+    if (Entry) {
+        for (const auto& P : Params) {
+            Entry->CreateUserDefinedPin(P.Key, P.Value, EGPD_Output);
+        }
+    }
+    BP->DelegateSignatureGraphs.Add(SigGraph);
+}
+
+// Vanilla stub for /Game/LevelElements/Spacerig/Bar/DrinksDispenser/Assets/BP_DrinksBox
+// NOT packaged into mod .pak; resolves to vanilla FSD BP_DrinksBox_C at runtime.
+inline UBlueprint* GetOrCreateDrinksBoxStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/LevelElements/Spacerig/Bar/DrinksDispenser/Assets/BP_DrinksBox.BP_DrinksBox");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("OnStateChanged"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/LevelElements/Spacerig/Bar/DrinksDispenser/Assets"),
+        TEXT("BP_DrinksBox"),
+        AActor::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create BP_DrinksBox stub");
+        return nullptr;
+    }
+
+    DGRBP::AddVariable(BP, TEXT("State"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Byte), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("DrinkableActor"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ADrinkableActor::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("BarSlotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+
+    // First compile so GeneratedClass exists for delegate parameter type
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+
+    UClass* SelfClass = BP->GeneratedClass;
+    AddMulticastDelegateStub(BP, TEXT("OnStateChanged"), {
+        TPair<FName, FEdGraphPinType>(TEXT("State"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Byte))
+    });
+    AddMulticastDelegateStub(BP, TEXT("OnDrinkReady"), {
+        TPair<FName, FEdGraphPinType>(TEXT("DrinkBox"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SelfClass))
+    });
+    AddMulticastDelegateStub(BP, TEXT("OnAvailableForNewDrink"), {
+        TPair<FName, FEdGraphPinType>(TEXT("DrinkBox"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SelfClass))
+    });
+
+    // Pure function IsAvailable() -> bool IsAvailable
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("IsAvailable"), Entry);
+        Entry->AddExtraFlags(FUNC_BlueprintPure);
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 360, 0);
+        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        UEdGraphPin* OutAvail = Res->CreateUserDefinedPin(
+            TEXT("IsAvailable"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
+        OutAvail->DefaultValue = TEXT("true");
+        DGRBP::Exec(Entry, Res);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+// Vanilla stub for /Game/GameElements/Bar/BP_SpaceRig_Bartender (inherits ASpaceRigBar)
+// NOT packaged into mod .pak; resolves to vanilla FSD BP_SpaceRig_Bartender_C at runtime.
+inline UBlueprint* GetOrCreateBartenderStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/GameElements/Bar/BP_SpaceRig_Bartender.BP_SpaceRig_Bartender");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindFunctionByName(TEXT("CanOrderNewRound"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/GameElements/Bar"),
+        TEXT("BP_SpaceRig_Bartender"),
+        ASpaceRigBar::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create BP_SpaceRig_Bartender stub");
+        return nullptr;
+    }
+
+    // CanOrderNewRound() -> bool CanOrder
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("CanOrderNewRound"), Entry);
+        Entry->AddExtraFlags(FUNC_BlueprintPure);
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 360, 0);
+        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        UEdGraphPin* OutCan = Res->CreateUserDefinedPin(
+            TEXT("CanOrder"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
+        OutCan->DefaultValue = TEXT("true");
+        DGRBP::Exec(Entry, Res);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+} // namespace DGRStubs
