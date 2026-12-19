@@ -9,6 +9,7 @@
 #include "Components/SphereComponent.h"
 #include "DrinkableActor.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "InstantUsable.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
@@ -199,6 +200,33 @@ inline UBlueprint* GetOrCreateJukeboxStub(FString& OutErr) {
         SetIdx->FindPin(TEXT("MusicIndex"))->DefaultValue = TEXT("-1");
         DGRBP::Exec(Entry, SetIdx);
     }
+
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+// Vanilla stub for /Game/Game/SpaceRig/BP_PlayerController_SpaceRig
+// NOT packaged into mod .pak; resolves to vanilla FSD BP_PlayerController_SpaceRig_C at runtime.
+inline UBlueprint* GetOrCreatePlayerControllerSpaceRigStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/Game/SpaceRig/BP_PlayerController_SpaceRig.BP_PlayerController_SpaceRig");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindFunctionByName(TEXT("Reset Player Scale On Clients"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/Game/SpaceRig"),
+        TEXT("BP_PlayerController_SpaceRig"),
+        APlayerController::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create BP_PlayerController_SpaceRig stub");
+        return nullptr;
+    }
+
+    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    DGRBP::AddCustomEvent(EG, TEXT("Reset Player Scale On Clients"), FUNC_Net | FUNC_NetClient, 0, 200);
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
     return BP;

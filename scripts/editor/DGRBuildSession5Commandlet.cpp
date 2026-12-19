@@ -3,6 +3,7 @@
 #include "DGRBuildBarCounter.h"
 #include "DGRBuildBarMenuPanel.h"
 #include "DGRBuildJukeboxController.h"
+#include "DGRBuildSeatAndHands.h"
 #include "DGRBuildSession4Commandlet.h"
 #include "DGRBuildSession5Stubs.h"
 
@@ -12,15 +13,19 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/Widget.h"
+#include "EInputKeys.h"
 #include "FindInBlueprintManager.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFunctionLibrary.h"
+#include "InstantUsable.h"
 #include "K2Node_Self.h"
 #include "Kismet/BlueprintMapLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "PlayerCharacter.h"
 #include "WindowManager.h"
 #include "WindowWidget.h"
 
@@ -28,14 +33,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogDGRSession5, Log, All);
 
 namespace {
 
-bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP, UBlueprint* BridgeBP, FString& OutErr) {
-    if (!GMBP || !BarCounterBP || !JukeboxCtrlBP || !BridgeBP) {
+bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP,
+                                  UBlueprint* SeatCtrlBP, UBlueprint* BridgeBP, FString& OutErr) {
+    if (!GMBP || !BarCounterBP || !JukeboxCtrlBP || !SeatCtrlBP || !BridgeBP) {
         OutErr = TEXT("Null Blueprint passed to ExtendGameManagerForSession5");
         return false;
     }
 
     UClass* CounterClass = BarCounterBP->GeneratedClass;
     UClass* JukeboxCtrlClass = JukeboxCtrlBP->GeneratedClass;
+    UClass* SeatCtrlClass = SeatCtrlBP->GeneratedClass;
     UClass* BridgeClass = BridgeBP->GeneratedClass;
 
     // Session 5 replicated table/run state
@@ -43,6 +50,8 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, CounterClass), TEXT(""), true, false);
     DGRBP::AddVariable(GMBP, TEXT("JukeboxController"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, JukeboxCtrlClass), TEXT(""), true, false);
+    DGRBP::AddVariable(GMBP, TEXT("SeatController"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SeatCtrlClass), TEXT(""), true, false);
     DGRBP::AddVariable(GMBP, TEXT("bRoundActive"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
     DGRBP::AddVariable(GMBP, TEXT("bRunInProgress"),
@@ -90,13 +99,18 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
     UK2Node_CustomEvent* EvInitS5 = DGRBP::AddCustomEvent(EG, TEXT("InitSession5Systems"), 0, 0, 3200);
     UK2Node_CustomEvent* EvCloseMenus = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_CloseBarMenus"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 3550);
+    UK2Node_CustomEvent* EvCounterUsed = DGRBP::AddCustomEvent(EG, TEXT("HandleCounterUsableUsed"), 0, 0, 3900);
+    UEdGraphPin* UsedUserPin = EvCounterUsed->CreateUserDefinedPin(
+        TEXT("User"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), EGPD_Output);
+    EvCounterUsed->CreateUserDefinedPin(
+        TEXT("Key"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Byte, StaticEnum<EInputKeys>()), EGPD_Output);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
     // Wire PrintReady -> InitSession5Systems
     UK2Node_CallFunction* CallInitS5 = DGRBP::AddSelfCall(EG, TEXT("InitSession5Systems"), 2900, 0);
     DGRBP::Exec(PrintReady, CallInitS5);
 
-    // Body of InitSession5Systems: Spawn BP_DGR_BarCounter at exact SM_Bar_2 transform + BP_DGR_JukeboxController at BP_JukeBox_2742
+    // Body of InitSession5Systems: Spawn BP_DGR_BarCounter + BP_DGR_JukeboxController + BP_DGR_SeatController + bind CounterUsable::OnUsedBy
     {
         UK2Node_SpawnActorFromClass* SpawnCounter = DGRBP::AddSpawnActor(
             EG, CounterClass, 340, 3200, FVector(2312.6f, -693.6f, -687.6f), FRotator(0.0f, -180.0f, 0.0f));
@@ -114,9 +128,50 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         DGRBP::Connect(SpawnJB->GetResultPin(), SetJB->FindPin(TEXT("JukeboxController")));
         DGRBP::Exec(SpawnJB, SetJB);
 
+        UK2Node_SpawnActorFromClass* SpawnSeat = DGRBP::AddSpawnActor(
+            EG, SeatCtrlClass, 1720, 3200, FVector(2323.0f, -565.0f, -625.0f), FRotator(0.0f, -90.0f, 0.0f));
+        DGRBP::Exec(SetJB, SpawnSeat);
+
+        UK2Node_VariableSet* SetSeat = DGRBP::AddVarSet(EG, TEXT("SeatController"), 2080, 3200);
+        DGRBP::Connect(SpawnSeat->GetResultPin(), SetSeat->FindPin(TEXT("SeatController")));
+        DGRBP::Exec(SpawnSeat, SetSeat);
+
+        // Bind BarCounter->CounterUsable->OnUsedBy -> HandleCounterUsableUsed
+        UK2Node_VariableGet* GetCU = DGRBP::AddVarGet(EG, TEXT("CounterUsable"), 2340, 3340, CounterClass);
+        DGRBP::Connect(SpawnCounter->GetResultPin(), GetCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CreateDelegate* DelCU = DGRBP::SpawnNode<UK2Node_CreateDelegate>(EG, 2340, 3060);
+        DelCU->SelectedFunctionName = TEXT("HandleCounterUsableUsed");
+        DelCU->AllocateDefaultPins();
+        UK2Node_AddDelegate* BindCU = DGRBP::SpawnNode<UK2Node_AddDelegate>(EG, 2560, 3200);
+        BindCU->SetFromProperty(UInstantUsable::StaticClass()->FindPropertyByName(TEXT("OnUsedBy")),
+                                false, UInstantUsable::StaticClass());
+        BindCU->AllocateDefaultPins();
+        DGRBP::Connect(GetCU->FindPin(TEXT("CounterUsable")), BindCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(DelCU->GetDelegateOutPin(), BindCU->GetDelegatePin());
+        DGRBP::Exec(SetSeat, BindCU);
+
         UK2Node_CallFunction* PrintS5 = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] Session 5 BarCounter and JukeboxController spawned"), 1720, 3200, false);
-        DGRBP::Exec(SetJB, PrintS5);
+            EG, TEXT("[DGR_MOD] Session 5 BarCounter, JukeboxController and SeatController spawned"), 2880, 3200, false);
+        DGRBP::Exec(BindCU, PrintS5);
+    }
+
+    // Body of HandleCounterUsableUsed(User, Key): if bRoundActive && IsValid(SeatController) -> SeatPlayerAtCounter(User)
+    {
+        UK2Node_VariableGet* GetAct = DGRBP::AddVarGet(EG, TEXT("bRoundActive"), 260, 4040);
+        UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(EG, TEXT("SeatController"), 260, 4120);
+        UK2Node_CallFunction* ValSC = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 460, 4120);
+        DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), ValSC->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* AndUse = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 660, 4060);
+        DGRBP::Connect(GetAct->FindPin(TEXT("bRoundActive")), AndUse->FindPin(TEXT("A")));
+        DGRBP::Connect(ValSC->GetReturnValuePin(), AndUse->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrUse = DGRBP::AddBranch(EG, 860, 3900);
+        DGRBP::Exec(EvCounterUsed, BrUse);
+        DGRBP::Connect(AndUse->GetReturnValuePin(), BrUse->GetConditionPin());
+
+        UK2Node_CallFunction* CallSeat = DGRBP::AddCall(EG, SeatCtrlClass, TEXT("SeatPlayerAtCounter"), 1120, 3900);
+        DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), CallSeat->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(UsedUserPin, CallSeat->FindPin(TEXT("TargetChar")));
+        DGRBP::Exec(BrUse, CallSeat, UEdGraphSchema_K2::PN_Then);
     }
 
     // Body of Multicast_CloseBarMenus: GetWindowManager -> GetCurrentWindow -> Cast<UBarMenuWidget> -> CloseWindow
@@ -239,44 +294,90 @@ bool ExtendGameManagerForSession5(UBlueprint* GMBP, UBlueprint* BarCounterBP, UB
         StartBgm->FindPin(TEXT("AlcoholPhase"))->DefaultValue = TEXT("0");
         DGRBP::Exec(BrJBC, StartBgm, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* PrintStart = DGRBP::AddPrint(G, TEXT("[DGR_MOD] Round started via BarMenuPanel"), 4840, 0, false);
-        DGRBP::Exec(StartBgm, PrintStart);
-        DGRBP::Exec(BrJBC, PrintStart, UEdGraphSchema_K2::PN_Else);
+        // Seat requester at counter if SeatController & RequesterPS->GetPawn() are valid
+        UK2Node_VariableGet* GetSeatC = DGRBP::AddVarGet(G, TEXT("SeatController"), 4840, 160);
+        UK2Node_CallFunction* ValSeatC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 5040, 160);
+        DGRBP::Connect(GetSeatC->FindPin(TEXT("SeatController")), ValSeatC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSeatC = DGRBP::AddBranch(G, 5220, 0);
+        DGRBP::Exec(StartBgm, BrSeatC);
+        DGRBP::Exec(BrJBC, BrSeatC, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ValSeatC->GetReturnValuePin(), BrSeatC->GetConditionPin());
+
+        UK2Node_CallFunction* GetPSOwner = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetOwner"), 5340, 160);
+        DGRBP::Connect(InPS, GetPSOwner->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastReqPC = DGRBP::AddCast(G, AController::StaticClass(), 5500, -40);
+        DGRBP::Connect(GetPSOwner->GetReturnValuePin(), CastReqPC->GetCastSourcePin());
+        DGRBP::Exec(BrSeatC, CastReqPC, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* GetReqPawn = DGRBP::AddCall(G, AController::StaticClass(), TEXT("K2_GetPawn"), 5720, 160);
+        DGRBP::Connect(CastReqPC->GetCastResultPin(), GetReqPawn->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastReqChar = DGRBP::AddCast(G, APlayerCharacter::StaticClass(), 5860, -40);
+        DGRBP::Connect(GetReqPawn->GetReturnValuePin(), CastReqChar->GetCastSourcePin());
+        DGRBP::Exec(CastReqPC, CastReqChar);
+
+        UK2Node_CallFunction* CallSeatReq = DGRBP::AddCall(G, SeatCtrlClass, TEXT("SeatPlayerAtCounter"), 6160, -40);
+        DGRBP::Connect(GetSeatC->FindPin(TEXT("SeatController")), CallSeatReq->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CastReqChar->GetCastResultPin(), CallSeatReq->FindPin(TEXT("TargetChar")));
+        DGRBP::Exec(CastReqChar, CallSeatReq);
+
+        UK2Node_CallFunction* CallStartGest = DGRBP::AddCall(G, SeatCtrlClass, TEXT("Multicast_PlayDGRGesture"), 6480, -40);
+        DGRBP::Connect(GetSeatC->FindPin(TEXT("SeatController")), CallStartGest->FindPin(UEdGraphSchema_K2::PN_Self));
+        CallStartGest->FindPin(TEXT("GestureId"))->DefaultValue = TEXT("GrabMug");
+        CallStartGest->FindPin(TEXT("bShowShotGlass"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(CallSeatReq, CallStartGest);
+
+        UK2Node_CallFunction* PrintStart = DGRBP::AddPrint(G, TEXT("[DGR_MOD] Round started via BarMenuPanel"), 6820, 0, false);
+        DGRBP::Exec(CallStartGest, PrintStart);
+        DGRBP::Exec(CastReqPC, PrintStart, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(CastReqChar, PrintStart, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(BrSeatC, PrintStart, UEdGraphSchema_K2::PN_Else);
     }
 
-    // --- Function: EndRoundToSideA() (Authority: ends active round, flips counter to Side A, unlocks BP_JukeBox) ---
+    // --- Function: EndRoundToSideA() (Authority: unseats player, ends active round, flips counter to Side A, unlocks BP_JukeBox) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("EndRoundToSideA"), Entry);
 
-        UK2Node_VariableSet* SetActF = DGRBP::AddVarSet(G, TEXT("bRoundActive"), 260, 0);
-        SetActF->FindPin(TEXT("bRoundActive"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(Entry, SetActF);
+        UK2Node_VariableGet* GetSeatC = DGRBP::AddVarGet(G, TEXT("SeatController"), 200, 120);
+        UK2Node_CallFunction* ValSeatC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 400, 120);
+        DGRBP::Connect(GetSeatC->FindPin(TEXT("SeatController")), ValSeatC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSeatC = DGRBP::AddBranch(G, 580, 0);
+        DGRBP::Exec(Entry, BrSeatC);
+        DGRBP::Connect(ValSeatC->GetReturnValuePin(), BrSeatC->GetConditionPin());
 
-        UK2Node_VariableSet* SetIntT = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 520, 0);
+        UK2Node_CallFunction* CallUnseat = DGRBP::AddCall(G, SeatCtrlClass, TEXT("UnseatCurrentPlayer"), 840, -40);
+        DGRBP::Connect(GetSeatC->FindPin(TEXT("SeatController")), CallUnseat->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrSeatC, CallUnseat, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetActF = DGRBP::AddVarSet(G, TEXT("bRoundActive"), 1140, 0);
+        SetActF->FindPin(TEXT("bRoundActive"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(CallUnseat, SetActF);
+        DGRBP::Exec(BrSeatC, SetActF, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_VariableSet* SetIntT = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 1400, 0);
         SetIntT->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("true");
         DGRBP::Exec(SetActF, SetIntT);
 
-        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BarCounter"), 760, 120);
-        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 940, 120);
+        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BarCounter"), 1640, 120);
+        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1820, 120);
         DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), ValBC->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 1120, 0);
+        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 2000, 0);
         DGRBP::Exec(SetIntT, BrBC);
         DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
 
-        UK2Node_CallFunction* FlipA = DGRBP::AddCall(G, CounterClass, TEXT("FlipToSideA"), 1380, -40);
+        UK2Node_CallFunction* FlipA = DGRBP::AddCall(G, CounterClass, TEXT("FlipToSideA"), 2260, -40);
         DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), FlipA->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrBC, FlipA, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableGet* GetJBC = DGRBP::AddVarGet(G, TEXT("JukeboxController"), 1620, 120);
-        UK2Node_CallFunction* ValJBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1800, 120);
+        UK2Node_VariableGet* GetJBC = DGRBP::AddVarGet(G, TEXT("JukeboxController"), 2500, 120);
+        UK2Node_CallFunction* ValJBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2680, 120);
         DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), ValJBC->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrJBC = DGRBP::AddBranch(G, 1980, 0);
+        UK2Node_IfThenElse* BrJBC = DGRBP::AddBranch(G, 2860, 0);
         DGRBP::Exec(FlipA, BrJBC);
         DGRBP::Exec(BrBC, BrJBC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValJBC->GetReturnValuePin(), BrJBC->GetConditionPin());
 
-        UK2Node_CallFunction* StopBgm = DGRBP::AddCall(G, JukeboxCtrlClass, TEXT("StopRoundBGM"), 2240, 0);
+        UK2Node_CallFunction* StopBgm = DGRBP::AddCall(G, JukeboxCtrlClass, TEXT("StopRoundBGM"), 3120, 0);
         DGRBP::Connect(GetJBC->FindPin(TEXT("JukeboxController")), StopBgm->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrJBC, StopBgm, UEdGraphSchema_K2::PN_Then);
     }
@@ -807,6 +908,16 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         UE_LOG(LogDGRSession5, Error, TEXT("BuildJukeboxController failed: %s"), *Err);
         return 1;
     }
+    UBlueprint* ShotGlassBP = DGRSeatHands::BuildShotGlassItemBlueprint(Err);
+    if (!ShotGlassBP) {
+        UE_LOG(LogDGRSession5, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UBlueprint* SeatCtrlBP = DGRSeatHands::BuildSeatControllerBlueprint(ShotGlassBP, Err);
+    if (!SeatCtrlBP) {
+        UE_LOG(LogDGRSession5, Error, TEXT("BuildSeatControllerBlueprint failed: %s"), *Err);
+        return 1;
+    }
     UWidgetBlueprint* BarMenuPanelWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(Err);
     if (!BarMenuPanelWBP) {
         UE_LOG(LogDGRSession5, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err);
@@ -841,7 +952,7 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         }
     }
 
-    if (!ExtendGameManagerForSession5(GameManagerBP, BarCounterBP, JukeboxCtrlBP, PlayerBridgeBP, Err)) {
+    if (!ExtendGameManagerForSession5(GameManagerBP, BarCounterBP, JukeboxCtrlBP, SeatCtrlBP, PlayerBridgeBP, Err)) {
         UE_LOG(LogDGRSession5, Error, TEXT("ExtendGameManagerForSession5 failed: %s"), *Err);
         return 1;
     }
