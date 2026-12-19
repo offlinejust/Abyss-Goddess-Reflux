@@ -129,43 +129,52 @@ local function runTest()
 
     local loc = bc:K2_GetActorLocation()
     local rot = bc:K2_GetActorRotation()
-    print(string.format("[DGR_S5BC] Counter Loc=(%.1f,%.1f,%.1f) Yaw=%.1f VanillaHidden=%s BoundBoxes=%d\n",
-        loc.X, loc.Y, loc.Z, rot.Yaw, tostring(bc.bVanillaBarHidden), taps.BoundDrinksBoxCount or -1))
+    local tapsLoc = taps:K2_GetActorLocation()
+    local tapsRot = taps:K2_GetActorRotation()
+    local useText = bc.CounterUsable.UseText:ToString()
+    local hasAudio = (taps.PourAudio and taps.PourAudio.Sound and taps.PourAudio.Sound:IsValid())
+    print(string.format("[DGR_S5BC] Counter Loc=(%.1f,%.1f,%.1f) Yaw=%.1f VanillaHidden=%s BoundBoxes=%d TapsY=%.1f TapsYaw=%.1f HasAudio=%s UseTextLen=%d\n",
+        loc.X, loc.Y, loc.Z, rot.Yaw, tostring(bc.bVanillaBarHidden), taps.BoundDrinksBoxCount or -1,
+        tapsLoc.Y, tapsRot.Yaw, tostring(hasAudio), #useText))
 
-    -- Test Mode A Mug Taps
+    -- Test Mode A Mug Taps (strict 2-stage: Z lifts first, then Y extends)
     taps:SetTapMode(1)
-    ExecuteWithDelay(450, function()
+    ExecuteWithDelay(550, function()
         ExecuteInGameThread(function()
             local manZ = taps.ManifoldMesh.RelativeLocation.Z
             local mugVis = taps.MugNozzlesMesh:IsVisible()
             print(string.format("[DGR_S5BC] ModeA TapMode=%d LiftZ=%.1f MugVis=%s\n",
                 taps.TapMode or -1, manZ or -1, tostring(mugVis)))
 
-            -- Test FlipToSideB + Mode B Shot Pour
+            -- Test FlipToSideB (must retract Mode A taps to 0 first) + Mode B Shot Pour
             local outFlip = {}
             bc:FlipToSideB(outFlip)
             local flipOk = outFlip.bSuccess
+            local tapRightAfterFlip = taps.TapMode or -1
             taps:TriggerShotPourSequence()
 
-            ExecuteWithDelay(250, function()
+            ExecuteWithDelay(450, function()
                 ExecuteInGameThread(function()
                     local shotVis = taps.ShotNozzlesMesh:IsVisible()
-                    print(string.format("[DGR_S5BC] ModeB PourCnt=%d TapMode=%d ShotVis=%s\n",
-                        taps.ShotPourCount or -1, taps.TapMode or -1, tostring(shotVis)))
+                    local streamActive = taps.bVioletStreamActive
+                    print(string.format("[DGR_S5BC] ModeB FlipRetract=%d PourCnt=%d TapMode=%d ShotVis=%s StreamActive=%s\n",
+                        tapRightAfterFlip, taps.ShotPourCount or -1, taps.TapMode or -1, tostring(shotVis), tostring(streamActive)))
                 end)
             end)
 
-            ExecuteWithDelay(950, function()
+            ExecuteWithDelay(1050, function()
                 ExecuteInGameThread(function()
                     local lidRoll = bc.LidPivot.RelativeRotation.Roll
                     local scrZ = bc.LeftScreenPivot.RelativeLocation.Z
+                    local lYaw = bc.LeftScreenPivot.RelativeRotation.Yaw
+                    local rYaw = bc.RightScreenPivot.RelativeRotation.Yaw
                     local barU = bar.BarUsable.Usable
                     local cntU = bc.CounterUsable.Usable
                     local trayVis = bc.TrayMesh:IsVisible()
                     local box0Hid = (boxes and #boxes >= 1) and boxes[1].bHidden or false
                     local tapAfter = taps.TapMode or -1
-                    print(string.format("[DGR_S5BC] SideB FlipOk=%s IsSideB=%s Roll=%.1f ScrZ=%.1f BarU=%s CntU=%s TrayVis=%s Box0Hid=%s TapAfter=%d\n",
-                        tostring(flipOk), tostring(bc.bIsSideB), lidRoll or -1, scrZ or -1,
+                    print(string.format("[DGR_S5BC] SideB FlipOk=%s IsSideB=%s Roll=%.1f ScrZ=%.1f LYaw=%.1f RYaw=%.1f BarU=%s CntU=%s TrayVis=%s Box0Hid=%s TapAfter=%d\n",
+                        tostring(flipOk), tostring(bc.bIsSideB), lidRoll or -1, scrZ or -1, lYaw or 0, rYaw or 0,
                         tostring(barU), tostring(cntU), tostring(trayVis), tostring(box0Hid), tapAfter))
 
                     -- Test FlipToSideA
@@ -201,6 +210,10 @@ RegisterHook("/Script/Engine.PlayerController:ClientRestart", function(self, New
             end)
         end)
     end
+end)
+RegisterHook("/Script/Engine.KismetSystemLibrary:PrintString", function(Context, WorldContext, InString)
+    local s = InString:get():ToString()
+    print(string.format("[DGR_S5BC] PrintString: %s\n", s))
 end)
 '@
     [System.IO.File]::WriteAllText((Join-Path $probeModDir 'main.lua'), $luaCode, $utf8NoBom)
@@ -272,10 +285,10 @@ public static class Win32KeySenderS5BC {
     $logText = Get-Content $OutLogCopy -Raw
     if (-not $done) { throw 'Timed out waiting for SideA completion in LVL_SpaceRig.' }
     if ($logText -notmatch 'Counts GM=1 Counter=1 Taps=1 Bar=1 DrinksBox=4') { throw 'Actor counts check failed' }
-    if ($logText -notmatch 'Counter Loc=\(2312\.6,-693\.6,-687\.6\) Yaw=-?180\.0 VanillaHidden=true BoundBoxes=4') { throw 'Counter transform/vanilla hide/DrinksBox binding check failed' }
+    if ($logText -notmatch 'Counter Loc=\(2312\.6,-693\.6,-687\.6\) Yaw=-?180\.0 VanillaHidden=true BoundBoxes=4 TapsY=-728\.6 TapsYaw=0\.0 HasAudio=true UseTextLen=[1-9]\d*') { throw 'Counter transform/taps rear orientation/audio/UseText check failed' }
     if ($logText -notmatch 'ModeA TapMode=1 LiftZ=35\.0 MugVis=true') { throw 'Mode A BeerTaps check failed' }
-    if ($logText -notmatch 'ModeB PourCnt=1 TapMode=2 ShotVis=true') { throw 'Mode B BeerTaps shot pour check failed' }
-    if ($logText -notmatch 'SideB FlipOk=true IsSideB=true Roll=-?180\.0 ScrZ=86\.7 BarU=false CntU=true TrayVis=true Box0Hid=true TapAfter=0') { throw 'Side B flip/screens/usables/auto-retract check failed' }
+    if ($logText -notmatch 'ModeB FlipRetract=0 PourCnt=1 TapMode=2 ShotVis=true StreamActive=true') { throw 'Mode B BeerTaps shot pour / violet stream / flip retract check failed' }
+    if ($logText -notmatch 'SideB FlipOk=true IsSideB=true Roll=-?180\.0 ScrZ=86\.7 LYaw=158\.0 RYaw=-158\.0 BarU=false CntU=true TrayVis=true Box0Hid=true TapAfter=0') { throw 'Side B flip/screens facing player/usables/auto-retract check failed' }
     if ($logText -notmatch 'SideA IsSideB=false Roll=0\.0 ScrZ=34\.0 BarU=true CntU=false Box0Hid=false') { throw 'Side A restore check failed' }
 
     Write-Host 'DRG_SESSION5_BARCOUNTER_PASS: BarCounter(SideA<->SideB)=OK, BeerTaps(ModeA+ModeB+4Boxes)=OK, SeasonalDecor=OK, Crashes=0!'

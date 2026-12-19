@@ -152,6 +152,12 @@ if ($IncludeMedia) {
         New-Item -ItemType Directory -Force -Path $bgmDst | Out-Null
         Copy-Item (Join-Path $bgmSrc '*') $bgmDst -Force
     }
+    $seSrc = Join-Path $CookedModDir 'Audio\SE'
+    $seDst = Join-Path $StagingDir 'FSD\Content\DGR_Mod\Audio\SE'
+    if (Test-Path $seSrc) {
+        New-Item -ItemType Directory -Force -Path $seDst | Out-Null
+        Get-ChildItem $seSrc -Filter 'SW_DGR_Trick_HeavenHell_Water*' | Copy-Item -Destination $seDst -Force
+    }
 }
 
 # Stage 25 Lloyd data-only overrides
