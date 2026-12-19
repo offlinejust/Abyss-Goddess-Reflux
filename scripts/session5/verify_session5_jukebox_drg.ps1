@@ -51,9 +51,7 @@ try {
     Start-Process -FilePath $UAssetGuiExe -ArgumentList 'tojson', $u, $j, 'VER_UE4_27' -Wait -WindowStyle Hidden
     $d = Get-Content $j -Raw | ConvertFrom-Json
     foreach ($check in @(
-        @{ Prop='bDGRMusicActive'; Rep='OnRep_bDGRMusicActive' },
-        @{ Prop='ActiveLevel'; Rep='OnRep_ActiveLevel' },
-        @{ Prop='ActiveAlcoholPhase'; Rep='OnRep_ActiveAlcoholPhase' }
+        @{ Prop='MusicStateCode'; Rep='OnRep_MusicStateCode' }
     )) {
         $found = $null
         foreach ($exp in $d.Exports) {
@@ -109,19 +107,37 @@ try {
 print("[DGR_S5JB] Ready\n")
 
 local function runTest()
+    local gms = FindAllOf("BP_DGR_GameManager_C")
     local jcs = FindAllOf("BP_DGR_JukeboxController_C")
     local jbs = FindAllOf("BP_JukeBox_C")
-    print(string.format("[DGR_S5JB] Counts JBCtrl=%d VanillaJB=%d\n", jcs and #jcs or 0, jbs and #jbs or 0))
-    if not jcs or #jcs < 1 or not jbs or #jbs < 1 then return end
+    local pcs = FindAllOf("PlayerController")
+    print(string.format("[DGR_S5JB] Counts GM=%d JBCtrl=%d VanillaJB=%d\n",
+        gms and #gms or 0, jcs and #jcs or 0, jbs and #jbs or 0))
+    if not gms or #gms < 1 or not jcs or #jcs < 1 or not jbs or #jbs < 1 or not pcs or #pcs < 1 then return end
 
+    local gm = gms[1]
     local jc = jcs[1]
     local jb = jbs[1]
+    local ps = pcs[1].PlayerState
     local scName = (jc.BgmAudioA.SoundClassOverride and jc.BgmAudioA.SoundClassOverride:IsValid()) and jc.BgmAudioA.SoundClassOverride:GetFName():ToString() or "NIL"
     local attName = (jc.BgmAudioA.AttenuationSettings and jc.BgmAudioA.AttenuationSettings:IsValid()) and jc.BgmAudioA.AttenuationSettings:GetFName():ToString() or "NIL"
     print(string.format("[DGR_S5JB] AudioCfg SoundClass=%s Attenuation=%s\n", scName, attName))
 
-    -- 1. Start L1 Phase 0 BGM
-    jc:StartRoundBGM(1, 0)
+    -- Ensure Music volume > 0 for playback test (restore at end)
+    local settings = StaticFindObject("/Script/FSD.Default__FSDGameUserSettings"):GetFSDGameUserSettings()
+    local origVol = settings:GetVolume(2) -- EVolumeType::Music = 2
+    local origStreamer = settings.bJukeboxStreamerMode
+    if origVol < 0.1 then settings:SetVolume(2, 0.8) end
+
+    -- Force vanilla JukeBox ON first (MusicIndex = 1) to prove StopJukebox actually resets it to -1
+    jb.MusicIndex = 1
+    jb.JukeBox_Random_Cue:Play(0.0)
+    local preIdx = jb.MusicIndex or -99
+
+    -- 1. Start round via real GameManager entry point (Server_HandleStartOrContinueRequest)
+    local syncBeforeStart = jc.SyncCallCount or 0
+    gm:Server_HandleStartOrContinueRequest(ps, false)
+
     ExecuteWithDelay(400, function()
         ExecuteInGameThread(function()
             local play1 = jc.BgmAudioA:IsPlaying() or jc.BgmAudioB:IsPlaying()
@@ -129,34 +145,52 @@ local function runTest()
             local dsOv = jb.DanceSphere:GetGenerateOverlapEvents()
             local dsCol = jb.DanceSphere:GetCollisionEnabled()
             local trk1 = jc.CurrentTrackPath:ToString()
-            print(string.format("[DGR_S5JB] ActiveL1 MusicIdx=%d JBUsable=%s DanceOv=%s DanceCol=%d DGRPlaying=%s TrackHas020_1=%s\n",
-                jb.MusicIndex or -99, tostring(jbUsable), tostring(dsOv), dsCol or -1, tostring(play1),
-                tostring(string.find(trk1, "bgm020_1") ~= nil)))
+            local syncDelta1 = (jc.SyncCallCount or 0) - syncBeforeStart
+            print(string.format("[DGR_S5JB] ActiveL1 PreIdx=%d MusicIdx=%d JBUsable=%s DanceOv=%s DanceCol=%d DGRPlaying=%s TrackHas020_1=%s SyncDelta=%d\n",
+                preIdx, jb.MusicIndex or -99, tostring(jbUsable), tostring(dsOv), dsCol or -1, tostring(play1),
+                tostring(string.find(trk1, "bgm020_1") ~= nil), syncDelta1))
 
-            -- 2. Crossfade to Phase 2 (67%+) -> bgm020_4
-            jc:UpdateAlcoholPhase(2)
-            ExecuteWithDelay(300, function()
+            -- 2. Test event-driven OnJukeboxStreamerModeChanged guard (must stop vanilla playback immediately)
+            jb.MusicIndex = 2
+            jb.JukeBox_Random_Cue:Play(0.0)
+            settings:SetJukeboxStreamerMode(not origStreamer)
+            ExecuteWithDelay(120, function()
                 ExecuteInGameThread(function()
-                    local trk2 = jc.CurrentTrackPath:ToString()
-                    -- 3. Switch to L5+ Challenge Phase 1 -> bgm060_2
-                    jc:StartRoundBGM(5, 1)
-                    ExecuteWithDelay(300, function()
-                        ExecuteInGameThread(function()
-                            local trk3 = jc.CurrentTrackPath:ToString()
-                            print(string.format("[DGR_S5JB] Phases P2Has020_4=%s L5Has060_2=%s\n",
-                                tostring(string.find(trk2, "bgm020_4") ~= nil),
-                                tostring(string.find(trk3, "bgm060_2") ~= nil)))
+                    local vanPlaying = jb.JukeBox_Random_Cue:IsPlaying()
+                    local guardCnt = jc.StreamerGuardCount or 0
+                    local idxAfterGuard = jb.MusicIndex or -99
+                    settings:SetJukeboxStreamerMode(origStreamer)
+                    print(string.format("[DGR_S5JB] StreamerGuard VanPlaying=%s IdxAfter=%d GuardCnt=%d\n",
+                        tostring(vanPlaying), idxAfterGuard, guardCnt))
 
-                            -- 4. Stop BGM -> unlock vanilla JukeBox and restore DanceSphere
-                            jc:StopRoundBGM()
-                            ExecuteWithDelay(300, function()
+                    -- 3. Crossfade Phase 2 -> bgm020_4, then atomic L5 Phase 1 -> bgm060_2 (exactly 1 sync call!)
+                    jc:UpdateAlcoholPhase(2)
+                    ExecuteWithDelay(200, function()
+                        ExecuteInGameThread(function()
+                            local trk2 = jc.CurrentTrackPath:ToString()
+                            local syncBeforeL5 = jc.SyncCallCount or 0
+                            jc:StartRoundBGM(5, 1)
+                            ExecuteWithDelay(200, function()
                                 ExecuteInGameThread(function()
-                                    local jbUsableA = jb.InstantUsable.Usable
-                                    local dsOvA = jb.DanceSphere:GetGenerateOverlapEvents()
-                                    local dsColA = jb.DanceSphere:GetCollisionEnabled()
-                                    local trkA = jc.CurrentTrackPath:ToString()
-                                    print(string.format("[DGR_S5JB] Restored JBUsable=%s DanceOv=%s DanceCol=%d TrackLen=%d\n",
-                                        tostring(jbUsableA), tostring(dsOvA), dsColA or -1, #trkA))
+                                    local trk3 = jc.CurrentTrackPath:ToString()
+                                    local syncDeltaL5 = (jc.SyncCallCount or 0) - syncBeforeL5
+                                    print(string.format("[DGR_S5JB] Phases P2Has020_4=%s L5Has060_2=%s AtomicSync=%d\n",
+                                        tostring(string.find(trk2, "bgm020_4") ~= nil),
+                                        tostring(string.find(trk3, "bgm060_2") ~= nil), syncDeltaL5))
+
+                                    -- 4. End round via real GameManager::EndRoundToSideA() -> restore Jukebox & DanceSphere
+                                    gm:EndRoundToSideA()
+                                    ExecuteWithDelay(300, function()
+                                        ExecuteInGameThread(function()
+                                            settings:SetVolume(2, origVol)
+                                            local jbUsableA = jb.InstantUsable.Usable
+                                            local dsOvA = jb.DanceSphere:GetGenerateOverlapEvents()
+                                            local dsColA = jb.DanceSphere:GetCollisionEnabled()
+                                            local trkA = jc.CurrentTrackPath:ToString()
+                                            print(string.format("[DGR_S5JB] Restored JBUsable=%s DanceOv=%s DanceCol=%d TrackLen=%d\n",
+                                                tostring(jbUsableA), tostring(dsOvA), dsColA or -1, #trkA))
+                                        end)
+                                    end)
                                 end)
                             end)
                         end)
@@ -255,13 +289,14 @@ public static class Win32KeySenderS5JB {
 
     $logText = Get-Content $OutLogCopy -Raw
     if (-not $done) { throw 'Timed out waiting for Jukebox Restored completion in LVL_SpaceRig.' }
-    if ($logText -notmatch 'Counts JBCtrl=1 VanillaJB=1') { throw 'Jukebox actor counts check failed' }
+    if ($logText -notmatch 'Counts GM=1 JBCtrl=1 VanillaJB=1') { throw 'Jukebox actor counts check failed' }
     if ($logText -notmatch 'AudioCfg SoundClass=Music_JukeBox Attenuation=GenericSoundAttenuation') { throw 'SoundClass/Attenuation check failed' }
-    if ($logText -notmatch 'ActiveL1 MusicIdx=-1 JBUsable=false DanceOv=false DanceCol=0 DGRPlaying=true TrackHas020_1=true') { throw 'Active round Jukebox lock / DanceSphere disable / BGM playback check failed' }
-    if ($logText -notmatch 'Phases P2Has020_4=true L5Has060_2=true') { throw 'BGM phase crossfade / L5 Challenge track check failed' }
+    if ($logText -notmatch 'ActiveL1 PreIdx=1 MusicIdx=-1 JBUsable=false DanceOv=false DanceCol=0 DGRPlaying=true TrackHas020_1=true SyncDelta=1') { throw 'Active round Jukebox lock / StopJukebox / atomic SyncDelta / BGM playback check failed' }
+    if ($logText -notmatch 'StreamerGuard VanPlaying=false IdxAfter=-1 GuardCnt=[1-9]\d*') { throw 'Event-driven OnJukeboxStreamerModeChanged guard check failed' }
+    if ($logText -notmatch 'Phases P2Has020_4=true L5Has060_2=true AtomicSync=1') { throw 'BGM phase crossfade / L5 atomic sync check failed' }
     if ($logText -notmatch 'Restored JBUsable=true DanceOv=true DanceCol=1 TrackLen=0') { throw 'Jukebox unlock / DanceSphere restore check failed' }
 
-    Write-Host 'DRG_SESSION5_JUKEBOX_PASS: Music_JukeBox=OK, StopJukebox(MusicIndex=-1)=OK, DanceSphere=Disabled/Restored, Crossfade(L1+L5)=OK, Crashes=0!'
+    Write-Host 'DRG_SESSION5_JUKEBOX_PASS: Music_JukeBox=OK, StopJukebox(1->-1)=OK, AtomicRepNotify(Sync=1)=OK, StreamerGuard=OK, DanceSphere=Disabled/Restored, Crossfade(L1+L5)=OK, Crashes=0!'
 }
 finally {
     Get-Process 'FSD-Win64-Shipping' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
