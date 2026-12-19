@@ -20,6 +20,7 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $PakPath) { $PakPath = Join-Path $RepoRoot 'dist\DGR_Session5_P.pak' }
 $MintExe = Join-Path $RepoRoot 'tools\mint\drg_mod_integration.exe'
 $RepakExe = Join-Path $RepoRoot 'tools\repak\repak.exe'
+$UAssetGuiExe = Join-Path $RepoRoot 'tools\UAssetGUI\UAssetGUI.exe'
 $Ue4ssSrc = Join-Path $RepoRoot 'tools\ue4ss\extracted'
 
 $BinDir = Join-Path $DRGRoot 'FSD\Binaries\Win64'
@@ -44,6 +45,37 @@ if ($leakedStubs) {
     throw "Vanilla stub leaked into pak: $($leakedStubs -join ', ')"
 }
 Write-Host 'Verified pak hygiene: 0 leaked vanilla stubs.'
+
+# 1b. Verify cooked RepNotify metadata on BP_DGR_PlayerBridge (HellCoins, bParticipatedInWonRound)
+$MetaTmp = Join-Path $env:TEMP ("dgr_s5_bm_meta_{0}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+try {
+    New-Item -ItemType Directory -Force -Path $MetaTmp | Out-Null
+    & $RepakExe unpack -i "FSD/Content/DGR_Mod/Core/BP_DGR_PlayerBridge.*" -o $MetaTmp $PakPath | Out-Null
+    $u = Join-Path $MetaTmp 'FSD\Content\DGR_Mod\Core\BP_DGR_PlayerBridge.uasset'
+    $j = Join-Path $MetaTmp 'BP_DGR_PlayerBridge.json'
+    Start-Process -FilePath $UAssetGuiExe -ArgumentList 'tojson', $u, $j, 'VER_UE4_27' -Wait -WindowStyle Hidden
+    $d = Get-Content $j -Raw | ConvertFrom-Json
+    foreach ($check in @(
+        @{ Prop='HellCoins'; Rep='OnRep_HellCoins' },
+        @{ Prop='bParticipatedInWonRound'; Rep='OnRep_bParticipatedInWonRound' }
+    )) {
+        $found = $null
+        foreach ($exp in $d.Exports) {
+            if ($exp.LoadedProperties) {
+                foreach ($p in $exp.LoadedProperties) {
+                    if ($p.Name -eq $check.Prop) { $found = $p; break }
+                }
+            }
+        }
+        if (-not $found -or ($found.PropertyFlags -notmatch 'CPF_Net') -or ($found.PropertyFlags -notmatch 'CPF_RepNotify') -or ($found.RepNotifyFunc -ne $check.Rep)) {
+            throw "RepNotify metadata invalid for $($check.Prop) on BP_DGR_PlayerBridge"
+        }
+    }
+    Write-Host 'Verified cooked RepNotify metadata on BP_DGR_PlayerBridge (HellCoins, bParticipatedInWonRound).'
+}
+finally {
+    if (Test-Path $MetaTmp) { Remove-Item $MetaTmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
 
 $DstDwmapi = Join-Path $BinDir 'dwmapi.dll'
 $DstUe4ss = Join-Path $BinDir 'ue4ss'

@@ -669,6 +669,16 @@ bool ExtendPlayerBridgeForSession5(UBlueprint* BridgeBP, UBlueprint* GMBP,
         DGRBP::Exec(BrP, CallShow, UEdGraphSchema_K2::PN_Then);
     }
 
+    // Wire OnRep_HellCoins & OnRep_bParticipatedInWonRound -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
+    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound") }) {
+        UK2Node_FunctionEntry* RepEntry = nullptr;
+        UEdGraph* RepG = DGRBP::FindFunctionGraph(BridgeBP, RepFn, RepEntry);
+        if (RepG && RepEntry) {
+            UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(RepG, TEXT("Client_RefreshBarMenuPanel"), 280, 0);
+            DGRBP::Exec(RepEntry, CallRef);
+        }
+    }
+
     return DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr);
 }
 
@@ -738,10 +748,10 @@ int32 UDGRBuildSession5Commandlet::Main(const FString& Params) {
         return 1;
     }
 
-    // Pre-declare Client_ShowBarMenuNotice & owner-replicated economy fields on PlayerBridge to break GM <-> Bridge cycle cleanly
+    // Pre-declare Client_ShowBarMenuNotice & owner-replicated economy fields (RepNotify) on PlayerBridge to break GM <-> Bridge cycle cleanly
     {
-        DGRBP::AddVariable(PlayerBridgeBP, TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
-        DGRBP::AddVariable(PlayerBridgeBP, TEXT("bParticipatedInWonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+        DGRBP::AddVariable(PlayerBridgeBP, TEXT("bParticipatedInWonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
         DGRBP::AddVariable(PlayerBridgeBP, TEXT("bHasPaidEntry"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
         DGRBP::AddVariable(PlayerBridgeBP, TEXT("LastCashOutPayout"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
         UEdGraph* BridgeEG = FBlueprintEditorUtils::FindEventGraph(PlayerBridgeBP);
