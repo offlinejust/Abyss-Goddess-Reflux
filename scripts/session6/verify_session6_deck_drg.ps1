@@ -237,6 +237,21 @@ local function RunDeckTests()
         chkTrue("Sug_L5_ValidPair", tA.OutTrickA > 0 and tB.OutTrickB > 0 and tA.OutTrickA ~= tB.OutTrickB and tCost.OutBaseChangeCost > 0,
             string.format("%d+%d cost=%d", tA.OutTrickA, tB.OutTrickB, tCost.OutBaseChangeCost))
 
+        -- Stress test RandomPair uniqueness & symmetric pair exclusion (500 rolls each)
+        local dupCnt = 0
+        local revExclHit = 0
+        for iter = 1, 500 do
+            dr:SuggestFemmeRule(2, 10, 36, 9, 8, tA, tB, tCost, tComb)
+            if tComb.bIsCombo then
+                if tA.OutTrickA == tB.OutTrickB then dupCnt = dupCnt + 1 end
+                if (tA.OutTrickA == 8 and tB.OutTrickB == 9) or (tA.OutTrickA == 9 and tB.OutTrickB == 8) then
+                    revExclHit = revExclHit + 1
+                end
+            end
+        end
+        chk("Sug_L2_ZeroDups500", dupCnt, 0)
+        chk("Sug_L2_SymExcl500", revExclHit, 0)
+
         -- 8. DrawBaseCardWithDecay, DrawCardForDrink (+20 discard), BuildInitialHand
         local oSkId = {}
         -- With 0 copies: W1=70, W2=20, W3=10 (total 100) -> Roll 0.85 -> 2; Roll 0.95 -> 3

@@ -1114,11 +1114,15 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
                 DGRBP::Exec(EA, EB);
                 AfterElig = EB;
 
-                // Exclude exact previous pair (InExA==A && InExB==B)
-                UEdGraphPin* SameEx = IntOp(G, TEXT("BooleanAND"),
+                // Exclude previous pair in EITHER order: (InExA==A && InExB==B) || (InExA==B && InExB==A)
+                UEdGraphPin* SameEx1 = IntOp(G, TEXT("BooleanAND"),
                     IntOp(G, TEXT("EqualEqual_IntInt"), InExA, nullptr, *FString::FromInt(C.A), BX + 180, 300),
                     IntOp(G, TEXT("EqualEqual_IntInt"), InExB, nullptr, *FString::FromInt(C.B), BX + 180, 360), nullptr, BX + 360, 320);
-                UK2Node_CallFunction* NotSameEx = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), BX + 520, 320);
+                UEdGraphPin* SameEx2 = IntOp(G, TEXT("BooleanAND"),
+                    IntOp(G, TEXT("EqualEqual_IntInt"), InExA, nullptr, *FString::FromInt(C.B), BX + 180, 420),
+                    IntOp(G, TEXT("EqualEqual_IntInt"), InExB, nullptr, *FString::FromInt(C.A), BX + 180, 480), nullptr, BX + 360, 440);
+                UEdGraphPin* SameEx = IntOp(G, TEXT("BooleanOR"), SameEx1, SameEx2, nullptr, BX + 460, 360);
+                UK2Node_CallFunction* NotSameEx = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), BX + 560, 360);
                 DGRBP::Connect(SameEx, NotSameEx->FindPin(TEXT("A")));
 
                 UEdGraphPin* BothElig = IntOp(G, TEXT("BooleanAND"), EA->FindPin(TEXT("bEligible")), EB->FindPin(TEXT("bEligible")), nullptr, BX + 520, 240);
@@ -1238,48 +1242,90 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         SetFCFlag->FindPin(TEXT("L_IsCombo"))->DefaultValue = TEXT("true");
         DGRBP::Exec(SetFCC, SetFCFlag);
 
-        // RandomPair branch (True): pick 2 distinct indices from L_SIds, cost = GetRandomPairBaseChangeCost(CostA, CostB)
-        UK2Node_CallArrayFunction* SLenRP = DGRBP::AddArrayCall(G, TEXT("Array_Length"), CPX + 2560, -760);
+        // RandomPair branch (True): store Idx1 in L_TmpA and Idx2 in L_TmpB so pure RNG is NEVER re-evaluated!
+        UK2Node_CallArrayFunction* SLenRP = DGRBP::AddArrayCall(G, TEXT("Array_Length"), CPX + 2560, -820);
         DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), SLenRP->FindPin(TEXT("TargetArray")));
-        UK2Node_CallFunction* RndRP1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), CPX + 2760, -760);
+        UK2Node_CallFunction* RndRP1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), CPX + 2760, -820);
         RndRP1->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), SLenRP->GetReturnValuePin(), nullptr, TEXT("1"), CPX + 2660, -680), RndRP1->FindPin(TEXT("Max")));
-        UK2Node_CallFunction* RndRP2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), CPX + 2760, -600);
-        RndRP2->FindPin(TEXT("Min"))->DefaultValue = TEXT("1");
-        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), SLenRP->GetReturnValuePin(), nullptr, TEXT("1"), CPX + 2660, -540), RndRP2->FindPin(TEXT("Max")));
-        // Idx2 = (Idx1 + Offset) % Len (guaranteed distinct!)
-        UEdGraphPin* SumIdx = IntOp(G, TEXT("Add_IntInt"), RndRP1->GetReturnValuePin(), RndRP2->GetReturnValuePin(), nullptr, CPX + 2980, -620);
-        UEdGraphPin* Idx2Mod = IntOp(G, TEXT("Percent_IntInt"), SumIdx, SLenRP->GetReturnValuePin(), nullptr, CPX + 3140, -620);
+        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), SLenRP->GetReturnValuePin(), nullptr, TEXT("1"), CPX + 2660, -740), RndRP1->FindPin(TEXT("Max")));
 
-        UK2Node_CallArrayFunction* GetRPA = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CPX + 3320, -760);
+        UK2Node_VariableSet* SetIdx1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_TmpA"), CPX + 2980, -700);
+        DGRBP::Connect(RndRP1->GetReturnValuePin(), SetIdx1->FindPin(TEXT("L_TmpA")));
+        DGRBP::Exec(BrRandPair, SetIdx1, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* RndRP2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), CPX + 2980, -560);
+        RndRP2->FindPin(TEXT("Min"))->DefaultValue = TEXT("1");
+        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), SLenRP->GetReturnValuePin(), nullptr, TEXT("1"), CPX + 2860, -500), RndRP2->FindPin(TEXT("Max")));
+
+        // Idx2 = (L_TmpA + RndRP2) % Len -> store in L_TmpB (guaranteed != L_TmpA!)
+        UEdGraphPin* SumIdx = IntOp(G, TEXT("Add_IntInt"), SetIdx1->FindPin(TEXT("Output_Get")), RndRP2->GetReturnValuePin(), nullptr, CPX + 3180, -580);
+        UEdGraphPin* Idx2Mod = IntOp(G, TEXT("Percent_IntInt"), SumIdx, SLenRP->GetReturnValuePin(), nullptr, CPX + 3340, -580);
+        UK2Node_VariableSet* SetIdx2 = DGRBP::AddLocalVarSet(G, G, TEXT("L_TmpB"), CPX + 3240, -700);
+        DGRBP::Connect(Idx2Mod, SetIdx2->FindPin(TEXT("L_TmpB")));
+        DGRBP::Exec(SetIdx1, SetIdx2);
+
+        UK2Node_CallArrayFunction* GetRPA = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CPX + 3460, -820);
         DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), GetRPA->FindPin(TEXT("TargetArray")));
-        DGRBP::Connect(RndRP1->GetReturnValuePin(), GetRPA->FindPin(TEXT("Index")));
-        UK2Node_CallArrayFunction* GetRPB = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CPX + 3320, -620);
+        DGRBP::Connect(SetIdx1->FindPin(TEXT("Output_Get")), GetRPA->FindPin(TEXT("Index")));
+        UK2Node_CallArrayFunction* GetRPB = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CPX + 3460, -540);
         DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), GetRPB->FindPin(TEXT("TargetArray")));
-        DGRBP::Connect(Idx2Mod, GetRPB->FindPin(TEXT("Index")));
+        DGRBP::Connect(SetIdx2->FindPin(TEXT("Output_Get")), GetRPB->FindPin(TEXT("Index")));
 
         UK2Node_VariableSet* SetRPA = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutA"), CPX + 3540, -700);
         DGRBP::Connect(GetRPA->FindPin(TEXT("Item")), SetRPA->FindPin(TEXT("L_OutA")));
-        DGRBP::Exec(BrRandPair, SetRPA, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetIdx2, SetRPA);
         UK2Node_VariableSet* SetRPB = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutB"), CPX + 3740, -700);
         DGRBP::Connect(GetRPB->FindPin(TEXT("Item")), SetRPB->FindPin(TEXT("L_OutB")));
         DGRBP::Exec(SetRPA, SetRPB);
 
-        UK2Node_CallFunction* CallCostA = DGRBP::AddSelfCall(G, TEXT("GetFamTrickBaseChangeCost"), CPX + 3960, -700);
-        DGRBP::Connect(SetRPA->FindPin(TEXT("Output_Get")), CallCostA->FindPin(TEXT("TrickID")));
-        DGRBP::Exec(SetRPB, CallCostA);
-        UK2Node_CallFunction* CallCostB = DGRBP::AddSelfCall(G, TEXT("GetFamTrickBaseChangeCost"), CPX + 4220, -700);
-        DGRBP::Connect(SetRPB->FindPin(TEXT("Output_Get")), CallCostB->FindPin(TEXT("TrickID")));
+        // If {L_OutA, L_OutB} == {ExcludeA, ExcludeB} (either order) && Len >= 3, shift L_TmpB to a different index != L_TmpA
+        UEdGraphPin* RPMatch1 = IntOp(G, TEXT("BooleanAND"),
+            IntOp(G, TEXT("EqualEqual_IntInt"), SetRPA->FindPin(TEXT("Output_Get")), InExA, nullptr, CPX + 3600, -440),
+            IntOp(G, TEXT("EqualEqual_IntInt"), SetRPB->FindPin(TEXT("Output_Get")), InExB, nullptr, CPX + 3600, -380), nullptr, CPX + 3780, -420);
+        UEdGraphPin* RPMatch2 = IntOp(G, TEXT("BooleanAND"),
+            IntOp(G, TEXT("EqualEqual_IntInt"), SetRPA->FindPin(TEXT("Output_Get")), InExB, nullptr, CPX + 3600, -320),
+            IntOp(G, TEXT("EqualEqual_IntInt"), SetRPB->FindPin(TEXT("Output_Get")), InExA, nullptr, CPX + 3600, -260), nullptr, CPX + 3780, -300);
+        UEdGraphPin* RPMatch = IntOp(G, TEXT("BooleanAND"),
+            IntOp(G, TEXT("BooleanOR"), RPMatch1, RPMatch2, nullptr, CPX + 3940, -380),
+            IntOp(G, TEXT("GreaterEqual_IntInt"), SLenRP->GetReturnValuePin(), nullptr, TEXT("3"), CPX + 3780, -220), nullptr, CPX + 4100, -360);
+
+        UK2Node_IfThenElse* BrRPShift = DGRBP::AddBranch(G, CPX + 3960, -700);
+        DGRBP::Exec(SetRPB, BrRPShift);
+        DGRBP::Connect(RPMatch, BrRPShift->GetConditionPin());
+
+        // Shift L_TmpB = (L_TmpB + 1) % Len; if == L_TmpA -> (L_TmpB + 2) % Len
+        UEdGraphPin* NextB1 = IntOp(G, TEXT("Percent_IntInt"),
+            IntOp(G, TEXT("Add_IntInt"), SetIdx2->FindPin(TEXT("Output_Get")), nullptr, TEXT("1"), CPX + 4100, -560),
+            SLenRP->GetReturnValuePin(), nullptr, CPX + 4260, -560);
+        UEdGraphPin* NextB2 = IntOp(G, TEXT("Percent_IntInt"),
+            IntOp(G, TEXT("Add_IntInt"), SetIdx2->FindPin(TEXT("Output_Get")), nullptr, TEXT("2"), CPX + 4100, -480),
+            SLenRP->GetReturnValuePin(), nullptr, CPX + 4260, -480);
+        UEdGraphPin* SafeBIdx = SelInt(G,
+            IntOp(G, TEXT("EqualEqual_IntInt"), NextB1, SetIdx1->FindPin(TEXT("Output_Get")), nullptr, CPX + 4420, -560),
+            NextB2, nullptr, NextB1, nullptr, CPX + 4580, -520);
+        UK2Node_CallArrayFunction* GetRPB2 = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CPX + 4740, -520);
+        DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), GetRPB2->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(SafeBIdx, GetRPB2->FindPin(TEXT("Index")));
+        UK2Node_VariableSet* SetRPB2 = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutB"), CPX + 4180, -820);
+        DGRBP::Connect(GetRPB2->FindPin(TEXT("Item")), SetRPB2->FindPin(TEXT("L_OutB")));
+        DGRBP::Exec(BrRPShift, SetRPB2, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* CallCostA = DGRBP::AddSelfCall(G, TEXT("GetFamTrickBaseChangeCost"), CPX + 4460, -700);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_OutA"), CPX + 4320, -640)->FindPin(TEXT("L_OutA")), CallCostA->FindPin(TEXT("TrickID")));
+        DGRBP::Exec(BrRPShift, CallCostA, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetRPB2, CallCostA);
+        UK2Node_CallFunction* CallCostB = DGRBP::AddSelfCall(G, TEXT("GetFamTrickBaseChangeCost"), CPX + 4720, -700);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_OutB"), CPX + 4580, -640)->FindPin(TEXT("L_OutB")), CallCostB->FindPin(TEXT("TrickID")));
         DGRBP::Exec(CallCostA, CallCostB);
-        UK2Node_CallFunction* CallRPCost = DGRBP::AddCall(G, MathClass, TEXT("GetRandomPairBaseChangeCost"), CPX + 4480, -700);
+        UK2Node_CallFunction* CallRPCost = DGRBP::AddCall(G, MathClass, TEXT("GetRandomPairBaseChangeCost"), CPX + 4980, -700);
         DGRBP::Connect(CallCostA->FindPin(TEXT("BaseCost")), CallRPCost->FindPin(TEXT("CostA")));
         DGRBP::Connect(CallCostB->FindPin(TEXT("BaseCost")), CallRPCost->FindPin(TEXT("CostB")));
         DGRBP::Exec(CallCostB, CallRPCost);
 
-        UK2Node_VariableSet* SetRPC = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutCost"), CPX + 4760, -700);
+        UK2Node_VariableSet* SetRPC = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutCost"), CPX + 5240, -700);
         DGRBP::Connect(CallRPCost->FindPin(TEXT("ReturnValue")), SetRPC->FindPin(TEXT("L_OutCost")));
         DGRBP::Exec(CallRPCost, SetRPC);
-        UK2Node_VariableSet* SetRPFlag = DGRBP::AddLocalVarSet(G, G, TEXT("L_IsCombo"), CPX + 4960, -700);
+        UK2Node_VariableSet* SetRPFlag = DGRBP::AddLocalVarSet(G, G, TEXT("L_IsCombo"), CPX + 5440, -700);
         SetRPFlag->FindPin(TEXT("L_IsCombo"))->DefaultValue = TEXT("true");
         DGRBP::Exec(SetRPC, SetRPFlag);
 
