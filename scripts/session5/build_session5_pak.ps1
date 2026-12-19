@@ -57,6 +57,7 @@ foreach ($f in @(
     'DGRBuildBarCounter.h',
     'DGRBuildBarMenuPanel.h',
     'DGRBuildJukeboxController.h',
+    'DGRBuildSeatAndHands.h',
     'DGRBuildSession5Commandlet.h',
     'DGRBuildSession5Commandlet.cpp'
 )) {
@@ -99,6 +100,8 @@ $RequiredCooked = @(
     'Core\BP_DGR_BeerTaps.uasset',
     'Core\BP_DGR_BarCounter.uasset',
     'Core\BP_DGR_JukeboxController.uasset',
+    'Core\BP_DGR_SeatController.uasset',
+    'Items\ITM_DGR_ShotGlass_Item.uasset',
     'UI\W_DGR_SubtitlesOverlay.uasset',
     'UI\W_DGR_BarMenuPanel.uasset'
 )
@@ -130,7 +133,7 @@ if ($IncludeMedia) {
 } else {
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uasset') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uexp') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
-    foreach ($sub in @('Core', 'UI', 'Art', 'Animations', 'Data', 'Media\Materials', 'Media\Sprites\Mouth')) {
+    foreach ($sub in @('Core', 'Items', 'UI', 'Art', 'Animations', 'Data', 'Media\Materials', 'Media\Sprites\Mouth')) {
         $srcSub = Join-Path $CookedModDir $sub
         $dstSub = Join-Path $StagingDir ("FSD\Content\DGR_Mod\" + $sub)
         if (Test-Path $srcSub) {
