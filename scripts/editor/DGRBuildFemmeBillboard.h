@@ -92,14 +92,20 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* SubUVMat = LoadObject<UMaterialInterface>(
         nullptr, TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"));
-    UDataTable* FamAnimsDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnims.DT_DGR_FamAnims"));
-    UDataTable* FamMouthDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamMouthTable.DT_DGR_FamMouthTable"));
+    UDataTable* FamAnimsDT = DGRBP::RequireAsset<UDataTable>(
+        TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnims.DT_DGR_FamAnims"), OutErr);
+    if (!FamAnimsDT) return nullptr;
+    UDataTable* FamMouthDT = DGRBP::RequireAsset<UDataTable>(
+        TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamMouthTable.DT_DGR_FamMouthTable"), OutErr);
+    if (!FamMouthDT) return nullptr;
+    UDataTable* FamAnimChooserDT = DGRBP::RequireAsset<UDataTable>(
+        TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnimChooser.DT_DGR_FamAnimChooser"), OutErr);
+    if (!FamAnimChooserDT) return nullptr;
+    (void)FamAnimChooserDT;
 
-    if (!PlaneMesh || !SubUVMat || !FamAnimsDT || !FamMouthDT) {
-        OutErr = FString::Printf(TEXT("Missing required assets: Plane=%d SubUVMat=%d FamAnims=%d FamMouth=%d"),
-                                 PlaneMesh != nullptr, SubUVMat != nullptr, FamAnimsDT != nullptr, FamMouthDT != nullptr);
+    if (!PlaneMesh || !SubUVMat) {
+        OutErr = FString::Printf(TEXT("Missing required assets: Plane=%d SubUVMat=%d"),
+                                 PlaneMesh != nullptr, SubUVMat != nullptr);
         return nullptr;
     }
 
@@ -367,13 +373,12 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     // --- OnRep_CurrentClipRowName ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_CurrentClipRowName"), Entry);
-        if (G && Entry) {
-            UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 180, 120);
-            UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 380, 0);
-            DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
-            DGRBP::Exec(Entry, CallApply);
-        }
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_CurrentClipRowName"), Entry, OutErr);
+        if (!G) return nullptr;
+        UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 180, 120);
+        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 380, 0);
+        DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(Entry, CallApply);
     }
 
     // --- Function: PlayVoiceLine(InSound: USoundWave*, OptionalClipRow: FName) ---

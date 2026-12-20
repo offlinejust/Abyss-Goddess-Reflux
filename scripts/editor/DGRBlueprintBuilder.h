@@ -439,20 +439,95 @@ inline UEdGraph* AddFunctionGraph(UBlueprint* BP, FName FuncName, UK2Node_Functi
     return Graph;
 }
 
-inline UEdGraph* FindFunctionGraph(UBlueprint* BP, FName FuncName, UK2Node_FunctionEntry*& OutEntry) {
+inline UEdGraph* RequireFunctionGraph(UBlueprint* BP, FName FuncName, UK2Node_FunctionEntry*& OutEntry, FString& OutErr) {
     OutEntry = nullptr;
+    if (!BP) {
+        OutErr = FString::Printf(TEXT("RequireFunctionGraph(%s): Null Blueprint"), *FuncName.ToString());
+        return nullptr;
+    }
     for (UEdGraph* G : BP->FunctionGraphs) {
-        if (G->GetFName() == FuncName) {
+        if (G && G->GetFName() == FuncName) {
             for (UEdGraphNode* N : G->Nodes) {
                 if (UK2Node_FunctionEntry* E = Cast<UK2Node_FunctionEntry>(N)) {
                     OutEntry = E;
                     break;
                 }
             }
+            if (!OutEntry) {
+                OutErr = FString::Printf(TEXT("RequireFunctionGraph(%s on %s): FunctionEntry node missing"),
+                                         *FuncName.ToString(), *BP->GetName());
+                return nullptr;
+            }
             return G;
         }
     }
+    OutErr = FString::Printf(TEXT("RequireFunctionGraph(%s on %s): graph not found"),
+                             *FuncName.ToString(), *BP->GetName());
     return nullptr;
+}
+
+inline UEdGraph* RequireEmptyFunctionGraph(UBlueprint* BP, FName FuncName, UK2Node_FunctionEntry*& OutEntry, FString& OutErr) {
+    UEdGraph* G = RequireFunctionGraph(BP, FuncName, OutEntry, OutErr);
+    if (!G) return nullptr;
+    if (UEdGraphPin* ThenPin = OutEntry->FindPin(UEdGraphSchema_K2::PN_Then)) {
+        if (ThenPin->LinkedTo.Num() > 0) {
+            OutErr = FString::Printf(TEXT("RequireEmptyFunctionGraph(%s on %s): graph already implemented (post-patching forbidden)"),
+                                     *FuncName.ToString(), *BP->GetName());
+            return nullptr;
+        }
+    }
+    return G;
+}
+
+inline UEdGraph* RequireEventGraph(UBlueprint* BP, FString& OutErr) {
+    UEdGraph* EG = BP ? FBlueprintEditorUtils::FindEventGraph(BP) : nullptr;
+    if (!EG) {
+        OutErr = FString::Printf(TEXT("RequireEventGraph(%s): EventGraph missing"),
+                                 BP ? *BP->GetName() : TEXT("NULL"));
+    }
+    return EG;
+}
+
+inline UEdGraphPin* RequirePin(UEdGraphNode* Node, FName PinName, FString& OutErr) {
+    UEdGraphPin* P = Node ? Node->FindPin(PinName) : nullptr;
+    if (!P) {
+        OutErr = FString::Printf(TEXT("RequirePin(%s on %s): pin not found"),
+                                 *PinName.ToString(), Node ? *Node->GetName() : TEXT("NULL"));
+    }
+    return P;
+}
+
+template <typename TAsset>
+TAsset* RequireAsset(const TCHAR* AssetPath, FString& OutErr) {
+    TAsset* Asset = LoadObject<TAsset>(nullptr, AssetPath);
+    if (!Asset) {
+        OutErr = FString::Printf(TEXT("RequireAsset: failed to load %s"), AssetPath);
+    }
+    return Asset;
+}
+
+inline bool RequireConnect(UEdGraphPin* A, UEdGraphPin* B, FString& OutErr, const TCHAR* Context = TEXT("")) {
+    if (!Connect(A, B)) {
+        OutErr = FString::Printf(TEXT("RequireConnect failed (%s): A=%s B=%s"),
+                                 Context,
+                                 A ? *A->PinName.ToString() : TEXT("NULL"),
+                                 B ? *B->PinName.ToString() : TEXT("NULL"));
+        return false;
+    }
+    return true;
+}
+
+inline bool RequireExec(UEdGraphNode* From, UEdGraphNode* To, FString& OutErr,
+                        FName OutPin = UEdGraphSchema_K2::PN_Then, const TCHAR* Context = TEXT("")) {
+    if (!Exec(From, To, OutPin)) {
+        OutErr = FString::Printf(TEXT("RequireExec failed (%s): From=%s To=%s OutPin=%s"),
+                                 Context,
+                                 From ? *From->GetName() : TEXT("NULL"),
+                                 To ? *To->GetName() : TEXT("NULL"),
+                                 *OutPin.ToString());
+        return false;
+    }
+    return true;
 }
 
 inline USCS_Node* AddSCSComponent(UBlueprint* BP, UClass* CompClass, FName CompName, USCS_Node* ParentNode = nullptr) {

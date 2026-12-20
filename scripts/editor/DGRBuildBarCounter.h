@@ -217,8 +217,9 @@ inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
     // --- OnRep_TapMode ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_TapMode"), Entry);
-        if (G && Entry) {
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_TapMode"), Entry, OutErr);
+        if (!G) return nullptr;
+        {
             UK2Node_VariableGet* GetMode = DGRBP::AddVarGet(G, TEXT("TapMode"), 200, 140);
             UK2Node_CallFunction* IsModeA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 400, 100);
             DGRBP::Connect(GetMode->FindPin(TEXT("TapMode")), IsModeA->FindPin(TEXT("A")));
@@ -1290,8 +1291,9 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     // --- OnRep_bIsSideB ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_bIsSideB"), Entry);
-        if (G && Entry) {
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_bIsSideB"), Entry, OutErr);
+        if (!G) return nullptr;
+        {
             UK2Node_VariableGet* GetSide = DGRBP::AddVarGet(G, TEXT("bIsSideB"), 220, 140);
 
             UK2Node_CallFunction* CallDec = DGRBP::AddSelfCall(G, TEXT("SetSeasonalDecorHidden"), 440, 0);

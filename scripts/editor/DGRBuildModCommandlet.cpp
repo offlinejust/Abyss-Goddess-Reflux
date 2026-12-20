@@ -1,0 +1,217 @@
+#include "DGRBuildModCommandlet.h"
+
+#include "DGRBlueprintBuilder.h"
+#include "DGRBuildBarCounter.h"
+#include "DGRBuildBarMenuPanel.h"
+#include "DGRBuildBattleCore.h"
+#include "DGRBuildBattleMath.h"
+#include "DGRBuildDeckAndRules.h"
+#include "DGRBuildFemmeBillboard.h"
+#include "DGRBuildGameManager.h"
+#include "DGRBuildIntoxicationComponent.h"
+#include "DGRBuildJukeboxController.h"
+#include "DGRBuildPassedOutHUDs.h"
+#include "DGRBuildPassedOutState.h"
+#include "DGRBuildPlayerBridge.h"
+#include "DGRBuildSeatAndHands.h"
+#include "DGRBuildSession5Stubs.h"
+#include "DGRBuildSession7Stubs.h"
+#include "DGRBuildSubtitlesWidget.h"
+#include "DGRBuildVFXAndCoin.h"
+
+#include "FindInBlueprintManager.h"
+#include "GameFramework/SaveGame.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "WidgetBlueprint.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDGRBuildMod, Log, All);
+
+namespace {
+
+UBlueprint* BuildClientIdSave(FString& OutErr) {
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_ClientIdSave"), USaveGame::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create BP_DGR_ClientIdSave");
+        return nullptr;
+    }
+    DGRBP::AddVariable(BP, TEXT("ClientGuid"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod"), TEXT("InitSpacerig"), AActor::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create InitSpacerig");
+        return nullptr;
+    }
+    UClass* GMClass = GameManagerBP->GeneratedClass;
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
+
+    UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
+
+    UK2Node_CallFunction* HasAuth = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 220, 140);
+    UK2Node_IfThenElse* BrAuth = DGRBP::AddBranch(EG, 420, 0);
+    DGRBP::Exec(BeginPlay, BrAuth);
+    DGRBP::Connect(HasAuth->GetReturnValuePin(), BrAuth->GetConditionPin());
+
+    UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 660, -80);
+    GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+    DGRBP::Exec(BrAuth, GetGM, UEdGraphSchema_K2::PN_Then);
+    UK2Node_CallFunction* ValGM = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 920, -80);
+    DGRBP::Connect(GetGM->GetReturnValuePin(), ValGM->FindPin(TEXT("Object")));
+    UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 1120, -160);
+    DGRBP::Exec(GetGM, BrExist);
+    DGRBP::Connect(ValGM->GetReturnValuePin(), BrExist->GetConditionPin());
+
+    UK2Node_SpawnActorFromClass* SpawnGM = DGRBP::AddSpawnActor(EG, GMClass, 1420, -80);
+    DGRBP::Exec(BrExist, SpawnGM, UEdGraphSchema_K2::PN_Else);
+
+    UK2Node_CallFunction* PrintAuth = DGRBP::AddPrint(
+        EG, TEXT("[DGR_MOD] InitSpacerig Authority spawned BP_DGR_GameManager"), 1760, -80, false);
+    DGRBP::Exec(SpawnGM, PrintAuth);
+
+    UK2Node_CallFunction* PrintDup = DGRBP::AddPrint(
+        EG, TEXT("[DGR_MOD] InitSpacerig Authority skipped duplicate BP_DGR_GameManager"), 1420, -260, false);
+    DGRBP::Exec(BrExist, PrintDup, UEdGraphSchema_K2::PN_Then);
+
+    UK2Node_CallFunction* PrintRem = DGRBP::AddPrint(
+        EG, TEXT("[DGR_MOD] InitSpacerig Remote client active"), 660, 140, false);
+    DGRBP::Exec(BrAuth, PrintRem, UEdGraphSchema_K2::PN_Else);
+
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+} // namespace
+
+UDGRBuildModCommandlet::UDGRBuildModCommandlet() {
+    IsClient = false;
+    IsEditor = true;
+    IsServer = false;
+    LogToConsole = true;
+}
+
+int32 UDGRBuildModCommandlet::Main(const FString& Params) {
+    FFindInBlueprintSearchManager::Get();
+    UE_LOG(LogDGRBuildMod, Display, TEXT("=== DGRBuildModCommandlet START (Unified Single-Pass Builder) ==="));
+    FString Err;
+
+    // 1. Ensure vanilla Blueprint/DataAsset stubs exist in editor (NEVER packaged into .pak)
+    UBlueprint* DrinksBoxStub = DGRStubs::GetOrCreateDrinksBoxStub(Err);
+    if (!DrinksBoxStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateDrinksBoxStub failed: %s"), *Err); return 1; }
+    UBlueprint* BartenderStub = DGRStubs::GetOrCreateBartenderStub(Err);
+    if (!BartenderStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateBartenderStub failed: %s"), *Err); return 1; }
+    UBlueprint* BarOrderMenuStub = DGRStubs::GetOrCreateBarOrderMenuStub(Err);
+    if (!BarOrderMenuStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateBarOrderMenuStub failed: %s"), *Err); return 1; }
+    UBlueprint* JukeboxStub = DGRStubs::GetOrCreateJukeboxStub(Err);
+    if (!JukeboxStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateJukeboxStub failed: %s"), *Err); return 1; }
+    UBlueprint* PCStubBP = DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err);
+    if (!PCStubBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreatePlayerControllerSpaceRigStub failed: %s"), *Err); return 1; }
+
+    // 2. Build leaf Blueprints (zero circular dependencies)
+    UBlueprint* SaveBP = BuildClientIdSave(Err);
+    if (!SaveBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildClientIdSave failed: %s"), *Err); return 1; }
+
+    UBlueprint* FemmeBP = DGRFemme::BuildFemmeBillboard(Err);
+    if (!FemmeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildFemmeBillboard failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* SubtitlesWBP = DGRSubtitles::BuildSubtitlesOverlay(Err);
+    if (!SubtitlesWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSubtitlesOverlay failed: %s"), *Err); return 1; }
+
+    UBlueprint* BeerTapsBP = DGRBarCounter::BuildBeerTaps(DrinksBoxStub, Err);
+    if (!BeerTapsBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBeerTaps failed: %s"), *Err); return 1; }
+
+    UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(BeerTapsBP, DrinksBoxStub, BartenderStub, Err);
+    if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
+
+    UBlueprint* JukeboxCtrlBP = DGRJukebox::BuildJukeboxController(JukeboxStub, Err);
+    if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
+
+    UBlueprint* ShotGlassBP = DGRSeatHands::BuildShotGlassItemBlueprint(Err);
+    if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
+    if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
+
+    UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
+    if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* DrinkVFXBP = DGRVFXCoin::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
+    if (!DrinkVFXBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDrinkVFXControllerBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* CoinBP = DGRVFXCoin::BuildCoinFlipActorBlueprint(Err);
+    if (!CoinBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCoinFlipActorBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* IntoxBP = DGRIntox::BuildIntoxicationComponentBlueprint(Err);
+    if (!IntoxBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIntoxicationComponentBlueprint failed: %s"), *Err); return 1; }
+
+    // 3. Create skeletons for cyclic Blueprints (declarations only, zero graph post-patching)
+    UBlueprint* BridgeBP = DGRPlayerBridge::CreatePlayerBridgeSkeleton(Err);
+    if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(Err);
+    if (!BarMenuWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* IronWillWBP = DGRPassedOutHUDs::BuildIronWillHUDSkeleton(Err);
+    if (!IronWillWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIronWillHUDSkeleton failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* SurrenderWBP = DGRPassedOutHUDs::BuildSurrenderHUDSkeleton(Err);
+    if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
+
+    UBlueprint* GameManagerBP = DGRGameManager::CreateGameManagerSkeleton(
+        BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
+        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, Err);
+    if (!GameManagerBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateGameManagerSkeleton failed: %s"), *Err); return 1; }
+
+    // 4. Build single-pass Blueprints that reference GameManager callbacks
+    UBlueprint* PassedOutBP = DGRPassedOut::BuildPassedOutBlueprint(GameManagerBP, Err);
+    if (!PassedOutBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* SeatCtrlBP = DGRSeatHands::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
+    if (!SeatCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSeatControllerBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* BattleCoreBP = DGRBattleCore::BuildBattleCoreBlueprint(
+        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, GameManagerBP, Err);
+    if (!BattleCoreBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err); return 1; }
+
+    // 5. Finalize GameManager, PlayerBridge, HUD widgets, and InitSpacerig in one clean pass each
+    if (!DGRGameManager::FinalizeGameManager(
+            GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
+            SeatCtrlBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
+            IntoxBP, PassedOutBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRPlayerBridge::FinalizePlayerBridge(
+            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, BarOrderMenuStub, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRBarMenu::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeBarMenuPanel failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRPassedOutHUDs::FinalizeIronWillHUD(IronWillWBP, BridgeBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeIronWillHUD failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRPassedOutHUDs::FinalizeSurrenderHUD(SurrenderWBP, BridgeBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSurrenderHUD failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* InitBP = BuildInitSpacerig(GameManagerBP, Err);
+    if (!InitBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildInitSpacerig failed: %s"), *Err); return 1; }
+
+    UE_LOG(LogDGRBuildMod, Display, TEXT("=== DGRBuildModCommandlet SUCCEEDED (all Blueprints compiled cleanly) ==="));
+    return 0;
+}

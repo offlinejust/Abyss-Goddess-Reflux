@@ -133,11 +133,10 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
 
     for (const TCHAR* RepFn : { TEXT("OnRep_ScaledCharacter"), TEXT("OnRep_ReplicatedScaleValue") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, RepFn, RepEntry);
-        if (RepG && RepEntry) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncReplicatedScale"), 280, 0);
-            DGRBP::Exec(RepEntry, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, RepFn, RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncReplicatedScale"), 280, 0);
+        DGRBP::Exec(RepEntry, CallSync);
     }
 
     // --- Function: ClearLocalShotVFX() ---
@@ -784,11 +783,10 @@ inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
 
     for (const TCHAR* RepFn : { TEXT("OnRep_bCoinActive"), TEXT("OnRep_CoinStartTime"), TEXT("OnRep_RotateSpeedPercent"), TEXT("OnRep_FinalStopPhase") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, RepFn, RepEntry);
-        if (RepG && RepEntry) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncCoinVisual"), 280, 0);
-            DGRBP::Exec(RepEntry, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, RepFn, RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncCoinVisual"), 280, 0);
+        DGRBP::Exec(RepEntry, CallSync);
     }
 
     // --- Function: StartCoinFlip(SkillRank: int) (Authority) ---
