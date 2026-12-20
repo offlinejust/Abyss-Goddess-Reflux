@@ -1017,14 +1017,14 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(CH3, BrD);
         DGRBP::Connect(ValD->GetReturnValuePin(), BrD->GetConditionPin());
 
-        // Select round deck template from DA_DeckTemplate00..03 (InitDrinkDeckTemplates)
+        // Initialize 6-bottle round drink deck from DA_DeckTemplate00..03 (InitDrinkDeckTemplates)
         UK2Node_CallFunction* RndTpl = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 6740, 140);
         RndTpl->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
         RndTpl->FindPin(TEXT("Max"))->DefaultValue = TEXT("99");
         UK2Node_VariableSet* CacheTpl = SetLocVal(G, TEXT("L_TplRoll"), RndTpl->GetReturnValuePin(), 6800, -40);
         DGRBP::Exec(BrD, CacheTpl, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* CallTpl = DGRBP::AddCall(G, DeckClass, TEXT("SelectDeckTemplate"), 7020, -40);
+        UK2Node_CallFunction* CallTpl = DGRBP::AddCall(G, DeckClass, TEXT("InitRoundDrinkDeck"), 7020, -40);
         DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 6840, 200), CallTpl->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(GetLocPin(G, TEXT("L_TplRoll"), 6840, 260), CallTpl->FindPin(TEXT("Roll0to99")));
         UK2Node_VariableSet* SetTS = SetVarVal(G, TEXT("RoundDeckTemplateStrong"), CallTpl->FindPin(TEXT("StrongCount")), 7300, -40);
@@ -2124,6 +2124,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_PBust"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_FBust"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_BrokenIdx"), IntT, TEXT("-1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_OldBaseAlc"), IntT, TEXT("15"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_OldBaseHLim"), IntT, TEXT("2"));
 
         UK2Node_VariableSet* SetPh6 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 200, 0, TEXT("6"));
         UK2Node_VariableSet* ClrFV = SetVarVal(G, TEXT("bFinalVerdictRollbackTriggered"), nullptr, 380, 0, TEXT("false"));
@@ -2307,20 +2309,41 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* SetFA = SetVarVal(G, TEXT("FamCurrentAlcohol"), AppF->GetReturnValuePin(), 2080, YC);
         DGRBP::Exec(SetLFD, AppP); DGRBP::Exec(AppP, SetPA); DGRBP::Exec(SetPA, AppF); DGRBP::Exec(AppF, SetFA);
 
-        // Liver XP (positive player delta only!)
-        UEdGraphPin* PosXP = MathMaxInt(G, GetVarPin(G, TEXT("LastPlayerDelta"), 2280, YC + 140), 0, 2460, YC + 140);
-        UEdGraphPin* NewXP = MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("PlayerTotalXP"), 2460, YC + 220), PosXP, 2640, YC + 180);
-        UK2Node_VariableSet* SetXP = SetVarVal(G, TEXT("PlayerTotalXP"), NewXP, 2820, YC);
-        UK2Node_CallFunction* CallLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 3060, YC);
-        DGRBP::Connect(GetVarPin(G, TEXT("PlayerTotalXP"), 2880, YC + 140), CallLv->FindPin(TEXT("TotalXP")));
-        DGRBP::Connect(GetVarPin(G, TEXT("bHardMode"), 2880, YC + 200), CallLv->FindPin(TEXT("bHardMode")));
-        UK2Node_VariableSet* SetLv = SetVarVal(G, TEXT("PlayerLiverLevel"), CallLv->FindPin(TEXT("Level")), 3340, YC);
-        DGRBP::Exec(SetFA, SetXP); DGRBP::Exec(SetXP, CallLv); DGRBP::Exec(CallLv, SetLv);
+        // Liver XP (positive player delta only!) + apply mid-round level-up deltas to AlcoholMax/HandLimit/TrickCount before BustCheck
+        UK2Node_CallFunction* CallOldLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 2320, YC);
+        DGRBP::Connect(GetVarPin(G, TEXT("PlayerTotalXP"), 2140, YC + 140), CallOldLv->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(GetVarPin(G, TEXT("bHardMode"), 2140, YC + 200), CallOldLv->FindPin(TEXT("bHardMode")));
+        UK2Node_VariableSet* CacheOldAlc = SetLocVal(G, TEXT("L_OldBaseAlc"), CallOldLv->FindPin(TEXT("AlcoholMax")), 2600, YC);
+        UK2Node_VariableSet* CacheOldHL = SetLocVal(G, TEXT("L_OldBaseHLim"), CallOldLv->FindPin(TEXT("HandLimit")), 2800, YC);
+
+        UEdGraphPin* PosXP = MathMaxInt(G, GetVarPin(G, TEXT("LastPlayerDelta"), 2900, YC + 140), 0, 3060, YC + 140);
+        UEdGraphPin* NewXP = MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("PlayerTotalXP"), 3060, YC + 220), PosXP, 3220, YC + 180);
+        UK2Node_VariableSet* SetXP = SetVarVal(G, TEXT("PlayerTotalXP"), NewXP, 3380, YC);
+
+        UK2Node_CallFunction* CallLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 3620, YC);
+        DGRBP::Connect(GetVarPin(G, TEXT("PlayerTotalXP"), 3440, YC + 140), CallLv->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(GetVarPin(G, TEXT("bHardMode"), 3440, YC + 200), CallLv->FindPin(TEXT("bHardMode")));
+
+        UK2Node_VariableSet* SetLv = SetVarVal(G, TEXT("PlayerLiverLevel"), CallLv->FindPin(TEXT("Level")), 3900, YC);
+        UEdGraphPin* DeltaAlc = MathBin(G, TEXT("Subtract_IntInt"), CallLv->FindPin(TEXT("AlcoholMax")), GetLocPin(G, TEXT("L_OldBaseAlc"), 3760, YC + 260), 3940, YC + 240);
+        UEdGraphPin* UpdAlcMax = MathClampInt(G, MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("PlayerAlcoholMax"), 3940, YC + 320), DeltaAlc, 4120, YC + 280), 1, 99, 4280, YC + 280);
+        UK2Node_VariableSet* SetAlcMax = SetVarVal(G, TEXT("PlayerAlcoholMax"), UpdAlcMax, 4140, YC);
+
+        UEdGraphPin* DeltaHL = MathBin(G, TEXT("Subtract_IntInt"), CallLv->FindPin(TEXT("HandLimit")), GetLocPin(G, TEXT("L_OldBaseHLim"), 4120, YC + 380), 4300, YC + 360);
+        UEdGraphPin* UpdHLim = MathMaxInt(G, MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("PlayerHandLimit"), 4300, YC + 440), DeltaHL, 4480, YC + 400), 1, 4640, YC + 400);
+        UK2Node_VariableSet* SetHLim = SetVarVal(G, TEXT("PlayerHandLimit"), UpdHLim, 4380, YC);
+
+        UK2Node_VariableSet* SetTrkCnt = SetVarVal(G, TEXT("PlayerTrickCount"), CallLv->FindPin(TEXT("TrickCount")), 4620, YC);
+        DGRBP::Exec(SetFA, CallOldLv);
+        DGRBP::Exec(CallOldLv, CacheOldAlc); DGRBP::Exec(CacheOldAlc, CacheOldHL);
+        DGRBP::Exec(CacheOldHL, SetXP); DGRBP::Exec(SetXP, CallLv);
+        DGRBP::Exec(CallLv, SetLv); DGRBP::Exec(SetLv, SetAlcMax);
+        DGRBP::Exec(SetAlcMax, SetHLim); DGRBP::Exec(SetHLim, SetTrkCnt);
 
         // 0017 Femme's Blessing: if HasActiveFamTrick(17) && LastPlayerDrinkCount>0 && LastFamDrinkCount>0 && LastPlayerDelta <= LastFamDelta -> RoundAlcoholMaxPenalty += 10
-        UK2Node_CallFunction* Has17 = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 3600, YC);
+        UK2Node_CallFunction* Has17 = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 4880, YC);
         Has17->FindPin(TEXT("TrickID"))->DefaultValue = TEXT("17");
-        DGRBP::Exec(SetLv, Has17);
+        DGRBP::Exec(SetTrkCnt, Has17);
         UEdGraphPin* BothD = MathBin(G, TEXT("BooleanAND"),
                                      MathBin(G, TEXT("Greater_IntInt"), GetVarPin(G, TEXT("LastPlayerDrinkCount"), 3820, YC + 120), nullptr, 4000, YC + 120, TEXT("0")),
                                      MathBin(G, TEXT("Greater_IntInt"), GetVarPin(G, TEXT("LastFamDrinkCount"), 3820, YC + 180), nullptr, 4000, YC + 180, TEXT("0")), 4180, YC + 140);

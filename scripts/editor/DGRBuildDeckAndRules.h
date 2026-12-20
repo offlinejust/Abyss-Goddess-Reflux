@@ -62,6 +62,10 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("3"));
     DGRBP::AddVariable(BP, TEXT("CurrentTemplateWeak"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("3"));
+    DGRBP::AddVariable(BP, TEXT("RoundDeckStrongPool"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array));
+    DGRBP::AddVariable(BP, TEXT("RoundDeckWeakPool"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array));
 
     // Helper lambdas for clean graph construction
     auto IntOp = [](UEdGraph* G, const TCHAR* Op, UEdGraphPin* A, UEdGraphPin* B, const TCHAR* BDef, int32 X, int32 Y) {
@@ -642,6 +646,172 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
     }
 
     // -----------------------------------------------------------------------
+    // 8b. InitRoundDrinkDeck(Roll0to99: int) -> (StrongCount: int, WeakCount: int)
+    //     Selects DA_DeckTemplate00..03 (6 bottles: 3S+3W / 4S+2W / 5S+1W / 6S+0W)
+    //     and populates RoundDeckStrongPool & RoundDeckWeakPool for the round.
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("InitRoundDrinkDeck"), Entry);
+        UEdGraphPin* InRoll = Entry->CreateUserDefinedPin(TEXT("Roll0to99"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_S"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("3"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_W"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("3"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_I"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+
+        UK2Node_CallFunction* CallTpl = DGRBP::AddSelfCall(G, TEXT("SelectDeckTemplate"), 220, 0);
+        DGRBP::Connect(InRoll, CallTpl->FindPin(TEXT("Roll0to99")));
+        DGRBP::Exec(Entry, CallTpl);
+
+        UK2Node_VariableSet* SetS = DGRBP::AddLocalVarSet(G, G, TEXT("L_S"), 520, 0);
+        DGRBP::Connect(CallTpl->FindPin(TEXT("StrongCount")), SetS->FindPin(TEXT("L_S")));
+        UK2Node_VariableSet* SetW = DGRBP::AddLocalVarSet(G, G, TEXT("L_W"), 760, 0);
+        DGRBP::Connect(CallTpl->FindPin(TEXT("WeakCount")), SetW->FindPin(TEXT("L_W")));
+
+        UK2Node_CallArrayFunction* ClrS = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 1020, 0);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckStrongPool"), 860, 140)->FindPin(TEXT("RoundDeckStrongPool")), ClrS->FindPin(TEXT("TargetArray")));
+        UK2Node_CallArrayFunction* ClrW = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 1260, 0);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckWeakPool"), 1100, 140)->FindPin(TEXT("RoundDeckWeakPool")), ClrW->FindPin(TEXT("TargetArray")));
+
+        DGRBP::Exec(CallTpl, SetS); DGRBP::Exec(SetS, SetW); DGRBP::Exec(SetW, ClrS); DGRBP::Exec(ClrS, ClrW);
+
+        // Fill RoundDeckStrongPool (L_S times)
+        UK2Node_VariableSet* InitI1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_I"), 1500, 0);
+        InitI1->FindPin(TEXT("L_I"))->DefaultValue = TEXT("0");
+        DGRBP::Exec(ClrW, InitI1);
+
+        UEdGraphPin* Cond1 = IntOp(G, TEXT("Less_IntInt"),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_I"), 1680, 140)->FindPin(TEXT("L_I")),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_S"), 1680, 200)->FindPin(TEXT("L_S")), nullptr, 1860, 160);
+        UK2Node_IfThenElse* Br1 = DGRBP::AddBranch(G, 2040, 0);
+        DGRBP::Exec(InitI1, Br1);
+        DGRBP::Connect(Cond1, Br1->GetConditionPin());
+
+        UK2Node_CallFunction* PickS = DGRBP::AddSelfCall(G, TEXT("PickDrinkForCategory"), 2280, -60);
+        PickS->FindPin(TEXT("bWantStrong"))->DefaultValue = TEXT("true");
+        PickS->FindPin(TEXT("bIgnoreBaseMinRate"))->DefaultValue = TEXT("false");
+        PickS->FindPin(TEXT("bSuddenDeath"))->DefaultValue = TEXT("false");
+        UK2Node_CallArrayFunction* AddS = DGRBP::AddArrayCall(G, TEXT("Array_Add"), 2600, -60);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckStrongPool"), 2440, 100)->FindPin(TEXT("RoundDeckStrongPool")), AddS->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(PickS->FindPin(TEXT("DrinkID")), AddS->FindPin(TEXT("NewItem")));
+        UK2Node_VariableSet* IncI1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_I"), 2860, -60);
+        DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), DGRBP::AddLocalVarGet(G, G, TEXT("L_I"), 2680, 140)->FindPin(TEXT("L_I")), nullptr, TEXT("1"), 2820, 140), IncI1->FindPin(TEXT("L_I")));
+        DGRBP::Exec(Br1, PickS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(PickS, AddS); DGRBP::Exec(AddS, IncI1); DGRBP::Exec(IncI1, Br1);
+
+        // Fill RoundDeckWeakPool (L_W times)
+        UK2Node_VariableSet* InitI2 = DGRBP::AddLocalVarSet(G, G, TEXT("L_I"), 2280, 320);
+        InitI2->FindPin(TEXT("L_I"))->DefaultValue = TEXT("0");
+        DGRBP::Exec(Br1, InitI2, UEdGraphSchema_K2::PN_Else);
+
+        UEdGraphPin* Cond2 = IntOp(G, TEXT("Less_IntInt"),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_I"), 2460, 460)->FindPin(TEXT("L_I")),
+            DGRBP::AddLocalVarGet(G, G, TEXT("L_W"), 2460, 520)->FindPin(TEXT("L_W")), nullptr, 2640, 480);
+        UK2Node_IfThenElse* Br2 = DGRBP::AddBranch(G, 2820, 320);
+        DGRBP::Exec(InitI2, Br2);
+        DGRBP::Connect(Cond2, Br2->GetConditionPin());
+
+        UK2Node_CallFunction* PickW = DGRBP::AddSelfCall(G, TEXT("PickDrinkForCategory"), 3060, 260);
+        PickW->FindPin(TEXT("bWantStrong"))->DefaultValue = TEXT("false");
+        PickW->FindPin(TEXT("bIgnoreBaseMinRate"))->DefaultValue = TEXT("false");
+        PickW->FindPin(TEXT("bSuddenDeath"))->DefaultValue = TEXT("false");
+        UK2Node_CallArrayFunction* AddW = DGRBP::AddArrayCall(G, TEXT("Array_Add"), 3380, 260);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckWeakPool"), 3220, 420)->FindPin(TEXT("RoundDeckWeakPool")), AddW->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(PickW->FindPin(TEXT("DrinkID")), AddW->FindPin(TEXT("NewItem")));
+        UK2Node_VariableSet* IncI2 = DGRBP::AddLocalVarSet(G, G, TEXT("L_I"), 3640, 260);
+        DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), DGRBP::AddLocalVarGet(G, G, TEXT("L_I"), 3460, 460)->FindPin(TEXT("L_I")), nullptr, TEXT("1"), 3600, 460), IncI2->FindPin(TEXT("L_I")));
+        DGRBP::Exec(Br2, PickW, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(PickW, AddW); DGRBP::Exec(AddW, IncI2); DGRBP::Exec(IncI2, Br2);
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 3200, 620);
+        UEdGraphPin* OutS = Res->CreateUserDefinedPin(TEXT("StrongCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutW = Res->CreateUserDefinedPin(TEXT("WeakCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_S"), 3000, 680)->FindPin(TEXT("L_S")), OutS);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_W"), 3000, 740)->FindPin(TEXT("L_W")), OutW);
+        DGRBP::Exec(Br2, Res, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // -----------------------------------------------------------------------
+    // 8c. PickDrinkFromRoundDeck(bWantStrong: bool, bSuddenDeath: bool) -> DrinkID: int
+    //     Draws from RoundDeckStrongPool / RoundDeckWeakPool (DA_DeckTemplate00..03).
+    //     Falls back to StrongPool if WeakPool is empty (6S+0W template), or PickDrinkForCategory
+    //     when SuddenDeath is active or round deck has not been initialized yet.
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("PickDrinkFromRoundDeck"), Entry);
+        UEdGraphPin* InStrong = Entry->CreateUserDefinedPin(TEXT("bWantStrong"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* InSD = Entry->CreateUserDefinedPin(TEXT("bSuddenDeath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Idx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Res"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 3400, 0);
+        UEdGraphPin* OutID = Res->CreateUserDefinedPin(TEXT("DrinkID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Res"), 3200, 140)->FindPin(TEXT("L_Res")), OutID);
+
+        UK2Node_CallArrayFunction* LenS = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 260, 140);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckStrongPool"), 80, 140)->FindPin(TEXT("RoundDeckStrongPool")), LenS->FindPin(TEXT("TargetArray")));
+        UK2Node_CallArrayFunction* LenW = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 260, 220);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckWeakPool"), 80, 220)->FindPin(TEXT("RoundDeckWeakPool")), LenW->FindPin(TEXT("TargetArray")));
+        UEdGraphPin* HasS = IntOp(G, TEXT("Greater_IntInt"), LenS->GetReturnValuePin(), nullptr, TEXT("0"), 460, 140);
+        UEdGraphPin* HasW = IntOp(G, TEXT("Greater_IntInt"), LenW->GetReturnValuePin(), nullptr, TEXT("0"), 460, 220);
+        UEdGraphPin* HasAnyPool = IntOp(G, TEXT("BooleanOR"), HasS, HasW, nullptr, 640, 180);
+
+        // If SuddenDeath || !HasAnyPool -> fallback to PickDrinkForCategory
+        UK2Node_CallFunction* NotPool = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 780, 220);
+        DGRBP::Connect(HasAnyPool, NotPool->FindPin(TEXT("A")));
+        UEdGraphPin* UseFallback = IntOp(G, TEXT("BooleanOR"), InSD, NotPool->GetReturnValuePin(), nullptr, 960, 180);
+        UK2Node_IfThenElse* BrFB = DGRBP::AddBranch(G, 1140, 0);
+        DGRBP::Exec(Entry, BrFB);
+        DGRBP::Connect(UseFallback, BrFB->GetConditionPin());
+
+        UK2Node_CallFunction* CallFB = DGRBP::AddSelfCall(G, TEXT("PickDrinkForCategory"), 1380, -180);
+        DGRBP::Connect(InStrong, CallFB->FindPin(TEXT("bWantStrong")));
+        CallFB->FindPin(TEXT("bIgnoreBaseMinRate"))->DefaultValue = TEXT("false");
+        DGRBP::Connect(InSD, CallFB->FindPin(TEXT("bSuddenDeath")));
+        UK2Node_VariableSet* SetFB = DGRBP::AddLocalVarSet(G, G, TEXT("L_Res"), 1720, -180);
+        DGRBP::Connect(CallFB->FindPin(TEXT("DrinkID")), SetFB->FindPin(TEXT("L_Res")));
+        DGRBP::Exec(BrFB, CallFB, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallFB, SetFB); DGRBP::Exec(SetFB, Res);
+
+        // Else: use StrongPool if (bWantStrong && HasS) || (!HasW && HasS), else WeakPool
+        UK2Node_CallFunction* NotW = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 1260, 240);
+        DGRBP::Connect(HasW, NotW->FindPin(TEXT("A")));
+        UEdGraphPin* PickStrongPool = IntOp(G, TEXT("BooleanAND"), HasS,
+            IntOp(G, TEXT("BooleanOR"), InStrong, NotW->GetReturnValuePin(), nullptr, 1440, 200), nullptr, 1620, 180);
+        UK2Node_IfThenElse* BrSP = DGRBP::AddBranch(G, 1800, 80);
+        DGRBP::Exec(BrFB, BrSP, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(PickStrongPool, BrSP->GetConditionPin());
+
+        // StrongPool pick (cached L_Idx)
+        UK2Node_CallFunction* RndS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 2020, 120);
+        RndS->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), LenS->GetReturnValuePin(), nullptr, TEXT("1"), 1840, 280), RndS->FindPin(TEXT("Max")));
+        UK2Node_VariableSet* CacheIS = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 2260, 20);
+        DGRBP::Connect(RndS->GetReturnValuePin(), CacheIS->FindPin(TEXT("L_Idx")));
+        UK2Node_CallArrayFunction* GetS = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 2480, 120);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckStrongPool"), 2300, 160)->FindPin(TEXT("RoundDeckStrongPool")), GetS->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 2300, 220)->FindPin(TEXT("L_Idx")), GetS->FindPin(TEXT("Index")));
+        UK2Node_VariableSet* SetRS = DGRBP::AddLocalVarSet(G, G, TEXT("L_Res"), 2700, 20);
+        DGRBP::Connect(GetS->FindPin(TEXT("Item")), SetRS->FindPin(TEXT("L_Res")));
+        DGRBP::Exec(BrSP, CacheIS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CacheIS, SetRS); DGRBP::Exec(SetRS, Res);
+
+        // WeakPool pick (cached L_Idx)
+        UK2Node_CallFunction* RndW = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 2020, 420);
+        RndW->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(IntOp(G, TEXT("Subtract_IntInt"), LenW->GetReturnValuePin(), nullptr, TEXT("1"), 1840, 460), RndW->FindPin(TEXT("Max")));
+        UK2Node_VariableSet* CacheIW = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 2260, 340);
+        DGRBP::Connect(RndW->GetReturnValuePin(), CacheIW->FindPin(TEXT("L_Idx")));
+        UK2Node_CallArrayFunction* GetW = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 2480, 420);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundDeckWeakPool"), 2300, 460)->FindPin(TEXT("RoundDeckWeakPool")), GetW->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 2300, 520)->FindPin(TEXT("L_Idx")), GetW->FindPin(TEXT("Index")));
+        UK2Node_VariableSet* SetRW = DGRBP::AddLocalVarSet(G, G, TEXT("L_Res"), 2700, 340);
+        DGRBP::Connect(GetW->FindPin(TEXT("Item")), SetRW->FindPin(TEXT("L_Res")));
+        DGRBP::Exec(BrSP, CacheIW, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CacheIW, SetRW); DGRBP::Exec(SetRW, Res);
+    }
+
+    // -----------------------------------------------------------------------
     // 9. GenerateBoard3Glasses(FamCurrentAlcohol, ActiveTrickA, ActiveTrickB, CoinMult1, CoinMult2)
     //    -> (ID0, ID1, ID2, Alc0, Alc1, Alc2, SpecialCount, DeckBonus)
     //    Patterns: 45% 1S+2W, 45% 2S+1W, 5% 0S+3W, 5% 3S+0W (or 3S+0W if SuddenDeath 0008)
@@ -697,9 +867,8 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
             UK2Node_VariableGet* GetSC = DGRBP::AddLocalVarGet(G, G, TEXT("L_StrongCount"), BX, 160);
             UEdGraphPin* WantS = IntOp(G, TEXT("Greater_IntInt"), GetSC->FindPin(TEXT("L_StrongCount")), nullptr, *FString::FromInt(i), BX + 180, 160);
 
-            UK2Node_CallFunction* Pick = DGRBP::AddSelfCall(G, TEXT("PickDrinkForCategory"), BX + 360, 0);
+            UK2Node_CallFunction* Pick = DGRBP::AddSelfCall(G, TEXT("PickDrinkFromRoundDeck"), BX + 360, 0);
             DGRBP::Connect(WantS, Pick->FindPin(TEXT("bWantStrong")));
-            Pick->FindPin(TEXT("bIgnoreBaseMinRate"))->DefaultValue = TEXT("false");
             DGRBP::Connect(IsSD, Pick->FindPin(TEXT("bSuddenDeath")));
             DGRBP::Exec(Prev, Pick);
 

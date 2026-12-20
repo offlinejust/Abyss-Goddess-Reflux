@@ -573,10 +573,53 @@ local function RunE2ETests()
         string.format("kept=%s,spec=%s", tostring(keptPassive), tostring(sawSpecialCard)))
     deck:ResetToInitialDeck()
 
-    -- SelectDeckTemplate initialized in StartBattleRound (Strong+Weak == 6, Strong >= 3)
+    -- SelectDeckTemplate / InitRoundDrinkDeck 6-bottle pool used by GenerateBoard3Glasses
     chk("StartBattleRound_DeckTemplateInitialized",
-        (core.RoundDeckTemplateStrong + core.RoundDeckTemplateWeak) == 6 and core.RoundDeckTemplateStrong >= 3,
-        string.format("S=%d,W=%d", core.RoundDeckTemplateStrong, core.RoundDeckTemplateWeak))
+        (core.RoundDeckTemplateStrong + core.RoundDeckTemplateWeak) == 6 and core.RoundDeckTemplateStrong >= 3 and
+        arr_len(deck.RoundDeckStrongPool) == core.RoundDeckTemplateStrong and arr_len(deck.RoundDeckWeakPool) == core.RoundDeckTemplateWeak,
+        string.format("S=%d/%d,W=%d/%d", core.RoundDeckTemplateStrong, arr_len(deck.RoundDeckStrongPool), core.RoundDeckTemplateWeak, arr_len(deck.RoundDeckWeakPool)))
+
+    -- Verify DT_DGR_DeckTemplates weights: roll=0 -> 00 (3S+3W), roll=75 -> 01 (4S+2W), and empty WeakPool fallback -> all Strong
+    local oTplS, oTplW = {}, {}
+    deck:InitRoundDrinkDeck(0, oTplS, oTplW)
+    local tpl00Ok = (oTplS.StrongCount == 3 and oTplW.WeakCount == 3 and arr_len(deck.RoundDeckStrongPool) == 3 and arr_len(deck.RoundDeckWeakPool) == 3)
+    deck:InitRoundDrinkDeck(75, oTplS, oTplW)
+    local tpl01Ok = (oTplS.StrongCount == 4 and oTplW.WeakCount == 2 and arr_len(deck.RoundDeckStrongPool) == 4 and arr_len(deck.RoundDeckWeakPool) == 2)
+    deck.RoundDeckStrongPool = {20, 20, 20, 20, 20, 20}
+    deck.RoundDeckWeakPool = {}
+    local allStrongEmptyWeak = true
+    for _ = 1, 15 do
+        deck:GenerateBoard3Glasses(0, 0, 0, 1.0, 1.0, gId0, gId1, gId2, gA0, gA1, gA2, gSp, gBon)
+        if gA0.Alc0 < 4 or gA1.Alc1 < 4 or gA2.Alc2 < 4 then allStrongEmptyWeak = false end
+    end
+    chk("RoundDeckPool_Templates00_01_AndEmptyWeakFallback", tpl00Ok and tpl01Ok and allStrongEmptyWeak)
+
+    -- Verify GenerateBoard3Glasses draws directly from RoundDeckStrongPool / RoundDeckWeakPool
+    deck.RoundDeckStrongPool = {90}
+    deck.RoundDeckWeakPool = {50}
+    local poolOnlyOk = true
+    for _ = 1, 15 do
+        deck:GenerateBoard3Glasses(0, 0, 0, 1.0, 1.0, gId0, gId1, gId2, gA0, gA1, gA2, gSp, gBon)
+        for _, id in ipairs({gId0.ID0, gId1.ID1, gId2.ID2}) do
+            if id ~= 90 and id ~= 50 then poolOnlyOk = false end
+        end
+    end
+    chk("RoundDeckPool_DrawsFromRoundPool", poolOnlyOk)
+    deck:InitRoundDrinkDeck(0, oTplS, oTplW)
+
+    -- Mid-round Liver Level-up in Cheer (L1 -> L2 at XP 25+5=30): AlcoholMax 15->16 prevents false BustPlayer at 16 & HandLimit 2->3 allows 3rd card draw
+    core:StartBattleRound(2, 1, false, 15, 0, 2, 100, 25) -- L1: AlcMax=15, HandLimit=2, XP=25
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.PlayerCurrentAlcohol = 11
+    set_hand(core, {1, 1}, {false, false}, {0, 0}) -- 2 cards in hand (full at L1, space for 3rd at L2)
+    core.BoardDrinkIDs = {20, 10, 10}; core.BoardDrinkAlcohols = {5, 1, 1}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut) -- +5 alc -> Cur=16, XP=30 -> L2 (AlcMax=16, HandLimit=3) BEFORE BustCheck & DrawCard!
+    chk("MidRoundLiverLevelUp_NoFalseBustAndHandLimit3",
+        core.PlayerLiverLevel == 2 and core.PlayerAlcoholMax == 16 and core.PlayerHandLimit == 3 and
+        core.LastRoundOutcome == 0 and arr_len(core.HandCards) == 3,
+        string.format("lv=%d,max=%d,hlim=%d,out=%d,cards=%d",
+            core.PlayerLiverLevel, core.PlayerAlcoholMax, core.PlayerHandLimit, core.LastRoundOutcome, arr_len(core.HandCards)))
 
     -- BattleCore Victory updates GameManager (LastWonLevel, CurrentRound/Level, EndRoundToSideA)
     -- and Server_HandleStartOrContinueRequest preserves accumulated PlayerCoins & PlayerTotalXP
