@@ -346,7 +346,7 @@ inline UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& O
         DGRBP::Exec(Br1, CallFade, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(CallFade, CallJuke);
         DGRBP::Exec(CallJuke, Delay25);
-        DGRBP::Exec(Delay25, Br2, TEXT("Completed"));
+        DGRBP::Exec(Delay25, Br2);
         DGRBP::Exec(Br2, CallMugs, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(CallMugs, SetTf);
         DGRBP::Exec(SetTf, ChgWalk);
@@ -394,7 +394,7 @@ inline UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& O
         DGRBP::Connect(GetStartTf->GetReturnValuePin(), SetTf2->FindPin(TEXT("Start Transform")));
 
         DGRBP::Exec(EvBP, Delay05);
-        DGRBP::Exec(Delay05, SetTf1, TEXT("Completed"));
+        DGRBP::Exec(Delay05, SetTf1);
         DGRBP::Exec(SetTf1, CastSR);
         DGRBP::Exec(CastSR, CastPC);
         DGRBP::Exec(CastPC, GetSpawn);
@@ -441,7 +441,7 @@ inline UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& O
         DGRBP::Exec(GetGM, CastGM);
         DGRBP::Exec(CastGM, CallEnf1);
         DGRBP::Exec(CallEnf1, DelayTick);
-        DGRBP::Exec(DelayTick, BrStill, TEXT("Completed"));
+        DGRBP::Exec(DelayTick, BrStill);
         DGRBP::Exec(BrStill, CallEnf2, UEdGraphSchema_K2::PN_Then);
     }
 
@@ -517,7 +517,7 @@ inline UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& O
         DGRBP::Exec(CastGM, SetWakeVan, UEdGraphSchema_K2::PN_CastFailed);
         DGRBP::Exec(SetWakeVan, BrAuthVan);
         DGRBP::Exec(BrAuthVan, Delay5, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(Delay5, CallMed, TEXT("Completed"));
+        DGRBP::Exec(Delay5, CallMed);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;

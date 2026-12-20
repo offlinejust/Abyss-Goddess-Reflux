@@ -95,6 +95,27 @@ try {
         if (-not $poProps.ContainsKey($vp)) { throw "BP_PassedOut missing property: $vp" }
     }
 
+    # Verify all 4 Delay calls in ExecuteUbergraph_BP_PassedOut have valid Linkage (EX_SkipOffsetConst >= 0, not EX_IntConst -1)
+    $ubExp = $d.Exports | Where-Object { $_.ObjectName -eq 'ExecuteUbergraph_BP_PassedOut' } | Select-Object -First 1
+    $delayCount = 0
+    foreach ($ins in $ubExp.ScriptBytecode) {
+        if ($ins.Parameters -and $ins.Parameters.Count -eq 3 -and $ins.Parameters[2].Value -and $ins.Parameters[2].Value.Count -ge 1) {
+            $p2 = $ins.Parameters[2]
+            if ($p2.'$type' -match 'EX_StructConst') {
+                $linkNode = $p2.Value[0]
+                if ($linkNode.'$type' -match 'EX_SkipOffsetConst') {
+                    if ([int]$linkNode.Value -lt 0) {
+                        throw "BP_PassedOut has negative Delay Linkage=$($linkNode.Value) in ExecuteUbergraph_BP_PassedOut!"
+                    }
+                    $delayCount++
+                } elseif ($linkNode.'$type' -match 'EX_IntConst') {
+                    throw "BP_PassedOut has broken Delay Linkage=$($linkNode.Value) (EX_IntConst) in ExecuteUbergraph_BP_PassedOut!"
+                }
+            }
+        }
+    }
+    if ($delayCount -lt 4) { throw "Expected >= 4 Delay nodes in ExecuteUbergraph_BP_PassedOut, found $delayCount" }
+
     # Verify GameManager RepNotify metadata
     & $RepakExe unpack -i "FSD/Content/DGR_Mod/Core/BP_DGR_GameManager.*" -o $MetaTmp $PakPath | Out-Null
     $ugm = Join-Path $MetaTmp 'FSD\Content\DGR_Mod\Core\BP_DGR_GameManager.uasset'
@@ -182,11 +203,26 @@ local function RunTests()
     local pawn = pcs[1].Pawn
     if not gm or not gm:IsValid() or not pawn or not pawn:IsValid() then return end
     local intox = pawn.IntoxicationComponent
+    local po = nil
     local poComps = FindAllOf("BP_PassedOut_C")
-    if not intox or not intox:IsValid() or not poComps or #poComps == 0 then return end
-    local po = poComps[1]
-    if not po or not po:IsValid() then return end
+    if poComps then
+        local pawnAddr = pawn:GetAddress()
+        for _, c in ipairs(poComps) do
+            if c and c:IsValid() then
+                local o = c:GetOuter()
+                if o and o:IsValid() and o:GetAddress() == pawnAddr then
+                    po = c
+                    break
+                end
+            end
+        end
+    end
+    if not intox or not intox:IsValid() or not po or not po:IsValid() then return end
     tested = true
+    -- Give ReceiveBeginPlay's Delay(0.5) time to finish before inspecting Start Transform
+    ExecuteWithDelay(750, function()
+        ExecuteInGameThread(function()
+            local okMain, errMain = pcall(function()
 
     local pass = 0
     local fails = {}
@@ -205,6 +241,13 @@ local function RunTests()
     local function approx(a, b, eps)
         return math.abs((a or 0) - (b or 0)) <= (eps or 2.0)
     end
+
+    -- 0. Verify Start Transform was initialized by ReceiveBeginPlay Delay(0.5) to MedBay (non-zero!)
+    local stTf = po["Start Transform"]
+    local stLoc = stTf and stTf.Translation or nil
+    local stNonZero = stLoc and (math.abs(stLoc.X) > 1.0 or math.abs(stLoc.Y) > 1.0 or math.abs(stLoc.Z) > 1.0)
+    chk("BeginPlay_StartTransform_MedBay", stNonZero == true,
+        stLoc and string.format("%.1f,%.1f,%.1f", stLoc.X, stLoc.Y, stLoc.Z) or "nil")
 
     -- 1. Verify 4 safe fall coordinates (SPEC.md §2)
     local expLocs = {
@@ -282,8 +325,25 @@ local function RunTests()
     chk("IcepickBlock_SuppressesLP", oLPBlk.bHasLP == false, tostring(oLPBlk.bHasLP))
     gm.PlayerIronWillBlockedByKey:Add(pkey, false)
 
-    -- 3. Trigger HandleDGRTeamPassedOut with LP=1 -> starts 10s WipeCountdownTimer (NOT immediate MedBay)
-    gm:HandleDGRTeamPassedOut()
+    -- 2b. Verify SeatPlayerAtCounter transfers CounterHolderPlayerId & resets CounterHolderFallTime
+    local seat = gm.SeatController
+    if seat and seat:IsValid() then
+        gm.CounterHolderPlayerId = "OldDownedPlayerKey"
+        gm.CounterHolderFallTime = 123.0
+        local oSeat = {}
+        seat:SeatPlayerAtCounter(pawn, oSeat)
+        chk("Seat_TransfersCounterHolder",
+            oSeat.bSuccess == true and gm.CounterHolderPlayerId:ToString() == pkey and approx(gm.CounterHolderFallTime, -1.0, 0.01),
+            string.format("ok=%s,holder=%s,fallT=%.1f", tostring(oSeat.bSuccess), gm.CounterHolderPlayerId:ToString(), gm.CounterHolderFallTime))
+        seat:UnseatCurrentPlayer()
+        -- UnseatCurrentPlayer restores pawn to Walking; re-bust so pawn is PassedOut for ReceiveTeamPassedOut test
+        gm:BustPlayerInGame(pawn, pkey, oSlot)
+    else
+        chk("Seat_Valid", false, "nil")
+    end
+
+    -- 3. Trigger native BP_PassedOut::ReceiveTeamPassedOut() with LP=1 -> starts 10s WipeCountdownTimer (NOT immediate MedBay)
+    po:ReceiveTeamPassedOut()
     chk("WipeTimer_Active", gm.bWipeCountdownActive == true, tostring(gm.bWipeCountdownActive))
     chk("WipeTimer_Remaining10s", gm.WipeCountdownRemaining >= 9.5 and gm.WipeCountdownRemaining <= 10.0, gm.WipeCountdownRemaining)
     chk("WipeTimer_NoImmediateWakeInBed", po.WakeInBed == false, tostring(po.WakeInBed))
@@ -295,41 +355,81 @@ local function RunTests()
                 chk("WipeTimer_TickedDown", gm.bWipeCountdownActive == true and gm.WipeCountdownRemaining < 9.9,
                     string.format("act=%s,rem=%.2f", tostring(gm.bWipeCountdownActive), gm.WipeCountdownRemaining))
 
-                -- 4. Test TriggerRunDefeat(bUseMedBay = false) (Surrender path): wake in place at 99% without MedBay teleport
-                local preDefCnt = gm.DefeatTriggerCount
-                gm:TriggerRunDefeat(false)
-                chk("DefeatNoMedBay_Triggered", gm.DefeatTriggerCount == preDefCnt + 1 and gm.LastDefeatUsedMedBay == false)
-                chk("DefeatNoMedBay_TimerCancelled", gm.bWipeCountdownActive == false and gm.bInDGRGame == false)
-                chk("DefeatNoMedBay_StateWalking", pawn:GetCurrentState() == 0, pawn:GetCurrentState())
-                chk("DefeatNoMedBay_Intox99", exact_pct() == 99, exact_pct())
-                chk("DefeatNoMedBay_WakeInBedFalse", po.WakeInBed == false, tostring(po.WakeInBed))
-                chk("DefeatNoMedBay_DownedCleared", gm.DownedInGamePlayers:GetArrayNum() == 0, gm.DownedInGamePlayers:GetArrayNum())
-                local locWake = pawn:K2_GetActorLocation()
-                chk("DefeatNoMedBay_StayedInPlace", approx(locWake.X, 2170.0, 30.0) and approx(locWake.Y, -540.0, 30.0),
-                    string.format("%.1f,%.1f,%.1f", locWake.X, locWake.Y, locWake.Z))
+                -- 3b. Late Join / non-AllPassedOut cancels WipeCountdownTimer automatically on next tick
+                pawn:ChangeState(0) -- Walking -> IsAllPlayersPassedOut() becomes false
+                ExecuteWithDelay(400, function()
+                    ExecuteInGameThread(function()
+                        local ok2b, err2b = pcall(function()
+                            chk("WipeTimer_CancelledOnNotAllPassedOut", gm.bWipeCountdownActive == false, tostring(gm.bWipeCountdownActive))
 
-                -- 5. Test disconnect of last LP holder during WipeCountdownTimer -> immediate MedBay defeat (sober!)
-                gm.bInDGRGame = true
-                gm.PlayerCurrentLPByKey:Add(pkey, 1)
-                gm:BustPlayerInGame(pawn, pkey, oSlot)
-                gm:HandleDGRTeamPassedOut()
-                chk("WipeTimer2_Active", gm.bWipeCountdownActive == true)
-                gm:HandlePlayerDisconnectedDuringWipe(pkey)
-                chk("DisconnectLastLP_TriggersMedBayDefeat",
-                    gm.DefeatTriggerCount == preDefCnt + 2 and gm.LastDefeatUsedMedBay == true and gm.bWipeCountdownActive == false,
-                    string.format("cnt=%d,med=%s,act=%s", gm.DefeatTriggerCount, tostring(gm.LastDefeatUsedMedBay), tostring(gm.bWipeCountdownActive)))
-                chk("MedBayDefeat_SoberZero", exact_pct() == 0, exact_pct())
-                chk("MedBayDefeat_WakeInBedTrue", po.WakeInBed == true, tostring(po.WakeInBed))
-                chk("MedBayDefeat_UsableRestored", pawn.UsableComponent.Usable == true, tostring(pawn.UsableComponent.Usable))
+                            -- Re-bust for Test 4 (TriggerRunDefeat(false): wake in place at 99%)
+                            gm:BustPlayerInGame(pawn, pkey, oSlot)
+                            local preDefCnt = gm.DefeatTriggerCount
+                            gm:TriggerRunDefeat(false)
+                            chk("DefeatNoMedBay_Triggered", gm.DefeatTriggerCount == preDefCnt + 1 and gm.LastDefeatUsedMedBay == false)
+                            chk("DefeatNoMedBay_TimerCancelled", gm.bWipeCountdownActive == false and gm.bInDGRGame == false)
+                            chk("DefeatNoMedBay_StateWalking", pawn:GetCurrentState() == 0, pawn:GetCurrentState())
+                            chk("DefeatNoMedBay_Intox99", exact_pct() == 99, exact_pct())
+                            chk("DefeatNoMedBay_WakeInBedFalse", po.WakeInBed == false, tostring(po.WakeInBed))
+                            chk("DefeatNoMedBay_DownedCleared", gm.DownedInGamePlayers:GetArrayNum() == 0, gm.DownedInGamePlayers:GetArrayNum())
+                            local locWake = pawn:K2_GetActorLocation()
+                            chk("DefeatNoMedBay_StayedInPlace", approx(locWake.X, 2170.0, 30.0) and approx(locWake.Y, -540.0, 30.0),
+                                string.format("%.1f,%.1f,%.1f", locWake.X, locWake.Y, locWake.Z))
 
-                if #fails == 0 then
-                    print(string.format("[DGR_S7PO_PASS] passed=%d\n", pass))
-                else
-                    print(string.format("[DGR_S7PO_FAIL] passed=%d failed=%d list=%s\n", pass, #fails, table.concat(fails, "; ")))
-                end
+                            -- 5. Disconnect of last LP holder during WipeCountdownTimer -> immediate MedBay defeat + full 2.5s Delay teleport!
+                            gm.bInDGRGame = true
+                            gm.PlayerCurrentLPByKey:Add(pkey, 1)
+                            gm:BustPlayerInGame(pawn, pkey, oSlot)
+                            po:ReceiveTeamPassedOut()
+                            chk("WipeTimer2_Active", gm.bWipeCountdownActive == true)
+                            gm:HandlePlayerDisconnectedDuringWipe(pkey)
+                            chk("DisconnectLastLP_TriggersMedBayDefeat",
+                                gm.DefeatTriggerCount == preDefCnt + 2 and gm.LastDefeatUsedMedBay == true and gm.bWipeCountdownActive == false,
+                                string.format("cnt=%d,med=%s,act=%s", gm.DefeatTriggerCount, tostring(gm.LastDefeatUsedMedBay), tostring(gm.bWipeCountdownActive)))
+                            chk("MedBayDefeat_SoberZero", exact_pct() == 0, exact_pct())
+                            chk("MedBayDefeat_WakeInBedTrue", po.WakeInBed == true, tostring(po.WakeInBed))
+                            chk("MedBayDefeat_UsableRestored", pawn.UsableComponent.Usable == true, tostring(pawn.UsableComponent.Usable))
+
+                            -- Wait 3.2s for ExecuteMedBaySequence Delay(2.5) to complete teleport to Start Transform + Walking
+                            ExecuteWithDelay(3200, function()
+                                ExecuteInGameThread(function()
+                                    local ok3, err3 = pcall(function()
+                                        local medLoc = pawn:K2_GetActorLocation()
+                                        local distToMed = math.sqrt((medLoc.X - stLoc.X)^2 + (medLoc.Y - stLoc.Y)^2)
+                                        chk("MedBayAfterDelay_WalkingAndSober",
+                                            pawn:GetCurrentState() == 0 and exact_pct() == 0,
+                                            string.format("state=%d,pct=%d", pawn:GetCurrentState(), exact_pct()))
+                                        chk("MedBayAfterDelay_TeleportedToMedBay",
+                                            distToMed < 120.0,
+                                            string.format("medLoc=%.1f,%.1f,%.1f stLoc=%.1f,%.1f,%.1f dist=%.1f",
+                                                medLoc.X, medLoc.Y, medLoc.Z, stLoc.X, stLoc.Y, stLoc.Z, distToMed))
+
+                                        if #fails == 0 then
+                                            print(string.format("[DGR_S7PO_PASS] passed=%d\n", pass))
+                                        else
+                                            print(string.format("[DGR_S7PO_FAIL] passed=%d failed=%d list=%s\n", pass, #fails, table.concat(fails, "; ")))
+                                        end
+                                    end)
+                                    if not ok3 then
+                                        print("[DGR_S7PO_FAIL] lua_error_phase3=" .. tostring(err3) .. "\n")
+                                    end
+                                end)
+                            end)
+                        end)
+                        if not ok2b then
+                            print("[DGR_S7PO_FAIL] lua_error_phase2b=" .. tostring(err2b) .. "\n")
+                        end
+                    end)
+                end)
             end)
             if not ok2 then
                 print("[DGR_S7PO_FAIL] lua_error_phase2=" .. tostring(err2) .. "\n")
+            end
+        end)
+    end)
+            end)
+            if not okMain then
+                print("[DGR_S7PO_FAIL] lua_error_main=" .. tostring(errMain) .. "\n")
             end
         end)
     end)

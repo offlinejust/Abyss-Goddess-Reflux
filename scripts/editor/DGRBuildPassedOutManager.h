@@ -829,6 +829,33 @@ inline bool ExtendGameManagerForPassedOut(UBlueprint* GMBP, UBlueprint* IntoxBP,
         DGRBP::Exec(BrEarly, CallDef, UEdGraphSchema_K2::PN_Then);
     }
 
+    // 10b. Function: OnPlayerSeatedAtCounter(SeatedChar: APlayerCharacter*)
+    //      Transfers CounterHolderPlayerId to the newly seated player and resets CounterHolderFallTime = -1.0
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("OnPlayerSeatedAtCounter"), Entry);
+        UEdGraphPin* InChar = Entry->CreateUserDefinedPin(
+            TEXT("SeatedChar"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), EGPD_Output);
+
+        UK2Node_CallFunction* ValC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 200, 120);
+        DGRBP::Connect(InChar, ValC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrC = DGRBP::AddBranch(G, 380, 0);
+        DGRBP::Exec(Entry, BrC);
+        DGRBP::Connect(ValC->GetReturnValuePin(), BrC->GetConditionPin());
+
+        UK2Node_CallFunction* ResKey = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForChar"), 580, 140);
+        DGRBP::Connect(InChar, ResKey->FindPin(TEXT("TargetChar")));
+
+        UK2Node_VariableSet* SetHolder = DGRBP::AddVarSet(G, TEXT("CounterHolderPlayerId"), 840, 0);
+        DGRBP::Connect(ResKey->FindPin(TEXT("PlayerKey")), SetHolder->FindPin(TEXT("CounterHolderPlayerId")));
+
+        UK2Node_VariableSet* ResetFallT = DGRBP::AddVarSet(G, TEXT("CounterHolderFallTime"), 1140, 0);
+        ResetFallT->FindPin(TEXT("CounterHolderFallTime"))->DefaultValue = TEXT("-1.0");
+
+        DGRBP::Exec(BrC, SetHolder, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetHolder, ResetFallT);
+    }
+
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
     // 11. Wire pre-declared EventGraph custom events on BP_DGR_GameManager:
