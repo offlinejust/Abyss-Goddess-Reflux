@@ -2225,12 +2225,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             UK2Node_CallFunction* CallGD = DGRBP::AddCall(G, MathClass, TEXT("CalcGlassAlcoholDelta"), X + 940, Y - 40);
             DGRBP::Connect(Alc, CallGD->FindPin(TEXT("BaseAlcohol")));
             DGRBP::Connect(TotM, CallGD->FindPin(TEXT("GlassMult")));
+            DGRBP::Connect(IsWater, CallGD->FindPin(TEXT("bIgnorePerGlassEffects")));
             if (bIsPlayer) {
-                DGRBP::Connect(IsWater, CallGD->FindPin(TEXT("bIgnorePerGlassEffects")));
                 DGRBP::Connect(GetLocPin(G, TEXT("L_DL"), X + 740, Y + 360), CallGD->FindPin(TEXT("DemonLiverOffset")));
                 DGRBP::Connect(GetLocPin(G, TEXT("L_HI"), X + 740, Y + 420), CallGD->FindPin(TEXT("HeavyIntoxOffset")));
             } else {
-                CallGD->FindPin(TEXT("bIgnorePerGlassEffects"))->DefaultValue = TEXT("false");
                 CallGD->FindPin(TEXT("DemonLiverOffset"))->DefaultValue = TEXT("0");
                 CallGD->FindPin(TEXT("HeavyIntoxOffset"))->DefaultValue = TEXT("0");
             }

@@ -312,7 +312,7 @@ local function RunE2ETests()
     core:UseTrickCard(1, 0, oUseOk, oUseF)
     chk("Card0001_Check_Opens0", oUseOk.bSuccess == true and core.BoardGlassOpened[1] == true)
 
-    -- Regression (Defect 5): Check (0001) on already-opened glass 0 must fail with FailReason=4 without consuming card
+    -- Check (0001) on already-opened glass 0 must fail with FailReason=4 without consuming card
     push_hand(core, 1, 0)
     local hLenPreChk = arr_len(core.HandCards)
     core:UseTrickCard(hLenPreChk - 1, 0, oUseOk, oUseF)
@@ -413,6 +413,25 @@ local function RunE2ETests()
     core:ProceedToSelectGlass()
     core:SubmitPlayerGlassChoice(0, -1, subOut)
     chk("Trick0013_DemonDecree_Fam5", core.FamCurrentAlcohol == 5, core.FamCurrentAlcohol)
+
+    -- Water (30, -3) sobering Femme normally (10 -> 7) and inverting to +3 under Demon's Decree 0013 (10 -> 13)
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 0; core.FamCurrentAlcohol = 10
+    core.BoardDrinkIDs = {10, 30, 30}; core.BoardDrinkAlcohols = {1, -3, -3}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("FamWater_SobersTo7", core.LastFamDelta == -3 and core.FamCurrentAlcohol == 7,
+        string.format("delta=%d,fam=%d", core.LastFamDelta, core.FamCurrentAlcohol))
+
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 13; core.FamCurrentAlcohol = 10
+    core.BoardDrinkIDs = {10, 30, 30}; core.BoardDrinkAlcohols = {1, -3, -3}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("FamWater_DemonDecree_InvertsTo13", core.LastFamDelta == 3 and core.FamCurrentAlcohol == 13,
+        string.format("delta=%d,fam=%d", core.LastFamDelta, core.FamCurrentAlcohol))
 
     core:StartBattleRound(4, 1, false, 30, 0, 4, 200, 0)
     core:PlayBoard(oPlayOk, oPlayBon)
@@ -516,7 +535,7 @@ local function RunE2ETests()
     core:AcceptSuggestedRule(accR)
     chk("SuggestRules_AcceptNextTurn", accR.bSuccess == true and core.ActiveFamTrickA > 0 and core.BattlePhase == 1)
 
-    -- Regression (Defect 3): Server_HandleStopCoinFlip owner validation (reject nil/non-owner, accept ActiveDrinkerChar->PlayerState)
+    -- Server_HandleStopCoinFlip owner validation (reject invalid/non-owner, accept ActiveDrinkerChar->PlayerState)
     core:PlayBoard(oPlayOk, oPlayBon)
     core.PlayerCurrentAlcohol = 50
     core:SetSkillRank(8, 0)
@@ -529,7 +548,7 @@ local function RunE2ETests()
     chk("CoinFlip_RPC_AcceptsActiveDrinkerPS", core.BattlePhase == 3 and core.BoardDrinkIDs[3] == 30,
         string.format("ph=%d,id=%d", core.BattlePhase, core.BoardDrinkIDs[3]))
 
-    -- Regression (Defect 1): DrinkDeckPatterns 45/45/5/5 distribution over 400 rolls (3S+0W must be ~5%, not 0.275%)
+    -- DrinkDeckPatterns 45/45/5/5 distribution over 400 rolls
     local c0S, c1S, c2S, c3S = 0, 0, 0, 0
     local gId0, gId1, gId2, gA0, gA1, gA2, gSp, gBon = {}, {}, {}, {}, {}, {}, {}, {}
     for _ = 1, 400 do
@@ -540,7 +559,7 @@ local function RunE2ETests()
     chk("DrinkDeckPatterns_45_45_5_5_Stats", c3S >= 8 and c0S >= 8 and c1S >= 130 and c2S >= 130,
         string.format("0S=%d,1S=%d,2S=%d,3S=%d", c0S, c1S, c2S, c3S))
 
-    -- Regression (Defect 4): ReplaceActiveCardsInHand includes unlocked special cards (4..10) and preserves passive 101
+    -- ReplaceActiveCardsInHand includes unlocked special cards (4..10) and preserves passive 101
     for _, did in ipairs({50, 60, 70, 80, 90, 100, 110}) do deck:UnlockDrink(did) end
     local sawSpecialCard = false
     local keptPassive = true
@@ -554,12 +573,12 @@ local function RunE2ETests()
         string.format("kept=%s,spec=%s", tostring(keptPassive), tostring(sawSpecialCard)))
     deck:ResetToInitialDeck()
 
-    -- Regression (Defect 5): SelectDeckTemplate called in StartBattleRound (Strong+Weak == 6, Strong >= 3)
+    -- SelectDeckTemplate initialized in StartBattleRound (Strong+Weak == 6, Strong >= 3)
     chk("StartBattleRound_DeckTemplateInitialized",
         (core.RoundDeckTemplateStrong + core.RoundDeckTemplateWeak) == 6 and core.RoundDeckTemplateStrong >= 3,
         string.format("S=%d,W=%d", core.RoundDeckTemplateStrong, core.RoundDeckTemplateWeak))
 
-    -- Regression (Defect 2): BattleCore Victory updates GameManager (LastWonLevel, CurrentRound/Level, EndRoundToSideA)
+    -- BattleCore Victory updates GameManager (LastWonLevel, CurrentRound/Level, EndRoundToSideA)
     -- and Server_HandleStartOrContinueRequest preserves accumulated PlayerCoins & PlayerTotalXP
     gm.CurrentLevel = 1; gm.CurrentRound = 3; gm.LastWonLevel = 0; gm.bRoundActive = true; gm.bInIntermission = false
     core:StartBattleRound(1, 3, false, 20, 0, 4, 250, 0) -- FamMax = 18
