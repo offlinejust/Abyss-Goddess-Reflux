@@ -1,6 +1,27 @@
 {
-  "count": 97,
+  "count": 102,
   "entries": [
+    {
+      "file": "assets_src/media_build/sprites/FamStand/T_FAM_STAND1_I_TYPEA.png",
+      "asset_name": "T_FAM_STAND1_I_TYPEA",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/FamStand",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.T_FAM_STAND1_I_TYPEA",
+      "category": "FamStand"
+    },
+    {
+      "file": "assets_src/media_build/sprites/FamStand/T_FAM_STAND2_I_TYPEA.png",
+      "asset_name": "T_FAM_STAND2_I_TYPEA",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/FamStand",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND2_I_TYPEA.T_FAM_STAND2_I_TYPEA",
+      "category": "FamStand"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Cards/Skillcard_Cardback.png",
+      "asset_name": "Skillcard_Cardback",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/Skillcard_Cardback.Skillcard_Cardback",
+      "category": "Icons/Cards"
+    },
     {
       "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_00_Check_010_LEVEL1.png",
       "asset_name": "T_CARD_I_00_Check_010_LEVEL1",
@@ -338,6 +359,13 @@
       "category": "Icons/Cards"
     },
     {
+      "file": "assets_src/media_build/sprites/Icons/Cards/T_CARD_I_99_Background.png",
+      "asset_name": "T_CARD_I_99_Background",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Cards",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Cards/T_CARD_I_99_Background.T_CARD_I_99_Background",
+      "category": "Icons/Cards"
+    },
+    {
       "file": "assets_src/media_build/sprites/Icons/Coin/T_COINFLIP_I_TYPEA.png",
       "asset_name": "T_COINFLIP_I_TYPEA",
       "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Coin",
@@ -350,6 +378,13 @@
       "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Coin",
       "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEB.T_COINFLIP_I_TYPEB",
       "category": "Icons/Coin"
+    },
+    {
+      "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_Aura.png",
+      "asset_name": "T_BOTTLE_Aura",
+      "ue_folder": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks",
+      "ue_path": "/Game/DGR_Mod/Media/Sprites/Icons/Drinks/T_BOTTLE_Aura.T_BOTTLE_Aura",
+      "category": "Icons/Drinks"
     },
     {
       "file": "assets_src/media_build/sprites/Icons/Drinks/T_BOTTLE_I_00_Hellmouth_010.png",

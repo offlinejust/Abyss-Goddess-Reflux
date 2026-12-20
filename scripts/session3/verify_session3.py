@@ -49,7 +49,16 @@ def main():
 
     # 2. Sprites manifest (no CG/comics/2D hands)
     sprites = json.loads((DATA_DIR / "sprites_manifest.json").read_text(encoding="utf-8"))
-    check(sprites["count"] == 97, f"sprites_count={sprites['count']} (expected 97)")
+    check(sprites["count"] == 102, f"sprites_count={sprites['count']} (expected 102)")
+    sprite_names = {e["asset_name"] for e in sprites["entries"]}
+    for req_sprite in (
+        "T_FAM_STAND1_I_TYPEA",
+        "T_FAM_STAND2_I_TYPEA",
+        "T_CARD_I_99_Background",
+        "Skillcard_Cardback",
+        "T_BOTTLE_Aura",
+    ):
+        check(req_sprite in sprite_names, f"required sprite in manifest: {req_sprite}")
     bad_sprites = [e["file"] for e in sprites["entries"] if any(x in e["file"].lower() for x in ("comic", "ending", "player/media", "event_"))]
     check(len(bad_sprites) == 0, f"no story CG/comics/2D hands in sprites (bad={len(bad_sprites)})")
 
@@ -152,7 +161,16 @@ def main():
     dt_uassets = list((CONTENT_DIR / "Data" / "Tables").rglob("*.uasset"))
     struct_uassets = list((CONTENT_DIR / "Data" / "Structs").rglob("*.uasset"))
     check(len(subuv_uassets) == 92, f"UE4 SubUV .uasset={len(subuv_uassets)} (expected 92)")
-    check(len(sprite_uassets) == 97, f"UE4 Sprites .uasset={len(sprite_uassets)} (expected 97)")
+    check(len(sprite_uassets) == 102, f"UE4 Sprites .uasset={len(sprite_uassets)} (expected 102)")
+    for rel_sp in (
+        "Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.uasset",
+        "Media/Sprites/FamStand/T_FAM_STAND2_I_TYPEA.uasset",
+        "Media/Sprites/Icons/Cards/T_CARD_I_99_Background.uasset",
+        "Media/Sprites/Icons/Cards/Skillcard_Cardback.uasset",
+        "Media/Sprites/Icons/Drinks/T_BOTTLE_Aura.uasset",
+    ):
+        check((CONTENT_DIR / rel_sp).exists(), f"UE4 raw sprite exists: {rel_sp}")
+        check((COOKED_DIR / rel_sp).exists(), f"UE4 cooked sprite exists: {rel_sp}")
     check(len(audio_uassets) == 671, f"UE4 Audio .uasset={len(audio_uassets)} (expected 671)")
     check(len(dt_uassets) == 24, f"UE4 DataTables .uasset={len(dt_uassets)} (expected 24)")
     check(len(struct_uassets) == 13, f"UE4 UserDefinedStructs .uasset={len(struct_uassets)} (expected 13)")

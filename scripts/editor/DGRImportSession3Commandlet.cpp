@@ -443,8 +443,9 @@ UDGRImportSession3Commandlet::UDGRImportSession3Commandlet() {
 int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     const FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
     const FString DataDir = FPaths::Combine(RepoRoot, TEXT("assets_src/data"));
+    const bool bSpritesOnly = FParse::Param(*Params, TEXT("SpritesOnly"));
 
-    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s) ==="), *RepoRoot);
+    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s, SpritesOnly=%d) ==="), *RepoRoot, bSpritesOnly ? 1 : 0);
 
     int32 ImportedSubUV = 0;
     int32 ImportedSprites = 0;
@@ -453,6 +454,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     int32 Errors = 0;
 
     // 1. Import SubUV Atlases
+    if (!bSpritesOnly) {
     if (TSharedPtr<FJsonObject> SubUVManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("subuv_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (SubUVManifest->TryGetArrayField(TEXT("entries"), Entries)) {
@@ -483,6 +485,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     } else {
         ++Errors;
     }
+    }
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported SubUV atlases: %d (Errors=%d)"), ImportedSubUV, Errors);
 
     // 2. Import Sprites (Mouth, Rabbit, Icons)
@@ -507,6 +510,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported Sprites: %d (Errors=%d)"), ImportedSprites, Errors);
 
     // 3. Import Combat Audio (WAV -> USoundWave with Ogg Vorbis compression on Cook)
+    if (!bSpritesOnly) {
     if (TSharedPtr<FJsonObject> AudioManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("audio_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (AudioManifest->TryGetArrayField(TEXT("entries"), Entries)) {
@@ -590,6 +594,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     // 5. Create SubUV + Mouth Overlay Material
     if (!CreateFemmeSubUVMaterial(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_FemmeBillboard_SubUV"))) {
         ++Errors;
+    }
     }
 
     UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet DONE: SubUV=%d Sprites=%d Audio=%d Tables=%d Errors=%d ==="),
