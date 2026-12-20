@@ -884,58 +884,67 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
 
     // 6j. HandleDGRIntoxicationChanged(Player, Progress):
     //     NewPct = GetExactIntoxicationPct() (reads FLerpingPercent::TargetPercent directly)
-    //     If (bAtDGRCounter && !bIsDGRSyncInProgress && NewPct < DGRLastKnownPct):
-    //         Diff = DGRLastKnownPct - NewPct
-    //         bIsDGRSyncInProgress = true; bUseDGRSyncOverride = true; OverrideNextAlcoholPct = Diff;
+    //     Natural DRG sobering drops TargetPercent by strictly 1 (-1% / 24s) to a non-zero value
+    //     (minimum non-zero DGR alcohol at max AlcoholMax=57 is 2% -> 1%), whereas ClearIntoxication() sets 0.
+    //     If (bAtDGRCounter && !bIsDGRSyncInProgress && NewPct > 0 && (DGRLastKnownPct - NewPct) == 1):
+    //         bIsDGRSyncInProgress = true; bUseDGRSyncOverride = true; OverrideNextAlcoholPct = 1;
     //         Consume(DGRSyncDrinkAsset);
     //         bUseDGRSyncOverride = false; bIsDGRSyncInProgress = false;
     //     Else:
     //         DGRLastKnownPct = NewPct
     {
-        UK2Node_CallFunction* NewPct = DGRBP::AddSelfCall(EG, TEXT("GetExactIntoxicationPct"), 420, 3300);
+        UK2Node_CallFunction* NewPct = DGRBP::AddSelfCall(EG, TEXT("GetExactIntoxicationPct"), 320, 3300);
         UEdGraphPin* NewPctPin = NewPct->FindPin(TEXT("Percent"));
 
-        UK2Node_VariableGet* GetAtC = DGRBP::AddVarGet(EG, TEXT("bAtDGRCounter"), 640, 3420);
-        UK2Node_VariableGet* GetInSync = DGRBP::AddVarGet(EG, TEXT("bIsDGRSyncInProgress"), 640, 3480);
-        UK2Node_CallFunction* NotSync = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 840, 3480);
+        UK2Node_VariableGet* GetAtC = DGRBP::AddVarGet(EG, TEXT("bAtDGRCounter"), 560, 3400);
+        UK2Node_VariableGet* GetInSync = DGRBP::AddVarGet(EG, TEXT("bIsDGRSyncInProgress"), 560, 3460);
+        UK2Node_CallFunction* NotSync = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 760, 3460);
         DGRBP::Connect(GetInSync->FindPin(TEXT("bIsDGRSyncInProgress")), NotSync->FindPin(TEXT("A")));
 
-        UK2Node_VariableGet* GetLast = DGRBP::AddVarGet(EG, TEXT("DGRLastKnownPct"), 640, 3540);
-        UK2Node_CallFunction* Dropped = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 840, 3540);
-        DGRBP::Connect(NewPctPin, Dropped->FindPin(TEXT("A")));
-        DGRBP::Connect(GetLast->FindPin(TEXT("DGRLastKnownPct")), Dropped->FindPin(TEXT("B")));
+        UK2Node_CallFunction* GtZero = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 560, 3540);
+        DGRBP::Connect(NewPctPin, GtZero->FindPin(TEXT("A")));
+        GtZero->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
 
-        UK2Node_CallFunction* And1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1040, 3440);
-        DGRBP::Connect(GetAtC->FindPin(TEXT("bAtDGRCounter")), And1->FindPin(TEXT("A")));
-        DGRBP::Connect(NotSync->GetReturnValuePin(), And1->FindPin(TEXT("B")));
-
-        UK2Node_CallFunction* And2 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1220, 3460);
-        DGRBP::Connect(And1->GetReturnValuePin(), And2->FindPin(TEXT("A")));
-        DGRBP::Connect(Dropped->GetReturnValuePin(), And2->FindPin(TEXT("B")));
-
-        UK2Node_IfThenElse* BrFreeze = DGRBP::AddBranch(EG, 1420, 3200);
-        DGRBP::Exec(EvIntoxChanged, BrFreeze);
-        DGRBP::Connect(And2->GetReturnValuePin(), BrFreeze->GetConditionPin());
-
-        // True: compensate natural sobering drop
-        UK2Node_CallFunction* Diff = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 1620, 3320);
+        UK2Node_VariableGet* GetLast = DGRBP::AddVarGet(EG, TEXT("DGRLastKnownPct"), 560, 3620);
+        UK2Node_CallFunction* Diff = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 760, 3600);
         DGRBP::Connect(GetLast->FindPin(TEXT("DGRLastKnownPct")), Diff->FindPin(TEXT("A")));
         DGRBP::Connect(NewPctPin, Diff->FindPin(TEXT("B")));
 
-        UK2Node_VariableSet* SetSync1 = DGRBP::AddVarSet(EG, TEXT("bIsDGRSyncInProgress"), 1660, 3140);
-        SetSync1->FindPin(TEXT("bIsDGRSyncInProgress"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* SetOvr1 = DGRBP::AddVarSet(EG, TEXT("bUseDGRSyncOverride"), 1920, 3140);
-        SetOvr1->FindPin(TEXT("bUseDGRSyncOverride"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* SetPct = DGRBP::AddVarSet(EG, TEXT("OverrideNextAlcoholPct"), 2180, 3140);
-        DGRBP::Connect(Diff->GetReturnValuePin(), SetPct->FindPin(TEXT("OverrideNextAlcoholPct")));
+        UK2Node_CallFunction* IsOne = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 940, 3600);
+        DGRBP::Connect(Diff->GetReturnValuePin(), IsOne->FindPin(TEXT("A")));
+        IsOne->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
 
-        UK2Node_VariableGet* GetAsset = DGRBP::AddVarGet(EG, TEXT("DGRSyncDrinkAsset"), 2220, 3260);
-        UK2Node_CallFunction* CallConsume = DGRBP::AddCall(EG, UCharacterIntoxicationComponent::StaticClass(), TEXT("Consume"), 2460, 3140);
+        UK2Node_CallFunction* And1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 960, 3420);
+        DGRBP::Connect(GetAtC->FindPin(TEXT("bAtDGRCounter")), And1->FindPin(TEXT("A")));
+        DGRBP::Connect(NotSync->GetReturnValuePin(), And1->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* And2 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1140, 3540);
+        DGRBP::Connect(GtZero->GetReturnValuePin(), And2->FindPin(TEXT("A")));
+        DGRBP::Connect(IsOne->GetReturnValuePin(), And2->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* And3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1320, 3460);
+        DGRBP::Connect(And1->GetReturnValuePin(), And3->FindPin(TEXT("A")));
+        DGRBP::Connect(And2->GetReturnValuePin(), And3->FindPin(TEXT("B")));
+
+        UK2Node_IfThenElse* BrFreeze = DGRBP::AddBranch(EG, 1520, 3200);
+        DGRBP::Exec(EvIntoxChanged, BrFreeze);
+        DGRBP::Connect(And3->GetReturnValuePin(), BrFreeze->GetConditionPin());
+
+        // True: compensate strictly +1% natural sobering drop
+        UK2Node_VariableSet* SetSync1 = DGRBP::AddVarSet(EG, TEXT("bIsDGRSyncInProgress"), 1760, 3140);
+        SetSync1->FindPin(TEXT("bIsDGRSyncInProgress"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetOvr1 = DGRBP::AddVarSet(EG, TEXT("bUseDGRSyncOverride"), 2020, 3140);
+        SetOvr1->FindPin(TEXT("bUseDGRSyncOverride"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetPct = DGRBP::AddVarSet(EG, TEXT("OverrideNextAlcoholPct"), 2280, 3140);
+        SetPct->FindPin(TEXT("OverrideNextAlcoholPct"))->DefaultValue = TEXT("1");
+
+        UK2Node_VariableGet* GetAsset = DGRBP::AddVarGet(EG, TEXT("DGRSyncDrinkAsset"), 2320, 3260);
+        UK2Node_CallFunction* CallConsume = DGRBP::AddCall(EG, UCharacterIntoxicationComponent::StaticClass(), TEXT("Consume"), 2560, 3140);
         DGRBP::Connect(GetAsset->FindPin(TEXT("DGRSyncDrinkAsset")), CallConsume->FindPin(TEXT("Drinkable")));
 
-        UK2Node_VariableSet* SetOvr0 = DGRBP::AddVarSet(EG, TEXT("bUseDGRSyncOverride"), 2720, 3140);
+        UK2Node_VariableSet* SetOvr0 = DGRBP::AddVarSet(EG, TEXT("bUseDGRSyncOverride"), 2820, 3140);
         SetOvr0->FindPin(TEXT("bUseDGRSyncOverride"))->DefaultValue = TEXT("false");
-        UK2Node_VariableSet* SetSync0 = DGRBP::AddVarSet(EG, TEXT("bIsDGRSyncInProgress"), 2980, 3140);
+        UK2Node_VariableSet* SetSync0 = DGRBP::AddVarSet(EG, TEXT("bIsDGRSyncInProgress"), 3080, 3140);
         SetSync0->FindPin(TEXT("bIsDGRSyncInProgress"))->DefaultValue = TEXT("false");
 
         DGRBP::Exec(BrFreeze, SetSync1, UEdGraphSchema_K2::PN_Then);
@@ -946,7 +955,7 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         DGRBP::Exec(SetOvr0, SetSync0);
 
         // False: update DGRLastKnownPct = NewPct
-        UK2Node_VariableSet* SetLast = DGRBP::AddVarSet(EG, TEXT("DGRLastKnownPct"), 1660, 3420);
+        UK2Node_VariableSet* SetLast = DGRBP::AddVarSet(EG, TEXT("DGRLastKnownPct"), 1760, 3420);
         DGRBP::Connect(NewPctPin, SetLast->FindPin(TEXT("DGRLastKnownPct")));
         DGRBP::Exec(BrFreeze, SetLast, UEdGraphSchema_K2::PN_Else);
     }

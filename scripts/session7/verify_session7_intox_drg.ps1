@@ -268,62 +268,76 @@ local function RunTests()
                 chk("Counter_LegitDrop_20pct", outPct.AppliedTargetPct == 20 and pLegitDrop == 20,
                     string.format("out=%s,exact=%d", tostring(outPct.AppliedTargetPct), pLegitDrop))
 
-                gm:SetPlayerCounterIntoxicationMode(pawn, false)
-                chk("Unseat_RestoredDefaults",
-                    intox.bAtDGRCounter == false and approx(intox.DrunkenYawNoiseStrength, 0.5, 0.001)
-                    and approx(intox.DrunkenPitchNoiseStrength, 0.5, 0.001) and approx(intox.BeginShoutIntoxicationLimit, 0.5, 0.001))
-
-                -- 4. Variant A regular bar beer scaling & vanilla Leaf Lover's Special (-100)
-                -- Vanilla LIB_Intoxication ranges: Regular=15..18, Strong=20..25, NonAlcoholic=-100
-                -- At AlcoholMax=30 (15/30 = 0.5x): Regular=8..9, Strong=10..13, NonAlcoholic=-100
-                intox.DGRPlayerAlcoholMax = 15
-                local baseReg = intox:GetAlcoholPct(2) -- EDrinkableAlcoholStrength::Regular = 2
-                local baseStrong = intox:GetAlcoholPct(3) -- Strong = 3
-                local leaf15 = intox:GetAlcoholPct(0) -- NonAlcoholic = 0
-                intox.DGRPlayerAlcoholMax = 30
-                local scaledReg30 = intox:GetAlcoholPct(2)
-                local scaledStrong30 = intox:GetAlcoholPct(3)
-                local leaf30 = intox:GetAlcoholPct(0)
-                chk("BarBeer_BaseRange", baseReg >= 15 and baseReg <= 18 and baseStrong >= 20 and baseStrong <= 25,
-                    string.format("reg=%d,strong=%d", baseReg, baseStrong))
-                chk("BarBeer_ScaledHalf_30", scaledReg30 >= 8 and scaledReg30 <= 9 and scaledStrong30 >= 10 and scaledStrong30 <= 13,
-                    string.format("reg30=%d,str30=%d", scaledReg30, scaledStrong30))
-                chk("LeafLover_VanillaMinus100", leaf15 == -100 and leaf30 == -100,
-                    string.format("l15=%d,l30=%d", leaf15, leaf30))
-
-                -- 5. Non-combat AlcoholMax reduction clamping (Floor(0.99 * NewMax), <= 99%, no PassOut)
-                local outClmp = {}
-                gm:ApplyNonCombatAlcoholMaxReduction(pawn, 25, 20, outClmp)
-                local pClmp = exact_pct()
-                chk("NonCombatClamp_25to20_Is19", outClmp.ClampedAlcohol == 19 and pClmp == 95 and intox:IsPassOutDrunk() == false,
-                    string.format("clamped=%s,exact=%d,passout=%s", tostring(outClmp.ClampedAlcohol), pClmp, tostring(intox:IsPassOutDrunk())))
-
-                gm:ApplyNonCombatAlcoholMaxReduction(pawn, 10, 20, outClmp)
-                chk("NonCombatClamp_10to20_Unchanged", outClmp.ClampedAlcohol == 10, outClmp.ClampedAlcohol)
-
-                -- 6. SeatController integration
-                local seat = gm.SeatController
-                if seat and seat:IsValid() then
-                    local oSeat = {}
-                    seat:SeatPlayerAtCounter(pawn, oSeat)
-                    chk("SeatCtrl_SetsCounterMode", oSeat.bSuccess == true and intox.bAtDGRCounter == true and approx(intox.DrunkenYawNoiseStrength, 0.125, 0.001),
-                        string.format("ok=%s,atC=%s,yaw=%.3f", tostring(oSeat.bSuccess), tostring(intox.bAtDGRCounter), intox.DrunkenYawNoiseStrength))
-                    seat:UnseatCurrentPlayer()
-                    chk("SeatCtrl_ClearsCounterMode", intox.bAtDGRCounter == false and approx(intox.DrunkenYawNoiseStrength, 0.5, 0.001),
-                        string.format("atC=%s,yaw=%.3f", tostring(intox.bAtDGRCounter), intox.DrunkenYawNoiseStrength))
-                else
-                    chk("SeatCtrl_Valid", false, "nil")
-                end
-
-                -- Reset clean
+                -- Regression: ClearIntoxication() while seated at counter (e.g. BustBoth) must stay 0% after tick
                 intox:ClearIntoxication()
-                chk("ClearIntoxication_Zero", exact_pct() == 0, exact_pct())
+                ExecuteWithDelay(350, function()
+                    ExecuteInGameThread(function()
+                        local ok3, err3 = pcall(function()
+                            chk("Counter_ClearIntoxication_StaysZero", exact_pct() == 0 and intox.DGRLastKnownPct == 0,
+                                string.format("exact=%d,last=%d", exact_pct(), intox.DGRLastKnownPct))
 
-                if #fails == 0 then
-                    print(string.format("[DGR_S7INTOX_PASS] passed=%d\n", pass))
-                else
-                    print(string.format("[DGR_S7INTOX_FAIL] passed=%d failed=%d list=%s\n", pass, #fails, table.concat(fails, "; ")))
-                end
+                            gm:SetPlayerCounterIntoxicationMode(pawn, false)
+                            chk("Unseat_RestoredDefaults",
+                                intox.bAtDGRCounter == false and approx(intox.DrunkenYawNoiseStrength, 0.5, 0.001)
+                                and approx(intox.DrunkenPitchNoiseStrength, 0.5, 0.001) and approx(intox.BeginShoutIntoxicationLimit, 0.5, 0.001))
+
+                            -- 4. Variant A regular bar beer scaling & vanilla Leaf Lover's Special (-100)
+                            -- Vanilla LIB_Intoxication ranges: Regular=15..18, Strong=20..25, NonAlcoholic=-100
+                            -- At AlcoholMax=30 (15/30 = 0.5x): Regular=8..9, Strong=10..13, NonAlcoholic=-100
+                            intox.DGRPlayerAlcoholMax = 15
+                            local baseReg = intox:GetAlcoholPct(2) -- EDrinkableAlcoholStrength::Regular = 2
+                            local baseStrong = intox:GetAlcoholPct(3) -- Strong = 3
+                            local leaf15 = intox:GetAlcoholPct(0) -- NonAlcoholic = 0
+                            intox.DGRPlayerAlcoholMax = 30
+                            local scaledReg30 = intox:GetAlcoholPct(2)
+                            local scaledStrong30 = intox:GetAlcoholPct(3)
+                            local leaf30 = intox:GetAlcoholPct(0)
+                            chk("BarBeer_BaseRange", baseReg >= 15 and baseReg <= 18 and baseStrong >= 20 and baseStrong <= 25,
+                                string.format("reg=%d,strong=%d", baseReg, baseStrong))
+                            chk("BarBeer_ScaledHalf_30", scaledReg30 >= 8 and scaledReg30 <= 9 and scaledStrong30 >= 10 and scaledStrong30 <= 13,
+                                string.format("reg30=%d,str30=%d", scaledReg30, scaledStrong30))
+                            chk("LeafLover_VanillaMinus100", leaf15 == -100 and leaf30 == -100,
+                                string.format("l15=%d,l30=%d", leaf15, leaf30))
+
+                            -- 5. Non-combat AlcoholMax reduction clamping (Floor(0.99 * NewMax), <= 99%, no PassOut)
+                            local outClmp = {}
+                            gm:ApplyNonCombatAlcoholMaxReduction(pawn, 25, 20, outClmp)
+                            local pClmp = exact_pct()
+                            chk("NonCombatClamp_25to20_Is19", outClmp.ClampedAlcohol == 19 and pClmp == 95 and intox:IsPassOutDrunk() == false,
+                                string.format("clamped=%s,exact=%d,passout=%s", tostring(outClmp.ClampedAlcohol), pClmp, tostring(intox:IsPassOutDrunk())))
+
+                            gm:ApplyNonCombatAlcoholMaxReduction(pawn, 10, 20, outClmp)
+                            chk("NonCombatClamp_10to20_Unchanged", outClmp.ClampedAlcohol == 10, outClmp.ClampedAlcohol)
+
+                            -- 6. SeatController integration
+                            local seat = gm.SeatController
+                            if seat and seat:IsValid() then
+                                local oSeat = {}
+                                seat:SeatPlayerAtCounter(pawn, oSeat)
+                                chk("SeatCtrl_SetsCounterMode", oSeat.bSuccess == true and intox.bAtDGRCounter == true and approx(intox.DrunkenYawNoiseStrength, 0.125, 0.001),
+                                    string.format("ok=%s,atC=%s,yaw=%.3f", tostring(oSeat.bSuccess), tostring(intox.bAtDGRCounter), intox.DrunkenYawNoiseStrength))
+                                seat:UnseatCurrentPlayer()
+                                chk("SeatCtrl_ClearsCounterMode", intox.bAtDGRCounter == false and approx(intox.DrunkenYawNoiseStrength, 0.5, 0.001),
+                                    string.format("atC=%s,yaw=%.3f", tostring(intox.bAtDGRCounter), intox.DrunkenYawNoiseStrength))
+                            else
+                                chk("SeatCtrl_Valid", false, "nil")
+                            end
+
+                            -- Reset clean
+                            intox:ClearIntoxication()
+                            chk("ClearIntoxication_Zero", exact_pct() == 0, exact_pct())
+
+                            if #fails == 0 then
+                                print(string.format("[DGR_S7INTOX_PASS] passed=%d\n", pass))
+                            else
+                                print(string.format("[DGR_S7INTOX_FAIL] passed=%d failed=%d list=%s\n", pass, #fails, table.concat(fails, "; ")))
+                            end
+                        end)
+                        if not ok3 then
+                            print("[DGR_S7INTOX_FAIL] lua_error_phase3=" .. tostring(err3) .. "\n")
+                        end
+                    end)
+                end)
             end)
             if not ok2 then
                 print("[DGR_S7INTOX_FAIL] lua_error_phase2=" .. tostring(err2) .. "\n")
