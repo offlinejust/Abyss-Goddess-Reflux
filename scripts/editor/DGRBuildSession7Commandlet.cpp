@@ -450,6 +450,11 @@ int32 UDGRBuildSession7Commandlet::Main(const FString& Params) {
     }
     UE_LOG(LogDGRSession7, Display, TEXT("Built and compiled: %s"), *SurrenderHUD->GetPathName());
 
+    if (!DGRSession7Systems::WirePlayerBridgeSession7HUDs(BridgeBP, GameManagerBP, IronWillHUD, SurrenderHUD, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("WirePlayerBridgeSession7HUDs failed: %s"), *Err);
+        return 1;
+    }
+
     if (!DGRSession7Systems::HookBattleCoreForSession7(BattleCoreBP, GameManagerBP, Err)) {
         UE_LOG(LogDGRSession7, Error, TEXT("HookBattleCoreForSession7 failed: %s"), *Err);
         return 1;

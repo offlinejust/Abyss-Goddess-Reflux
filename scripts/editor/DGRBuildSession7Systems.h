@@ -5,6 +5,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -90,6 +91,13 @@ inline UWidgetBlueprint* BuildIronWillHUDWidget(UBlueprint* BridgeBP, FString& O
     ApplyFont(TxtCharges, 16);
     VBox->AddChildToVerticalBox(TxtCharges);
 
+    UTextBlock* TxtWipe = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_WipeTimer"));
+    TxtWipe->bIsVariable = true;
+    TxtWipe->SetText(FText::FromString(TEXT("")));
+    TxtWipe->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.35f, 0.25f, 1.0f)));
+    ApplyFont(TxtWipe, 16);
+    VBox->AddChildToVerticalBox(TxtWipe);
+
     UButton* BtnAct = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_ActivateIronWill"));
     BtnAct->bIsVariable = true;
     BtnAct->SetBackgroundColor(FLinearColor(0.75f, 0.18f, 0.10f, 1.0f));
@@ -102,48 +110,95 @@ inline UWidgetBlueprint* BuildIronWillHUDWidget(UBlueprint* BridgeBP, FString& O
     DGRBP::AddVariable(WBP, TEXT("OwningBridge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, BridgeClass));
     DGRBP::AddVariable(WBP, TEXT("RemainingLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(WBP, TEXT("bCanActivate"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(WBP, TEXT("WipeSecondsDisplay"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
 
-    // Function: RefreshIronWillState(bInVisible: bool, InRemainingLP: int32)
+    // Function: RefreshIronWillState(bInVisible: bool, InRemainingLP: int32, bWipeActive: bool, InWipeRemaining: float)
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("RefreshIronWillState"), Entry);
         UEdGraphPin* InVis = Entry->CreateUserDefinedPin(TEXT("bInVisible"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InLP = Entry->CreateUserDefinedPin(TEXT("InRemainingLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InWipeAct = Entry->CreateUserDefinedPin(TEXT("bWipeActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* InWipeRem = Entry->CreateUserDefinedPin(TEXT("InWipeRemaining"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
 
         UK2Node_VariableSet* SetCan = DGRBP::AddVarSet(G, TEXT("bCanActivate"), 240, 0);
         DGRBP::Connect(InVis, SetCan->FindPin(TEXT("bCanActivate")));
         UK2Node_VariableSet* SetLP = DGRBP::AddVarSet(G, TEXT("RemainingLP"), 480, 0);
         DGRBP::Connect(InLP, SetLP->FindPin(TEXT("RemainingLP")));
+        UK2Node_VariableSet* SetWR = DGRBP::AddVarSet(G, TEXT("WipeSecondsDisplay"), 720, 0);
+        DGRBP::Connect(InWipeRem, SetWR->FindPin(TEXT("WipeSecondsDisplay")));
 
-        UK2Node_CallFunction* IntToStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 500, 140);
+        UK2Node_CallFunction* IntToStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 720, 160);
         DGRBP::Connect(InLP, IntToStr->FindPin(TEXT("InInt")));
-        UK2Node_CallFunction* Concat = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 700, 140);
+        UK2Node_CallFunction* Concat = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 920, 160);
         Concat->FindPin(TEXT("A"))->DefaultValue = TEXT("LP: ");
         DGRBP::Connect(IntToStr->GetReturnValuePin(), Concat->FindPin(TEXT("B")));
-        UK2Node_CallFunction* StrToTxt = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 900, 140);
+        UK2Node_CallFunction* StrToTxt = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 1120, 160);
         DGRBP::Connect(Concat->GetReturnValuePin(), StrToTxt->FindPin(TEXT("InString")));
 
-        UK2Node_VariableGet* GetTxt = DGRBP::AddVarGet(G, TEXT("Txt_Charges"), 920, 220);
-        UK2Node_CallFunction* SetTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 1140, 0);
+        UK2Node_VariableGet* GetTxt = DGRBP::AddVarGet(G, TEXT("Txt_Charges"), 1140, 240);
+        UK2Node_CallFunction* SetTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 1360, 0);
         DGRBP::Connect(GetTxt->FindPin(TEXT("Txt_Charges")), SetTxt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(StrToTxt->GetReturnValuePin(), SetTxt->FindPin(TEXT("InText")));
 
-        UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, 1420, 0);
-        DGRBP::Connect(InVis, BrVis->GetConditionPin());
+        // Update Txt_WipeTimer: "WIPE: " + Ceil(InWipeRemaining) + "s" if bWipeActive else ""
+        UK2Node_CallFunction* CeilW = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FCeil"), 1360, 200);
+        DGRBP::Connect(InWipeRem, CeilW->FindPin(TEXT("A")));
+        UK2Node_CallFunction* WStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 1520, 200);
+        DGRBP::Connect(CeilW->GetReturnValuePin(), WStr->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* WC1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1700, 200);
+        WC1->FindPin(TEXT("A"))->DefaultValue = TEXT("WIPE: ");
+        DGRBP::Connect(WStr->GetReturnValuePin(), WC1->FindPin(TEXT("B")));
+        UK2Node_CallFunction* WC2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1880, 200);
+        DGRBP::Connect(WC1->GetReturnValuePin(), WC2->FindPin(TEXT("A")));
+        WC2->FindPin(TEXT("B"))->DefaultValue = TEXT("s");
+        UK2Node_CallFunction* SelWStr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 2060, 200);
+        DGRBP::Connect(WC2->GetReturnValuePin(), SelWStr->FindPin(TEXT("A")));
+        SelWStr->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+        DGRBP::Connect(InWipeAct, SelWStr->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* WToTxt = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 2260, 200);
+        DGRBP::Connect(SelWStr->GetReturnValuePin(), WToTxt->FindPin(TEXT("InString")));
 
-        UK2Node_CallFunction* SetVisOn = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 1660, -80);
+        UK2Node_VariableGet* GetWTxt = DGRBP::AddVarGet(G, TEXT("Txt_WipeTimer"), 2260, 280);
+        UK2Node_CallFunction* SetWTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 2480, 0);
+        DGRBP::Connect(GetWTxt->FindPin(TEXT("Txt_WipeTimer")), SetWTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(WToTxt->GetReturnValuePin(), SetWTxt->FindPin(TEXT("InText")));
+
+        // Show HUD when bInVisible || bWipeActive; button visible strictly when bInVisible
+        UK2Node_CallFunction* OrShow = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 2720, 140);
+        DGRBP::Connect(InVis, OrShow->FindPin(TEXT("A")));
+        DGRBP::Connect(InWipeAct, OrShow->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, 2900, 0);
+        DGRBP::Connect(OrShow->GetReturnValuePin(), BrVis->GetConditionPin());
+
+        UK2Node_CallFunction* SetVisOn = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3140, -80);
         SetVisOn->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Visible");
-        UK2Node_CallFunction* SetVisOff = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 1660, 80);
+        UK2Node_CallFunction* SetVisOff = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3140, 80);
         SetVisOff->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+
+        UK2Node_IfThenElse* BrBtn = DGRBP::AddBranch(G, 3420, -80);
+        DGRBP::Connect(InVis, BrBtn->GetConditionPin());
+        UK2Node_VariableGet* GetBtnW = DGRBP::AddVarGet(G, TEXT("Btn_ActivateIronWill"), 3420, 80);
+        UK2Node_CallFunction* BtnOn = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3680, -140);
+        DGRBP::Connect(GetBtnW->FindPin(TEXT("Btn_ActivateIronWill")), BtnOn->FindPin(UEdGraphSchema_K2::PN_Self));
+        BtnOn->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Visible");
+        UK2Node_CallFunction* BtnOff = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3680, -20);
+        DGRBP::Connect(GetBtnW->FindPin(TEXT("Btn_ActivateIronWill")), BtnOff->FindPin(UEdGraphSchema_K2::PN_Self));
+        BtnOff->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
 
         DGRBP::Exec(Entry, SetCan);
         DGRBP::Exec(SetCan, SetLP);
-        DGRBP::Exec(SetLP, SetTxt);
-        DGRBP::Exec(SetTxt, BrVis);
+        DGRBP::Exec(SetLP, SetWR);
+        DGRBP::Exec(SetWR, SetTxt);
+        DGRBP::Exec(SetTxt, SetWTxt);
+        DGRBP::Exec(SetWTxt, BrVis);
         DGRBP::Exec(BrVis, SetVisOn, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(BrVis, SetVisOff, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetVisOn, BrBtn);
+        DGRBP::Exec(BrBtn, BtnOn, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrBtn, BtnOff, UEdGraphSchema_K2::PN_Else);
     }
 
     // EventGraph: Construct -> bind Btn_ActivateIronWill::OnClicked -> HandleActivateClicked -> OwningBridge->Server_ActivateIronWill()
@@ -944,7 +999,7 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::Exec(Sync99, SetIdx);
         DGRBP::Exec(CastInt, SetIdx, UEdGraphSchema_K2::PN_CastFailed);
 
-        // Clear DownedInGamePlayers & DownedFallSlotByKey
+        // Clear DownedInGamePlayers, DownedFallSlotByKey, and per-player round penalty maps (SPEC.md §5.2: Victory, BustBoth, StopGame)
         UK2Node_VariableGet* GetDown = DGRBP::AddVarGet(G, TEXT("DownedInGamePlayers"), 1300, 500);
         UK2Node_CallArrayFunction* ClrDown = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 1540, 460);
         DGRBP::Connect(GetDown->FindPin(TEXT("DownedInGamePlayers")), ClrDown->FindPin(TEXT("TargetArray")));
@@ -952,9 +1007,45 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         UK2Node_CallFunction* ClrSlots = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1820, 460);
         DGRBP::Connect(GetSlots->FindPin(TEXT("DownedFallSlotByKey")), ClrSlots->FindPin(TEXT("TargetMap")));
 
+        UK2Node_VariableGet* GetBlkM = DGRBP::AddVarGet(G, TEXT("PlayerIronWillBlockedByKey"), 1840, 560);
+        UK2Node_CallFunction* ClrBlk = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 2100, 460);
+        DGRBP::Connect(GetBlkM->FindPin(TEXT("PlayerIronWillBlockedByKey")), ClrBlk->FindPin(TEXT("TargetMap")));
+
+        UK2Node_VariableGet* GetIceM = DGRBP::AddVarGet(G, TEXT("PlayerIcepickCountByKey"), 2120, 560);
+        UK2Node_CallFunction* ClrIce = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 2380, 460);
+        DGRBP::Connect(GetIceM->FindPin(TEXT("PlayerIcepickCountByKey")), ClrIce->FindPin(TEXT("TargetMap")));
+
+        UK2Node_VariableGet* GetPenM = DGRBP::AddVarGet(G, TEXT("PlayerRoundAlcPenaltyByKey"), 2400, 560);
+        UK2Node_CallFunction* ClrPen = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 2660, 460);
+        DGRBP::Connect(GetPenM->FindPin(TEXT("PlayerRoundAlcPenaltyByKey")), ClrPen->FindPin(TEXT("TargetMap")));
+
         DGRBP::Exec(BrLoop, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrGS, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(ClrDown, ClrSlots);
+        DGRBP::Exec(ClrSlots, ClrBlk);
+        DGRBP::Exec(ClrBlk, ClrIce);
+        DGRBP::Exec(ClrIce, ClrPen);
+    }
+
+    // 4g-2. GetPlayerCurrentLP(PlayerKey: FString) -> int32 CurrentLP (pure helper for HUD)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("GetPlayerCurrentLP"), Entry);
+        Entry->AddExtraFlags(FUNC_BlueprintPure);
+        UEdGraphPin* InKey = Entry->CreateUserDefinedPin(TEXT("PlayerKey"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        UK2Node_VariableGet* GetLPMap = DGRBP::AddVarGet(G, TEXT("PlayerCurrentLPByKey"), 200, 140);
+        UK2Node_CallFunction* FindLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 440, 140);
+        DGRBP::Connect(GetLPMap->FindPin(TEXT("PlayerCurrentLPByKey")), FindLP->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(InKey, FindLP->FindPin(TEXT("Key")));
+        UK2Node_CallFunction* SelLP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 720, 140);
+        DGRBP::Connect(FindLP->FindPin(TEXT("Value")), SelLP->FindPin(TEXT("A")));
+        SelLP->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(FindLP->GetReturnValuePin(), SelLP->FindPin(TEXT("bPickA")));
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 980, 0);
+        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        UEdGraphPin* OutLP = Res->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(SelLP->GetReturnValuePin(), OutLP);
+        DGRBP::Exec(Entry, Res);
     }
 
     // 4h. Server_HandleActivateIronWill(RequesterPS: APlayerState*) -> bool bActivated
@@ -1147,6 +1238,7 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Keys"),
                                 DGRBP::MakePinType(UEdGraphSchema_K2::PC_String, nullptr, EPinContainerType::Array));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Idx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_PIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_CurKey"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
 
         // 1. Reset shared run fields on GM (L1 R1, bHardMode=false, bLustSoulUnlocked=false, bRabbitSpawned=false, Cursed Souls cleared)
@@ -1324,6 +1416,71 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::Exec(SetLv, SetRk);
         DGRBP::Exec(SetRk, SetNextIdx);
         DGRBP::Exec(SetNextIdx, BrK);
+
+        // 6. Loop ActivePlayerCharacters: ensure L1 (0 XP) players get LP/AlcoholMax restored AND sync Intox->DGRPlayerAlcoholMax + non-combat clamp (SPEC.md §6.1, §7)
+        UK2Node_CallFunction* GetGS = DGRBP::AddCall(G, UGameFunctionLibrary::StaticClass(), TEXT("GetFSDGameState"), 7540, 1020);
+        UK2Node_CallFunction* ValGS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7780, 1020);
+        DGRBP::Connect(GetGS->GetReturnValuePin(), ValGS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrGS = DGRBP::AddBranch(G, 7960, 900);
+        DGRBP::Exec(BrK, BrGS, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ValGS->GetReturnValuePin(), BrGS->GetConditionPin());
+
+        UK2Node_VariableGet* GetArr = DGRBP::AddVarGet(G, TEXT("ActivePlayerCharacters"), 8000, 1120, AFSDGameState::StaticClass());
+        DGRBP::Connect(GetGS->GetReturnValuePin(), GetArr->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallArrayFunction* ArrLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 8260, 1120);
+        DGRBP::Connect(GetArr->FindPin(TEXT("ActivePlayerCharacters")), ArrLen->FindPin(TEXT("TargetArray")));
+        UK2Node_VariableGet* GetPIdx = DGRBP::AddLocalVarGet(G, G, TEXT("L_PIdx"), 8260, 1020);
+        UK2Node_CallFunction* LtP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 8460, 1040);
+        DGRBP::Connect(GetPIdx->FindPin(TEXT("L_PIdx")), LtP->FindPin(TEXT("A")));
+        DGRBP::Connect(ArrLen->GetReturnValuePin(), LtP->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(G, 8640, 900);
+        DGRBP::Exec(BrGS, BrP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(LtP->GetReturnValuePin(), BrP->GetConditionPin());
+
+        UK2Node_CallArrayFunction* ArrGet = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 8840, 1080);
+        DGRBP::Connect(GetArr->FindPin(TEXT("ActivePlayerCharacters")), ArrGet->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(GetPIdx->FindPin(TEXT("L_PIdx")), ArrGet->FindPin(TEXT("Index")));
+        UEdGraphPin* CurChar = ArrGet->FindPin(TEXT("Item"));
+
+        UK2Node_CallFunction* IncP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 8840, 1260);
+        DGRBP::Connect(GetPIdx->FindPin(TEXT("L_PIdx")), IncP->FindPin(TEXT("A")));
+        IncP->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetNextP = DGRBP::AddLocalVarSet(G, G, TEXT("L_PIdx"), 9040, 1260);
+        DGRBP::Connect(IncP->GetReturnValuePin(), SetNextP->FindPin(TEXT("L_PIdx")));
+        DGRBP::Exec(SetNextP, BrP);
+
+        UK2Node_CallFunction* ValC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 9060, 1080);
+        DGRBP::Connect(CurChar, ValC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrC = DGRBP::AddBranch(G, 9240, 900);
+        DGRBP::Exec(BrP, BrC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValC->GetReturnValuePin(), BrC->GetConditionPin());
+        DGRBP::Exec(BrC, SetNextP, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_CallFunction* ResPK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForChar"), 9460, 1080);
+        DGRBP::Connect(CurChar, ResPK->FindPin(TEXT("TargetChar")));
+        UK2Node_CallFunction* FindAM = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 9720, 1080);
+        DGRBP::Connect(GetAMMap->FindPin(TEXT("PlayerAlcoholMaxByKey")), FindAM->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(ResPK->FindPin(TEXT("PlayerKey")), FindAM->FindPin(TEXT("Key")));
+
+        // BaseMax = found ? Value : 15 (L1 base from DT_DGR_PlayerLevelStatus)
+        UK2Node_CallFunction* SelBaseMax = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 9980, 1080);
+        DGRBP::Connect(FindAM->FindPin(TEXT("Value")), SelBaseMax->FindPin(TEXT("A")));
+        SelBaseMax->FindPin(TEXT("B"))->DefaultValue = TEXT("15");
+        DGRBP::Connect(FindAM->GetReturnValuePin(), SelBaseMax->FindPin(TEXT("bPickA")));
+
+        // If player wasn't in PlayerLiverXPByKey (0 XP L1): ensure PlayerAlcoholMaxByKey=15, PlayerCurrentLPByKey=0, PlayerCardRankByKey=1
+        UK2Node_CallFunction* PullAlc = DGRBP::AddSelfCall(G, TEXT("PullCurrentAlcoholFromDRG"), 9560, 900);
+        DGRBP::Connect(CurChar, PullAlc->FindPin(TEXT("TargetChar")));
+        DGRBP::Connect(SelBaseMax->GetReturnValuePin(), PullAlc->FindPin(TEXT("AlcoholMax")));
+
+        UK2Node_CallFunction* ApplyRed = DGRBP::AddSelfCall(G, TEXT("ApplyNonCombatAlcoholMaxReduction"), 9920, 900);
+        DGRBP::Connect(CurChar, ApplyRed->FindPin(TEXT("TargetChar")));
+        DGRBP::Connect(PullAlc->FindPin(TEXT("CurrentAlcohol")), ApplyRed->FindPin(TEXT("CurrentAlcohol")));
+        DGRBP::Connect(SelBaseMax->GetReturnValuePin(), ApplyRed->FindPin(TEXT("NewAlcoholMax")));
+
+        DGRBP::Exec(BrC, PullAlc, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(PullAlc, ApplyRed);
+        DGRBP::Exec(ApplyRed, SetNextP);
     }
 
     // 4k. Server_HandleStopGame(RequesterPS: APlayerState*) -> bool bStopped
@@ -1599,6 +1756,45 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         }
     }
 
+    // 4p. Hook OnPlayerSeatedAtCounter(SeatedChar): pull DRG intoxication into BattleCore->PlayerCurrentAlcohol (SPEC.md §6.1)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::FindFunctionGraph(GMBP, TEXT("OnPlayerSeatedAtCounter"), Entry);
+        if (G && Entry) {
+            UEdGraphPin* InChar = Entry->FindPin(TEXT("SeatedChar"));
+            UK2Node_VariableSet* ResetFallT = nullptr;
+            for (UEdGraphNode* N : G->Nodes) {
+                if (UK2Node_VariableSet* VS = Cast<UK2Node_VariableSet>(N)) {
+                    if (VS->GetVarName() == TEXT("CounterHolderFallTime")) {
+                        ResetFallT = VS;
+                        break;
+                    }
+                }
+            }
+            if (InChar && ResetFallT) {
+                UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 1400, 160);
+                UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1580, 160);
+                DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
+                UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 1760, 0);
+                DGRBP::Exec(ResetFallT, BrBC);
+                DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
+
+                UK2Node_CallFunction* GetEffM = DGRBP::AddCall(G, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), 2000, -40);
+                DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetEffM->FindPin(UEdGraphSchema_K2::PN_Self));
+                UK2Node_CallFunction* PullAlc = DGRBP::AddSelfCall(G, TEXT("PullCurrentAlcoholFromDRG"), 2340, -40);
+                DGRBP::Connect(InChar, PullAlc->FindPin(TEXT("TargetChar")));
+                DGRBP::Connect(GetEffM->FindPin(TEXT("MaxAlc")), PullAlc->FindPin(TEXT("AlcoholMax")));
+                UK2Node_VariableSet* SetPAlc = DGRBP::AddVarSet(G, TEXT("PlayerCurrentAlcohol"), 2680, -40, CoreClass);
+                DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), SetPAlc->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(PullAlc->FindPin(TEXT("CurrentAlcohol")), SetPAlc->FindPin(TEXT("PlayerCurrentAlcohol")));
+
+                DGRBP::Exec(BrBC, GetEffM, UEdGraphSchema_K2::PN_Then);
+                DGRBP::Exec(GetEffM, PullAlc);
+                DGRBP::Exec(PullAlc, SetPAlc);
+            }
+        }
+    }
+
     if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return false;
     return true;
 }
@@ -1688,6 +1884,88 @@ inline bool HookBattleCoreForSession7(UBlueprint* BattleCoreBP, UBlueprint* GMBP
                     DGRBP::Connect(BrGM->FindPin(UEdGraphSchema_K2::PN_Else), P);
                 }
             }
+
+            // 5b-2. Hook Card 0003 1st/2nd use in UseTrickCard:
+            //       - Immediate bust (SetOutB: LastRoundOutcome == 3, NodePosY > 1400) -> GM->BustPlayerInGame
+            //       - Non-bust (BrBust Else, NodePosX == 4040 && NodePosY == 1540) -> GM->SyncPlayerIntoxication
+            UK2Node_VariableSet* SetCoolBust = nullptr;
+            UK2Node_IfThenElse* BrCoolBust = nullptr;
+            for (UEdGraphNode* N : G->Nodes) {
+                if (UK2Node_VariableSet* VS = Cast<UK2Node_VariableSet>(N)) {
+                    if (VS->GetVarName() == TEXT("LastRoundOutcome") && VS->NodePosY > 1400 && VS->NodePosY < 1700) {
+                        if (UEdGraphPin* VP = VS->FindPin(TEXT("LastRoundOutcome"))) {
+                            if (VP->DefaultValue == TEXT("3")) SetCoolBust = VS;
+                        }
+                    }
+                } else if (UK2Node_IfThenElse* Br = Cast<UK2Node_IfThenElse>(N)) {
+                    if (Br->NodePosX == 4040 && Br->NodePosY == 1540) BrCoolBust = Br;
+                }
+            }
+            if (SetCoolBust) {
+                UEdGraphPin* ThenPin = SetCoolBust->FindPin(UEdGraphSchema_K2::PN_Then);
+                TArray<UEdGraphPin*> NextPins = ThenPin->LinkedTo;
+                ThenPin->BreakAllPinLinks();
+
+                UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), 4280, 1740);
+                UK2Node_VariableGet* GetCh = DGRBP::AddVarGet(G, TEXT("ActiveDrinkerChar"), 4280, 1800);
+                UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4480, 1740);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4480, 1800);
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), ValCh->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* BothV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 4680, 1760);
+                DGRBP::Connect(ValGM->GetReturnValuePin(), BothV->FindPin(TEXT("A")));
+                DGRBP::Connect(ValCh->GetReturnValuePin(), BothV->FindPin(TEXT("B")));
+                UK2Node_IfThenElse* BrB = DGRBP::AddBranch(G, 4860, 1680);
+                DGRBP::Exec(SetCoolBust, BrB);
+                DGRBP::Connect(BothV->GetReturnValuePin(), BrB->GetConditionPin());
+
+                UK2Node_CallFunction* ResK = DGRBP::AddCall(G, GMClass, TEXT("ResolvePlayerKeyForChar"), 5080, 1760);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ResK->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), ResK->FindPin(TEXT("TargetChar")));
+                UK2Node_CallFunction* BustCall = DGRBP::AddCall(G, GMClass, TEXT("BustPlayerInGame"), 5340, 1660);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), BustCall->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), BustCall->FindPin(TEXT("TargetChar")));
+                DGRBP::Connect(ResK->FindPin(TEXT("PlayerKey")), BustCall->FindPin(TEXT("PlayerKey")));
+                DGRBP::Exec(BrB, BustCall, UEdGraphSchema_K2::PN_Then);
+                for (UEdGraphPin* P : NextPins) {
+                    DGRBP::Connect(BustCall->FindPin(UEdGraphSchema_K2::PN_Then), P);
+                    DGRBP::Connect(BrB->FindPin(UEdGraphSchema_K2::PN_Else), P);
+                }
+            }
+            if (BrCoolBust) {
+                UEdGraphPin* ElsePin = BrCoolBust->FindPin(UEdGraphSchema_K2::PN_Else);
+                TArray<UEdGraphPin*> NextPins = ElsePin->LinkedTo;
+                ElsePin->BreakAllPinLinks();
+
+                UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), 4280, 1980);
+                UK2Node_VariableGet* GetCh = DGRBP::AddVarGet(G, TEXT("ActiveDrinkerChar"), 4280, 2040);
+                UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4480, 1980);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4480, 2040);
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), ValCh->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* BothV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 4680, 2000);
+                DGRBP::Connect(ValGM->GetReturnValuePin(), BothV->FindPin(TEXT("A")));
+                DGRBP::Connect(ValCh->GetReturnValuePin(), BothV->FindPin(TEXT("B")));
+                UK2Node_IfThenElse* BrS = DGRBP::AddBranch(G, 4860, 1920);
+                DGRBP::Exec(BrCoolBust, BrS, UEdGraphSchema_K2::PN_Else);
+                DGRBP::Connect(BothV->GetReturnValuePin(), BrS->GetConditionPin());
+
+                UK2Node_CallFunction* GetEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 5080, 1900);
+                UK2Node_VariableGet* GetPA = DGRBP::AddVarGet(G, TEXT("PlayerCurrentAlcohol"), 5080, 2040);
+                UK2Node_CallFunction* SyncCall = DGRBP::AddCall(G, GMClass, TEXT("SyncPlayerIntoxication"), 5380, 1900);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), SyncCall->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), SyncCall->FindPin(TEXT("TargetChar")));
+                DGRBP::Connect(GetPA->FindPin(TEXT("PlayerCurrentAlcohol")), SyncCall->FindPin(TEXT("CurrentAlcohol")));
+                DGRBP::Connect(GetEM->FindPin(TEXT("MaxAlc")), SyncCall->FindPin(TEXT("AlcoholMax")));
+                SyncCall->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
+
+                DGRBP::Exec(BrS, GetEM, UEdGraphSchema_K2::PN_Then);
+                DGRBP::Exec(GetEM, SyncCall);
+                for (UEdGraphPin* P : NextPins) {
+                    DGRBP::Connect(SyncCall->FindPin(UEdGraphSchema_K2::PN_Then), P);
+                    DGRBP::Connect(BrS->FindPin(UEdGraphSchema_K2::PN_Else), P);
+                }
+            }
         }
     }
 
@@ -1697,16 +1975,94 @@ inline bool HookBattleCoreForSession7(UBlueprint* BattleCoreBP, UBlueprint* GMBP
         UEdGraph* G = DGRBP::FindFunctionGraph(BattleCoreBP, TEXT("ExecuteCheerAndResolve"), Entry);
         if (G) {
             UK2Node_VariableSet* SetDrawOut = nullptr;
+            UK2Node_VariableSet* SetWinOut = nullptr;
             UK2Node_VariableSet* SetBustOut = nullptr;
+            UK2Node_CallFunction* CallPostAlive = nullptr;
             for (UEdGraphNode* N : G->Nodes) {
                 if (UK2Node_VariableSet* VS = Cast<UK2Node_VariableSet>(N)) {
                     if (VS->GetVarName() == TEXT("LastRoundOutcome")) {
                         if (UEdGraphPin* VP = VS->FindPin(TEXT("LastRoundOutcome"))) {
                             if (VP->DefaultValue == TEXT("1")) SetDrawOut = VS;
+                            else if (VP->DefaultValue == TEXT("2")) SetWinOut = VS;
                             else if (VP->DefaultValue == TEXT("3")) SetBustOut = VS;
                         }
                     }
+                } else if (UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(N)) {
+                    if (Call->FunctionReference.GetMemberName() == TEXT("RunPostCheerPhases") && Call->NodePosY > 1800) {
+                        CallPostAlive = Call;
+                    }
                 }
+            }
+            auto InjectSyncNonBustAfter = [&](UEdGraphNode* AnchorNode, int32 BaseX, int32 BaseY) {
+                if (!AnchorNode) return;
+                UEdGraphPin* ThenPin = AnchorNode->FindPin(UEdGraphSchema_K2::PN_Then);
+                if (!ThenPin) return;
+                TArray<UEdGraphPin*> NextPins = ThenPin->LinkedTo;
+                ThenPin->BreakAllPinLinks();
+
+                UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), BaseX, BaseY + 100);
+                UK2Node_VariableGet* GetCh = DGRBP::AddVarGet(G, TEXT("ActiveDrinkerChar"), BaseX, BaseY + 160);
+                UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), BaseX + 200, BaseY + 100);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), BaseX + 200, BaseY + 160);
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), ValCh->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* BothV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), BaseX + 400, BaseY + 120);
+                DGRBP::Connect(ValGM->GetReturnValuePin(), BothV->FindPin(TEXT("A")));
+                DGRBP::Connect(ValCh->GetReturnValuePin(), BothV->FindPin(TEXT("B")));
+                UK2Node_IfThenElse* BrS = DGRBP::AddBranch(G, BaseX + 580, BaseY);
+                DGRBP::Exec(AnchorNode, BrS);
+                DGRBP::Connect(BothV->GetReturnValuePin(), BrS->GetConditionPin());
+
+                UK2Node_CallFunction* GetEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), BaseX + 820, BaseY - 20);
+                UK2Node_VariableGet* GetPA = DGRBP::AddVarGet(G, TEXT("PlayerCurrentAlcohol"), BaseX + 820, BaseY + 120);
+                UK2Node_CallFunction* SyncCall = DGRBP::AddCall(G, GMClass, TEXT("SyncPlayerIntoxication"), BaseX + 1120, BaseY - 20);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), SyncCall->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), SyncCall->FindPin(TEXT("TargetChar")));
+                DGRBP::Connect(GetPA->FindPin(TEXT("PlayerCurrentAlcohol")), SyncCall->FindPin(TEXT("CurrentAlcohol")));
+                DGRBP::Connect(GetEM->FindPin(TEXT("MaxAlc")), SyncCall->FindPin(TEXT("AlcoholMax")));
+                SyncCall->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
+
+                DGRBP::Exec(BrS, GetEM, UEdGraphSchema_K2::PN_Then);
+                DGRBP::Exec(GetEM, SyncCall);
+                for (UEdGraphPin* P : NextPins) {
+                    DGRBP::Connect(SyncCall->FindPin(UEdGraphSchema_K2::PN_Then), P);
+                    DGRBP::Connect(BrS->FindPin(UEdGraphSchema_K2::PN_Else), P);
+                }
+            };
+            InjectSyncNonBustAfter(SetWinOut, 5120, 2600);
+            if (CallPostAlive) {
+                UEdGraphPin* ExecIn = CallPostAlive->FindPin(UEdGraphSchema_K2::PN_Execute);
+                TArray<UEdGraphPin*> PrevPins = ExecIn->LinkedTo;
+                ExecIn->BreakAllPinLinks();
+
+                UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), 2240, 2720);
+                UK2Node_VariableGet* GetCh = DGRBP::AddVarGet(G, TEXT("ActiveDrinkerChar"), 2240, 2780);
+                UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2440, 2720);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2440, 2780);
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), ValCh->FindPin(TEXT("Object")));
+                UK2Node_CallFunction* BothV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2640, 2740);
+                DGRBP::Connect(ValGM->GetReturnValuePin(), BothV->FindPin(TEXT("A")));
+                DGRBP::Connect(ValCh->GetReturnValuePin(), BothV->FindPin(TEXT("B")));
+                UK2Node_IfThenElse* BrS = DGRBP::AddBranch(G, 2820, 2640);
+                for (UEdGraphPin* P : PrevPins) {
+                    DGRBP::Connect(P, BrS->FindPin(UEdGraphSchema_K2::PN_Execute));
+                }
+                DGRBP::Connect(BothV->GetReturnValuePin(), BrS->GetConditionPin());
+
+                UK2Node_CallFunction* GetEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 3060, 2620);
+                UK2Node_VariableGet* GetPA = DGRBP::AddVarGet(G, TEXT("PlayerCurrentAlcohol"), 3060, 2760);
+                UK2Node_CallFunction* SyncCall = DGRBP::AddCall(G, GMClass, TEXT("SyncPlayerIntoxication"), 3360, 2620);
+                DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), SyncCall->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(GetCh->FindPin(TEXT("ActiveDrinkerChar")), SyncCall->FindPin(TEXT("TargetChar")));
+                DGRBP::Connect(GetPA->FindPin(TEXT("PlayerCurrentAlcohol")), SyncCall->FindPin(TEXT("CurrentAlcohol")));
+                DGRBP::Connect(GetEM->FindPin(TEXT("MaxAlc")), SyncCall->FindPin(TEXT("AlcoholMax")));
+                SyncCall->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
+
+                DGRBP::Exec(BrS, GetEM, UEdGraphSchema_K2::PN_Then);
+                DGRBP::Exec(GetEM, SyncCall);
+                DGRBP::Exec(SyncCall, CallPostAlive);
+                DGRBP::Exec(BrS, CallPostAlive, UEdGraphSchema_K2::PN_Else);
             }
             if (SetDrawOut) {
                 UEdGraphPin* ThenPin = SetDrawOut->FindPin(UEdGraphSchema_K2::PN_Then);
@@ -1783,6 +2139,223 @@ inline bool HookBattleCoreForSession7(UBlueprint* BattleCoreBP, UBlueprint* GMBP
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BattleCoreBP, OutErr)) return false;
+    return true;
+}
+
+// ============================================================================
+// 6. Wire runtime HUD lifecycle on BP_DGR_PlayerBridge & GM RepNotify handlers:
+//    - BP_DGR_PlayerBridge: IronWillHUDWidget, SurrenderHUDWidget, RefreshLocalSession7HUDs()
+//      (lazily creates both widgets on local PlayerController + AddToViewport(50/51), sets OwningBridge,
+//       queries GM->CanPlayerActivateIronWill / GetPlayerCurrentLP / bWipeCountdownActive / WipeCountdownRemaining /
+//       CanPlayerSurrender, calls RefreshIronWillState & RefreshSurrenderState)
+//    - Starts 0.25s repeating timer on BP_DGR_PlayerBridge BeginPlay
+//    - Wires GM::OnRep_DownedInGamePlayers and GM::OnRep_bWipeCountdownActive to invoke RefreshLocalSession7HUDs
+// ============================================================================
+inline bool WirePlayerBridgeSession7HUDs(UBlueprint* BridgeBP, UBlueprint* GMBP,
+                                         UWidgetBlueprint* IronWillHUD, UWidgetBlueprint* SurrenderHUD,
+                                         FString& OutErr) {
+    if (!BridgeBP || !GMBP || !IronWillHUD || !SurrenderHUD ||
+        !BridgeBP->GeneratedClass || !GMBP->GeneratedClass ||
+        !IronWillHUD->GeneratedClass || !SurrenderHUD->GeneratedClass) {
+        OutErr = TEXT("Null Blueprint passed to WirePlayerBridgeSession7HUDs");
+        return false;
+    }
+    UClass* GMClass = GMBP->GeneratedClass;
+    UClass* IWClass = IronWillHUD->GeneratedClass;
+    UClass* SurClass = SurrenderHUD->GeneratedClass;
+
+    DGRBP::AddVariable(BridgeBP, TEXT("IronWillHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, IWClass));
+    DGRBP::AddVariable(BridgeBP, TEXT("SurrenderHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SurClass));
+    if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
+
+    // 6a. RefreshLocalSession7HUDs() on BP_DGR_PlayerBridge
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BridgeBP, TEXT("RefreshLocalSession7HUDs"), Entry);
+
+        // Guard: Owner -> Cast<APlayerController> -> IsLocalController()
+        UK2Node_CallFunction* GetOwn = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetOwner"), 180, 140);
+        UK2Node_DynamicCast* CastPC = DGRBP::AddCast(G, APlayerController::StaticClass(), 380, 0);
+        DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
+        DGRBP::Exec(Entry, CastPC);
+
+        UK2Node_CallFunction* IsLoc = DGRBP::AddCall(G, AController::StaticClass(), TEXT("IsLocalController"), 640, 140);
+        DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrLoc = DGRBP::AddBranch(G, 860, 0);
+        DGRBP::Exec(CastPC, BrLoc);
+        DGRBP::Connect(IsLoc->GetReturnValuePin(), BrLoc->GetConditionPin());
+
+        // Lazily create IronWillHUDWidget if not valid
+        UK2Node_VariableGet* GetIW = DGRBP::AddVarGet(G, TEXT("IronWillHUDWidget"), 1060, 160);
+        UK2Node_CallFunction* ValIW = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1260, 160);
+        DGRBP::Connect(GetIW->FindPin(TEXT("IronWillHUDWidget")), ValIW->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrIW = DGRBP::AddBranch(G, 1440, 0);
+        DGRBP::Exec(BrLoc, BrIW, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValIW->GetReturnValuePin(), BrIW->GetConditionPin());
+
+        UK2Node_CallFunction* CreateIW = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 1680, -140);
+        CreateIW->FindPin(TEXT("WidgetType"))->DefaultObject = IWClass;
+        DGRBP::Connect(CastPC->GetCastResultPin(), CreateIW->FindPin(TEXT("OwningPlayer")));
+        UK2Node_DynamicCast* CastIW = DGRBP::AddCast(G, IWClass, 1980, -140);
+        DGRBP::Connect(CreateIW->GetReturnValuePin(), CastIW->GetCastSourcePin());
+        UK2Node_VariableSet* SetIW = DGRBP::AddVarSet(G, TEXT("IronWillHUDWidget"), 2260, -140);
+        DGRBP::Connect(CastIW->GetCastResultPin(), SetIW->FindPin(TEXT("IronWillHUDWidget")));
+        UK2Node_Self* SelfN1 = DGRBP::SpawnNode<UK2Node_Self>(G, 2480, -240);
+        SelfN1->AllocateDefaultPins();
+        UK2Node_VariableSet* SetIWBr = DGRBP::AddVarSet(G, TEXT("OwningBridge"), 2540, -140, IWClass);
+        DGRBP::Connect(CastIW->GetCastResultPin(), SetIWBr->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelfN1->FindPin(UEdGraphSchema_K2::PN_Self), SetIWBr->FindPin(TEXT("OwningBridge")));
+        UK2Node_CallFunction* AddIW = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 2820, -140);
+        DGRBP::Connect(CastIW->GetCastResultPin(), AddIW->FindPin(UEdGraphSchema_K2::PN_Self));
+        AddIW->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("50");
+
+        DGRBP::Exec(BrIW, CreateIW, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CreateIW, CastIW);
+        DGRBP::Exec(CastIW, SetIW);
+        DGRBP::Exec(SetIW, SetIWBr);
+        DGRBP::Exec(SetIWBr, AddIW);
+
+        // Lazily create SurrenderHUDWidget if not valid
+        UK2Node_VariableGet* GetSur = DGRBP::AddVarGet(G, TEXT("SurrenderHUDWidget"), 2900, 160);
+        UK2Node_CallFunction* ValSur = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3100, 160);
+        DGRBP::Connect(GetSur->FindPin(TEXT("SurrenderHUDWidget")), ValSur->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSur = DGRBP::AddBranch(G, 3280, 0);
+        DGRBP::Exec(BrIW, BrSur, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AddIW, BrSur);
+        DGRBP::Exec(CastIW, BrSur, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Connect(ValSur->GetReturnValuePin(), BrSur->GetConditionPin());
+
+        UK2Node_CallFunction* CreateSur = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 3520, -140);
+        CreateSur->FindPin(TEXT("WidgetType"))->DefaultObject = SurClass;
+        DGRBP::Connect(CastPC->GetCastResultPin(), CreateSur->FindPin(TEXT("OwningPlayer")));
+        UK2Node_DynamicCast* CastSur = DGRBP::AddCast(G, SurClass, 3820, -140);
+        DGRBP::Connect(CreateSur->GetReturnValuePin(), CastSur->GetCastSourcePin());
+        UK2Node_VariableSet* SetSur = DGRBP::AddVarSet(G, TEXT("SurrenderHUDWidget"), 4100, -140);
+        DGRBP::Connect(CastSur->GetCastResultPin(), SetSur->FindPin(TEXT("SurrenderHUDWidget")));
+        UK2Node_Self* SelfN2 = DGRBP::SpawnNode<UK2Node_Self>(G, 4320, -240);
+        SelfN2->AllocateDefaultPins();
+        UK2Node_VariableSet* SetSurBr = DGRBP::AddVarSet(G, TEXT("OwningBridge"), 4380, -140, SurClass);
+        DGRBP::Connect(CastSur->GetCastResultPin(), SetSurBr->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelfN2->FindPin(UEdGraphSchema_K2::PN_Self), SetSurBr->FindPin(TEXT("OwningBridge")));
+        UK2Node_CallFunction* AddSur = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 4660, -140);
+        DGRBP::Connect(CastSur->GetCastResultPin(), AddSur->FindPin(UEdGraphSchema_K2::PN_Self));
+        AddSur->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("51");
+
+        DGRBP::Exec(BrSur, CreateSur, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CreateSur, CastSur);
+        DGRBP::Exec(CastSur, SetSur);
+        DGRBP::Exec(SetSur, SetSurBr);
+        DGRBP::Exec(SetSurBr, AddSur);
+
+        // Find BP_DGR_GameManager and refresh both HUDs
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 4940, 0);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(G, GMClass, 5240, 0);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        DGRBP::Exec(BrSur, GetGM, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AddSur, GetGM);
+        DGRBP::Exec(CastSur, GetGM, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(GetGM, CastGM);
+
+        // Resolve local key via RegisteredPlayerKey (or fallback to GM->ResolvePlayerKeyForChar(PC->K2_GetPawn()))
+        UK2Node_CallFunction* GetPwn = DGRBP::AddCall(G, AController::StaticClass(), TEXT("K2_GetPawn"), 5340, 220);
+        DGRBP::Connect(CastPC->GetCastResultPin(), GetPwn->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastCh = DGRBP::AddCast(G, APlayerCharacter::StaticClass(), 5560, 0);
+        DGRBP::Connect(GetPwn->GetReturnValuePin(), CastCh->GetCastSourcePin());
+        DGRBP::Exec(CastGM, CastCh);
+
+        UK2Node_CallFunction* ResKey = DGRBP::AddCall(G, GMClass, TEXT("ResolvePlayerKeyForChar"), 5800, 180);
+        DGRBP::Connect(CastGM->GetCastResultPin(), ResKey->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CastCh->GetCastResultPin(), ResKey->FindPin(TEXT("TargetChar")));
+
+        UK2Node_CallFunction* CanIW = DGRBP::AddCall(G, GMClass, TEXT("CanPlayerActivateIronWill"), 6080, 0);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CanIW->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResKey->FindPin(TEXT("PlayerKey")), CanIW->FindPin(TEXT("PlayerKey")));
+
+        UK2Node_CallFunction* GetLP = DGRBP::AddCall(G, GMClass, TEXT("GetPlayerCurrentLP"), 6100, 180);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetLP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResKey->FindPin(TEXT("PlayerKey")), GetLP->FindPin(TEXT("PlayerKey")));
+
+        UK2Node_VariableGet* GetWAct = DGRBP::AddVarGet(G, TEXT("bWipeCountdownActive"), 6100, 280, GMClass);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetWAct->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableGet* GetWRem = DGRBP::AddVarGet(G, TEXT("WipeCountdownRemaining"), 6100, 340, GMClass);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetWRem->FindPin(UEdGraphSchema_K2::PN_Self));
+
+        UK2Node_CallFunction* CanSur = DGRBP::AddCall(G, GMClass, TEXT("CanPlayerSurrender"), 6400, 0);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CanSur->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResKey->FindPin(TEXT("PlayerKey")), CanSur->FindPin(TEXT("PlayerKey")));
+
+        UK2Node_VariableGet* GetIW2 = DGRBP::AddVarGet(G, TEXT("IronWillHUDWidget"), 6680, 160);
+        UK2Node_CallFunction* RefIW = DGRBP::AddCall(G, IWClass, TEXT("RefreshIronWillState"), 6740, 0);
+        DGRBP::Connect(GetIW2->FindPin(TEXT("IronWillHUDWidget")), RefIW->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CanIW->FindPin(TEXT("bCanActivate")), RefIW->FindPin(TEXT("bInVisible")));
+        DGRBP::Connect(GetLP->FindPin(TEXT("CurrentLP")), RefIW->FindPin(TEXT("InRemainingLP")));
+        DGRBP::Connect(GetWAct->FindPin(TEXT("bWipeCountdownActive")), RefIW->FindPin(TEXT("bWipeActive")));
+        DGRBP::Connect(GetWRem->FindPin(TEXT("WipeCountdownRemaining")), RefIW->FindPin(TEXT("InWipeRemaining")));
+
+        UK2Node_VariableGet* GetSur2 = DGRBP::AddVarGet(G, TEXT("SurrenderHUDWidget"), 7060, 160);
+        UK2Node_CallFunction* RefSur = DGRBP::AddCall(G, SurClass, TEXT("RefreshSurrenderState"), 7120, 0);
+        DGRBP::Connect(GetSur2->FindPin(TEXT("SurrenderHUDWidget")), RefSur->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CanSur->FindPin(TEXT("bCanSurrender")), RefSur->FindPin(TEXT("bInVisible")));
+
+        DGRBP::Exec(CastCh, CanIW);
+        DGRBP::Exec(CanIW, CanSur);
+        DGRBP::Exec(CanSur, RefIW);
+        DGRBP::Exec(RefIW, RefSur);
+    }
+
+    // 6b. Start 0.25s repeating timer on BP_DGR_PlayerBridge BeginPlay calling RefreshLocalSession7HUDs
+    {
+        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BridgeBP);
+        UK2Node_Event* EvBP = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_Event* Ev = Cast<UK2Node_Event>(N)) {
+                if (Ev->EventReference.GetMemberName() == TEXT("ReceiveBeginPlay")) {
+                    EvBP = Ev;
+                    break;
+                }
+            }
+        }
+        if (EvBP) {
+            UEdGraphPin* ThenPin = EvBP->FindPin(UEdGraphSchema_K2::PN_Then);
+            TArray<UEdGraphPin*> NextPins = ThenPin->LinkedTo;
+            ThenPin->BreakAllPinLinks();
+
+            UK2Node_CallFunction* StartT = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 260, -440);
+            UK2Node_Self* SelfN = DGRBP::SpawnNode<UK2Node_Self>(EG, 80, -340);
+            SelfN->AllocateDefaultPins();
+            DGRBP::Connect(SelfN->FindPin(UEdGraphSchema_K2::PN_Self), StartT->FindPin(TEXT("Object")));
+            StartT->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("RefreshLocalSession7HUDs");
+            StartT->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
+            StartT->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
+
+            DGRBP::Exec(EvBP, StartT);
+            for (UEdGraphPin* P : NextPins) {
+                DGRBP::Connect(StartT->FindPin(UEdGraphSchema_K2::PN_Then), P);
+            }
+        }
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
+
+    // 6c. Wire GM::OnRep_DownedInGamePlayers & OnRep_bWipeCountdownActive -> refresh local Bridge HUDs immediately
+    UClass* BridgeClass = BridgeBP->GeneratedClass;
+    for (const TCHAR* RepFn : {TEXT("OnRep_DownedInGamePlayers"), TEXT("OnRep_bWipeCountdownActive")}) {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::FindFunctionGraph(GMBP, RepFn, Entry);
+        if (!G || !Entry) continue;
+        UK2Node_CallFunction* GetBr = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 220, 0);
+        GetBr->FindPin(TEXT("ActorClass"))->DefaultObject = BridgeClass;
+        UK2Node_DynamicCast* CastBr = DGRBP::AddCast(G, BridgeClass, 540, 0);
+        DGRBP::Connect(GetBr->GetReturnValuePin(), CastBr->GetCastSourcePin());
+        UK2Node_CallFunction* CallRef = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalSession7HUDs"), 860, 0);
+        DGRBP::Connect(CastBr->GetCastResultPin(), CallRef->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(Entry, GetBr);
+        DGRBP::Exec(GetBr, CastBr);
+        DGRBP::Exec(CastBr, CallRef);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return false;
     return true;
 }
 

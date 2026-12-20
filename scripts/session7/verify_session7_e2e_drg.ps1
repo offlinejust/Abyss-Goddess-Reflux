@@ -57,7 +57,8 @@ foreach ($reqAsset in @(
     'FSD/Content/Character/States/BP_PassedOut.uasset',
     'FSD/Content/DGR_Mod/Data/DA_DGR_SyncAlcohol.uasset',
     'FSD/Content/DGR_Mod/UI/W_DGR_IronWillHUD.uasset',
-    'FSD/Content/DGR_Mod/UI/W_DGR_SurrenderHUD.uasset'
+    'FSD/Content/DGR_Mod/UI/W_DGR_SurrenderHUD.uasset',
+    'FSD/Content/DGR_Mod/Audio/Voice/SW_DGR_BATTLE_TRICK_COOLDOWN_030.uasset'
 )) {
     if ($pakList -notcontains $reqAsset) { throw "Missing required asset in pak: $reqAsset" }
 }
@@ -254,6 +255,14 @@ local function RunTests()
                 local pkey = oKey.PlayerKey and oKey.PlayerKey:ToString() or ""
                 chk("ResolveKey", pkey ~= "", pkey)
 
+                -- 0. Verify PlayerBridge auto-created IronWillHUDWidget & SurrenderHUDWidget in viewport
+                local bridges = FindAllOf("BP_DGR_PlayerBridge_C")
+                local br = bridges and bridges[1] or nil
+                if br and br:IsValid() then br:RefreshLocalSession7HUDs() end
+                chk("HUD_BridgeCreatedWidgets",
+                    br and br:IsValid() and br.IronWillHUDWidget and br.IronWillHUDWidget:IsValid() and br.SurrenderHUDWidget and br.SurrenderHUDWidget:IsValid(),
+                    tostring(br ~= nil))
+
                 local stTf = po["Start Transform"]
                 local stLoc = stTf and stTf.Translation or nil
                 chk("StartTransform_Init", stLoc and (math.abs(stLoc.X) > 1.0 or math.abs(stLoc.Y) > 1.0), "stLoc")
@@ -319,6 +328,10 @@ local function RunTests()
                 gm:BustPlayerInGame(pawn, pkey, oSlot)
                 po:ReceiveTeamPassedOut()
                 chk("IW_PreWipeTimerActive", gm.bWipeCountdownActive == true and pawn:GetCurrentState() == 11)
+                if br and br:IsValid() then br:RefreshLocalSession7HUDs() end
+                chk("HUD_IronWillShowsLPAndWipeTimer",
+                    br and br.IronWillHUDWidget.bCanActivate == true and br.IronWillHUDWidget.RemainingLP == 2 and br.IronWillHUDWidget.WipeSecondsDisplay >= 9.0,
+                    br and string.format("can=%s,lp=%d,w=%.1f", tostring(br.IronWillHUDWidget.bCanActivate), br.IronWillHUDWidget.RemainingLP, br.IronWillHUDWidget.WipeSecondsDisplay) or "nil")
 
                 local oCanIW = {}
                 gm:CanPlayerActivateIronWill(pkey, oCanIW)
@@ -394,8 +407,9 @@ local function RunTests()
                 bc.FamRuleGauge = 2
                 bc.bAstarquilaUnlocked = true
 
-                -- Set Meta progress (MUST survive defeat) + Run progress (MUST reset)
-                gm.PlayerLiverXPByKey:Add(pkey, 500) -- Level 6+ -> LP >= 2, AlcoholMax >= 25
+                -- Set Meta progress (MUST survive defeat) + Run progress (MUST reset, including boosted soul AlcoholMax=45 -> base)
+                intox.DGRPlayerAlcoholMax = 45
+                gm.PlayerLiverXPByKey:Add(pkey, 500) -- Level 6+ -> LP >= 2, base AlcoholMax < 45
                 gm.PlayerHellCoinsByKey:Add(pkey, 350)
                 gm.PlayerHasPaidEntryByKey:Add(pkey, true)
                 gm.PlayerCurrentLPByKey:Add(pkey, 0) -- spent all LP during run
@@ -409,8 +423,10 @@ local function RunTests()
                 gm:CanPlayerSurrender(pkey, oCanSur)
                 chk("Surrender_BlockedWhenAllPassedOut", oCanSur.bCanSurrender == false, tostring(oCanSur.bCanSurrender))
 
-                -- Execute TriggerRunDefeat(false) (Surrender path): wake in place at 99% + run-vs-meta split
+                -- Execute TriggerRunDefeat(false) (Surrender path): wake in place at 99% + run-vs-meta split + base AlcoholMax synced
                 gm:TriggerRunDefeat(false)
+                chk("DefeatFalse_AlcoholMaxResetToBase", intox.DGRPlayerAlcoholMax == map_get(gm.PlayerAlcoholMaxByKey, pkey) and intox.DGRPlayerAlcoholMax < 45,
+                    string.format("intoxMax=%d,mapMax=%s", intox.DGRPlayerAlcoholMax, tostring(map_get(gm.PlayerAlcoholMaxByKey, pkey))))
                 chk("DefeatFalse_WakeInPlace99", pawn:GetCurrentState() == 0 and exact_pct() == 99 and po.WakeInBed == false,
                     string.format("st=%d,pct=%d,bed=%s", pawn:GetCurrentState(), exact_pct(), tostring(po.WakeInBed)))
                 chk("DefeatFalse_RunResetL1R1", gm.CurrentLevel == 1 and gm.CurrentRound == 1 and gm.bHardMode == false and gm.bLustSoulUnlocked == false and gm.bRabbitSpawned == false,
