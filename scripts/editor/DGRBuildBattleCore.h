@@ -155,8 +155,8 @@ inline FName SeqPin0(UK2Node_ExecutionSequence* Seq) {
 
 inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP,
                                             UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
-                                            FString& OutErr) {
-    if (!BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP) {
+                                            UBlueprint* GameManagerBP, FString& OutErr) {
+    if (!BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !GameManagerBP) {
         OutErr = TEXT("Null dependency Blueprint passed to BuildBattleCoreBlueprint");
         return nullptr;
     }
@@ -165,6 +165,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     UClass* DeckClass = DeckRulesBP->GeneratedClass;
     UClass* VFXClass = DrinkVFXBP->GeneratedClass;
     UClass* CoinClass = CoinFlipBP->GeneratedClass;
+    UClass* GMClass = GameManagerBP->GeneratedClass;
 
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_BattleCore"), AActor::StaticClass());
@@ -183,10 +184,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     const FEdGraphPinType FloatArrT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float, nullptr, EPinContainerType::Array);
 
     // Subsystem references
+    DGRBP::AddVariable(BP, TEXT("OwnerGameManager"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, GMClass), TEXT(""), false, false);
     DGRBP::AddVariable(BP, TEXT("DeckAndRules"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, DeckClass), TEXT(""), false, false);
     DGRBP::AddVariable(BP, TEXT("DrinkVFXController"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, VFXClass), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("CoinFlipActor"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, CoinClass), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("ActiveDrinkerChar"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RoundDeckTemplateStrong"), IntT, TEXT("3"), false, false);
+    DGRBP::AddVariable(BP, TEXT("RoundDeckTemplateWeak"), IntT, TEXT("3"), false, false);
 
     // Replicated table state (RepNotify for Late Join & 3D screens)
     DGRBP::AddVariable(BP, TEXT("BattlePhase"), IntT, TEXT("0"), true, true);
@@ -647,25 +651,33 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(BrLoop, BrAct, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(IsAct, BrAct->GetConditionPin());
 
-        UK2Node_CallFunction* RndF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), 2380, 120);
-        UK2Node_VariableSet* CacheR = SetLocVal(G, TEXT("L_Roll"), RndF->GetReturnValuePin(), 2560, -80);
-        DGRBP::Exec(BrAct, CacheR, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* C1n = DGRBP::AddSelfCall(G, TEXT("CountActiveSkillCopies"), 2360, -80);
+        C1n->FindPin(TEXT("TargetID"))->DefaultValue = TEXT("1");
+        UK2Node_CallFunction* C2n = DGRBP::AddSelfCall(G, TEXT("CountActiveSkillCopies"), 2580, -80);
+        C2n->FindPin(TEXT("TargetID"))->DefaultValue = TEXT("2");
+        UK2Node_CallFunction* C3n = DGRBP::AddSelfCall(G, TEXT("CountActiveSkillCopies"), 2800, -80);
+        C3n->FindPin(TEXT("TargetID"))->DefaultValue = TEXT("3");
 
-        UK2Node_CallFunction* DrawB = DGRBP::AddCall(G, DeckClass, TEXT("DrawBaseCardWithDecay"), 2800, -80);
-        DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 2620, 100), DrawB->FindPin(UEdGraphSchema_K2::PN_Self));
-        DrawB->FindPin(TEXT("Copies1"))->DefaultValue = TEXT("0");
-        DrawB->FindPin(TEXT("Copies2"))->DefaultValue = TEXT("0");
-        DrawB->FindPin(TEXT("Copies3"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(GetLocPin(G, TEXT("L_Roll"), 2620, 180), DrawB->FindPin(TEXT("Roll01")));
+        UK2Node_CallFunction* RndF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), 2860, 120);
+        UK2Node_VariableSet* CacheR = SetLocVal(G, TEXT("L_Roll"), RndF->GetReturnValuePin(), 3020, -80);
+        DGRBP::Exec(BrAct, C1n, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(C1n, C2n); DGRBP::Exec(C2n, C3n); DGRBP::Exec(C3n, CacheR);
+
+        UK2Node_CallFunction* DrawB = DGRBP::AddCall(G, DeckClass, TEXT("DrawRandomAvailableActiveCard"), 3260, -80);
+        DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 3080, 100), DrawB->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(C1n->FindPin(TEXT("Copies")), DrawB->FindPin(TEXT("Copies1")));
+        DGRBP::Connect(C2n->FindPin(TEXT("Copies")), DrawB->FindPin(TEXT("Copies2")));
+        DGRBP::Connect(C3n->FindPin(TEXT("Copies")), DrawB->FindPin(TEXT("Copies3")));
+        DGRBP::Connect(GetLocPin(G, TEXT("L_Roll"), 3080, 180), DrawB->FindPin(TEXT("Roll01")));
         DGRBP::Exec(CacheR, DrawB);
 
-        UK2Node_CallArrayFunction* SetElem = ArrSet(G, GetVarPin(G, TEXT("HandCards"), 3080, 100),
-                                                    GetLocPin(G, TEXT("L_Idx"), 3080, 180),
-                                                    DrawB->FindPin(TEXT("SkillID")), 3280, -80);
+        UK2Node_CallArrayFunction* SetElem = ArrSet(G, GetVarPin(G, TEXT("HandCards"), 3540, 100),
+                                                    GetLocPin(G, TEXT("L_Idx"), 3540, 180),
+                                                    DrawB->FindPin(TEXT("SkillID")), 3740, -80);
         DGRBP::Exec(DrawB, SetElem);
 
-        UEdGraphPin* IncI = MathBin(G, TEXT("Add_IntInt"), GetLocPin(G, TEXT("L_Idx"), 3520, 140), nullptr, 3680, 140, TEXT("1"));
-        UK2Node_VariableSet* SetI = SetLocVal(G, TEXT("L_Idx"), IncI, 3840, -40);
+        UEdGraphPin* IncI = MathBin(G, TEXT("Add_IntInt"), GetLocPin(G, TEXT("L_Idx"), 3980, 140), nullptr, 4140, 140, TEXT("1"));
+        UK2Node_VariableSet* SetI = SetLocVal(G, TEXT("L_Idx"), IncI, 4300, -40);
         DGRBP::Exec(SetElem, SetI);
         DGRBP::Exec(BrAct, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrLoop);
@@ -945,6 +957,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UEdGraphPin* InXP = Entry->CreateUserDefinedPin(TEXT("InPlayerTotalXP"), IntT, EGPD_Output);
         DGRBP::AddLocalVariable(BP, G, TEXT("L_HIdx"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_InitCards"), IntArrT, TEXT(""));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_TplRoll"), IntT, TEXT("0"));
 
         UK2Node_CallFunction* CallRanks = DGRBP::AddSelfCall(G, TEXT("EnsureCardRanksInit"), 200, 0);
         DGRBP::Exec(Entry, CallRanks);
@@ -1004,14 +1017,28 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(CH3, BrD);
         DGRBP::Connect(ValD->GetReturnValuePin(), BrD->GetConditionPin());
 
-        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 6800, -40);
-        DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 6620, 140), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
+        // Select round deck template from DA_DeckTemplate00..03 (InitDrinkDeckTemplates)
+        UK2Node_CallFunction* RndTpl = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 6740, 140);
+        RndTpl->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+        RndTpl->FindPin(TEXT("Max"))->DefaultValue = TEXT("99");
+        UK2Node_VariableSet* CacheTpl = SetLocVal(G, TEXT("L_TplRoll"), RndTpl->GetReturnValuePin(), 6800, -40);
+        DGRBP::Exec(BrD, CacheTpl, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* CallTpl = DGRBP::AddCall(G, DeckClass, TEXT("SelectDeckTemplate"), 7020, -40);
+        DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 6840, 200), CallTpl->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetLocPin(G, TEXT("L_TplRoll"), 6840, 260), CallTpl->FindPin(TEXT("Roll0to99")));
+        UK2Node_VariableSet* SetTS = SetVarVal(G, TEXT("RoundDeckTemplateStrong"), CallTpl->FindPin(TEXT("StrongCount")), 7300, -40);
+        UK2Node_VariableSet* SetTW = SetVarVal(G, TEXT("RoundDeckTemplateWeak"), CallTpl->FindPin(TEXT("WeakCount")), 7540, -40);
+        DGRBP::Exec(CacheTpl, CallTpl); DGRBP::Exec(CallTpl, SetTS); DGRBP::Exec(SetTS, SetTW);
+
+        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 7800, -40);
+        DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 7620, 140), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(InTrk, BuildH->FindPin(TEXT("TrickCount")));
         BuildH->FindPin(TEXT("TrickCountBonus"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(GetVarPin(G, TEXT("PlayerHandLimit"), 6620, 220), BuildH->FindPin(TEXT("HandLimit")));
-        DGRBP::Exec(BrD, BuildH, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(GetVarPin(G, TEXT("PlayerHandLimit"), 7620, 220), BuildH->FindPin(TEXT("HandLimit")));
+        DGRBP::Exec(SetTW, BuildH);
 
-        UK2Node_VariableSet* CacheIC = SetLocVal(G, TEXT("L_InitCards"), BuildH->FindPin(TEXT("InitialCards")), 7100, -40);
+        UK2Node_VariableSet* CacheIC = SetLocVal(G, TEXT("L_InitCards"), BuildH->FindPin(TEXT("InitialCards")), 8100, -40);
         DGRBP::Exec(BuildH, CacheIC);
 
         // Copy L_InitCards into HandCards / HandSealed / HandRemainTurns
@@ -1327,33 +1354,48 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(CallCan->FindPin(TEXT("bCanUse")), BrCan->GetConditionPin());
         DGRBP::Exec(BrCan, Res, UEdGraphSchema_K2::PN_Else);
 
+        // Pre-cache SkillID & clamped TargetGlassIdx before spending coins/card
+        UEdGraphPin* GotID = ArrGet(G, GetVarPin(G, TEXT("HandCards"), 1420, 140), InHIdx, 1600, 140);
+        UK2Node_VariableSet* SetSID = SetLocVal(G, TEXT("L_SkillID"), GotID, 1780, 0);
+        UK2Node_VariableSet* SetGI = SetLocVal(G, TEXT("L_GIdx"), MathClampInt(G, InGIdx, 0, 2, 1840, 140), 2020, 0);
+        DGRBP::Exec(BrCan, SetSID, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetSID, SetGI);
+
+        // Validate target glass for 0001 (Check): reject already-opened glass with FailReason=4 (NoTargetGlass) without consuming card/coins
+        UEdGraphPin* IsChkCard = MathBin(G, TEXT("EqualEqual_IntInt"), GetLocPin(G, TEXT("L_SkillID"), 2220, 120), nullptr, 2400, 120, TEXT("1"));
+        UEdGraphPin* TgtOpened = ArrGet(G, GetVarPin(G, TEXT("BoardGlassOpened"), 2220, 200), GetLocPin(G, TEXT("L_GIdx"), 2220, 260), 2400, 200);
+        UEdGraphPin* BadChkTgt = MathBin(G, TEXT("BooleanAND"), IsChkCard, TgtOpened, 2580, 160);
+        UK2Node_IfThenElse* BrBadTgt = DGRBP::AddBranch(G, 2740, 0);
+        DGRBP::Exec(SetGI, BrBadTgt);
+        DGRBP::Connect(BadChkTgt, BrBadTgt->GetConditionPin());
+        UK2Node_VariableSet* SetFail4 = SetLocVal(G, TEXT("L_Fail"), nullptr, 2960, 160, TEXT("4"));
+        DGRBP::Exec(BrBadTgt, SetFail4, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetFail4, Res);
+
         // Deduct TrickTax (0019) if active
-        UK2Node_CallFunction* HasTax = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 1480, 0);
+        UK2Node_CallFunction* HasTax = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 3020, 0);
         HasTax->FindPin(TEXT("TrickID"))->DefaultValue = TEXT("19");
-        UK2Node_CallFunction* CallCM = DGRBP::AddSelfCall(G, TEXT("GetActiveCoinAndCostMult"), 1740, 0);
-        UK2Node_CallFunction* CallTC = DGRBP::AddCall(G, MathClass, TEXT("GetTrickUseCoinCost"), 2000, 0);
+        UK2Node_CallFunction* CallCM = DGRBP::AddSelfCall(G, TEXT("GetActiveCoinAndCostMult"), 3280, 0);
+        UK2Node_CallFunction* CallTC = DGRBP::AddCall(G, MathClass, TEXT("GetTrickUseCoinCost"), 3540, 0);
         DGRBP::Connect(HasTax->FindPin(TEXT("bActive")), CallTC->FindPin(TEXT("bTaxActive")));
         DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallTC->FindPin(TEXT("CostCoinMultiplier")));
-        UEdGraphPin* NewC = MathMaxInt(G, MathBin(G, TEXT("Subtract_IntInt"), GetVarPin(G, TEXT("PlayerCoins"), 2220, 140),
-                                                  CallTC->GetReturnValuePin(), 2400, 140), 0, 2560, 140);
-        UK2Node_VariableSet* SetPC = SetVarVal(G, TEXT("PlayerCoins"), NewC, 2740, 0);
-        DGRBP::Exec(BrCan, HasTax, UEdGraphSchema_K2::PN_Then);
+        UEdGraphPin* NewC = MathMaxInt(G, MathBin(G, TEXT("Subtract_IntInt"), GetVarPin(G, TEXT("PlayerCoins"), 3760, 140),
+                                                  CallTC->GetReturnValuePin(), 3940, 140), 0, 4100, 140);
+        UK2Node_VariableSet* SetPC = SetVarVal(G, TEXT("PlayerCoins"), NewC, 4280, 0);
+        DGRBP::Exec(BrBadTgt, HasTax, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(HasTax, CallCM); DGRBP::Exec(CallCM, CallTC); DGRBP::Exec(CallTC, SetPC);
 
-        // Cache SkillID, Rank, clamped TargetGlassIdx, remove card from hand
-        UEdGraphPin* GotID = ArrGet(G, GetVarPin(G, TEXT("HandCards"), 2940, 140), InHIdx, 3120, 140);
-        UK2Node_VariableSet* SetSID = SetLocVal(G, TEXT("L_SkillID"), GotID, 3300, 0);
-        UK2Node_CallFunction* CallRk = DGRBP::AddSelfCall(G, TEXT("GetSkillRank"), 3540, 0);
-        DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 3380, 140), CallRk->FindPin(TEXT("SkillID")));
-        UK2Node_VariableSet* SetRk = SetLocVal(G, TEXT("L_Rank"), CallRk->FindPin(TEXT("Rank")), 3800, 0);
-        UK2Node_VariableSet* SetGI = SetLocVal(G, TEXT("L_GIdx"), MathClampInt(G, InGIdx, 0, 2, 3860, 140), 4040, 0);
-        UK2Node_CallArrayFunction* Rm1 = ArrRemove(G, GetVarPin(G, TEXT("HandCards"), 4240, 120), InHIdx, 4280, 0);
-        UK2Node_CallArrayFunction* Rm2 = ArrRemove(G, GetVarPin(G, TEXT("HandSealed"), 4480, 120), InHIdx, 4520, 0);
-        UK2Node_CallArrayFunction* Rm3 = ArrRemove(G, GetVarPin(G, TEXT("HandRemainTurns"), 4720, 120), InHIdx, 4760, 0);
-        UK2Node_VariableSet* SetOkT = SetLocVal(G, TEXT("L_Ok"), nullptr, 5000, 0, TEXT("true"));
-        UK2Node_VariableSet* SetF0 = SetLocVal(G, TEXT("L_Fail"), nullptr, 5200, 0, TEXT("0"));
-        DGRBP::Exec(SetPC, SetSID); DGRBP::Exec(SetSID, CallRk); DGRBP::Exec(CallRk, SetRk);
-        DGRBP::Exec(SetRk, SetGI); DGRBP::Exec(SetGI, Rm1); DGRBP::Exec(Rm1, Rm2); DGRBP::Exec(Rm2, Rm3);
+        // Cache Rank, remove card from hand
+        UK2Node_CallFunction* CallRk = DGRBP::AddSelfCall(G, TEXT("GetSkillRank"), 4540, 0);
+        DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 4380, 140), CallRk->FindPin(TEXT("SkillID")));
+        UK2Node_VariableSet* SetRk = SetLocVal(G, TEXT("L_Rank"), CallRk->FindPin(TEXT("Rank")), 4800, 0);
+        UK2Node_CallArrayFunction* Rm1 = ArrRemove(G, GetVarPin(G, TEXT("HandCards"), 5000, 120), InHIdx, 5040, 0);
+        UK2Node_CallArrayFunction* Rm2 = ArrRemove(G, GetVarPin(G, TEXT("HandSealed"), 5240, 120), InHIdx, 5280, 0);
+        UK2Node_CallArrayFunction* Rm3 = ArrRemove(G, GetVarPin(G, TEXT("HandRemainTurns"), 5480, 120), InHIdx, 5520, 0);
+        UK2Node_VariableSet* SetOkT = SetLocVal(G, TEXT("L_Ok"), nullptr, 5740, 0, TEXT("true"));
+        UK2Node_VariableSet* SetF0 = SetLocVal(G, TEXT("L_Fail"), nullptr, 5920, 0, TEXT("0"));
+        DGRBP::Exec(SetPC, CallRk); DGRBP::Exec(CallRk, SetRk);
+        DGRBP::Exec(SetRk, Rm1); DGRBP::Exec(Rm1, Rm2); DGRBP::Exec(Rm2, Rm3);
         DGRBP::Exec(Rm3, SetOkT); DGRBP::Exec(SetOkT, SetF0);
 
         // Common epilogue node: BumpTableStateRevision -> Res
@@ -2183,12 +2225,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             UK2Node_CallFunction* CallGD = DGRBP::AddCall(G, MathClass, TEXT("CalcGlassAlcoholDelta"), X + 940, Y - 40);
             DGRBP::Connect(Alc, CallGD->FindPin(TEXT("BaseAlcohol")));
             DGRBP::Connect(TotM, CallGD->FindPin(TEXT("GlassMult")));
+            DGRBP::Connect(IsWater, CallGD->FindPin(TEXT("bIgnorePerGlassEffects")));
             if (bIsPlayer) {
-                DGRBP::Connect(IsWater, CallGD->FindPin(TEXT("bIgnorePerGlassEffects")));
                 DGRBP::Connect(GetLocPin(G, TEXT("L_DL"), X + 740, Y + 360), CallGD->FindPin(TEXT("DemonLiverOffset")));
                 DGRBP::Connect(GetLocPin(G, TEXT("L_HI"), X + 740, Y + 420), CallGD->FindPin(TEXT("HeavyIntoxOffset")));
             } else {
-                CallGD->FindPin(TEXT("bIgnorePerGlassEffects"))->DefaultValue = TEXT("false");
                 CallGD->FindPin(TEXT("DemonLiverOffset"))->DefaultValue = TEXT("0");
                 CallGD->FindPin(TEXT("HeavyIntoxOffset"))->DefaultValue = TEXT("0");
             }
@@ -2427,6 +2468,19 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(CallUnl, CleanV);
             DGRBP::Exec(BrAst, CleanV, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(CleanV, BumpV);
+
+            // Notify OwnerGameManager of victory (updates LastWonLevel, CurrentRound/Level, calls EndRoundToSideA)
+            UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 6840, YV + 140);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 6660, YV + 140), ValGM->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrGM = DGRBP::AddBranch(G, 7020, YV);
+            DGRBP::Exec(BumpV, BrGM);
+            DGRBP::Connect(ValGM->GetReturnValuePin(), BrGM->GetConditionPin());
+
+            UK2Node_CallFunction* CallGMWin = DGRBP::AddCall(G, GMClass, TEXT("HandleBattleRoundEnded"), 7280, YV - 40);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 7100, YV + 120), CallGMWin->FindPin(UEdGraphSchema_K2::PN_Self));
+            CallGMWin->FindPin(TEXT("Outcome"))->DefaultValue = TEXT("2");
+            DGRBP::Connect(GetVarPin(G, TEXT("CurrentLevel"), 7100, YV + 200), CallGMWin->FindPin(TEXT("WonLevel")));
+            DGRBP::Exec(BrGM, CallGMWin, UEdGraphSchema_K2::PN_Then);
         }
 
         // 3) BustPlayer (L_PBust) vs 4) Both Alive

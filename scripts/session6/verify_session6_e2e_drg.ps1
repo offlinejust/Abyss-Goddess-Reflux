@@ -312,6 +312,16 @@ local function RunE2ETests()
     core:UseTrickCard(1, 0, oUseOk, oUseF)
     chk("Card0001_Check_Opens0", oUseOk.bSuccess == true and core.BoardGlassOpened[1] == true)
 
+    -- Check (0001) on already-opened glass 0 must fail with FailReason=4 without consuming card
+    push_hand(core, 1, 0)
+    local hLenPreChk = arr_len(core.HandCards)
+    core:UseTrickCard(hLenPreChk - 1, 0, oUseOk, oUseF)
+    chk("Card0001_RejectAlreadyOpenedGlass", oUseOk.bSuccess == false and oUseF.FailReason == 4 and arr_len(core.HandCards) == hLenPreChk,
+        string.format("ok=%s,f=%s,len=%d", tostring(oUseOk.bSuccess), tostring(oUseF.FailReason), arr_len(core.HandCards)))
+    -- Remove test card 1 from end so subsequent indices stay unchanged
+    core:UseTrickCard(hLenPreChk - 1, 1, oUseOk, oUseF)
+    core.BoardGlassOpened = {true, false, false}
+
     core:SetSkillRank(4, 2) -- R3 => x4 (requires 34 alcohol)
     core.PlayerCurrentAlcohol = 40
     core:UseTrickCard(2, 1, oUseOk, oUseF)
@@ -403,6 +413,25 @@ local function RunE2ETests()
     core:ProceedToSelectGlass()
     core:SubmitPlayerGlassChoice(0, -1, subOut)
     chk("Trick0013_DemonDecree_Fam5", core.FamCurrentAlcohol == 5, core.FamCurrentAlcohol)
+
+    -- Water (30, -3) sobering Femme normally (10 -> 7) and inverting to +3 under Demon's Decree 0013 (10 -> 13)
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 0; core.FamCurrentAlcohol = 10
+    core.BoardDrinkIDs = {10, 30, 30}; core.BoardDrinkAlcohols = {1, -3, -3}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("FamWater_SobersTo7", core.LastFamDelta == -3 and core.FamCurrentAlcohol == 7,
+        string.format("delta=%d,fam=%d", core.LastFamDelta, core.FamCurrentAlcohol))
+
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 13; core.FamCurrentAlcohol = 10
+    core.BoardDrinkIDs = {10, 30, 30}; core.BoardDrinkAlcohols = {1, -3, -3}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("FamWater_DemonDecree_InvertsTo13", core.LastFamDelta == 3 and core.FamCurrentAlcohol == 13,
+        string.format("delta=%d,fam=%d", core.LastFamDelta, core.FamCurrentAlcohol))
 
     core:StartBattleRound(4, 1, false, 30, 0, 4, 200, 0)
     core:PlayBoard(oPlayOk, oPlayBon)
@@ -506,6 +535,70 @@ local function RunE2ETests()
     core:AcceptSuggestedRule(accR)
     chk("SuggestRules_AcceptNextTurn", accR.bSuccess == true and core.ActiveFamTrickA > 0 and core.BattlePhase == 1)
 
+    -- Server_HandleStopCoinFlip owner validation (reject invalid/non-owner, accept ActiveDrinkerChar->PlayerState)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.PlayerCurrentAlcohol = 50
+    core:SetSkillRank(8, 0)
+    push_hand(core, 8, 0)
+    core:UseTrickCard(arr_len(core.HandCards) - 1, 2, oUseOk, oUseF)
+    chk("CoinFlip_RPC_EnteredPhase4", oUseOk.bSuccess == true and core.BattlePhase == 4)
+    gm:Server_HandleStopCoinFlip(CreateInvalidObject(), 3)
+    chk("CoinFlip_RPC_RejectsNullRequester", core.BattlePhase == 4, core.BattlePhase)
+    gm:Server_HandleStopCoinFlip(pawn.PlayerState, 3)
+    chk("CoinFlip_RPC_AcceptsActiveDrinkerPS", core.BattlePhase == 3 and core.BoardDrinkIDs[3] == 30,
+        string.format("ph=%d,id=%d", core.BattlePhase, core.BoardDrinkIDs[3]))
+
+    -- DrinkDeckPatterns 45/45/5/5 distribution over 400 rolls
+    local c0S, c1S, c2S, c3S = 0, 0, 0, 0
+    local gId0, gId1, gId2, gA0, gA1, gA2, gSp, gBon = {}, {}, {}, {}, {}, {}, {}, {}
+    for _ = 1, 400 do
+        deck:GenerateBoard3Glasses(0, 0, 0, 1.0, 1.0, gId0, gId1, gId2, gA0, gA1, gA2, gSp, gBon)
+        local sc = ((gA0.Alc0 >= 4) and 1 or 0) + ((gA1.Alc1 >= 4) and 1 or 0) + ((gA2.Alc2 >= 4) and 1 or 0)
+        if sc == 0 then c0S = c0S + 1 elseif sc == 1 then c1S = c1S + 1 elseif sc == 2 then c2S = c2S + 1 else c3S = c3S + 1 end
+    end
+    chk("DrinkDeckPatterns_45_45_5_5_Stats", c3S >= 8 and c0S >= 8 and c1S >= 130 and c2S >= 130,
+        string.format("0S=%d,1S=%d,2S=%d,3S=%d", c0S, c1S, c2S, c3S))
+
+    -- ReplaceActiveCardsInHand includes unlocked special cards (4..10) and preserves passive 101
+    for _, did in ipairs({50, 60, 70, 80, 90, 100, 110}) do deck:UnlockDrink(did) end
+    local sawSpecialCard = false
+    local keptPassive = true
+    set_hand(core, {101, 1}, {false, false}, {2, 0})
+    for _ = 1, 40 do
+        core:ReplaceActiveCardsInHand()
+        if core.HandCards[1] ~= 101 then keptPassive = false end
+        if core.HandCards[2] >= 4 and core.HandCards[2] <= 10 then sawSpecialCard = true end
+    end
+    chk("ReplaceActiveCards_IncludesSpecialsAndKeepsPassive", keptPassive and sawSpecialCard,
+        string.format("kept=%s,spec=%s", tostring(keptPassive), tostring(sawSpecialCard)))
+    deck:ResetToInitialDeck()
+
+    -- SelectDeckTemplate initialized in StartBattleRound (Strong+Weak == 6, Strong >= 3)
+    chk("StartBattleRound_DeckTemplateInitialized",
+        (core.RoundDeckTemplateStrong + core.RoundDeckTemplateWeak) == 6 and core.RoundDeckTemplateStrong >= 3,
+        string.format("S=%d,W=%d", core.RoundDeckTemplateStrong, core.RoundDeckTemplateWeak))
+
+    -- BattleCore Victory updates GameManager (LastWonLevel, CurrentRound/Level, EndRoundToSideA)
+    -- and Server_HandleStartOrContinueRequest preserves accumulated PlayerCoins & PlayerTotalXP
+    gm.CurrentLevel = 1; gm.CurrentRound = 3; gm.LastWonLevel = 0; gm.bRoundActive = true; gm.bInIntermission = false
+    core:StartBattleRound(1, 3, false, 20, 0, 4, 250, 0) -- FamMax = 18
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.PlayerCurrentAlcohol = 5; core.FamCurrentAlcohol = 17
+    core.BoardDrinkIDs = {10, 20, 20}; core.BoardDrinkAlcohols = {1, 5, 5}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut) -- Fam 17+5=22 > 18 -> Win on L1 R3 -> GM advances to L2 R1 + EndRoundToSideA!
+    chk("GM_Feedback_VictoryAdvancesL1R3ToL2R1",
+        gm.LastWonLevel == 1 and gm.CurrentLevel == 2 and gm.CurrentRound == 1 and gm.bRoundActive == false and gm.bInIntermission == true,
+        string.format("won=%d,lvl=%d,rnd=%d,act=%s,int=%s", gm.LastWonLevel, gm.CurrentLevel, gm.CurrentRound, tostring(gm.bRoundActive), tostring(gm.bInIntermission)))
+
+    core.PlayerCoins = 345
+    core.PlayerTotalXP = 100 -- Lv 4 => AlcoholMax=18, HandLimit=3
+    gm:Server_HandleStartOrContinueRequest(pawn.PlayerState, false)
+    chk("GM_StartPreservesCoinsAndXP",
+        core.PlayerCoins == 345 and core.PlayerTotalXP == 100 and core.PlayerAlcoholMax == 18 and core.PlayerHandLimit == 3,
+        string.format("coins=%d,xp=%d,max=%d,hlim=%d", core.PlayerCoins, core.PlayerTotalXP, core.PlayerAlcoholMax, core.PlayerHandLimit))
+    gm:EndRoundToSideA()
+
     -- 12. Safe VFX of ALL 12 drinks (no teleport, no impulse, no crash)
     local locBefore = pawn:K2_GetActorLocation()
     local allDrinks = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120}
@@ -533,14 +626,18 @@ RegisterHook("/Script/Engine.KismetSystemLibrary:PrintString", function(Context,
     end
 end)
 
+local scheduled = false
 LoopAsync(1000, function()
-    if tested then return true end
-    local ok, err = pcall(RunE2ETests)
-    if not ok then
-        print("[DGR_S6E2E] ERROR: " .. tostring(err) .. "\n")
-        tested = true
-        return true
-    end
+    if tested or scheduled then return tested end
+    scheduled = true
+    ExecuteInGameThread(function()
+        local ok, err = pcall(RunE2ETests)
+        if not ok then
+            print("[DGR_S6E2E] ERROR: " .. tostring(err) .. "\n")
+            tested = true
+        end
+        scheduled = false
+    end)
     return tested
 end)
 '@
@@ -620,6 +717,8 @@ public static class Win32KeySenderS6E2E {
     Write-Host 'VERIFY_SESSION6_E2E_DRG_PASS'
 }
 finally {
+    Get-Process FSD-Win64-Shipping -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
     if (Test-Path $DstDwmapi) { Remove-Item $DstDwmapi -Force -ErrorAction SilentlyContinue }
     if (Test-Path $DstUe4ss) { Remove-Item $DstUe4ss -Recurse -Force -ErrorAction SilentlyContinue }
     if (-not $HadSteamAppId -and (Test-Path $DstSteamAppId)) {
