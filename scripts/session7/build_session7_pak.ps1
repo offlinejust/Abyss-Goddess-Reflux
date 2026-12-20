@@ -70,6 +70,7 @@ foreach ($f in @(
     'DGRBuildIntoxicationComponent.h',
     'DGRBuildPassedOutState.h',
     'DGRBuildPassedOutManager.h',
+    'DGRBuildSession7Systems.h',
     'DGRBuildSession7Commandlet.h',
     'DGRBuildSession7Commandlet.cpp'
 )) {
@@ -204,6 +205,7 @@ if ($IncludeMedia) {
     if (Test-Path $voiceSrc) {
         New-Item -ItemType Directory -Force -Path $voiceDst | Out-Null
         Get-ChildItem $voiceSrc -Filter 'SW_DGR_BAR_F_*' | Copy-Item -Destination $voiceDst -Force
+        Get-ChildItem $voiceSrc -Filter 'SW_DGR_BATTLE_TRICK_COOLDOWN_*' | Copy-Item -Destination $voiceDst -Force
     }
     $bgmSrc = Join-Path $CookedModDir 'Audio\BGM'
     $bgmDst = Join-Path $StagingDir 'FSD\Content\DGR_Mod\Audio\BGM'

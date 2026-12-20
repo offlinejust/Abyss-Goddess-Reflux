@@ -5,6 +5,7 @@
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession6Commandlet.h"
 #include "DGRBuildSession7Stubs.h"
+#include "DGRBuildSession7Systems.h"
 
 #include "FindInBlueprintManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -407,6 +408,55 @@ int32 UDGRBuildSession7Commandlet::Main(const FString& Params) {
 
     if (!ExtendSeatControllerForPassedOut(SeatBP, GameManagerBP, Err)) {
         UE_LOG(LogDGRSession7, Error, TEXT("ExtendSeatControllerForPassedOut failed: %s"), *Err);
+        return 1;
+    }
+
+    // 3. v0.16.0: Femme idle sobering, Iron Will, 3rd Cool Off, Surrender, Stop Game, full TriggerRunDefeat run-vs-meta reset
+    UBlueprint* BattleMathBP = LoadObject<UBlueprint>(
+        nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_BattleMath.BPFL_DGR_BattleMath"));
+    UBlueprint* BattleCoreBP = LoadObject<UBlueprint>(
+        nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore"));
+    UBlueprint* DeckRulesBP = LoadObject<UBlueprint>(
+        nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules"));
+    UBlueprint* BridgeBP = LoadObject<UBlueprint>(
+        nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge"));
+    if (!BattleMathBP || !BattleCoreBP || !DeckRulesBP || !BridgeBP) {
+        UE_LOG(LogDGRSession7, Error, TEXT("Failed to load Session 6/4 Blueprints for Session 7 systems"));
+        return 1;
+    }
+
+    if (!DGRSession7Systems::ExtendGameManagerForSession7Systems(
+            GameManagerBP, BattleMathBP, BattleCoreBP, DeckRulesBP, SeatBP, IntoxBP, PassedOutBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("ExtendGameManagerForSession7Systems failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRSession7Systems::ExtendPlayerBridgeForSession7(BridgeBP, GameManagerBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("ExtendPlayerBridgeForSession7 failed: %s"), *Err);
+        return 1;
+    }
+
+    UWidgetBlueprint* IronWillHUD = DGRSession7Systems::BuildIronWillHUDWidget(BridgeBP, Err);
+    if (!IronWillHUD) {
+        UE_LOG(LogDGRSession7, Error, TEXT("BuildIronWillHUDWidget failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession7, Display, TEXT("Built and compiled: %s"), *IronWillHUD->GetPathName());
+
+    UWidgetBlueprint* SurrenderHUD = DGRSession7Systems::BuildSurrenderHUDWidget(BridgeBP, Err);
+    if (!SurrenderHUD) {
+        UE_LOG(LogDGRSession7, Error, TEXT("BuildSurrenderHUDWidget failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession7, Display, TEXT("Built and compiled: %s"), *SurrenderHUD->GetPathName());
+
+    if (!DGRSession7Systems::WirePlayerBridgeSession7HUDs(BridgeBP, GameManagerBP, IronWillHUD, SurrenderHUD, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("WirePlayerBridgeSession7HUDs failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRSession7Systems::HookBattleCoreForSession7(BattleCoreBP, GameManagerBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("HookBattleCoreForSession7 failed: %s"), *Err);
         return 1;
     }
 
