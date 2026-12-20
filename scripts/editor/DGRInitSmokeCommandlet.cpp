@@ -1,4 +1,5 @@
 #include "DGRInitSmokeCommandlet.h"
+#include "DGRBlueprintBuilder.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -49,9 +50,10 @@ int32 UDGRInitSmokeCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+    FString SmokeErr;
+    UEdGraph* EventGraph = DGRBP::RequireEventGraph(Blueprint, SmokeErr);
     if (!EventGraph) {
-        UE_LOG(LogTemp, Error, TEXT("DGR_INIT_SMOKE: EventGraph not found"));
+        UE_LOG(LogTemp, Error, TEXT("DGR_INIT_SMOKE: %s"), *SmokeErr);
         return 1;
     }
 

@@ -26,8 +26,7 @@
 namespace DGRSubtitles {
 
 inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
-    UDataTable* LocBarFemmeDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Femme.DT_DGR_Loc_Bar_Femme"));
+    UDataTable* LocBarFemmeDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Femme.DT_DGR_Loc_Bar_Femme"), OutErr);
     if (!LocBarFemmeDT) {
         OutErr = TEXT("DT_DGR_Loc_Bar_Femme not found");
         return nullptr;
@@ -475,7 +474,8 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
 
     // EventGraph: Construct -> load native DRG font (/Game/Art/Fonts/Acumin_Pro_Condensed) & apply to Line0..Line2 + 0.1s timer RefreshExpiredLines
     {
-        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(WBP);
+        UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
+    if (!EG) return nullptr;
         UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
 
         UK2Node_CallFunction* MakeSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 240, 180);

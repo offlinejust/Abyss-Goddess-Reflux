@@ -49,8 +49,7 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         return nullptr;
     }
 
-    UStaticMesh* ShotMesh = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"));
+    UStaticMesh* ShotMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"), OutErr);
     if (!ShotMesh) {
         OutErr = TEXT("Failed to load SM_DGR_ShotGlass");
         return nullptr;
@@ -182,11 +181,10 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
     // Wire OnRep_AttachedCharacter & OnRep_bShotGlassVisible -> SyncAttachmentAndVisibility
     for (const TCHAR* RepFn : { TEXT("OnRep_AttachedCharacter"), TEXT("OnRep_bShotGlassVisible") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, RepFn, RepEntry);
-        if (RepG && RepEntry) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncAttachmentAndVisibility"), 280, 0);
-            DGRBP::Exec(RepEntry, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, RepFn, RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncAttachmentAndVisibility"), 280, 0);
+        DGRBP::Exec(RepEntry, CallSync);
     }
 
     // Function: AttachToCharacter(TargetChar: APlayerCharacter*, bVisible: bool)
@@ -231,7 +229,8 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
     // EventGraph: ReceiveBeginPlay -> SyncAttachmentAndVisibility (Late Join safety)
     {
-        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+        UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
         UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(EG, TEXT("SyncAttachmentAndVisibility"), 280, 0);
         DGRBP::Exec(BeginPlay, CallSync);
@@ -257,9 +256,12 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 //    RInterpTo camera return, ITM_DGR_ShotGlass_Item attachment, and replicated
 //    1P/3P Gear_Drink + 6 custom AM_DGR_* montages.
 // ---------------------------------------------------------------------------
-inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString& OutErr) {
-    if (!ShotGlassBP || !ShotGlassBP->GeneratedClass) {
-        OutErr = TEXT("ShotGlassBP is null");
+inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* IntoxBP,
+                                                UBlueprint* GameManagerBP, FString& OutErr) {
+    if (!ShotGlassBP || !ShotGlassBP->GeneratedClass ||
+        !IntoxBP || !IntoxBP->GeneratedClass ||
+        !GameManagerBP || !GameManagerBP->GeneratedClass) {
+        OutErr = TEXT("ShotGlassBP, IntoxBP, or GameManagerBP is null");
         return nullptr;
     }
 
@@ -267,6 +269,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
     if (!PCStubBP || !PCStubBP->GeneratedClass) return nullptr;
 
     UClass* ShotGlassClass = ShotGlassBP->GeneratedClass;
+    UClass* IntoxClass = IntoxBP->GeneratedClass;
+    UClass* GMClass = GameManagerBP->GeneratedClass;
     UClass* PCSpaceRigClass = PCStubBP->GeneratedClass;
 
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
@@ -340,8 +344,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
     DGRBP::AddVariable(BP, TEXT("TPGesturePaths"), MapPin);
 
     // Helper: GetForeachMacro
-    UBlueprint* StdMacros = LoadObject<UBlueprint>(
-        nullptr, TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"));
+    UBlueprint* StdMacros = DGRBP::RequireAsset<UBlueprint>(TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"), OutErr);
     UEdGraph* ForEachMacro = nullptr;
     if (StdMacros) {
         for (UEdGraph* M : StdMacros->MacroGraphs) {
@@ -357,7 +360,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
     }
 
     // EventGraph: BeginPlay (Authority spawns ShotGlassItem), Tick (local client RInterpTo camera), Multicast_PlayDGRGesture
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvMulticastGesture = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_PlayDGRGesture"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 800);
@@ -390,8 +394,9 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
     // Wire OnRep_SeatedCharacter: if IsValid(SeatedCharacter) && local PC->Pawn == SeatedCharacter -> SetCameraMode(FirstPerson)
     {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_SeatedCharacter"), RepEntry);
-        if (RepG && RepEntry) {
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_SeatedCharacter"), RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        {
             UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(RepG, TEXT("SeatedCharacter"), 200, 140);
             UK2Node_CallFunction* ValChar = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 400, 140);
             DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
@@ -864,10 +869,38 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
         AttShot->FindPin(TEXT("bVisible"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrShot, AttShot, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableSet* SetOk = DGRBP::AddLocalVarSet(G, G, TEXT("L_Success"), 4880, 0);
+        // 7. Freeze DRG sobering at counter (IntoxicationComponent->SetDGRCounterMode(true))
+        UK2Node_VariableGet* GetIntox = DGRBP::AddVarGet(G, TEXT("IntoxicationComponent"), 4760, 140, APlayerCharacter::StaticClass());
+        DGRBP::Connect(InChar, GetIntox->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastIntox = DGRBP::AddCast(G, IntoxClass, 4880, 0);
+        DGRBP::Connect(GetIntox->FindPin(TEXT("IntoxicationComponent")), CastIntox->GetCastSourcePin());
+        DGRBP::Exec(AttShot, CastIntox);
+        DGRBP::Exec(BrShot, CastIntox, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_CallFunction* SetMode = DGRBP::AddCall(G, IntoxClass, TEXT("SetDGRCounterMode"), 5160, -40);
+        DGRBP::Connect(CastIntox->GetCastResultPin(), SetMode->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetMode->FindPin(TEXT("bInAtCounter"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(CastIntox, SetMode);
+
+        // 8. Notify BP_DGR_GameManager::OnPlayerSeatedAtCounter(TargetChar)
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 5460, 0);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        DGRBP::Exec(SetMode, GetGM);
+        DGRBP::Exec(CastIntox, GetGM, UEdGraphSchema_K2::PN_CastFailed);
+
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(G, GMClass, 5760, 0);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        DGRBP::Exec(GetGM, CastGM);
+
+        UK2Node_CallFunction* CallSeated = DGRBP::AddCall(G, GMClass, TEXT("OnPlayerSeatedAtCounter"), 6060, -40);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallSeated->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InChar, CallSeated->FindPin(TEXT("SeatedChar")));
+        DGRBP::Exec(CastGM, CallSeated);
+
+        UK2Node_VariableSet* SetOk = DGRBP::AddLocalVarSet(G, G, TEXT("L_Success"), 6380, 0);
         SetOk->FindPin(TEXT("L_Success"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(AttShot, SetOk);
-        DGRBP::Exec(BrShot, SetOk, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CallSeated, SetOk);
+        DGRBP::Exec(CastGM, SetOk, UEdGraphSchema_K2::PN_CastFailed);
         DGRBP::Exec(SetOk, Res);
     }
 
@@ -919,8 +952,21 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, FString
         DGRBP::Exec(CallResetScale, SetWalk);
         DGRBP::Exec(CastPC, SetWalk, UEdGraphSchema_K2::PN_CastFailed);
 
-        UK2Node_VariableSet* ClearChar = DGRBP::AddVarSet(G, TEXT("SeatedCharacter"), 2920, 0);
-        DGRBP::Exec(SetWalk, ClearChar);
+        // Resume DRG sobering off counter (IntoxicationComponent->SetDGRCounterMode(false))
+        UK2Node_VariableGet* GetIntox = DGRBP::AddVarGet(G, TEXT("IntoxicationComponent"), 2800, 140, APlayerCharacter::StaticClass());
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetIntox->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastIntox = DGRBP::AddCast(G, IntoxClass, 2900, 0);
+        DGRBP::Connect(GetIntox->FindPin(TEXT("IntoxicationComponent")), CastIntox->GetCastSourcePin());
+        DGRBP::Exec(SetWalk, CastIntox);
+
+        UK2Node_CallFunction* SetMode = DGRBP::AddCall(G, IntoxClass, TEXT("SetDGRCounterMode"), 3180, -40);
+        DGRBP::Connect(CastIntox->GetCastResultPin(), SetMode->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetMode->FindPin(TEXT("bInAtCounter"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(CastIntox, SetMode);
+
+        UK2Node_VariableSet* ClearChar = DGRBP::AddVarSet(G, TEXT("SeatedCharacter"), 3480, 0);
+        DGRBP::Exec(SetMode, ClearChar);
+        DGRBP::Exec(CastIntox, ClearChar, UEdGraphSchema_K2::PN_CastFailed);
 
         UK2Node_VariableSet* ClearPS = DGRBP::AddVarSet(G, TEXT("SeatedPlayerState"), 3180, 0);
         DGRBP::Exec(ClearChar, ClearPS);

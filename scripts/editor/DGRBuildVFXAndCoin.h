@@ -133,11 +133,10 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
 
     for (const TCHAR* RepFn : { TEXT("OnRep_ScaledCharacter"), TEXT("OnRep_ReplicatedScaleValue") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, RepFn, RepEntry);
-        if (RepG && RepEntry) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncReplicatedScale"), 280, 0);
-            DGRBP::Exec(RepEntry, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, RepFn, RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncReplicatedScale"), 280, 0);
+        DGRBP::Exec(RepEntry, CallSync);
     }
 
     // --- Function: ClearLocalShotVFX() ---
@@ -194,7 +193,8 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
     }
 
     // --- EventGraph: Multicast_PlayDrinkVFX, Multicast_PlayShrinkSFX, ResetMaltRockbearerScale, TriggerDrinkVFX ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvMCPlay = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_PlayDrinkVFX"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 0);
@@ -593,8 +593,7 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
 //    - RepNotify sync for Late Join & client-authoritative stop phase validation.
 // ---------------------------------------------------------------------------
 inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
-    UStaticMesh* CoinMesh = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Coin.SM_DGR_Coin"));
+    UStaticMesh* CoinMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Coin.SM_DGR_Coin"), OutErr);
     if (!CoinMesh) {
         OutErr = TEXT("Failed to load SM_DGR_Coin");
         return nullptr;
@@ -784,11 +783,10 @@ inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
 
     for (const TCHAR* RepFn : { TEXT("OnRep_bCoinActive"), TEXT("OnRep_CoinStartTime"), TEXT("OnRep_RotateSpeedPercent"), TEXT("OnRep_FinalStopPhase") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, RepFn, RepEntry);
-        if (RepG && RepEntry) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncCoinVisual"), 280, 0);
-            DGRBP::Exec(RepEntry, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, RepFn, RepEntry, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncCoinVisual"), 280, 0);
+        DGRBP::Exec(RepEntry, CallSync);
     }
 
     // --- Function: StartCoinFlip(SkillRank: int) (Authority) ---
@@ -895,7 +893,8 @@ inline UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
 
     // --- EventGraph: ReceiveTick spins CoinMesh while bCoinActive && FinalStopPhase == -1 ---
     {
-        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+        UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
         UK2Node_Event* EvTick = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveTick"), 0, 0);
         UK2Node_VariableGet* GetAct = DGRBP::AddVarGet(EG, TEXT("bCoinActive"), 200, 140);
         UK2Node_VariableGet* GetFin = DGRBP::AddVarGet(EG, TEXT("FinalStopPhase"), 200, 200);

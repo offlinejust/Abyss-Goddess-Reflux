@@ -397,11 +397,10 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     // Wire single atomic OnRep_MusicStateCode -> SyncMusicPlayback
     {
         UK2Node_FunctionEntry* RepE = nullptr;
-        UEdGraph* RepG = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_MusicStateCode"), RepE);
-        if (RepG && RepE) {
-            UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncMusicPlayback"), 280, 0);
-            DGRBP::Exec(RepE, CallSync);
-        }
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_MusicStateCode"), RepE, OutErr);
+        if (!RepG) return nullptr;
+        UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(RepG, TEXT("SyncMusicPlayback"), 280, 0);
+        DGRBP::Exec(RepE, CallSync);
     }
 
     // --- Function: StartRoundBGM(Level: int32, AlcoholPhase: int32) (single atomic MusicStateCode update) ---
@@ -494,7 +493,8 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     }
 
     // --- EventGraph: ReceiveBeginPlay, HandleStreamerModeChanged, EnforceStreamerModeGuard ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvGuard = DGRBP::AddCustomEvent(EG, TEXT("EnforceStreamerModeGuard"), 0, 0, 420);
     UK2Node_CustomEvent* EvStreamer = DGRBP::AddCustomEvent(EG, TEXT("HandleStreamerModeChanged"), 0, 0, 820);

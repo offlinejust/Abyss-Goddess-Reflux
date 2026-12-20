@@ -22,10 +22,8 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         return nullptr;
     }
 
-    UDataTable* DrinksDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Drinks.DT_DGR_Drinks"));
-    UDataTable* DeckTemplatesDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_DeckTemplates.DT_DGR_DeckTemplates"));
+    UDataTable* DrinksDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Drinks.DT_DGR_Drinks"), OutErr);
+    UDataTable* DeckTemplatesDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_DeckTemplates.DT_DGR_DeckTemplates"), OutErr);
     if (!DrinksDT || !DrinksDT->RowStruct || !DeckTemplatesDT || !DeckTemplatesDT->RowStruct) {
         OutErr = TEXT("Failed to load DT_DGR_Drinks or DT_DGR_DeckTemplates");
         return nullptr;
@@ -114,7 +112,8 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
     // BeginPlay -> ResetToInitialDeck
     {
-        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+        UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
         UK2Node_Event* EvBP = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
         UK2Node_CallFunction* CallReset = DGRBP::AddSelfCall(EG, TEXT("ResetToInitialDeck"), 320, 0);
         DGRBP::Exec(EvBP, CallReset);

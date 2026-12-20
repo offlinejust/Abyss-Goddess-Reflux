@@ -51,18 +51,12 @@ inline UEdGraphPin* WireOrChain(UEdGraph* Graph, const TArray<UEdGraphPin*>& Boo
 //    - Mode A checks all 4 BP_DrinksBox slots before retracting.
 // ============================================================================
 inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
-    UStaticMesh* ManifoldSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps.SM_DGR_BeerTaps"));
-    UStaticMesh* MugNozzlesSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps_MugNozzles.SM_DGR_BeerTaps_MugNozzles"));
-    UStaticMesh* ShotNozzlesSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps_ShotNozzles.SM_DGR_BeerTaps_ShotNozzles"));
-    UStaticMesh* CylinderSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    UMaterialInterface* VioletMat = LoadObject<UMaterialInterface>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_BeerTaps_VioletTube.M_DGR_BeerTaps_VioletTube"));
-    USoundBase* PourSFX = LoadObject<USoundBase>(
-        nullptr, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Water.SW_DGR_Trick_HeavenHell_Water"));
+    UStaticMesh* ManifoldSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps.SM_DGR_BeerTaps"), OutErr);
+    UStaticMesh* MugNozzlesSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps_MugNozzles.SM_DGR_BeerTaps_MugNozzles"), OutErr);
+    UStaticMesh* ShotNozzlesSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BeerTaps_ShotNozzles.SM_DGR_BeerTaps_ShotNozzles"), OutErr);
+    UStaticMesh* CylinderSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), OutErr);
+    UMaterialInterface* VioletMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_BeerTaps_VioletTube.M_DGR_BeerTaps_VioletTube"), OutErr);
+    USoundBase* PourSFX = DGRBP::RequireAsset<USoundBase>(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Water.SW_DGR_Trick_HeavenHell_Water"), OutErr);
     USoundClass* SfxSoundClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("SFX"), USoundClass::StaticClass()));
 
@@ -217,8 +211,9 @@ inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
     // --- OnRep_TapMode ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_TapMode"), Entry);
-        if (G && Entry) {
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_TapMode"), Entry, OutErr);
+        if (!G) return nullptr;
+        {
             UK2Node_VariableGet* GetMode = DGRBP::AddVarGet(G, TEXT("TapMode"), 200, 140);
             UK2Node_CallFunction* IsModeA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 400, 100);
             DGRBP::Connect(GetMode->FindPin(TEXT("TapMode")), IsModeA->FindPin(TEXT("A")));
@@ -301,7 +296,8 @@ inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
     }
 
     // --- EventGraph ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvFinishShot = DGRBP::AddCustomEvent(EG, TEXT("FinishShotPour"), 0, 0, 750);
     UK2Node_CustomEvent* EvTriggerShot = DGRBP::AddCustomEvent(EG, TEXT("TriggerShotPourSequence"), 0, 0, 1000);
@@ -631,16 +627,11 @@ inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
 //        facing World +Y (the player) and angled 22 deg inward!
 // ============================================================================
 inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub, FString& OutErr) {
-    UStaticMesh* BaseSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"));
-    UStaticMesh* LidSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Lid.SM_DGR_BarCounter_Lid"));
-    UStaticMesh* TraySM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Tray.SM_DGR_Tray"));
-    UStaticMesh* ShotSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"));
-    UStaticMesh* ScreenSM = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ScreenFrame.SM_DGR_ScreenFrame"));
+    UStaticMesh* BaseSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"), OutErr);
+    UStaticMesh* LidSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Lid.SM_DGR_BarCounter_Lid"), OutErr);
+    UStaticMesh* TraySM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Tray.SM_DGR_Tray"), OutErr);
+    UStaticMesh* ShotSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"), OutErr);
+    UStaticMesh* ScreenSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ScreenFrame.SM_DGR_ScreenFrame"), OutErr);
 
     if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM) {
         OutErr = TEXT("Missing required BarCounter StaticMesh assets in /Game/DGR_Mod/Art/Meshes/");
@@ -1290,8 +1281,9 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     // --- OnRep_bIsSideB ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_bIsSideB"), Entry);
-        if (G && Entry) {
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_bIsSideB"), Entry, OutErr);
+        if (!G) return nullptr;
+        {
             UK2Node_VariableGet* GetSide = DGRBP::AddVarGet(G, TEXT("bIsSideB"), 220, 140);
 
             UK2Node_CallFunction* CallDec = DGRBP::AddSelfCall(G, TEXT("SetSeasonalDecorHidden"), 440, 0);
@@ -1442,7 +1434,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     }
 
     // --- EventGraph: ReceiveBeginPlay & ReceiveTick ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     // ReceiveBeginPlay: Set CounterUsable text + HideVanillaBarMesh; Authority -> Spawn BP_DGR_BeerTaps at rear edge (0, +35.0, 51.7), RelYaw=180
     {

@@ -301,7 +301,8 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
     // -----------------------------------------------------------------------
     // 4. EventGraph: all vanilla events + custom events + DGR OnIntoxicationChanged hook
     // -----------------------------------------------------------------------
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     // Pre-create custom events so SetPostProcessStrength and ReceiveDrunkTick can call them
     UK2Node_CustomEvent* EvPush = DGRBP::AddCustomEvent(EG, TEXT("Push Effects"), 0, 0, 0);
@@ -970,11 +971,8 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
     // -----------------------------------------------------------------------
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::FindFunctionGraph(BP, TEXT("OnRep_bAtDGRCounter"), Entry);
-        if (!G || !Entry) {
-            OutErr = TEXT("OnRep_bAtDGRCounter graph missing");
-            return nullptr;
-        }
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_bAtDGRCounter"), Entry, OutErr);
+        if (!G) return nullptr;
         UK2Node_VariableGet* GetAtC = DGRBP::AddVarGet(G, TEXT("bAtDGRCounter"), 160, 120);
         UK2Node_IfThenElse* BrAtC = DGRBP::AddBranch(G, 360, 0);
         DGRBP::Exec(Entry, BrAtC);
