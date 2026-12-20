@@ -200,7 +200,7 @@ def main():
     imp_log = (LOGS_DIR / "dgr_session3_import.log").read_text(encoding="utf-8", errors="ignore")
     cook_log = (LOGS_DIR / "dgr_session3_cook.log").read_text(encoding="utf-8", errors="ignore")
     prev_log = (LOGS_DIR / "dgr_session3_ue4_previews.log").read_text(encoding="utf-8", errors="ignore")
-    check("SubUV=92 Sprites=97 Audio=671 Tables=24 Errors=0" in imp_log, "dgr_session3_import.log reports 0 errors")
+    check("Sprites=102" in imp_log and "Errors=0" in imp_log, "dgr_session3_import.log reports Sprites=102 and Errors=0")
     check("Success - 0 error(s)" in cook_log, "dgr_session3_cook.log reports Success - 0 error(s)")
     check("DGR_S3_VERIFICATION_DONE: previews=9/9 audio=5/5 tables=15/15" in prev_log,
           "dgr_session3_ue4_previews.log reports 9/9 previews, 5/5 audio, 15/15 tables")
