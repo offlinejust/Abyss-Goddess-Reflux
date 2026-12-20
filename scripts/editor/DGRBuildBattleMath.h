@@ -579,20 +579,20 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* KissTransfer = MakeSelectInt(G, InKiss, PPos, nullptr, nullptr, TEXT("0"), 1120, 180);
         UEdGraphPin* OutP = MakeSelectInt(G, InKiss, nullptr, TEXT("0"), PAfterTwoH, nullptr, 1120, 60);
 
-        // Fam before Demon's Decree
-        UEdGraphPin* FBefore = MakeIntBinOp(G, TEXT("Add_IntInt"), InFRaw, KissTransfer, nullptr, 1320, 260);
+        // Demon's Decree (InvertAlcohol): applies strictly to Fam's own drink result (InFRaw),
+        // before Pukey Kiss PostApply transfer:
+        // if InFRaw > 0 -> -min(InFRaw, max(0, FamCur)); else Clamp(-InFRaw, -99, 99)
+        UEdGraphPin* FGt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), InFRaw, nullptr, TEXT("0"), 1320, 180);
+        UEdGraphPin* SafeFCur = MakeIntBinOp(G, TEXT("Max"), InFCur, nullptr, TEXT("0"), 1320, 280);
+        UEdGraphPin* MinFC = MakeIntBinOp(G, TEXT("Min"), InFRaw, SafeFCur, nullptr, 1500, 260);
+        UEdGraphPin* NegMinFC = MakeIntBinOp(G, TEXT("Multiply_IntInt"), MinFC, nullptr, TEXT("-1"), 1680, 260);
 
-        // Demon's Decree: if F > 0 -> -min(F, max(0, FamCur)); else Clamp(-F, -99, 99)
-        UEdGraphPin* FGt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), FBefore, nullptr, TEXT("0"), 1500, 180);
-        UEdGraphPin* SafeFCur = MakeIntBinOp(G, TEXT("Max"), InFCur, nullptr, TEXT("0"), 1500, 280);
-        UEdGraphPin* MinFC = MakeIntBinOp(G, TEXT("Min"), FBefore, SafeFCur, nullptr, 1680, 260);
-        UEdGraphPin* NegMinFC = MakeIntBinOp(G, TEXT("Multiply_IntInt"), MinFC, nullptr, TEXT("-1"), 1860, 260);
+        UEdGraphPin* NegF = MakeIntBinOp(G, TEXT("Multiply_IntInt"), InFRaw, nullptr, TEXT("-1"), 1500, 380);
+        UEdGraphPin* ClampedNegF = MakeClampInt(G, NegF, nullptr, TEXT("-99"), nullptr, TEXT("99"), 1680, 380);
 
-        UEdGraphPin* NegF = MakeIntBinOp(G, TEXT("Multiply_IntInt"), FBefore, nullptr, TEXT("-1"), 1680, 380);
-        UEdGraphPin* ClampedNegF = MakeClampInt(G, NegF, nullptr, TEXT("-99"), nullptr, TEXT("99"), 1860, 380);
-
-        UEdGraphPin* FInverted = MakeSelectInt(G, FGt0, NegMinFC, nullptr, ClampedNegF, nullptr, 2060, 300);
-        UEdGraphPin* OutF = MakeSelectInt(G, InDecree, FInverted, nullptr, FBefore, nullptr, 2260, 260);
+        UEdGraphPin* FInverted = MakeSelectInt(G, FGt0, NegMinFC, nullptr, ClampedNegF, nullptr, 1880, 300);
+        UEdGraphPin* FamOwnDelta = MakeSelectInt(G, InDecree, FInverted, nullptr, InFRaw, nullptr, 2080, 260);
+        UEdGraphPin* OutF = MakeIntBinOp(G, TEXT("Add_IntInt"), FamOwnDelta, KissTransfer, nullptr, 2280, 260);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 2480, 0);
         UEdGraphPin* ResP = Res->CreateUserDefinedPin(TEXT("OutPlayerDelta"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
