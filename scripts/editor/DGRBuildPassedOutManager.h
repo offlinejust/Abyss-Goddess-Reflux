@@ -788,11 +788,19 @@ inline bool ExtendGameManagerForPassedOut(UBlueprint* GMBP, UBlueprint* IntoxBP,
 
         UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 3020, 520);
 
+        // Defeat ends the run (not intermission) and unlocks Hard Mode toggle in W_DGR_BarMenuPanel (SPEC.md §3.3, §7)
+        UK2Node_VariableSet* ClrRun = DGRBP::AddVarSet(G, TEXT("bRunInProgress"), 3300, 520);
+        ClrRun->FindPin(TEXT("bRunInProgress"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrIntM = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 3540, 520);
+        ClrIntM->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("false");
+
         DGRBP::Exec(BrLoop, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrGS, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(ClrDown, ClrSlots);
         DGRBP::Exec(ClrSlots, ClrHolder);
         DGRBP::Exec(ClrHolder, EndSideA);
+        DGRBP::Exec(EndSideA, ClrRun);
+        DGRBP::Exec(ClrRun, ClrIntM);
     }
 
     // 10. Function: HandlePlayerDisconnectedDuringWipe(PlayerKey: FString)

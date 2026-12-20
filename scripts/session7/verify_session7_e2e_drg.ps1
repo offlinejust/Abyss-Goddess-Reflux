@@ -81,6 +81,22 @@ try {
             throw "BP_DGR_PlayerBridge::$rpc missing Reliable Server RPC flags: $ff"
         }
     }
+    $brProps = @{}
+    foreach ($exp in $dbr.Exports) {
+        if ($exp.LoadedProperties) {
+            foreach ($p in $exp.LoadedProperties) { $brProps[$p.Name] = $p }
+        }
+    }
+    foreach ($chk in @(
+        @{ Name='bRepCanActivateIronWill'; Rep='OnRep_bRepCanActivateIronWill' },
+        @{ Name='RepCurrentLP'; Rep='OnRep_RepCurrentLP' },
+        @{ Name='bRepCanSurrender'; Rep='OnRep_bRepCanSurrender' }
+    )) {
+        $p = $brProps[$chk.Name]
+        if (-not $p -or ([string]$p.PropertyFlags -notmatch 'CPF_Net') -or ([string]$p.PropertyFlags -notmatch 'CPF_RepNotify') -or ($p.RepNotifyFunc -ne $chk.Rep)) {
+            throw "PlayerBridge RepNotify metadata invalid for $($chk.Name)"
+        }
+    }
 
     # BP_DGR_GameManager RepNotify & Net properties
     & $RepakExe unpack -i "FSD/Content/DGR_Mod/Core/BP_DGR_GameManager.*" -o $MetaTmp $PakPath | Out-Null
@@ -328,10 +344,11 @@ local function RunTests()
                 gm:BustPlayerInGame(pawn, pkey, oSlot)
                 po:ReceiveTeamPassedOut()
                 chk("IW_PreWipeTimerActive", gm.bWipeCountdownActive == true and pawn:GetCurrentState() == 11)
+                gm:SyncAllBridgeSession7HUDStates()
                 if br and br:IsValid() then br:RefreshLocalSession7HUDs() end
                 chk("HUD_IronWillShowsLPAndWipeTimer",
-                    br and br.IronWillHUDWidget.bCanActivate == true and br.IronWillHUDWidget.RemainingLP == 2 and br.IronWillHUDWidget.WipeSecondsDisplay >= 9.0,
-                    br and string.format("can=%s,lp=%d,w=%.1f", tostring(br.IronWillHUDWidget.bCanActivate), br.IronWillHUDWidget.RemainingLP, br.IronWillHUDWidget.WipeSecondsDisplay) or "nil")
+                    br and br.bRepCanActivateIronWill == true and br.RepCurrentLP == 2 and br.IronWillHUDWidget.bCanActivate == true and br.IronWillHUDWidget.RemainingLP == 2 and br.IronWillHUDWidget.WipeSecondsDisplay >= 9.0,
+                    br and string.format("rep=%s/%d,hud=%s/%d,w=%.1f", tostring(br.bRepCanActivateIronWill), br.RepCurrentLP, tostring(br.IronWillHUDWidget.bCanActivate), br.IronWillHUDWidget.RemainingLP, br.IronWillHUDWidget.WipeSecondsDisplay) or "nil")
 
                 local oCanIW = {}
                 gm:CanPlayerActivateIronWill(pkey, oCanIW)
@@ -397,6 +414,7 @@ local function RunTests()
                 -- 6. Surrender Guard (!AllPassedOut) + TriggerRunDefeat(false) Run-vs-Meta Split (SPEC.md §7)
                 -- ==========================================================
                 gm.bInDGRGame = true
+                gm.bRunInProgress = true
                 gm.CurrentLevel = 4
                 gm.CurrentRound = 3
                 gm.bHardMode = true
@@ -425,6 +443,8 @@ local function RunTests()
 
                 -- Execute TriggerRunDefeat(false) (Surrender path): wake in place at 99% + run-vs-meta split + base AlcoholMax synced
                 gm:TriggerRunDefeat(false)
+                chk("DefeatFalse_UnlocksHardModeAndClearsIntermission", gm.bRunInProgress == false and gm.bInIntermission == false and gm.bHardMode == false,
+                    string.format("run=%s,interm=%s,hard=%s", tostring(gm.bRunInProgress), tostring(gm.bInIntermission), tostring(gm.bHardMode)))
                 chk("DefeatFalse_AlcoholMaxResetToBase", intox.DGRPlayerAlcoholMax == map_get(gm.PlayerAlcoholMaxByKey, pkey) and intox.DGRPlayerAlcoholMax < 45,
                     string.format("intoxMax=%d,mapMax=%s", intox.DGRPlayerAlcoholMax, tostring(map_get(gm.PlayerAlcoholMaxByKey, pkey))))
                 chk("DefeatFalse_WakeInPlace99", pawn:GetCurrentState() == 0 and exact_pct() == 99 and po.WakeInBed == false,
