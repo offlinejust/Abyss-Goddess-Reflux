@@ -433,6 +433,43 @@ local function RunE2ETests()
     chk("FamWater_DemonDecree_InvertsTo13", core.LastFamDelta == 3 and core.FamCurrentAlcohol == 13,
         string.format("delta=%d,fam=%d", core.LastFamDelta, core.FamCurrentAlcohol))
 
+    -- 8b. Demon's Decree (0013) + Pukey Kiss (0009): InvertAlcohol applies only to Fam's own drink, KissTransfer adds after
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 13; core.FamCurrentAlcohol = 20; core.PlayerCurrentAlcohol = 26
+    set_hand(core, {9}, {false}, {0})
+    core:UseTrickCard(0, 0, oUseOk, oUseF)
+    core.BoardDrinkIDs = {40, 20, 20}; core.BoardDrinkAlcohols = {9, 5, 5}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("DemonDecree_Plus_PukeyKiss_Pos",
+        oUseOk.bSuccess == true and core.LastPlayerDelta == 0 and core.LastFamDelta == 4 and core.FamCurrentAlcohol == 24,
+        string.format("ok=%s,pD=%d,fD=%d,fam=%d", tostring(oUseOk.bSuccess), core.LastPlayerDelta, core.LastFamDelta, core.FamCurrentAlcohol))
+
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 13; core.FamCurrentAlcohol = 10; core.PlayerCurrentAlcohol = 26
+    set_hand(core, {9}, {false}, {0})
+    core:UseTrickCard(0, 0, oUseOk, oUseF)
+    core.BoardDrinkIDs = {20, 30, 30}; core.BoardDrinkAlcohols = {5, -3, -3}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("DemonDecree_Plus_PukeyKiss_Water",
+        oUseOk.bSuccess == true and core.LastPlayerDelta == 0 and core.LastFamDelta == 8 and core.FamCurrentAlcohol == 18,
+        string.format("ok=%s,pD=%d,fD=%d,fam=%d", tostring(oUseOk.bSuccess), core.LastPlayerDelta, core.LastFamDelta, core.FamCurrentAlcohol))
+
+    core:StartBattleRound(3, 1, false, 30, 0, 4, 200, 0)
+    core:PlayBoard(oPlayOk, oPlayBon)
+    core.ActiveFamTrickA = 13; core.FamCurrentAlcohol = 2; core.PlayerCurrentAlcohol = 26
+    set_hand(core, {9}, {false}, {0})
+    core:UseTrickCard(0, 0, oUseOk, oUseF)
+    core.BoardDrinkIDs = {40, 20, 20}; core.BoardDrinkAlcohols = {9, 5, 5}
+    core:ProceedToSelectGlass()
+    core:SubmitPlayerGlassChoice(0, -1, subOut)
+    chk("DemonDecree_Plus_PukeyKiss_FloorClamp",
+        oUseOk.bSuccess == true and core.LastPlayerDelta == 0 and core.LastFamDelta == 7 and core.FamCurrentAlcohol == 9,
+        string.format("ok=%s,pD=%d,fD=%d,fam=%d", tostring(oUseOk.bSuccess), core.LastPlayerDelta, core.LastFamDelta, core.FamCurrentAlcohol))
+
     core:StartBattleRound(4, 1, false, 30, 0, 4, 200, 0)
     core:PlayBoard(oPlayOk, oPlayBon)
     core.ActiveFamTrickA = 17
