@@ -9,6 +9,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -67,11 +69,20 @@ inline UWidgetBlueprint* BuildIronWillHUDWidget(UBlueprint* BridgeBP, FString& O
         TB->SetFont(FI);
     };
 
+    UCanvasPanel* RootCanvas = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    RootCanvas->bIsVariable = true;
+    RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    WBP->WidgetTree->RootWidget = RootCanvas;
+
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
     RootBorder->SetBrushColor(FLinearColor(0.22f, 0.04f, 0.04f, 0.90f));
     RootBorder->SetPadding(FMargin(16.0f, 12.0f, 16.0f, 12.0f));
-    WBP->WidgetTree->RootWidget = RootBorder;
+    if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(RootBorder)) {
+        Slot->SetAnchors(FAnchors(0.5f, 0.72f, 0.5f, 0.72f));
+        Slot->SetAlignment(FVector2D(0.5f, 0.5f));
+        Slot->SetSize(FVector2D(360.0f, 130.0f));
+    }
 
     UVerticalBox* VBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
     VBox->bIsVariable = true;
@@ -267,11 +278,20 @@ inline UWidgetBlueprint* BuildSurrenderHUDWidget(UBlueprint* BridgeBP, FString& 
         TB->SetFont(FI);
     };
 
+    UCanvasPanel* RootCanvas = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    RootCanvas->bIsVariable = true;
+    RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    WBP->WidgetTree->RootWidget = RootCanvas;
+
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
     RootBorder->SetBrushColor(FLinearColor(0.08f, 0.06f, 0.12f, 0.88f));
     RootBorder->SetPadding(FMargin(14.0f, 10.0f, 14.0f, 10.0f));
-    WBP->WidgetTree->RootWidget = RootBorder;
+    if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(RootBorder)) {
+        Slot->SetAnchors(FAnchors(0.5f, 0.87f, 0.5f, 0.87f));
+        Slot->SetAlignment(FVector2D(0.5f, 0.5f));
+        Slot->SetSize(FVector2D(320.0f, 92.0f));
+    }
 
     UVerticalBox* VBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
     VBox->bIsVariable = true;
@@ -852,16 +872,22 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::Connect(InKey, NonEmpty->FindPin(TEXT("A")));
         NonEmpty->FindPin(TEXT("B"))->DefaultValue = TEXT("");
 
+        UK2Node_CallFunction* IsDown = DGRBP::AddSelfCall(G, TEXT("IsPlayerDownedInGame"), 420, 320);
+        DGRBP::Connect(InKey, IsDown->FindPin(TEXT("PlayerKey")));
+
         UK2Node_CallFunction* A1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 640, 140);
         DGRBP::Connect(GetInG->FindPin(TEXT("bInDGRGame")), A1->FindPin(TEXT("A")));
         DGRBP::Connect(EqHold->GetReturnValuePin(), A1->FindPin(TEXT("B")));
         UK2Node_CallFunction* A2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 820, 180);
         DGRBP::Connect(A1->GetReturnValuePin(), A2->FindPin(TEXT("A")));
         DGRBP::Connect(NonEmpty->GetReturnValuePin(), A2->FindPin(TEXT("B")));
+        UK2Node_CallFunction* A3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 940, 240);
+        DGRBP::Connect(A2->GetReturnValuePin(), A3->FindPin(TEXT("A")));
+        DGRBP::Connect(IsDown->FindPin(TEXT("bIsDowned")), A3->FindPin(TEXT("B")));
 
-        UK2Node_IfThenElse* Br1 = DGRBP::AddBranch(G, 1000, 0);
+        UK2Node_IfThenElse* Br1 = DGRBP::AddBranch(G, 1060, 0);
         DGRBP::Exec(Entry, Br1);
-        DGRBP::Connect(A2->GetReturnValuePin(), Br1->GetConditionPin());
+        DGRBP::Connect(A3->GetReturnValuePin(), Br1->GetConditionPin());
         DGRBP::Exec(Br1, Res, UEdGraphSchema_K2::PN_Else);
 
         // Check !IsAllPlayersPassedOut() (BlueprintPure)
@@ -1105,6 +1131,19 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::Connect(GetSlots->FindPin(TEXT("DownedFallSlotByKey")), RemS->FindPin(TEXT("TargetMap")));
         DGRBP::Connect(KeyPin, RemS->FindPin(TEXT("Key")));
 
+        // If revived player was CounterHolderPlayerId, reset CounterHolderFallTime = -1.0 (no stale surrender eligibility)
+        UK2Node_VariableGet* GetHold = DGRBP::AddVarGet(G, TEXT("CounterHolderPlayerId"), 2620, -200);
+        UK2Node_CallFunction* EqHold = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StrStr"), 2840, -200);
+        DGRBP::Connect(KeyPin, EqHold->FindPin(TEXT("A")));
+        DGRBP::Connect(GetHold->FindPin(TEXT("CounterHolderPlayerId")), EqHold->FindPin(TEXT("B")));
+        UK2Node_VariableGet* GetCurFT = DGRBP::AddVarGet(G, TEXT("CounterHolderFallTime"), 2840, -120);
+        UK2Node_CallFunction* SelFT = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 3060, -160);
+        SelFT->FindPin(TEXT("A"))->DefaultValue = TEXT("-1.0");
+        DGRBP::Connect(GetCurFT->FindPin(TEXT("CounterHolderFallTime")), SelFT->FindPin(TEXT("B")));
+        DGRBP::Connect(EqHold->GetReturnValuePin(), SelFT->FindPin(TEXT("bPickA")));
+        UK2Node_VariableSet* SetFT = DGRBP::AddVarSet(G, TEXT("CounterHolderFallTime"), 2760, -80);
+        DGRBP::Connect(SelFT->GetReturnValuePin(), SetFT->FindPin(TEXT("CounterHolderFallTime")));
+
         UK2Node_VariableGet* GetLPMap = DGRBP::AddVarGet(G, TEXT("PlayerCurrentLPByKey"), 2820, 200);
         UK2Node_CallFunction* FindLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 3040, 200);
         DGRBP::Connect(GetLPMap->FindPin(TEXT("PlayerCurrentLPByKey")), FindLP->FindPin(TEXT("TargetMap")));
@@ -1161,7 +1200,8 @@ inline bool ExtendGameManagerForSession7Systems(UBlueprint* GMBP, UBlueprint* Ba
         DGRBP::Exec(BrCan, CancelW, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(CancelW, RemD);
         DGRBP::Exec(RemD, RemS);
-        DGRBP::Exec(RemS, SetLP);
+        DGRBP::Exec(RemS, SetFT);
+        DGRBP::Exec(SetFT, SetLP);
         DGRBP::Exec(SetLP, ClrInt);
         DGRBP::Exec(ClrInt, SetCan);
         DGRBP::Exec(SetCan, ChgWalk);
@@ -2178,6 +2218,7 @@ inline bool WirePlayerBridgeSession7HUDs(UBlueprint* BridgeBP, UBlueprint* GMBP,
 
     DGRBP::AddVariable(BridgeBP, TEXT("IronWillHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, IWClass));
     DGRBP::AddVariable(BridgeBP, TEXT("SurrenderHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SurClass));
+    DGRBP::AddVariable(BridgeBP, TEXT("bWasSession7HudCursorActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     // Owner-replicated RepNotify HUD state pushed by GM Authority (zero client reads of unreplicated TMaps, SPEC.md §7, §8.1)
     DGRBP::AddVariable(BridgeBP, TEXT("bRepCanActivateIronWill"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BridgeBP, TEXT("RepCurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
@@ -2296,6 +2337,51 @@ inline bool WirePlayerBridgeSession7HUDs(UBlueprint* BridgeBP, UBlueprint* GMBP,
 
         DGRBP::Exec(CastGM, RefIW);
         DGRBP::Exec(RefIW, RefSur);
+
+        // Manage mouse cursor & GameAndUI input mode strictly while IronWill or Surrender button is interactive
+        UK2Node_CallFunction* AnyInt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 6600, 140);
+        DGRBP::Connect(GetRepCanIW->FindPin(TEXT("bRepCanActivateIronWill")), AnyInt->FindPin(TEXT("A")));
+        DGRBP::Connect(GetRepCanSur->FindPin(TEXT("bRepCanSurrender")), AnyInt->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrAny = DGRBP::AddBranch(G, 6780, 0);
+        DGRBP::Exec(RefSur, BrAny);
+        DGRBP::Connect(AnyInt->GetReturnValuePin(), BrAny->GetConditionPin());
+
+        // Interactive == true: if !bWasSession7HudCursorActive -> bWas=true, PC->bShowMouseCursor=true, SetInputMode_GameAndUIEx(PC)
+        UK2Node_VariableGet* GetWas1 = DGRBP::AddVarGet(G, TEXT("bWasSession7HudCursorActive"), 6960, -140);
+        UK2Node_IfThenElse* BrWasOn = DGRBP::AddBranch(G, 7180, -120);
+        DGRBP::Exec(BrAny, BrWasOn, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(GetWas1->FindPin(TEXT("bWasSession7HudCursorActive")), BrWasOn->GetConditionPin());
+
+        UK2Node_VariableSet* SetWasT = DGRBP::AddVarSet(G, TEXT("bWasSession7HudCursorActive"), 7420, -180);
+        SetWasT->FindPin(TEXT("bWasSession7HudCursorActive"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetCurT = DGRBP::AddVarSet(G, TEXT("bShowMouseCursor"), 7700, -180, APlayerController::StaticClass());
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetCurT->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetCurT->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("true");
+        UK2Node_CallFunction* SetModeUI = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), 7980, -180);
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetModeUI->FindPin(TEXT("PlayerController")));
+        SetModeUI->FindPin(TEXT("bHideCursorDuringCapture"))->DefaultValue = TEXT("false");
+
+        DGRBP::Exec(BrWasOn, SetWasT, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetWasT, SetCurT);
+        DGRBP::Exec(SetCurT, SetModeUI);
+
+        // Interactive == false: if bWasSession7HudCursorActive -> bWas=false, PC->bShowMouseCursor=false, SetInputMode_GameOnly(PC)
+        UK2Node_VariableGet* GetWas2 = DGRBP::AddVarGet(G, TEXT("bWasSession7HudCursorActive"), 6960, 160);
+        UK2Node_IfThenElse* BrWasOff = DGRBP::AddBranch(G, 7180, 140);
+        DGRBP::Exec(BrAny, BrWasOff, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(GetWas2->FindPin(TEXT("bWasSession7HudCursorActive")), BrWasOff->GetConditionPin());
+
+        UK2Node_VariableSet* SetWasF = DGRBP::AddVarSet(G, TEXT("bWasSession7HudCursorActive"), 7420, 140);
+        SetWasF->FindPin(TEXT("bWasSession7HudCursorActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* SetCurF = DGRBP::AddVarSet(G, TEXT("bShowMouseCursor"), 7700, 140, APlayerController::StaticClass());
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetCurF->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetCurF->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* SetModeG = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), 7980, 140);
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetModeG->FindPin(TEXT("PlayerController")));
+
+        DGRBP::Exec(BrWasOff, SetWasF, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetWasF, SetCurF);
+        DGRBP::Exec(SetCurF, SetModeG);
     }
 
     // 6a-2. Wire OnRep_bRepCanActivateIronWill, OnRep_RepCurrentLP, OnRep_bRepCanSurrender -> RefreshLocalSession7HUDs()
@@ -2440,20 +2526,62 @@ inline bool WirePlayerBridgeSession7HUDs(UBlueprint* BridgeBP, UBlueprint* GMBP,
         }
     }
 
-    // 6d. Wire GM::OnRep_DownedInGamePlayers & OnRep_bWipeCountdownActive -> refresh local Bridge HUDs immediately
+    // 6d. Add RefreshAllLocalSession7HUDs() looping GetAllActorsOfClass(BP_DGR_PlayerBridge) (works on listen-host & clients!)
+    //     and call it from GM::OnRep_DownedInGamePlayers & OnRep_bWipeCountdownActive
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("RefreshAllLocalSession7HUDs"), Entry);
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Br"),
+                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass(), EPinContainerType::Array));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_I"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+
+        UK2Node_CallFunction* GetAll = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), 220, 0);
+        GetAll->FindPin(TEXT("ActorClass"))->DefaultObject = BridgeClass;
+        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_Br"), 520, 0);
+        DGRBP::Connect(GetAll->FindPin(TEXT("OutActors")), SetArr->FindPin(TEXT("L_Br")));
+        DGRBP::Exec(Entry, GetAll);
+        DGRBP::Exec(GetAll, SetArr);
+
+        UK2Node_VariableGet* GetArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_Br"), 740, 140);
+        UK2Node_CallArrayFunction* Len = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 940, 140);
+        DGRBP::Connect(GetArr->FindPin(TEXT("L_Br")), Len->FindPin(TEXT("TargetArray")));
+        UK2Node_VariableGet* GetI = DGRBP::AddLocalVarGet(G, G, TEXT("L_I"), 940, 60);
+        UK2Node_CallFunction* Lt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 1140, 80);
+        DGRBP::Connect(GetI->FindPin(TEXT("L_I")), Lt->FindPin(TEXT("A")));
+        DGRBP::Connect(Len->GetReturnValuePin(), Lt->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrL = DGRBP::AddBranch(G, 1320, 0);
+        DGRBP::Exec(SetArr, BrL);
+        DGRBP::Connect(Lt->GetReturnValuePin(), BrL->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetEl = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1520, 160);
+        DGRBP::Connect(GetArr->FindPin(TEXT("L_Br")), GetEl->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(GetI->FindPin(TEXT("L_I")), GetEl->FindPin(TEXT("Index")));
+
+        UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1520, 300);
+        DGRBP::Connect(GetI->FindPin(TEXT("L_I")), Inc->FindPin(TEXT("A")));
+        Inc->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetNext = DGRBP::AddLocalVarSet(G, G, TEXT("L_I"), 1720, 300);
+        DGRBP::Connect(Inc->GetReturnValuePin(), SetNext->FindPin(TEXT("L_I")));
+        DGRBP::Exec(SetNext, BrL);
+
+        UK2Node_DynamicCast* CastBr = DGRBP::AddCast(G, BridgeClass, 1740, 0);
+        DGRBP::Connect(GetEl->FindPin(TEXT("Item")), CastBr->GetCastSourcePin());
+        UK2Node_CallFunction* CallRef = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalSession7HUDs"), 2040, 0);
+        DGRBP::Connect(CastBr->GetCastResultPin(), CallRef->FindPin(UEdGraphSchema_K2::PN_Self));
+
+        DGRBP::Exec(BrL, CastBr, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CastBr, CallRef);
+        DGRBP::Exec(CallRef, SetNext);
+        DGRBP::Exec(CastBr, SetNext, UEdGraphSchema_K2::PN_CastFailed);
+    }
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
+
     for (const TCHAR* RepFn : {TEXT("OnRep_DownedInGamePlayers"), TEXT("OnRep_bWipeCountdownActive")}) {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::FindFunctionGraph(GMBP, RepFn, Entry);
         if (!G || !Entry) continue;
-        UK2Node_CallFunction* GetBr = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 220, 0);
-        GetBr->FindPin(TEXT("ActorClass"))->DefaultObject = BridgeClass;
-        UK2Node_DynamicCast* CastBr = DGRBP::AddCast(G, BridgeClass, 540, 0);
-        DGRBP::Connect(GetBr->GetReturnValuePin(), CastBr->GetCastSourcePin());
-        UK2Node_CallFunction* CallRef = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalSession7HUDs"), 860, 0);
-        DGRBP::Connect(CastBr->GetCastResultPin(), CallRef->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Exec(Entry, GetBr);
-        DGRBP::Exec(GetBr, CastBr);
-        DGRBP::Exec(CastBr, CallRef);
+        UK2Node_CallFunction* CallAll = DGRBP::AddSelfCall(G, TEXT("RefreshAllLocalSession7HUDs"), 260, 0);
+        DGRBP::Exec(Entry, CallAll);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return false;

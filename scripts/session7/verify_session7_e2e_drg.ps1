@@ -347,8 +347,8 @@ local function RunTests()
                 gm:SyncAllBridgeSession7HUDStates()
                 if br and br:IsValid() then br:RefreshLocalSession7HUDs() end
                 chk("HUD_IronWillShowsLPAndWipeTimer",
-                    br and br.bRepCanActivateIronWill == true and br.RepCurrentLP == 2 and br.IronWillHUDWidget.bCanActivate == true and br.IronWillHUDWidget.RemainingLP == 2 and br.IronWillHUDWidget.WipeSecondsDisplay >= 9.0,
-                    br and string.format("rep=%s/%d,hud=%s/%d,w=%.1f", tostring(br.bRepCanActivateIronWill), br.RepCurrentLP, tostring(br.IronWillHUDWidget.bCanActivate), br.IronWillHUDWidget.RemainingLP, br.IronWillHUDWidget.WipeSecondsDisplay) or "nil")
+                    br and br.bRepCanActivateIronWill == true and br.RepCurrentLP == 2 and br.IronWillHUDWidget.bCanActivate == true and br.IronWillHUDWidget.RemainingLP == 2 and br.IronWillHUDWidget.WipeSecondsDisplay >= 9.0 and pc.bShowMouseCursor == true,
+                    br and string.format("rep=%s/%d,hud=%s/%d,w=%.1f,cur=%s", tostring(br.bRepCanActivateIronWill), br.RepCurrentLP, tostring(br.IronWillHUDWidget.bCanActivate), br.IronWillHUDWidget.RemainingLP, br.IronWillHUDWidget.WipeSecondsDisplay, tostring(pc.bShowMouseCursor)) or "nil")
 
                 local oCanIW = {}
                 gm:CanPlayerActivateIronWill(pkey, oCanIW)
@@ -364,6 +364,10 @@ local function RunTests()
                 chk("IW_LPDecrementedTo1", map_get(gm.PlayerCurrentLPByKey, pkey) == 1, map_get(gm.PlayerCurrentLPByKey, pkey))
                 chk("IW_CursedSoulSpawned1", gm.SpawnedCursedSoulSpots:GetArrayNum() == 1 and gm.SpawnedCursedSoulIDs:GetArrayNum() == 1,
                     gm.SpawnedCursedSoulSpots:GetArrayNum())
+                gm:SyncAllBridgeSession7HUDStates()
+                if br and br:IsValid() then br:RefreshLocalSession7HUDs() end
+                chk("IW_ResetsFallTimeAndCursor", gm.CounterHolderFallTime < 0.0 and pc.bShowMouseCursor == false,
+                    string.format("ft=%.2f,cur=%s", gm.CounterHolderFallTime, tostring(pc.bShowMouseCursor)))
 
                 -- Test 8-spot Cursed Soul overflow queue + dequeue on FreeCursedSoulSpot
                 for k = 1, 7 do
