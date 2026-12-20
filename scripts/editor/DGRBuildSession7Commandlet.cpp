@@ -1,6 +1,8 @@
 #include "DGRBuildSession7Commandlet.h"
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildIntoxicationComponent.h"
+#include "DGRBuildPassedOutManager.h"
+#include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession6Commandlet.h"
 #include "DGRBuildSession7Stubs.h"
 
@@ -328,6 +330,24 @@ int32 UDGRBuildSession7Commandlet::Main(const FString& Params) {
 
     if (!ExtendGameManagerForIntoxication(GameManagerBP, IntoxBP, Err)) {
         UE_LOG(LogDGRSession7, Error, TEXT("ExtendGameManagerForIntoxication failed: %s"), *Err);
+        return 1;
+    }
+
+    // 2. v0.15.0: Pre-declare PassedOut hooks on GameManager, build native BP_PassedOut, wire GameManager PassedOut logic
+    if (!DGRPassedOutMgr::PreDeclarePassedOutHooksOnGameManager(GameManagerBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("PreDeclarePassedOutHooksOnGameManager failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* PassedOutBP = DGRPassedOut::BuildPassedOutBlueprint(GameManagerBP, Err);
+    if (!PassedOutBP) {
+        UE_LOG(LogDGRSession7, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession7, Display, TEXT("Built and compiled: %s"), *PassedOutBP->GetPathName());
+
+    if (!DGRPassedOutMgr::ExtendGameManagerForPassedOut(GameManagerBP, IntoxBP, PassedOutBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("ExtendGameManagerForPassedOut failed: %s"), *Err);
         return 1;
     }
 
