@@ -493,7 +493,8 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     }
 
     // --- EventGraph: ReceiveBeginPlay, HandleStreamerModeChanged, EnforceStreamerModeGuard ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvGuard = DGRBP::AddCustomEvent(EG, TEXT("EnforceStreamerModeGuard"), 0, 0, 420);
     UK2Node_CustomEvent* EvStreamer = DGRBP::AddCustomEvent(EG, TEXT("HandleStreamerModeChanged"), 0, 0, 820);

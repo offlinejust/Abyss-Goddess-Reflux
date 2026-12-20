@@ -301,7 +301,8 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
     // -----------------------------------------------------------------------
     // 4. EventGraph: all vanilla events + custom events + DGR OnIntoxicationChanged hook
     // -----------------------------------------------------------------------
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     // Pre-create custom events so SetPostProcessStrength and ReceiveDrunkTick can call them
     UK2Node_CustomEvent* EvPush = DGRBP::AddCustomEvent(EG, TEXT("Push Effects"), 0, 0, 0);

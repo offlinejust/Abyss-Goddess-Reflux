@@ -49,8 +49,7 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         return nullptr;
     }
 
-    UStaticMesh* ShotMesh = LoadObject<UStaticMesh>(
-        nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"));
+    UStaticMesh* ShotMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"), OutErr);
     if (!ShotMesh) {
         OutErr = TEXT("Failed to load SM_DGR_ShotGlass");
         return nullptr;
@@ -230,7 +229,8 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
     // EventGraph: ReceiveBeginPlay -> SyncAttachmentAndVisibility (Late Join safety)
     {
-        UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+        UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
         UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(EG, TEXT("SyncAttachmentAndVisibility"), 280, 0);
         DGRBP::Exec(BeginPlay, CallSync);
@@ -344,8 +344,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
     DGRBP::AddVariable(BP, TEXT("TPGesturePaths"), MapPin);
 
     // Helper: GetForeachMacro
-    UBlueprint* StdMacros = LoadObject<UBlueprint>(
-        nullptr, TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"));
+    UBlueprint* StdMacros = DGRBP::RequireAsset<UBlueprint>(TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"), OutErr);
     UEdGraph* ForEachMacro = nullptr;
     if (StdMacros) {
         for (UEdGraph* M : StdMacros->MacroGraphs) {
@@ -361,7 +360,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
     }
 
     // EventGraph: BeginPlay (Authority spawns ShotGlassItem), Tick (local client RInterpTo camera), Multicast_PlayDGRGesture
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvMulticastGesture = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_PlayDGRGesture"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 800);

@@ -89,9 +89,11 @@ inline UObject* GetOrCreateVanillaStubAsset(const FString& PackagePath, const FS
 }
 
 inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
-    UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
-    UMaterialInterface* SubUVMat = LoadObject<UMaterialInterface>(
-        nullptr, TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"));
+    UStaticMesh* PlaneMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
+    if (!PlaneMesh) return nullptr;
+    UMaterialInterface* SubUVMat = DGRBP::RequireAsset<UMaterialInterface>(
+        TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"), OutErr);
+    if (!SubUVMat) return nullptr;
     UDataTable* FamAnimsDT = DGRBP::RequireAsset<UDataTable>(
         TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnims.DT_DGR_FamAnims"), OutErr);
     if (!FamAnimsDT) return nullptr;
@@ -101,13 +103,6 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UDataTable* FamAnimChooserDT = DGRBP::RequireAsset<UDataTable>(
         TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnimChooser.DT_DGR_FamAnimChooser"), OutErr);
     if (!FamAnimChooserDT) return nullptr;
-    (void)FamAnimChooserDT;
-
-    if (!PlaneMesh || !SubUVMat) {
-        OutErr = FString::Printf(TEXT("Missing required assets: Plane=%d SubUVMat=%d"),
-                                 PlaneMesh != nullptr, SubUVMat != nullptr);
-        return nullptr;
-    }
 
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_FemmeBillboard"), AActor::StaticClass());
@@ -460,8 +455,39 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
+    // --- Function: ApplyChooserClip(InChooserRowName: FName) ---
+    // Looks up InChooserRowName in DT_DGR_FamAnimChooser and applies ResultAsset clip (or DefaultIdleRowName fallback)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ApplyChooserClip"), Entry);
+        UEdGraphPin* InChooserPin = Entry->CreateUserDefinedPin(
+            TEXT("InChooserRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        UK2Node_GetDataTableRow* GetChooserRow = DGRBP::AddGetDataTableRow(G, FamAnimChooserDT, 260, 0);
+        DGRBP::Exec(Entry, GetChooserRow);
+        DGRBP::Connect(InChooserPin, GetChooserRow->GetRowNamePin());
+
+        UK2Node_BreakStruct* BreakChooser = DGRBP::AddBreakStruct(G, FamAnimChooserDT->RowStruct, 580, 140);
+        DGRBP::Connect(GetChooserRow->GetResultPin(), BreakChooser->FindPin(FamAnimChooserDT->RowStruct->GetFName()));
+
+        UK2Node_CallFunction* ToClipName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 860, 140);
+        DGRBP::Connect(DGRBP::FindStructPin(BreakChooser, TEXT("ResultAsset")), ToClipName->FindPin(TEXT("InString")));
+
+        UK2Node_CallFunction* CallApplyFound = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1140, 0);
+        DGRBP::Connect(ToClipName->GetReturnValuePin(), CallApplyFound->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(GetChooserRow, CallApplyFound);
+
+        UK2Node_VariableGet* GetDef = DGRBP::AddVarGet(G, TEXT("DefaultIdleRowName"), 860, 280);
+        UK2Node_CallFunction* CallApplyFallback = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1140, 220);
+        DGRBP::Connect(GetDef->FindPin(TEXT("DefaultIdleRowName")), CallApplyFallback->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(GetChooserRow, CallApplyFallback, GetChooserRow->GetRowNotFoundPin()->PinName);
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
     // --- EventGraph ---
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     // Custom Event: Multicast_PlayVoiceLine
     UK2Node_CustomEvent* EvMcVoice = DGRBP::AddCustomEvent(

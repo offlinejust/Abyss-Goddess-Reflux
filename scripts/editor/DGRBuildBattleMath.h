@@ -117,8 +117,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         return nullptr;
     }
 
-    UDataTable* PlayerLevelDT = LoadObject<UDataTable>(
-        nullptr, TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_PlayerLevelStatus.DT_DGR_PlayerLevelStatus"));
+    UDataTable* PlayerLevelDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_PlayerLevelStatus.DT_DGR_PlayerLevelStatus"), OutErr);
     if (!PlayerLevelDT || !PlayerLevelDT->RowStruct) {
         OutErr = TEXT("Failed to load DT_DGR_PlayerLevelStatus");
         return nullptr;

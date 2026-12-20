@@ -371,7 +371,8 @@ inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeB
     }
 
     UClass* BridgeClass = BridgeBP->GeneratedClass;
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(PanelWBP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(PanelWBP, OutErr);
+    if (!EG) return false;
 
     UK2Node_CustomEvent* EvStartClick = DGRBP::AddCustomEvent(EG, TEXT("HandleStartContinueClicked"), 0, 0, 420);
     UK2Node_CustomEvent* EvCashClick = DGRBP::AddCustomEvent(EG, TEXT("HandleCashOutClicked"), 0, 0, 820);

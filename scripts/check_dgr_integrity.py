@@ -92,9 +92,11 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     if not (EDITOR_DIR / "DGRBuildModCommandlet.cpp").exists():
         errors.append("[ALL] Missing unified commandlet: scripts/editor/DGRBuildModCommandlet.cpp")
 
-    # 2. Forbid NodePosX / NodePosY node searches and soft FindFunctionGraph across scripts/editor/
+    # 2. Forbid NodePosX/Y node searches, soft FindFunctionGraph, direct FindEventGraph, and dead (void)*DT casts
     node_pos_re = re.compile(r"\bNodePos[XY]\s*(?:==|!=|<=|>=|<|>)")
     find_fg_re = re.compile(r"\bFindFunctionGraph\b")
+    find_eg_re = re.compile(r"\bFBlueprintEditorUtils::FindEventGraph\b")
+    dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
 
     for path, text in sources.items():
@@ -108,6 +110,10 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
                 errors.append(f"[ALL] Forbidden pixel-coordinate node search at {rel}:{idx}: {stripped}")
             if find_fg_re.search(line):
                 errors.append(f"[ALL] Forbidden FindFunctionGraph (use RequireFunctionGraph/RequireEmptyFunctionGraph) at {rel}:{idx}: {stripped}")
+            if find_eg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
+                errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph) at {rel}:{idx}: {stripped}")
+            if dead_dt_re.search(line):
+                errors.append(f"[ALL] Dead DataTable load cast to (void) at {rel}:{idx}: {stripped}")
             if req_fg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
                 # Verify fail-fast return on the same or next 2 non-empty lines
                 window = "\n".join(lines[idx - 1 : min(len(lines), idx + 3)])
@@ -175,10 +181,27 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
     all_text = "\n".join(sources.values())
     bykey_vars = set(re.findall(r'AddVariable\([^,]+,\s*TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text))
     for var in sorted(bykey_vars):
-        # Heuristic: look for AddVarGet(..., TEXT("<var>")) near Map_Find/Map_Keys vs Map_Add
-        read_re = re.compile(rf'TEXT\("{re.escape(var)}"\)[^;{{}}]{{0,400}}Map_(?:Find|Keys)', re.DOTALL)
-        write_re = re.compile(rf'TEXT\("{re.escape(var)}"\)[^;{{}}]{{0,400}}Map_Add', re.DOTALL)
-        if read_re.search(all_text) and not write_re.search(all_text):
+        has_read = False
+        has_write = False
+        # Track every C++ variable holding AddVarGet(..., TEXT("<var>")) and check connected Map_* calls within its scope block
+        for m in re.finditer(rf'AddVarGet\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            # Look ahead up to 1200 chars (multiple C++ statements separated by ';') within the same function block
+            window = all_text[m.start() : m.start() + 1200]
+            # Limit to before the next AddFunctionGraph to avoid crossing into an unrelated function
+            next_fn = window.find("AddFunctionGraph(")
+            if next_fn != -1:
+                window = window[:next_fn]
+            # Check if this map variable's pin is actually passed into TargetMap of a Map_Find/Map_Keys/Map_Add call
+            if re.search(rf'FindPin\(TEXT\("{re.escape(var)}"\)\)[^;\n]*?TargetMap', window):
+                # Inspect the Map_* calls in this window that wire TargetMap
+                for cm in re.finditer(r'UK2Node_CallFunction\*\s+(\w+)\s*=\s*DGRBP::AddCall\([^;]+TEXT\("(Map_(?:Find|Keys|Add))"\)', window):
+                    call_ptr, op = cm.group(1), cm.group(2)
+                    if re.search(rf'FindPin\(TEXT\("{re.escape(var)}"\)\)\s*,\s*{re.escape(call_ptr)}->FindPin\(TEXT\("TargetMap"\)\)', window):
+                        if op in ("Map_Find", "Map_Keys"):
+                            has_read = True
+                        elif op == "Map_Add":
+                            has_write = True
+        if has_read and not has_write:
             errors.append(f"[STAGE 2] Read-only *ByKey TMap without runtime Map_Add writer: {var}")
 
 
@@ -189,7 +212,7 @@ def check_stage3(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
 
     bridge_path = EDITOR_DIR / "DGRBuildPlayerBridge.h"
     bridge_text = sources.get(bridge_path, "")
-    declared_rpcs = set(re.findall(r'AddCustomEvent\([^,]+,\s*TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
+    declared_rpcs = set(re.findall(r'(?:AddCustomEvent\([^,]+,\s*|AddBridgeRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
     other_text = "\n".join(txt for p, txt in sources.items() if p != bridge_path)
     for rpc in sorted(declared_rpcs):
         if rpc == "Server_RegisterClientId":

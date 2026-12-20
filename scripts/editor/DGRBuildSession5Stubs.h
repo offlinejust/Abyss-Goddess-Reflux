@@ -224,7 +224,8 @@ inline UBlueprint* GetOrCreatePlayerControllerSpaceRigStub(FString& OutErr) {
         return nullptr;
     }
 
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
     DGRBP::AddCustomEvent(EG, TEXT("Reset Player Scale On Clients"), FUNC_Net | FUNC_NetClient, 0, 200);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 

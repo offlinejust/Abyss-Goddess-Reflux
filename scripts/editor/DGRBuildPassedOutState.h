@@ -162,7 +162,8 @@ inline UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& O
     // -----------------------------------------------------------------------
     // 2. EventGraph: all vanilla events & custom events + ExecuteMedBaySequence
     // -----------------------------------------------------------------------
-    UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(BP);
+    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
+    if (!EG) return nullptr;
 
     UK2Node_CustomEvent* EvFadeBlack = DGRBP::AddCustomEvent(
         EG, TEXT("BeginFadeToBlack"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 0);
