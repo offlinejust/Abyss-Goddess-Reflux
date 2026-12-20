@@ -1,10 +1,13 @@
 #include "DGRBuildSession7Commandlet.h"
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildIntoxicationComponent.h"
+#include "DGRBuildPassedOutManager.h"
+#include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession6Commandlet.h"
 #include "DGRBuildSession7Stubs.h"
 
 #include "FindInBlueprintManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "PlayerCharacter.h"
 
@@ -284,6 +287,59 @@ bool ExtendGameManagerForIntoxication(UBlueprint* GMBP, UBlueprint* IntoxBP, FSt
     return true;
 }
 
+bool ExtendSeatControllerForPassedOut(UBlueprint* SeatBP, UBlueprint* GameManagerBP, FString& OutErr) {
+    if (!SeatBP || !GameManagerBP || !GameManagerBP->GeneratedClass) {
+        OutErr = TEXT("Null SeatController or GameManager BP");
+        return false;
+    }
+    UClass* GMClass = GameManagerBP->GeneratedClass;
+
+    UK2Node_FunctionEntry* Entry = nullptr;
+    UEdGraph* G = DGRBP::FindFunctionGraph(SeatBP, TEXT("SeatPlayerAtCounter"), Entry);
+    if (!G || !Entry) {
+        OutErr = TEXT("SeatPlayerAtCounter graph missing");
+        return false;
+    }
+    UEdGraphPin* InChar = Entry->FindPin(TEXT("TargetChar"));
+    UK2Node_VariableSet* SetOkNode = nullptr;
+    for (UEdGraphNode* N : G->Nodes) {
+        if (UK2Node_VariableSet* VS = Cast<UK2Node_VariableSet>(N)) {
+            if (VS->GetVarName() == TEXT("L_Success")) {
+                SetOkNode = VS;
+                break;
+            }
+        }
+    }
+    if (!InChar || !SetOkNode) {
+        OutErr = TEXT("Could not find TargetChar or L_Success in SeatPlayerAtCounter");
+        return false;
+    }
+
+    UEdGraphPin* SetOkExec = SetOkNode->FindPin(UEdGraphSchema_K2::PN_Execute);
+    TArray<UEdGraphPin*> PrevPins = SetOkExec->LinkedTo;
+    SetOkExec->BreakAllPinLinks();
+
+    UK2Node_CallFunction* GetGM = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 5280, 0);
+    GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+    UK2Node_DynamicCast* CastGM = DGRBP::AddCast(G, GMClass, 5580, 0);
+    DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+
+    UK2Node_CallFunction* CallSeated = DGRBP::AddCall(G, GMClass, TEXT("OnPlayerSeatedAtCounter"), 5880, -40);
+    DGRBP::Connect(CastGM->GetCastResultPin(), CallSeated->FindPin(UEdGraphSchema_K2::PN_Self));
+    DGRBP::Connect(InChar, CallSeated->FindPin(TEXT("SeatedChar")));
+
+    for (UEdGraphPin* P : PrevPins) {
+        DGRBP::Connect(P, GetGM->FindPin(UEdGraphSchema_K2::PN_Execute));
+    }
+    DGRBP::Exec(GetGM, CastGM);
+    DGRBP::Exec(CastGM, CallSeated);
+    DGRBP::Exec(CallSeated, SetOkNode);
+    DGRBP::Exec(CastGM, SetOkNode, UEdGraphSchema_K2::PN_CastFailed);
+
+    if (!DGRBP::CompileAndSaveBlueprint(SeatBP, OutErr)) return false;
+    return true;
+}
+
 } // namespace
 
 UDGRBuildSession7Commandlet::UDGRBuildSession7Commandlet() {
@@ -328,6 +384,29 @@ int32 UDGRBuildSession7Commandlet::Main(const FString& Params) {
 
     if (!ExtendGameManagerForIntoxication(GameManagerBP, IntoxBP, Err)) {
         UE_LOG(LogDGRSession7, Error, TEXT("ExtendGameManagerForIntoxication failed: %s"), *Err);
+        return 1;
+    }
+
+    // 2. v0.15.0: Pre-declare PassedOut hooks on GameManager, build native BP_PassedOut, wire GameManager PassedOut logic
+    if (!DGRPassedOutMgr::PreDeclarePassedOutHooksOnGameManager(GameManagerBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("PreDeclarePassedOutHooksOnGameManager failed: %s"), *Err);
+        return 1;
+    }
+
+    UBlueprint* PassedOutBP = DGRPassedOut::BuildPassedOutBlueprint(GameManagerBP, Err);
+    if (!PassedOutBP) {
+        UE_LOG(LogDGRSession7, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err);
+        return 1;
+    }
+    UE_LOG(LogDGRSession7, Display, TEXT("Built and compiled: %s"), *PassedOutBP->GetPathName());
+
+    if (!DGRPassedOutMgr::ExtendGameManagerForPassedOut(GameManagerBP, IntoxBP, PassedOutBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("ExtendGameManagerForPassedOut failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!ExtendSeatControllerForPassedOut(SeatBP, GameManagerBP, Err)) {
+        UE_LOG(LogDGRSession7, Error, TEXT("ExtendSeatControllerForPassedOut failed: %s"), *Err);
         return 1;
     }
 

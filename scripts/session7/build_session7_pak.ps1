@@ -68,6 +68,8 @@ foreach ($f in @(
     'DGRBuildSession6Commandlet.cpp',
     'DGRBuildSession7Stubs.h',
     'DGRBuildIntoxicationComponent.h',
+    'DGRBuildPassedOutState.h',
+    'DGRBuildPassedOutManager.h',
     'DGRBuildSession7Commandlet.h',
     'DGRBuildSession7Commandlet.cpp'
 )) {
@@ -105,11 +107,17 @@ if ($LASTEXITCODE -ne 0) { throw "UE 4.27.2 Cook failed with exit code $LASTEXIT
 $GameIniPath = Join-Path $TemplateDir 'Config\DefaultGame.ini'
 $OrigGameIni = Get-Content $GameIniPath -Raw
 try {
-    $PatchedGameIni = $OrigGameIni -replace '(?m)^\+DirectoriesToNeverCook=\(Path="/Game/GameElements"\)\r?\n?', ''
+    $PatchedGameIni = $OrigGameIni `
+        -replace '(?m)^\+DirectoriesToNeverCook=\(Path="/Game/GameElements"\)\r?\n?', '' `
+        -replace '(?m)^\+DirectoriesToNeverCook=\(Path="/Game/Character"\)\r?\n?', ''
     [System.IO.File]::WriteAllText($GameIniPath, $PatchedGameIni, $utf8NoBom)
     $CookIntoxLog = Join-Path $TemplateDir 'Saved\Logs\dgr_cook_intox_session7.log'
     & $UECmd $UProject -run=Cook -targetplatform=WindowsNoEditor -iterate -cooksinglepackagenorefs -map=/Game/GameElements/Bar/BP_IntoxicationComponent -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput -abslog="$CookIntoxLog" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Cook of BP_IntoxicationComponent failed with exit code $LASTEXITCODE. See $CookIntoxLog" }
+
+    $CookPassedOutLog = Join-Path $TemplateDir 'Saved\Logs\dgr_cook_passedout_session7.log'
+    & $UECmd $UProject -run=Cook -targetplatform=WindowsNoEditor -iterate -cooksinglepackagenorefs -map=/Game/Character/States/BP_PassedOut -unattended -nop4 -nosplash -nullrhi -stdout -FullStdOutLogOutput -abslog="$CookPassedOutLog" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Cook of BP_PassedOut failed with exit code $LASTEXITCODE. See $CookPassedOutLog" }
 }
 finally {
     [System.IO.File]::WriteAllText($GameIniPath, $OrigGameIni, $utf8NoBom)
@@ -149,6 +157,12 @@ $CookedIntox = Join-Path $CookedRoot 'GameElements\Bar\BP_IntoxicationComponent.
 $CookedIntoxExp = Join-Path $CookedRoot 'GameElements\Bar\BP_IntoxicationComponent.uexp'
 if (-not (Test-Path $CookedIntox) -or -not (Test-Path $CookedIntoxExp)) {
     throw "Cooked BP_IntoxicationComponent missing: $CookedIntox"
+}
+
+$CookedPassedOut = Join-Path $CookedRoot 'Character\States\BP_PassedOut.uasset'
+$CookedPassedOutExp = Join-Path $CookedRoot 'Character\States\BP_PassedOut.uexp'
+if (-not (Test-Path $CookedPassedOut) -or -not (Test-Path $CookedPassedOutExp)) {
+    throw "Cooked BP_PassedOut missing: $CookedPassedOut"
 }
 
 $OverridesDir = Join-Path $RepoRoot 'dist\overrides_lloyd'
@@ -205,11 +219,16 @@ if ($IncludeMedia) {
     }
 }
 
-# Stage intentional native override: BP_IntoxicationComponent (NEVER stage stubs!)
+# Stage intentional native overrides: BP_IntoxicationComponent & BP_PassedOut (NEVER stage stubs!)
 $IntoxStageDir = Join-Path $StagingDir 'FSD\Content\GameElements\Bar'
 New-Item -ItemType Directory -Force -Path $IntoxStageDir | Out-Null
 Copy-Item $CookedIntox $IntoxStageDir -Force
 Copy-Item $CookedIntoxExp $IntoxStageDir -Force
+
+$PassedOutStageDir = Join-Path $StagingDir 'FSD\Content\Character\States'
+New-Item -ItemType Directory -Force -Path $PassedOutStageDir | Out-Null
+Copy-Item $CookedPassedOut $PassedOutStageDir -Force
+Copy-Item $CookedPassedOutExp $PassedOutStageDir -Force
 
 # Stage 25 Lloyd data-only overrides
 Copy-Item (Join-Path $OverridesDir 'FSD') $StagingDir -Recurse -Force

@@ -553,7 +553,7 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         ChgState->FindPin(TEXT("NewState"))->DefaultValue = TEXT("PassedOut");
 
         DGRBP::Exec(BrAuth, Delay5, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(Delay5, ChgState, TEXT("Completed"));
+        DGRBP::Exec(Delay5, ChgState);
     }
 
     // 6h. ReceiveDrunkTick(DeltaTime, DrunkTime)

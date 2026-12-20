@@ -150,4 +150,56 @@ inline UDrinkableDataAsset* CreateOrUpdateDGRSyncAlcoholAsset(FString& OutErr) {
     return Asset;
 }
 
+// Vanilla stub for /Game/GameElements/Bar/Bar_Glass_Physics_Base (AActor)
+// NOT packaged into mod .pak; resolves to vanilla FSD Bar_Glass_Physics_Base_C at runtime.
+inline UBlueprint* GetOrCreateBarGlassPhysicsBaseStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/GameElements/Bar/Bar_Glass_Physics_Base.Bar_Glass_Physics_Base");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass) return Existing;
+    }
+    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/GameElements/Bar"),
+        TEXT("Bar_Glass_Physics_Base"),
+        AActor::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create Bar_Glass_Physics_Base stub");
+        return nullptr;
+    }
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
+// Vanilla stub for /Game/Art/Environments/ShipTesting/IJukebox (Blueprint Interface)
+// NOT packaged into mod .pak; resolves to vanilla FSD IJukebox_C at runtime.
+inline UBlueprint* GetOrCreateIJukeboxStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/Art/Environments/ShipTesting/IJukebox.IJukebox");
+    if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindFunctionByName(TEXT("StopJukebox"))) {
+            return Existing;
+        }
+    }
+    const FString FullPkg = TEXT("/Game/Art/Environments/ShipTesting/IJukebox");
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) {
+        OutErr = TEXT("Failed to create IJukebox package");
+        return nullptr;
+    }
+    Pkg->FullyLoad();
+    if (UObject* Ex = StaticFindObjectFast(UObject::StaticClass(), Pkg, TEXT("IJukebox"))) {
+        Ex->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+        Ex->ClearFlags(RF_Public | RF_Standalone);
+    }
+    UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(
+        UInterface::StaticClass(), Pkg, TEXT("IJukebox"),
+        BPTYPE_Interface, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+    if (!BP) {
+        OutErr = TEXT("Failed to create IJukebox stub");
+        return nullptr;
+    }
+    UK2Node_FunctionEntry* Entry = nullptr;
+    DGRBP::AddFunctionGraph(BP, TEXT("StopJukebox"), Entry);
+    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    return BP;
+}
+
 } // namespace DGRStubsS7
