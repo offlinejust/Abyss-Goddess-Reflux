@@ -70,6 +70,7 @@ foreach ($f in @(
     'DGRBuildIntoxicationComponent.h',
     'DGRBuildPassedOutState.h',
     'DGRBuildPassedOutManager.h',
+    'DGRBuildSession7Systems.h',
     'DGRBuildSession7Commandlet.h',
     'DGRBuildSession7Commandlet.cpp'
 )) {
