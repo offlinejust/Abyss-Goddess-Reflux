@@ -14,6 +14,7 @@ import re
 import shutil
 import wave
 from pathlib import Path
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXTRACTED_JSON = REPO_ROOT / "extracted" / "json" / "PUKEY_GODDESS_SHOT_TRICK" / "Content" / "Bacchus"
@@ -656,6 +657,42 @@ def build_audio_manifest() -> dict:
     return {"summary": summary, "entries": entries}
 
 
+def export_extra_bar_and_combat_sprites(sprites_map: dict):
+    """Export non-combat standing Femme sprites and missing combat card/drink sprites (PLAN.md Stage 1)."""
+    # 1. Standing Femme sprites (2220x4312 -> 1024x1988, 4px-aligned for DXT5/BC7, crisp up close)
+    stand_dir = EXTRACTED_TEX / "Art" / "Character" / "Fam" / "Texture" / "T_FAM_STAND"
+    for fname in ("T_FAM_STAND1_I_TYPEA.png", "T_FAM_STAND2_I_TYPEA.png"):
+        src_png = stand_dir / fname
+        if not src_png.exists():
+            raise RuntimeError(f"Missing standing Femme sprite: {src_png}")
+        asset_name = sanitize_ue_name(src_png.stem)
+        dst_dir = OUT_SPRITES / "FamStand"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        dst_path = dst_dir / f"{asset_name}.png"
+        with Image.open(src_png) as im:
+            im = im.convert("RGBA").resize((1024, 1988), Image.LANCZOS)
+            im.save(dst_path, optimize=True)
+        ue_pkg = f"/Game/DGR_Mod/Media/Sprites/FamStand/{asset_name}"
+        sprites_map[ue_pkg] = {
+            "file": str(dst_path.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "asset_name": asset_name,
+            "ue_folder": "/Game/DGR_Mod/Media/Sprites/FamStand",
+            "ue_path": f"{ue_pkg}.{asset_name}",
+            "category": "FamStand",
+        }
+
+    # 2. Missing combat card backs & drink aura sprite
+    extra_copies = [
+        (EXTRACTED_TEX / "Art" / "Prop" / "Card" / "T_CARD_I_99_Background.png", "Icons/Cards"),
+        (EXTRACTED_TEX / "Art" / "Prop" / "Skill" / "Texture" / "Card" / "Skillcard_Cardback.png", "Icons/Cards"),
+        (EXTRACTED_TEX / "Art" / "Prop" / "Drink" / "Texture" / "T_BOTTLE_Aura.png", "Icons/Drinks"),
+    ]
+    for src_png, sub_folder in extra_copies:
+        if not src_png.exists():
+            raise RuntimeError(f"Missing combat sprite: {src_png}")
+        copy_sprite(src_png, sub_folder, "", sprites_map)
+
+
 def main():
     OUT_TABLES.mkdir(parents=True, exist_ok=True)
     subuv_path = OUT_DATA / "subuv_manifest.json"
@@ -669,6 +706,7 @@ def main():
     mouth_rows = export_mouth_table(sprites_map)
     vfx_fb_rows = export_vfx_flipbooks(subuv_manifest)
     gameplay_tables = export_gameplay_tables_and_icons(sprites_map)
+    export_extra_bar_and_combat_sprites(sprites_map)
     loc_tables = export_localization_tables()
     audio_manifest = build_audio_manifest()
 
