@@ -286,7 +286,8 @@ local function RunTests()
     gm:HasAnyDownedPlayerAvailableLP(oLP0)
     chk("LP_BystanderIgnored", oLP0.bHasLP == false, tostring(oLP0.bHasLP))
 
-    -- Give real player LP=1 and bust them in game
+    -- Give real player LP=1 and bust them in game (preserving DGRPlayerAlcoholMax=15)
+    intox.DGRPlayerAlcoholMax = 15
     gm.bInDGRGame = true
     gm.PlayerCurrentLPByKey:Add(pkey, 1)
     gm.PlayerIronWillBlockedByKey:Add(pkey, false)
@@ -296,6 +297,7 @@ local function RunTests()
     chk("Bust_Slot0", oSlot.AssignedSlot == 0, tostring(oSlot.AssignedSlot))
     chk("Bust_StatePassedOut", pawn:GetCurrentState() == 11, pawn:GetCurrentState())
     chk("Bust_Intox100", exact_pct() == 100, exact_pct())
+    chk("Bust_PreservesAlcoholMax15", intox.DGRPlayerAlcoholMax == 15, intox.DGRPlayerAlcoholMax)
     chk("Bust_CounterHolderPreserved", gm.CounterHolderPlayerId:ToString() == pkey, gm.CounterHolderPlayerId:ToString())
     chk("Bust_UsableBlocked", pawn.UsableComponent.Usable == false, tostring(pawn.UsableComponent.Usable))
     local locAfter = pawn:K2_GetActorLocation()
@@ -370,6 +372,7 @@ local function RunTests()
                             chk("DefeatNoMedBay_TimerCancelled", gm.bWipeCountdownActive == false and gm.bInDGRGame == false)
                             chk("DefeatNoMedBay_StateWalking", pawn:GetCurrentState() == 0, pawn:GetCurrentState())
                             chk("DefeatNoMedBay_Intox99", exact_pct() == 99, exact_pct())
+                            chk("DefeatNoMedBay_PreservesAlcoholMax15", intox.DGRPlayerAlcoholMax == 15, intox.DGRPlayerAlcoholMax)
                             chk("DefeatNoMedBay_WakeInBedFalse", po.WakeInBed == false, tostring(po.WakeInBed))
                             chk("DefeatNoMedBay_DownedCleared", gm.DownedInGamePlayers:GetArrayNum() == 0, gm.DownedInGamePlayers:GetArrayNum())
                             local locWake = pawn:K2_GetActorLocation()
@@ -397,8 +400,8 @@ local function RunTests()
                                         local medLoc = pawn:K2_GetActorLocation()
                                         local distToMed = math.sqrt((medLoc.X - stLoc.X)^2 + (medLoc.Y - stLoc.Y)^2)
                                         chk("MedBayAfterDelay_WalkingAndSober",
-                                            pawn:GetCurrentState() == 0 and exact_pct() == 0,
-                                            string.format("state=%d,pct=%d", pawn:GetCurrentState(), exact_pct()))
+                                            pawn:GetCurrentState() == 0 and exact_pct() == 0 and intox.DGRPlayerAlcoholMax == 15,
+                                            string.format("state=%d,pct=%d,max=%d", pawn:GetCurrentState(), exact_pct(), intox.DGRPlayerAlcoholMax))
                                         chk("MedBayAfterDelay_TeleportedToMedBay",
                                             distToMed < 120.0,
                                             string.format("medLoc=%.1f,%.1f,%.1f stLoc=%.1f,%.1f,%.1f dist=%.1f",

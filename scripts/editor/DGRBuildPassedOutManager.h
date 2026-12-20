@@ -554,31 +554,38 @@ inline bool ExtendGameManagerForPassedOut(UBlueprint* GMBP, UBlueprint* IntoxBP,
         UK2Node_VariableSet* SetLSlot = DGRBP::AddLocalVarSet(G, G, TEXT("L_Slot"), 2120, 0);
         DGRBP::Connect(AllocSlot->FindPin(TEXT("AssignedSlot")), SetLSlot->FindPin(TEXT("L_Slot")));
 
-        // SyncPlayerIntoxication(TargetChar, 100, 100, bIsBust=true)
-        UK2Node_CallFunction* SyncBust = DGRBP::AddSelfCall(G, TEXT("SyncPlayerIntoxication"), 2380, 0);
-        DGRBP::Connect(InChar, SyncBust->FindPin(TEXT("TargetChar")));
-        SyncBust->FindPin(TEXT("CurrentAlcohol"))->DefaultValue = TEXT("100");
-        SyncBust->FindPin(TEXT("AlcoholMax"))->DefaultValue = TEXT("100");
+        // Preserve DGRPlayerAlcoholMax (SPEC.md §6.1 Variant A) while pushing intoxication to 100% bust
+        UK2Node_VariableGet* GetInt = DGRBP::AddVarGet(G, TEXT("IntoxicationComponent"), 2260, 180, APlayerCharacter::StaticClass());
+        DGRBP::Connect(InChar, GetInt->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastInt = DGRBP::AddCast(G, IntoxClass, 2380, 0);
+        DGRBP::Connect(GetInt->FindPin(TEXT("IntoxicationComponent")), CastInt->GetCastSourcePin());
+
+        UK2Node_VariableGet* GetMax = DGRBP::AddVarGet(G, TEXT("DGRPlayerAlcoholMax"), 2560, 180, IntoxClass);
+        DGRBP::Connect(CastInt->GetCastResultPin(), GetMax->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* SyncBust = DGRBP::AddCall(G, IntoxClass, TEXT("SyncDGRAlcohol"), 2640, 0);
+        DGRBP::Connect(CastInt->GetCastResultPin(), SyncBust->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetMax->FindPin(TEXT("DGRPlayerAlcoholMax")), SyncBust->FindPin(TEXT("CurrentAlcohol")));
+        DGRBP::Connect(GetMax->FindPin(TEXT("DGRPlayerAlcoholMax")), SyncBust->FindPin(TEXT("AlcoholMax")));
         SyncBust->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("true");
 
         // Teleport to GetSafeFallLocation(L_Slot)
-        UK2Node_CallFunction* GetLoc = DGRBP::AddSelfCall(G, TEXT("GetSafeFallLocation"), 2440, 180);
+        UK2Node_CallFunction* GetLoc = DGRBP::AddSelfCall(G, TEXT("GetSafeFallLocation"), 2760, 180);
         DGRBP::Connect(AllocSlot->FindPin(TEXT("AssignedSlot")), GetLoc->FindPin(TEXT("SlotIndex")));
-        UK2Node_CallFunction* SetLoc = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("K2_SetActorLocation"), 2720, 0);
+        UK2Node_CallFunction* SetLoc = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("K2_SetActorLocation"), 3040, 0);
         DGRBP::Connect(InChar, SetLoc->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(GetLoc->FindPin(UEdGraphSchema_K2::PN_ReturnValue), SetLoc->FindPin(TEXT("NewLocation")));
         SetLoc->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
         SetLoc->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
 
         // ChangeState(PassedOut)
-        UK2Node_CallFunction* ChgPO = DGRBP::AddCall(G, APlayerCharacter::StaticClass(), TEXT("ChangeState"), 3020, 0);
+        UK2Node_CallFunction* ChgPO = DGRBP::AddCall(G, APlayerCharacter::StaticClass(), TEXT("ChangeState"), 3340, 0);
         DGRBP::Connect(InChar, ChgPO->FindPin(UEdGraphSchema_K2::PN_Self));
         ChgPO->FindPin(TEXT("NewState"))->DefaultValue = TEXT("PassedOut");
 
         // UsableComponent->SetCanUse(false)
-        UK2Node_VariableGet* GetUsable = DGRBP::AddVarGet(G, TEXT("UsableComponent"), 3040, 160, APlayerCharacter::StaticClass());
+        UK2Node_VariableGet* GetUsable = DGRBP::AddVarGet(G, TEXT("UsableComponent"), 3360, 160, APlayerCharacter::StaticClass());
         DGRBP::Connect(InChar, GetUsable->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* SetCan = DGRBP::AddCall(G, USingleUsableComponent::StaticClass(), TEXT("SetCanUse"), 3300, 0);
+        UK2Node_CallFunction* SetCan = DGRBP::AddCall(G, USingleUsableComponent::StaticClass(), TEXT("SetCanUse"), 3620, 0);
         DGRBP::Connect(GetUsable->FindPin(TEXT("UsableComponent")), SetCan->FindPin(UEdGraphSchema_K2::PN_Self));
         SetCan->FindPin(TEXT("CanUse"))->DefaultValue = TEXT("false");
 
@@ -587,8 +594,10 @@ inline bool ExtendGameManagerForPassedOut(UBlueprint* GMBP, UBlueprint* IntoxBP,
         DGRBP::Exec(SetFallT, AddUniq);
         DGRBP::Exec(AddUniq, AllocSlot);
         DGRBP::Exec(AllocSlot, SetLSlot);
-        DGRBP::Exec(SetLSlot, SyncBust);
+        DGRBP::Exec(SetLSlot, CastInt);
+        DGRBP::Exec(CastInt, SyncBust);
         DGRBP::Exec(SyncBust, SetLoc);
+        DGRBP::Exec(CastInt, SetLoc, UEdGraphSchema_K2::PN_CastFailed);
         DGRBP::Exec(SetLoc, ChgPO);
         DGRBP::Exec(ChgPO, SetCan);
         DGRBP::Exec(SetCan, Res);
