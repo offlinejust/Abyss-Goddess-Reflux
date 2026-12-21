@@ -863,6 +863,84 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(GetPMap->FindPin(TEXT("PlayerParticipatedRoundByKey")), ClrP->FindPin(TEXT("TargetMap")));
         DGRBP::Exec(BrL, ClrP, UEdGraphSchema_K2::PN_Else);
     }
+
+    // -------------------------------------------------------------------------
+    // 10. ClearAllPlayersRoundPenalties()
+    // -------------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("ClearAllPlayersRoundPenalties"), Entry);
+        auto ClrM = [&](const TCHAR* MapName, int32 X) {
+            UK2Node_VariableGet* GM = DGRBP::AddVarGet(G, MapName, X - 40, 120);
+            UK2Node_CallFunction* C = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), X, 0);
+            DGRBP::Connect(GM->FindPin(MapName), C->FindPin(TEXT("TargetMap")));
+            return C;
+        };
+        UK2Node_CallFunction* C1 = ClrM(TEXT("PlayerRoundAlcPenaltyByKey"), 260);
+        UK2Node_CallFunction* C2 = ClrM(TEXT("PlayerIcepickCountByKey"), 540);
+        UK2Node_CallFunction* C3 = ClrM(TEXT("PlayerIronWillBlockedByKey"), 820);
+        DGRBP::Exec(Entry, C1); DGRBP::Exec(C1, C2); DGRBP::Exec(C2, C3);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. ClearAllRoundParticipationFlags()
+    //     Clears PlayerParticipatedRoundByKey & PlayerParticipatedWonByKey and resets Bridge->bParticipatedInWonRound=false
+    // -------------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("ClearAllRoundParticipationFlags"), Entry);
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_BrArr"),
+                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, BridgeClass, EPinContainerType::Array));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Idx"), IntT, TEXT("0"));
+
+        UK2Node_VariableGet* GM1 = DGRBP::AddVarGet(G, TEXT("PlayerParticipatedRoundByKey"), 220, 120);
+        UK2Node_CallFunction* Clr1 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 260, 0);
+        DGRBP::Connect(GM1->FindPin(TEXT("PlayerParticipatedRoundByKey")), Clr1->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableGet* GM2 = DGRBP::AddVarGet(G, TEXT("PlayerParticipatedWonByKey"), 500, 120);
+        UK2Node_CallFunction* Clr2 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 540, 0);
+        DGRBP::Connect(GM2->FindPin(TEXT("PlayerParticipatedWonByKey")), Clr2->FindPin(TEXT("TargetMap")));
+
+        UK2Node_VariableGet* GetBrM = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 760, 140);
+        UK2Node_CallFunction* GetVals = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Values"), 860, 0);
+        DGRBP::Connect(GetBrM->FindPin(TEXT("PlayerBridges")), GetVals->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_BrArr"), 1120, 0);
+        DGRBP::Connect(GetVals->FindPin(TEXT("Values")), SetArr->FindPin(TEXT("L_BrArr")));
+        DGRBP::Exec(Entry, Clr1); DGRBP::Exec(Clr1, Clr2); DGRBP::Exec(Clr2, GetVals); DGRBP::Exec(GetVals, SetArr);
+
+        UK2Node_VariableGet* GArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_BrArr"), 1320, 160);
+        UK2Node_CallArrayFunction* ALen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 1500, 160);
+        DGRBP::Connect(GArr->FindPin(TEXT("L_BrArr")), ALen->FindPin(TEXT("TargetArray")));
+        UK2Node_VariableGet* GIdx = DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 1500, 80);
+        UK2Node_CallFunction* Lt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 1680, 120);
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), Lt->FindPin(TEXT("A")));
+        DGRBP::Connect(ALen->GetReturnValuePin(), Lt->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrL = DGRBP::AddBranch(G, 1860, 0);
+        DGRBP::Exec(SetArr, BrL);
+        DGRBP::Connect(Lt->GetReturnValuePin(), BrL->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetEl = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 2060, 160);
+        DGRBP::Connect(GArr->FindPin(TEXT("L_BrArr")), GetEl->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), GetEl->FindPin(TEXT("Index")));
+        UK2Node_CallFunction* ValBr = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2260, 160);
+        DGRBP::Connect(GetEl->FindPin(TEXT("Item")), ValBr->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrV = DGRBP::AddBranch(G, 2440, -20);
+        DGRBP::Exec(BrL, BrV, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValBr->GetReturnValuePin(), BrV->GetConditionPin());
+
+        UK2Node_VariableSet* SetW = DGRBP::AddVarSet(G, TEXT("bParticipatedInWonRound"), 2700, -60, BridgeClass);
+        DGRBP::Connect(GetEl->FindPin(TEXT("Item")), SetW->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetW->FindPin(TEXT("bParticipatedInWonRound"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrV, SetW, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2920, 120);
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), Inc->FindPin(TEXT("A")));
+        Inc->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3080, 0);
+        DGRBP::Connect(Inc->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
+        DGRBP::Exec(SetW, SetI);
+        DGRBP::Exec(BrV, SetI, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetI, BrL);
+    }
 }
 
 // Phase 2 (called from FinalizeGameManager): economy entry confirmation + 8 validated combat RPC handlers

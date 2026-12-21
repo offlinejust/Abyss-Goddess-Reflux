@@ -2781,7 +2781,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 3500, YC + 220), AddXP->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(GetVarPin(G, TEXT("ActivePlayerKey"), 3500, YC + 280), AddXP->FindPin(TEXT("PlayerKey")));
         DGRBP::Connect(PosXP, AddXP->FindPin(TEXT("DeltaXP")));
-        DGRBP::Connect(GetVarPin(G, TEXT("bHardMode"), 3500, YC + 340), AddXP->FindPin(TEXT("bHardMode")));
+        DGRBP::Connect(GetVarPin(G, TEXT("bHardMode"), 3500, YC + 340), AddXP->FindPin(TEXT("bInHardMode")));
 
         UK2Node_VariableSet* SetLv = SetVarVal(G, TEXT("PlayerLiverLevel"), AddXP->FindPin(TEXT("NewLevel")), 3940, YC - 40);
         UEdGraphPin* DeltaAlc = MathBin(G, TEXT("Subtract_IntInt"), AddXP->FindPin(TEXT("NewAlcoholMax")), GetLocPin(G, TEXT("L_OldBaseAlc"), 3760, YC + 260), 3940, YC + 240);
@@ -2921,11 +2921,21 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             UK2Node_VariableSet* D9 = SetVarVal(G, TEXT("FamRuleGaugeOverflow"), nullptr, 5880, YD, TEXT("0"));
             UK2Node_VariableSet* D10 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 6080, YD, TEXT("1"));
             UK2Node_CallFunction* CleanD = DGRBP::AddSelfCall(G, TEXT("CleanupRoundVisuals"), 6320, YD);
-            UK2Node_CallFunction* CallBoard = DGRBP::AddSelfCall(G, TEXT("EnterPlayDrinkToBoard"), 6560, YD);
+            // Notify GM to clear all players' round penalties & wake downed teammates at 99% (SPEC.md §5.2 Step 2)
+            UK2Node_CallFunction* ValGMD = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 6520, YD + 120);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 6360, YD + 120), ValGMD->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrGMD = DGRBP::AddBranch(G, 6700, YD);
+            DGRBP::Connect(ValGMD->GetReturnValuePin(), BrGMD->GetConditionPin());
+            UK2Node_CallFunction* CallDrawGM = DGRBP::AddCall(G, GMClass, TEXT("HandleBustBothDraw"), 6940, YD - 40);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 6780, YD + 100), CallDrawGM->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* CallBoard = DGRBP::AddSelfCall(G, TEXT("EnterPlayDrinkToBoard"), 7260, YD);
             DGRBP::Exec(BrBoth, D1, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(D1, D2); DGRBP::Exec(D2, D3); DGRBP::Exec(D3, DSync); DGRBP::Exec(DSync, D6);
             DGRBP::Exec(D6, D7); DGRBP::Exec(D7, D8); DGRBP::Exec(D8, D9);
-            DGRBP::Exec(D9, D10); DGRBP::Exec(D10, CleanD); DGRBP::Exec(CleanD, CallBoard);
+            DGRBP::Exec(D9, D10); DGRBP::Exec(D10, CleanD); DGRBP::Exec(CleanD, BrGMD);
+            DGRBP::Exec(BrGMD, CallDrawGM, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(CallDrawGM, CallBoard);
+            DGRBP::Exec(BrGMD, CallBoard, UEdGraphSchema_K2::PN_Else);
         }
 
         // STEP 3: BustBartender (L_FBust, already survived 0014 check) -> Victory!

@@ -623,9 +623,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         }
         {
             FBPFuncCall AX(GM, TEXT("AddPlayerLiverXP"));
-            AX.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
-            AX.SetParam<int32>(TEXT("DeltaXP"), 35);
-            AX.SetBool(TEXT("bHardMode"), false);
+            Check(AX.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA")) &&
+                  AX.SetParam<int32>(TEXT("DeltaXP"), 35) &&
+                  AX.SetBool(TEXT("bInHardMode"), false),
+                  TEXT("Bind AddPlayerLiverXP(PlayerA, 35, bInHardMode=false)"));
             AX.Execute();
         }
         {
@@ -731,9 +732,34 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         GHA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
         GHA.Execute();
         TArray<int32> CardsAfterDefeat = GHA.GetParam<TArray<int32>>(TEXT("Cards"));
-        Check(GCA.GetParam<int32>(TEXT("Coins")) == 190 && GXA.GetParam<int32>(TEXT("TotalXP")) == 35 && CardsAfterDefeat.Num() == 0,
-              FString::Printf(TEXT("TriggerRunDefeat preserves Coins=190, XP=35 and clears hand (got Coins=%d XP=%d Cards=%d)"),
-                              GCA.GetParam<int32>(TEXT("Coins")), GXA.GetParam<int32>(TEXT("TotalXP")), CardsAfterDefeat.Num()));
+        FBPFuncCall GRDef(GM, TEXT("GetPlayerSkillRank"));
+        GRDef.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GRDef.SetParam<int32>(TEXT("SkillID"), 1);
+        GRDef.Execute();
+        Check(GCA.GetParam<int32>(TEXT("Coins")) == 190 && GXA.GetParam<int32>(TEXT("TotalXP")) == 35 &&
+              CardsAfterDefeat.Num() == 0 && GRDef.GetParam<int32>(TEXT("Rank")) == 0,
+              FString::Printf(TEXT("TriggerRunDefeat preserves Coins=190, XP=35, clears hand, resets composite CardRank[1]=0 (got Coins=%d XP=%d Cards=%d Rank=%d)"),
+                              GCA.GetParam<int32>(TEXT("Coins")), GXA.GetParam<int32>(TEXT("TotalXP")),
+                              CardsAfterDefeat.Num(), GRDef.GetParam<int32>(TEXT("Rank"))));
+
+        // Verify HandleBustBothDraw clears all players' round penalties (multi-player cleanup)
+        {
+            FBPFuncCall SP1(GM, TEXT("SetPlayerRoundPenalties"));
+            SP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            SP1.SetParam<int32>(TEXT("Penalty"), 10);
+            SP1.SetParam<int32>(TEXT("IcepickCount"), 2);
+            SP1.SetBool(TEXT("bIronWillBlocked"), true);
+            SP1.Execute();
+            FBPFuncCall DrawC(GM, TEXT("HandleBustBothDraw"));
+            Check(DrawC.IsValid(), TEXT("Find HandleBustBothDraw"));
+            DrawC.Execute();
+            FBPFuncCall GP1(GM, TEXT("GetPlayerRoundPenalties"));
+            GP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GP1.Execute();
+            Check(GP1.GetParam<int32>(TEXT("Penalty")) == 0 && GP1.GetParam<int32>(TEXT("IcepickCount")) == 0 &&
+                  !GP1.GetBool(TEXT("bIronWillBlocked")),
+                  TEXT("HandleBustBothDraw clears all players' round penalties & icepick flags"));
+        }
     }
 
     // 17. All 9 combat RPCs + 3 Sandbox economy RPCs exist on BP_DGR_PlayerBridge_C and all Server_Handle* exist on BP_DGR_GameManager_C
