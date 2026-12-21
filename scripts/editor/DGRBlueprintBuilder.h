@@ -32,6 +32,7 @@
 #include "Kismet/BlueprintMapLibrary.h"
 #include "Kismet/KismetArrayLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -423,6 +424,42 @@ inline UK2Node_CallFunction* AddPrint(UEdGraph* Graph, const FString& Msg, int32
     if (UEdGraphPin* P = Node->FindPin(TEXT("bPrintToLog"))) P->DefaultValue = TEXT("true");
     if (UEdGraphPin* P = Node->FindPin(TEXT("Duration"))) P->DefaultValue = TEXT("4.0");
     return Node;
+}
+
+inline UK2Node_CallFunction* ExecRowNotFoundWithLog(UEdGraph* Graph, UK2Node_GetDataTableRow* GetRow,
+                                                    UEdGraphNode* NextNode, int32 X = 0, int32 Y = 0) {
+    if (!Graph || !GetRow) return nullptr;
+    FString TableName = TEXT("UnknownDT");
+    if (UEdGraphPin* TPin = GetRow->GetDataTablePin()) {
+        if (TPin->DefaultObject) {
+            TableName = TPin->DefaultObject->GetName();
+        }
+    }
+    const FString Prefix = FString::Printf(TEXT("[DGR ERROR] Missing DataTable row in %s: "), *TableName);
+    UK2Node_CallFunction* PrintNode = AddCall(Graph, UKismetSystemLibrary::StaticClass(), TEXT("PrintString"), X, Y);
+    if (!PrintNode) return nullptr;
+    if (UEdGraphPin* P = PrintNode->FindPin(TEXT("bPrintToScreen"))) P->DefaultValue = TEXT("false");
+    if (UEdGraphPin* P = PrintNode->FindPin(TEXT("bPrintToLog"))) P->DefaultValue = TEXT("true");
+    if (UEdGraphPin* P = PrintNode->FindPin(TEXT("Duration"))) P->DefaultValue = TEXT("0.0");
+
+    UEdGraphPin* KeyPin = GetRow->GetRowNamePin();
+    if (KeyPin && KeyPin->LinkedTo.Num() > 0 && KeyPin->LinkedTo[0]) {
+        UK2Node_CallFunction* NameToStr = AddCall(Graph, UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), X - 360, Y + 120);
+        Connect(KeyPin->LinkedTo[0], NameToStr->FindPin(TEXT("InName")));
+        UK2Node_CallFunction* Concat = AddCall(Graph, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), X - 180, Y + 120);
+        if (UEdGraphPin* A = Concat->FindPin(TEXT("A"))) A->DefaultValue = Prefix;
+        Connect(NameToStr->GetReturnValuePin(), Concat->FindPin(TEXT("B")));
+        Connect(Concat->GetReturnValuePin(), PrintNode->FindPin(TEXT("InString")));
+    } else {
+        const FString LitKey = KeyPin ? KeyPin->DefaultValue : TEXT("<empty>");
+        if (UEdGraphPin* P = PrintNode->FindPin(TEXT("InString"))) P->DefaultValue = Prefix + LitKey;
+    }
+
+    Exec(GetRow, PrintNode, GetRow->GetRowNotFoundPin()->PinName);
+    if (NextNode) {
+        Exec(PrintNode, NextNode);
+    }
+    return PrintNode;
 }
 
 inline UEdGraph* AddFunctionGraph(UBlueprint* BP, FName FuncName, UK2Node_FunctionEntry*& OutEntry) {

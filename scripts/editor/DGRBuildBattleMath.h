@@ -132,6 +132,11 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         OutErr = TEXT("Failed to load DT_DGR_MainGameRule");
         return nullptr;
     }
+    UDataTable* FlipbooksDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Flipbooks.DT_DGR_Flipbooks"), OutErr);
+    if (!FlipbooksDT || !FlipbooksDT->RowStruct) {
+        OutErr = TEXT("Failed to load DT_DGR_Flipbooks");
+        return nullptr;
+    }
 
     // -----------------------------------------------------------------------
     // 0. GetMainGameRuleConfig() -> live scalar config from DT_DGR_MainGameRule ("Default")
@@ -205,7 +210,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         WireOut(TEXT("RabbitSpawnChance"), TEXT("L_RabChance"), UEdGraphSchema_K2::PC_Float, 550);
         WireOut(TEXT("RabbitRewardCoins"), TEXT("L_RabCoins"), UEdGraphSchema_K2::PC_Int, 600);
         DGRBP::Exec(Prev, Res, PrevPin);
-        DGRBP::Exec(GetRow, Res, GetRow->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetRow, Res, 600, 320);
     }
 
     // -----------------------------------------------------------------------
@@ -242,7 +247,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* GeL5 = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), ClampedLvl, nullptr, TEXT("5"), 740, 180);
         UK2Node_IfThenElse* BrL5 = DGRBP::AddBranch(G, 920, 0);
         DGRBP::Exec(SetHM, BrL5);
-        DGRBP::Exec(GetRule, BrL5, GetRule->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetRule, BrL5, 680, 260);
         DGRBP::Connect(GeL5, BrL5->GetConditionPin());
 
         // True (L5+): 186 + 30*(L-5) + 6*(r-1)
@@ -285,7 +290,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         DGRBP::Connect(ClampedRnd, GetElem->FindPin(TEXT("Index")));
 
         UK2Node_CallFunction* SplitComma = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 2200, 260);
-        DGRBP::Connect(GetElem->FindPin(TEXT("Item")), SplitComma->FindPin(TEXT("InS")));
+        DGRBP::Connect(GetElem->FindPin(TEXT("Item")), SplitComma->FindPin(TEXT("SourceString")));
         SplitComma->FindPin(TEXT("InStr"))->DefaultValue = TEXT(",");
 
         UK2Node_CallFunction* ToInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 2440, 260);
@@ -309,7 +314,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         DGRBP::Connect(FinalMax, OutPin);
         DGRBP::Exec(SetL5, Res);
         DGRBP::Exec(SetL14, Res);
-        DGRBP::Exec(GetLvl, Res, GetLvl->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetLvl, Res, 1500, 360);
     }
 
     // -----------------------------------------------------------------------
@@ -342,37 +347,55 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* PRounds = DGRBP::FindStructPin(Brk, TEXT("RoundsJSON"));
         if (!PBase || !PRounds) { OutErr = TEXT("Missing RerollCostBase/RoundsJSON on ST_DGR_GameLevels"); return nullptr; }
 
-        // If Level >= 6 -> parse RerollCostBaseOverride from DA_GameLevel_05 RoundsJSON (entry 11 = 60)
-        UK2Node_CallFunction* ParseOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 980, 280);
+        // Set base cost first, then guard L6+ override with explicit Branches so Array_Get(11) never executes on L1..L4
+        UK2Node_VariableSet* SetBase = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cost"), 920, 0);
+        DGRBP::Connect(PBase, SetBase->FindPin(TEXT("L_Cost")));
+        DGRBP::Exec(GetLvl, SetBase, GetLvl->GetThenPin()->PinName);
+
+        UEdGraphPin* IsL6Plus = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InLvl, nullptr, TEXT("6"), 960, 140);
+        UK2Node_IfThenElse* BrL6 = DGRBP::AddBranch(G, 1140, 0);
+        DGRBP::Exec(SetBase, BrL6);
+        DGRBP::Connect(IsL6Plus, BrL6->GetConditionPin());
+
+        UK2Node_CallFunction* ParseOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 1360, 240);
         DGRBP::Connect(PRounds, ParseOv->FindPin(TEXT("SourceString")));
         ParseOv->FindPin(TEXT("Delimiter"))->DefaultValue = TEXT("\"RerollCostBaseOverride\": ");
         ParseOv->FindPin(TEXT("CullEmptyStrings"))->DefaultValue = TEXT("false");
 
-        UK2Node_CallArrayFunction* GetOv11 = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1240, 280);
+        UK2Node_CallArrayFunction* OvLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 1580, 240);
+        DGRBP::Connect(ParseOv->GetReturnValuePin(), OvLen->FindPin(TEXT("TargetArray")));
+        UEdGraphPin* HasIdx11 = MakeIntBinOp(G, TEXT("Greater_IntInt"), OvLen->GetReturnValuePin(), nullptr, TEXT("11"), 1760, 240);
+        UK2Node_IfThenElse* BrHas11 = DGRBP::AddBranch(G, 1560, 0);
+        DGRBP::Exec(BrL6, BrHas11, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(HasIdx11, BrHas11->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetOv11 = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1920, 240);
         DGRBP::Connect(ParseOv->GetReturnValuePin(), GetOv11->FindPin(TEXT("TargetArray")));
         GetOv11->FindPin(TEXT("Index"))->DefaultValue = TEXT("11");
 
-        UK2Node_CallFunction* SplitOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 1440, 280);
-        DGRBP::Connect(GetOv11->FindPin(TEXT("Item")), SplitOv->FindPin(TEXT("InS")));
+        UK2Node_CallFunction* SplitOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 2120, 240);
+        DGRBP::Connect(GetOv11->FindPin(TEXT("Item")), SplitOv->FindPin(TEXT("SourceString")));
         SplitOv->FindPin(TEXT("InStr"))->DefaultValue = TEXT("}");
 
-        UK2Node_CallFunction* OvInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 1660, 280);
+        UK2Node_CallFunction* OvInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 2320, 240);
         DGRBP::Connect(SplitOv->FindPin(TEXT("LeftS")), OvInt->FindPin(TEXT("InString")));
+        UEdGraphPin* OvGt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), OvInt->GetReturnValuePin(), nullptr, TEXT("0"), 2500, 240);
+        UK2Node_IfThenElse* BrGt0 = DGRBP::AddBranch(G, 2040, 0);
+        DGRBP::Exec(BrHas11, BrGt0, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(OvGt0, BrGt0->GetConditionPin());
 
-        UEdGraphPin* IsL6Plus = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InLvl, nullptr, TEXT("6"), 1660, 140);
-        UEdGraphPin* OvGt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), OvInt->GetReturnValuePin(), nullptr, TEXT("0"), 1840, 220);
-        UEdGraphPin* UseOv = MakeIntBinOp(G, TEXT("BooleanAND"), IsL6Plus, OvGt0, nullptr, 2000, 180);
-        UEdGraphPin* FinalCost = MakeSelectInt(G, UseOv, OvInt->GetReturnValuePin(), nullptr, PBase, nullptr, 2180, 160);
+        UK2Node_VariableSet* SetOv = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cost"), 2380, 0);
+        DGRBP::Connect(OvInt->GetReturnValuePin(), SetOv->FindPin(TEXT("L_Cost")));
+        DGRBP::Exec(BrGt0, SetOv, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableSet* SetC = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cost"), 2380, 0);
-        DGRBP::Connect(FinalCost, SetC->FindPin(TEXT("L_Cost")));
-        DGRBP::Exec(GetLvl, SetC, GetLvl->GetThenPin()->PinName);
-
-        UK2Node_FunctionResult* Res = AddFuncResult(G, 2660, 0);
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 2760, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cost"), 2460, 140)->FindPin(TEXT("L_Cost")), OutPin);
-        DGRBP::Exec(SetC, Res);
-        DGRBP::Exec(GetLvl, Res, GetLvl->GetRowNotFoundPin()->PinName);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cost"), 2560, 140)->FindPin(TEXT("L_Cost")), OutPin);
+        DGRBP::Exec(SetOv, Res);
+        DGRBP::Exec(BrGt0, Res, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrHas11, Res, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrL6, Res, UEdGraphSchema_K2::PN_Else);
+        DGRBP::ExecRowNotFoundWithLog(G, GetLvl, Res, 920, 320);
     }
 
     // -----------------------------------------------------------------------
@@ -970,7 +993,7 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UK2Node_VariableSet* SetIdx = DGRBP::AddLocalVarSet(G, G, TEXT("Idx"), 5080, -120);
         DGRBP::Connect(NextIdx, SetIdx->FindPin(TEXT("Idx")));
         DGRBP::Exec(SetBSoul, SetIdx);
-        DGRBP::Exec(GetRow, SetIdx, GetRow->GetRowNotFoundPin()->PinName); // safety if row missing
+        DGRBP::ExecRowNotFoundWithLog(G, GetRow, SetIdx, 1800, 360);
         DGRBP::Exec(SetIdx, BrLoop);
 
         // False: RemNextXP = CumXP - SafeXP, bDone = true -> loop back to BrLoop (exits immediately)
@@ -1148,6 +1171,72 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* OutIdx = Res->CreateUserDefinedPin(TEXT("SelectedIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(FinalPick, OutIdx);
         DGRBP::Exec(Entry, Res);
+    }
+
+    // -----------------------------------------------------------------------
+    // 14. GetFlipbookMetadata(FlipbookRowName: Name) -> (bFound, AtlasTexture, Cols, Rows, FrameCount, FPS)
+    //     Reads live DT_DGR_Flipbooks (VFX_FamTrickBanner, VFX_TrickEffect, VFX_SoulGhost, VFX_RabbitSmoke)
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetFlipbookMetadata"), Entry);
+        UEdGraphPin* InName = Entry->CreateUserDefinedPin(TEXT("FlipbookRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Found"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Atlas"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Cols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Frames"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("15.0"));
+
+        UK2Node_GetDataTableRow* GetFB = DGRBP::AddGetDataTableRow(G, FlipbooksDT, 240, 0);
+        DGRBP::Connect(InName, GetFB->GetRowNamePin());
+        DGRBP::Exec(Entry, GetFB);
+
+        UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, FlipbooksDT->RowStruct, 540, 220);
+        DGRBP::Connect(GetFB->GetResultPin(), Brk->FindPin(FlipbooksDT->RowStruct->GetFName()));
+        UEdGraphPin* PAtlas = DGRBP::FindStructPin(Brk, TEXT("AtlasTexture"));
+        UEdGraphPin* PCols = DGRBP::FindStructPin(Brk, TEXT("Cols"));
+        UEdGraphPin* PRows = DGRBP::FindStructPin(Brk, TEXT("Rows"));
+        UEdGraphPin* PFrames = DGRBP::FindStructPin(Brk, TEXT("FrameCount"));
+        UEdGraphPin* PFPS = DGRBP::FindStructPin(Brk, TEXT("FPS"));
+        if (!PAtlas || !PCols || !PRows || !PFrames || !PFPS) {
+            OutErr = TEXT("Missing expected fields on ST_DGR_Flipbooks");
+            return nullptr;
+        }
+
+        UK2Node_VariableSet* SFound = DGRBP::AddLocalVarSet(G, G, TEXT("L_Found"), 760, 0);
+        SFound->FindPin(TEXT("L_Found"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SAtlas = DGRBP::AddLocalVarSet(G, G, TEXT("L_Atlas"), 960, 0);
+        DGRBP::Connect(PAtlas, SAtlas->FindPin(TEXT("L_Atlas")));
+        UK2Node_VariableSet* SCols = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cols"), 1160, 0);
+        DGRBP::Connect(PCols, SCols->FindPin(TEXT("L_Cols")));
+        UK2Node_VariableSet* SRows = DGRBP::AddLocalVarSet(G, G, TEXT("L_Rows"), 1360, 0);
+        DGRBP::Connect(PRows, SRows->FindPin(TEXT("L_Rows")));
+        UK2Node_VariableSet* SFrames = DGRBP::AddLocalVarSet(G, G, TEXT("L_Frames"), 1560, 0);
+        DGRBP::Connect(PFrames, SFrames->FindPin(TEXT("L_Frames")));
+        UK2Node_VariableSet* SFPS = DGRBP::AddLocalVarSet(G, G, TEXT("L_FPS"), 1760, 0);
+        DGRBP::Connect(PFPS, SFPS->FindPin(TEXT("L_FPS")));
+
+        DGRBP::Exec(GetFB, SFound, GetFB->GetThenPin()->PinName);
+        DGRBP::Exec(SFound, SAtlas); DGRBP::Exec(SAtlas, SCols); DGRBP::Exec(SCols, SRows);
+        DGRBP::Exec(SRows, SFrames); DGRBP::Exec(SFrames, SFPS);
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 2060, 0);
+        UEdGraphPin* OF = Res->CreateUserDefinedPin(TEXT("bFound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
+        UEdGraphPin* OA = Res->CreateUserDefinedPin(TEXT("AtlasTexture"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OC = Res->CreateUserDefinedPin(TEXT("Cols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OR = Res->CreateUserDefinedPin(TEXT("Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OFr = Res->CreateUserDefinedPin(TEXT("FrameCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OFps = Res->CreateUserDefinedPin(TEXT("FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Found"), 1860, 140)->FindPin(TEXT("L_Found")), OF);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Atlas"), 1860, 200)->FindPin(TEXT("L_Atlas")), OA);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cols"), 1860, 260)->FindPin(TEXT("L_Cols")), OC);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Rows"), 1860, 320)->FindPin(TEXT("L_Rows")), OR);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Frames"), 1860, 380)->FindPin(TEXT("L_Frames")), OFr);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_FPS"), 1860, 440)->FindPin(TEXT("L_FPS")), OFps);
+        DGRBP::Exec(SFPS, Res);
+        DGRBP::ExecRowNotFoundWithLog(G, GetFB, Res, 760, 320);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) {

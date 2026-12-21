@@ -56,7 +56,7 @@ inline UEdGraphPin* MakeFourDigitRowName(UEdGraph* G, const TCHAR* Prefix, UEdGr
 // Helper: extract 4-digit integer immediately following Marker (e.g. "DA_Drink_" or "DA_FamSkillItem_")
 inline UEdGraphPin* ExtractIdAfterMarker(UEdGraph* G, UEdGraphPin* StrPin, const TCHAR* Marker, int32 X, int32 Y) {
     UK2Node_CallFunction* Spl = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), X, Y);
-    DGRBP::Connect(StrPin, Spl->FindPin(TEXT("InS")));
+    DGRBP::Connect(StrPin, Spl->FindPin(TEXT("SourceString")));
     Spl->FindPin(TEXT("InStr"))->DefaultValue = Marker;
     UK2Node_CallFunction* Sub = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("GetSubstring"), X + 220, Y);
     DGRBP::Connect(Spl->FindPin(TEXT("RightS")), Sub->FindPin(TEXT("SourceString")));
@@ -71,10 +71,10 @@ inline UEdGraphPin* ExtractIdAfterMarker(UEdGraph* G, UEdGraphPin* StrPin, const
 inline UEdGraphPin* ExtractJsonInt(UEdGraph* G, UEdGraphPin* StrPin, const TCHAR* KeyPrefix, const TCHAR* EndDelim,
                                    const TCHAR* DefaultStr, int32 X, int32 Y) {
     UK2Node_CallFunction* Spl1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), X, Y);
-    DGRBP::Connect(StrPin, Spl1->FindPin(TEXT("InS")));
+    DGRBP::Connect(StrPin, Spl1->FindPin(TEXT("SourceString")));
     Spl1->FindPin(TEXT("InStr"))->DefaultValue = KeyPrefix;
     UK2Node_CallFunction* Spl2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), X + 220, Y);
-    DGRBP::Connect(Spl1->FindPin(TEXT("RightS")), Spl2->FindPin(TEXT("InS")));
+    DGRBP::Connect(Spl1->FindPin(TEXT("RightS")), Spl2->FindPin(TEXT("SourceString")));
     Spl2->FindPin(TEXT("InStr"))->DefaultValue = EndDelim;
     UK2Node_CallFunction* ToI = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), X + 440, Y);
     DGRBP::Connect(Spl2->FindPin(TEXT("LeftS")), ToI->FindPin(TEXT("InString")));
@@ -85,10 +85,10 @@ inline UEdGraphPin* ExtractJsonInt(UEdGraph* G, UEdGraphPin* StrPin, const TCHAR
 inline UEdGraphPin* ExtractJsonFloat(UEdGraph* G, UEdGraphPin* StrPin, const TCHAR* KeyPrefix, const TCHAR* EndDelim,
                                      const TCHAR* DefaultStr, int32 X, int32 Y) {
     UK2Node_CallFunction* Spl1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), X, Y);
-    DGRBP::Connect(StrPin, Spl1->FindPin(TEXT("InS")));
+    DGRBP::Connect(StrPin, Spl1->FindPin(TEXT("SourceString")));
     Spl1->FindPin(TEXT("InStr"))->DefaultValue = KeyPrefix;
     UK2Node_CallFunction* Spl2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), X + 220, Y);
-    DGRBP::Connect(Spl1->FindPin(TEXT("RightS")), Spl2->FindPin(TEXT("InS")));
+    DGRBP::Connect(Spl1->FindPin(TEXT("RightS")), Spl2->FindPin(TEXT("SourceString")));
     Spl2->FindPin(TEXT("InStr"))->DefaultValue = EndDelim;
     UK2Node_CallFunction* ToF = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToFloat"), X + 440, Y);
     DGRBP::Connect(Spl2->FindPin(TEXT("LeftS")), ToF->FindPin(TEXT("InString")));
@@ -279,7 +279,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), GetIdx->FindPin(TEXT("L_Idx")), nullptr, TEXT("1"), 2460, 200), IncI->FindPin(TEXT("L_Idx")));
         DGRBP::Exec(SetC, IncI);
         DGRBP::Exec(BrCnt, IncI, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetR, IncI, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, IncI, 1200, 360);
         DGRBP::Exec(IncI, BrLoop);
 
         UK2Node_FunctionResult* Res = AddFuncResult(G, 820, -240);
@@ -356,7 +356,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Ign"), 2660, 260)->FindPin(TEXT("L_Ign")), OutIgn);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Skill"), 2660, 320)->FindPin(TEXT("L_Skill")), OutSk);
         DGRBP::Exec(SetSk, Res);
-        DGRBP::Exec(GetRow, Res, GetRow->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetRow, Res, 1000, 380);
     }
 
     // -----------------------------------------------------------------------
@@ -426,7 +426,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
             UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, BaseX + 1420, 0);
             DGRBP::Exec(BrNotP, Merge, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(GetR, Merge, GetR->GetRowNotFoundPin()->PinName);
+            DGRBP::ExecRowNotFoundWithLog(G, GetR, Merge, BaseX + 900, 360);
             DGRBP::Exec(BrHit, Merge, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(SetPk, Merge);
             Prev = Merge;
@@ -484,7 +484,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
         UK2Node_ExecutionSequence* AfterCls = DGRBP::AddSequence(G, 1, 1180, 0);
         DGRBP::Exec(SetStr, AfterCls);
-        DGRBP::Exec(GetSrcR, AfterCls, GetSrcR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetSrcR, AfterCls, 700, 360);
 
         // Evaluate ActiveTrickA and ActiveTrickB AdditionalTransformRules first
         UEdGraphPin* IsStrongPin = DGRBP::AddLocalVarGet(G, G, TEXT("L_IsStrong"), 1260, 140)->FindPin(TEXT("L_IsStrong"));
@@ -573,10 +573,10 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         if (!PRawMR) { OutErr = TEXT("Missing RawMainGameRuleJSON on ST_DGR_MainGameRule"); return nullptr; }
 
         UK2Node_CallFunction* SplDT1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 6240, 280);
-        DGRBP::Connect(PRawMR, SplDT1->FindPin(TEXT("InS")));
+        DGRBP::Connect(PRawMR, SplDT1->FindPin(TEXT("SourceString")));
         SplDT1->FindPin(TEXT("InStr"))->DefaultValue = TEXT("\"DrinkTransformRules\": [");
         UK2Node_CallFunction* SplDT2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 6460, 280);
-        DGRBP::Connect(SplDT1->FindPin(TEXT("RightS")), SplDT2->FindPin(TEXT("InS")));
+        DGRBP::Connect(SplDT1->FindPin(TEXT("RightS")), SplDT2->FindPin(TEXT("SourceString")));
         SplDT2->FindPin(TEXT("InStr"))->DefaultValue = TEXT("]");
         UK2Node_CallFunction* ParseRules = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 6680, 280);
         DGRBP::Connect(SplDT2->FindPin(TEXT("LeftS")), ParseRules->FindPin(TEXT("SourceString")));
@@ -608,7 +608,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
         // Split rule into Source half and Target half via "\"TargetDrink\""
         UK2Node_CallFunction* SplTgt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 8240, 260);
-        DGRBP::Connect(GetRuleStr->FindPin(TEXT("Item")), SplTgt->FindPin(TEXT("InS")));
+        DGRBP::Connect(GetRuleStr->FindPin(TEXT("Item")), SplTgt->FindPin(TEXT("SourceString")));
         SplTgt->FindPin(TEXT("InStr"))->DefaultValue = TEXT("\"TargetDrink\"");
 
         UEdGraphPin* RuleSrcID = ExtractIdAfterMarker(G, SplTgt->FindPin(TEXT("LeftS")), TEXT("DA_Drink_"), 8460, 200);
@@ -668,7 +668,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Res"), 7960, -140)->FindPin(TEXT("L_Res")), OutID);
         DGRBP::Exec(SetTrRes, Res);
         DGRBP::Exec(BrLoop, Res, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetMR, Res, GetMR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetMR, Res, 2400, 360);
     }
 
     // -----------------------------------------------------------------------
@@ -764,7 +764,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), GetScanI->FindPin(TEXT("L_ScanI")), nullptr, TEXT("1"), 3020, 220), IncScan->FindPin(TEXT("L_ScanI")));
         DGRBP::Exec(SetTW, IncScan);
         DGRBP::Exec(BrE, IncScan, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetR, IncScan, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, IncScan, 1600, 360);
         DGRBP::Exec(IncScan, BrScan);
 
         // After scan: check L_CandIDs.Num() > 0 && RandInt(0..99) >= CalcBaseDrinkRate(Num, bIgnoreBaseMinRate)
@@ -894,10 +894,10 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         if (!PRawMR) { OutErr = TEXT("Missing RawMainGameRuleJSON on ST_DGR_MainGameRule"); return nullptr; }
 
         UK2Node_CallFunction* SplP1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 1320, 260);
-        DGRBP::Connect(PRawMR, SplP1->FindPin(TEXT("InS")));
+        DGRBP::Connect(PRawMR, SplP1->FindPin(TEXT("SourceString")));
         SplP1->FindPin(TEXT("InStr"))->DefaultValue = TEXT("\"DrinkDeckPatterns\": [");
         UK2Node_CallFunction* SplP2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 1540, 260);
-        DGRBP::Connect(SplP1->FindPin(TEXT("RightS")), SplP2->FindPin(TEXT("InS")));
+        DGRBP::Connect(SplP1->FindPin(TEXT("RightS")), SplP2->FindPin(TEXT("SourceString")));
         SplP2->FindPin(TEXT("InStr"))->DefaultValue = TEXT("]");
         UK2Node_CallFunction* ParseP = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 1760, 260);
         DGRBP::Connect(SplP2->FindPin(TEXT("LeftS")), ParseP->FindPin(TEXT("SourceString")));
@@ -923,7 +923,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(GPIdx->FindPin(TEXT("L_PatIdx")), GetPE->FindPin(TEXT("Index")));
 
         UK2Node_CallFunction* SplSC = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 3040, 240);
-        DGRBP::Connect(GetPE->FindPin(TEXT("Item")), SplSC->FindPin(TEXT("InS")));
+        DGRBP::Connect(GetPE->FindPin(TEXT("Item")), SplSC->FindPin(TEXT("SourceString")));
         SplSC->FindPin(TEXT("InStr"))->DefaultValue = TEXT(",");
         UK2Node_CallFunction* SCInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 3260, 240);
         DGRBP::Connect(SplSC->FindPin(TEXT("LeftS")), SCInt->FindPin(TEXT("InString")));
@@ -1003,7 +1003,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Exec(SetSCFinal, PatternDone);
         DGRBP::Exec(BrPickP, PatternDone, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrHasP, PatternDone, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetMR, PatternDone, GetMR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetMR, PatternDone, PX + 1600, 360);
 
         // Generate 3 slots (i = 0, 1, 2) via native PickDrinkForCategory -> ApplyDrinkTransformRules -> GetDrinkMetadata
         const TCHAR* IDVars[3] = { TEXT("L_ID0"), TEXT("L_ID1"), TEXT("L_ID2") };
@@ -1160,7 +1160,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* OutC = Res->CreateUserDefinedPin(TEXT("Chance"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Chance"), 1060, 140)->FindPin(TEXT("L_Chance")), OutC);
         DGRBP::Exec(SetCh, Res);
-        DGRBP::Exec(GetR, Res, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, Res, 680, 320);
     }
 
     // -----------------------------------------------------------------------
@@ -1190,7 +1190,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* OutC = Res->CreateUserDefinedPin(TEXT("BaseCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cost"), 1060, 140)->FindPin(TEXT("L_Cost")), OutC);
         DGRBP::Exec(SetC, Res);
-        DGRBP::Exec(GetR, Res, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, Res, 680, 320);
     }
 
     // -----------------------------------------------------------------------
@@ -1259,7 +1259,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* OutB = Res->CreateUserDefinedPin(TEXT("bEligible"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Elig"), 3320, 140)->FindPin(TEXT("L_Elig")), OutB);
         DGRBP::Exec(SetE, Res);
-        DGRBP::Exec(GetR, Res, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, Res, 1000, 360);
     }
 
     // -----------------------------------------------------------------------
@@ -1460,7 +1460,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         UEdGraphPin* CWFin = FloatOp(G, TEXT("Multiply_FloatFloat"), CWBase, SelFloat(G, CHalf->GetReturnValuePin(), HalfMult, nullptr, nullptr, TEXT("1.0"), CX + 1960, 180), nullptr, CX + 2160, 40);
 
         UK2Node_CallFunction* SplPart = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), CX + 1700, 300);
-        DGRBP::Connect(GetCE->FindPin(TEXT("Item")), SplPart->FindPin(TEXT("InS")));
+        DGRBP::Connect(GetCE->FindPin(TEXT("Item")), SplPart->FindPin(TEXT("SourceString")));
         SplPart->FindPin(TEXT("InStr"))->DefaultValue = TEXT("\"PartnerSkillItem\"");
         UEdGraphPin* CAId = ExtractIdAfterMarker(G, SplPart->FindPin(TEXT("LeftS")), TEXT("DA_FamSkillItem_"), CX + 1960, 280);
         UEdGraphPin* CBId = ExtractIdAfterMarker(G, SplPart->FindPin(TEXT("RightS")), TEXT("DA_FamSkillItem_"), CX + 1960, 380);
@@ -1555,10 +1555,14 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Exec(BrCPLoop, BrHasC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(IntOp(G, TEXT("Greater_IntInt"), CLen->GetReturnValuePin(), nullptr, TEXT("0"), CPX + 120, -160), BrHasC->GetConditionPin());
 
-        UK2Node_CallFunction* RndC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), CPX + 360, -200);
+        UK2Node_CallFunction* RndC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), CPX + 260, -200);
+        UK2Node_CallFunction* ClampRndC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), CPX + 380, -200);
+        DGRBP::Connect(RndC->GetReturnValuePin(), ClampRndC->FindPin(TEXT("Value")));
+        ClampRndC->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        ClampRndC->FindPin(TEXT("Max"))->DefaultValue = TEXT("0.9999");
         UK2Node_VariableGet* GCTW = DGRBP::AddLocalVarGet(G, G, TEXT("L_CTotW"), CPX + 360, -120);
         UK2Node_VariableSet* SetCRoll = DGRBP::AddLocalVarSet(G, G, TEXT("L_RollF"), CPX + 540, -400);
-        DGRBP::Connect(FloatOp(G, TEXT("Multiply_FloatFloat"), RndC->GetReturnValuePin(), GCTW->FindPin(TEXT("L_CTotW")), nullptr, CPX + 520, -160), SetCRoll->FindPin(TEXT("L_RollF")));
+        DGRBP::Connect(FloatOp(G, TEXT("Multiply_FloatFloat"), ClampRndC->GetReturnValuePin(), GCTW->FindPin(TEXT("L_CTotW")), nullptr, CPX + 520, -160), SetCRoll->FindPin(TEXT("L_RollF")));
         DGRBP::Exec(BrHasC, SetCRoll, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_VariableSet* ZAccC = DGRBP::AddLocalVarSet(G, G, TEXT("L_AccF"), CPX + 760, -400);
@@ -1707,11 +1711,15 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
         UK2Node_CallArrayFunction* SLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), SPX + 180, 360);
         DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), SLen->FindPin(TEXT("TargetArray")));
-        UK2Node_CallFunction* RndS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), SPX + 180, 460);
+        UK2Node_CallFunction* RndS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"), SPX + 80, 460);
+        UK2Node_CallFunction* ClampRndS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), SPX + 200, 460);
+        DGRBP::Connect(RndS->GetReturnValuePin(), ClampRndS->FindPin(TEXT("Value")));
+        ClampRndS->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        ClampRndS->FindPin(TEXT("Max"))->DefaultValue = TEXT("0.9999");
         UK2Node_VariableGet* GSTW = DGRBP::AddLocalVarGet(G, G, TEXT("L_STotW"), SPX + 180, 540);
 
         UK2Node_VariableSet* SetSRoll = DGRBP::AddLocalVarSet(G, G, TEXT("L_RollF"), SPX + 420, 200);
-        DGRBP::Connect(FloatOp(G, TEXT("Multiply_FloatFloat"), RndS->GetReturnValuePin(), GSTW->FindPin(TEXT("L_STotW")), nullptr, SPX + 380, 480), SetSRoll->FindPin(TEXT("L_RollF")));
+        DGRBP::Connect(FloatOp(G, TEXT("Multiply_FloatFloat"), ClampRndS->GetReturnValuePin(), GSTW->FindPin(TEXT("L_STotW")), nullptr, SPX + 380, 480), SetSRoll->FindPin(TEXT("L_RollF")));
         DGRBP::Exec(SingleEntry, SetSRoll, TEXT("then_0"));
 
         UK2Node_VariableSet* ZAccS = DGRBP::AddLocalVarSet(G, G, TEXT("L_AccF"), SPX + 640, 200);
@@ -1761,6 +1769,30 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Exec(BrSHit, IncSIdx, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(IncSIdx, BrSLoop);
 
+        // Floating-point rounding fallback: if BrSLoop exhausted with SLen > 0, pick last valid candidate in L_SIds
+        UK2Node_IfThenElse* BrSFall = DGRBP::AddBranch(G, SPX + 1500, 620);
+        DGRBP::Exec(BrSLoop, BrSFall, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(IntOp(G, TEXT("Greater_IntInt"), SLen->GetReturnValuePin(), nullptr, TEXT("0"), SPX + 1320, 680), BrSFall->GetConditionPin());
+
+        UEdGraphPin* LastSIdx = IntOp(G, TEXT("Subtract_IntInt"), SLen->GetReturnValuePin(), nullptr, TEXT("1"), SPX + 1660, 740);
+        UK2Node_CallArrayFunction* GetLastSID = DGRBP::AddArrayCall(G, TEXT("Array_Get"), SPX + 1860, 740);
+        DGRBP::Connect(GSIds->FindPin(TEXT("L_SIds")), GetLastSID->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(LastSIdx, GetLastSID->FindPin(TEXT("Index")));
+        UK2Node_CallArrayFunction* GetLastSCost = DGRBP::AddArrayCall(G, TEXT("Array_Get"), SPX + 1860, 820);
+        DGRBP::Connect(GSCosts->FindPin(TEXT("L_SCosts")), GetLastSCost->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(LastSIdx, GetLastSCost->FindPin(TEXT("Index")));
+
+        UK2Node_VariableSet* SetFallA = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutA"), SPX + 2100, 620);
+        DGRBP::Connect(GetLastSID->FindPin(TEXT("Item")), SetFallA->FindPin(TEXT("L_OutA")));
+        UK2Node_VariableSet* SetFallB = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutB"), SPX + 2320, 620);
+        SetFallB->FindPin(TEXT("L_OutB"))->DefaultValue = TEXT("0");
+        UK2Node_VariableSet* SetFallC = DGRBP::AddLocalVarSet(G, G, TEXT("L_OutCost"), SPX + 2540, 620);
+        DGRBP::Connect(GetLastSCost->FindPin(TEXT("Item")), SetFallC->FindPin(TEXT("L_OutCost")));
+        UK2Node_VariableSet* SetFallFlag = DGRBP::AddLocalVarSet(G, G, TEXT("L_IsCombo"), SPX + 2760, 620);
+        SetFallFlag->FindPin(TEXT("L_IsCombo"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrSFall, SetFallA, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetFallA, SetFallB); DGRBP::Exec(SetFallB, SetFallC); DGRBP::Exec(SetFallC, SetFallFlag);
+
         UK2Node_FunctionResult* Res = AddFuncResult(G, CPX + 5700, 0);
         UEdGraphPin* OA = Res->CreateUserDefinedPin(TEXT("OutTrickA"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         UEdGraphPin* OB = Res->CreateUserDefinedPin(TEXT("OutTrickB"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
@@ -1773,8 +1805,9 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Exec(SetFCFlag, Res);
         DGRBP::Exec(SetRPFlag, Res);
         DGRBP::Exec(SetSFlag, Res);
-        DGRBP::Exec(BrSLoop, Res, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetLvl, Res, GetLvl->GetRowNotFoundPin()->PinName);
+        DGRBP::Exec(SetFallFlag, Res);
+        DGRBP::Exec(BrSFall, Res, UEdGraphSchema_K2::PN_Else);
+        DGRBP::ExecRowNotFoundWithLog(G, GetLvl, Res, 1000, 400);
     }
 
     // -----------------------------------------------------------------------
@@ -1823,7 +1856,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
 
             UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, BX + 1300, 0);
             DGRBP::Exec(SetW, Merge);
-            DGRBP::Exec(GetR, Merge, GetR->GetRowNotFoundPin()->PinName);
+            DGRBP::ExecRowNotFoundWithLog(G, GetR, Merge, BX + 900, 360);
             Prev = Merge;
             PrevPin = TEXT("then_0");
         }
@@ -2037,7 +2070,7 @@ inline UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString&
         DGRBP::Connect(IntOp(G, TEXT("Add_IntInt"), GScan->FindPin(TEXT("L_ScanID")), nullptr, TEXT("1"), 3060, 220), IncScan->FindPin(TEXT("L_ScanID")));
         DGRBP::Exec(SetTW, IncScan);
         DGRBP::Exec(BrPos, IncScan, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetR, IncScan, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, IncScan, 1600, 360);
         DGRBP::Exec(IncScan, BrScan);
 
         // Weighted scan loop

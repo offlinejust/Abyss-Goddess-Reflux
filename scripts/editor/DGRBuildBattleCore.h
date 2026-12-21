@@ -156,12 +156,13 @@ inline FName SeqPin0(UK2Node_ExecutionSequence* Seq) {
 
 } // namespace Detail
 
-inline UEdGraphNode* WireNotifyCounterAction(UEdGraph* G, UClass* GMClass, UEdGraphNode* Entry, int32 X, int32 Y) {
+inline UEdGraphNode* WireNotifyCounterAction(UEdGraph* G, UClass* GMClass, UEdGraphNode* Entry, int32 X, int32 Y,
+                                             FName EntryPin = UEdGraphSchema_K2::PN_Then) {
     UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), X, Y + 80);
     UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 180, Y + 80);
     DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
     UK2Node_IfThenElse* BrGM = DGRBP::AddBranch(G, X + 360, Y);
-    DGRBP::Exec(Entry, BrGM);
+    DGRBP::Exec(Entry, BrGM, EntryPin);
     DGRBP::Connect(ValGM->GetReturnValuePin(), BrGM->GetConditionPin());
 
     UK2Node_CallFunction* Notify = DGRBP::AddCall(G, GMClass, TEXT("NotifyCounterAction"), X + 600, Y - 40);
@@ -526,7 +527,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UEdGraphPin* OutReq = Res->CreateUserDefinedPin(TEXT("BaseReq"), IntT, EGPD_Input);
         UEdGraphPin* OutOff = Res->CreateUserDefinedPin(TEXT("bOffsetFromMax"), BoolT, EGPD_Input);
         DGRBP::Exec(SetOff, Res);
-        DGRBP::Exec(GetR, Res, GetR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetR, Res, 1000, 380);
         DGRBP::Connect(GetLocPin(G, TEXT("L_BaseReq"), 2060, 160), OutReq);
         DGRBP::Connect(GetLocPin(G, TEXT("L_IsOff"), 2060, 240), OutOff);
     }
@@ -825,7 +826,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_CallFunction* CallRank = DGRBP::AddSelfCall(G, TEXT("GetSkillRank"), 5000, 0);
         DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 4840, 100), CallRank->FindPin(TEXT("SkillID")));
         DGRBP::Exec(Br4, CallRank, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(GetSkR, CallRank, GetSkR->GetRowNotFoundPin()->PinName);
+        DGRBP::ExecRowNotFoundWithLog(G, GetSkR, CallRank, 4400, 360);
 
         UK2Node_CallFunction* CallBase = DGRBP::AddSelfCall(G, TEXT("GetSkillBaseReqAlcohol"), 5260, 0);
         DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 5100, 100), CallBase->FindPin(TEXT("SkillID")));
@@ -928,8 +929,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* S13 = SetVarVal(G, TEXT("PlayerPickedGlass1"), nullptr, 2600, 0, TEXT("-1"));
         UK2Node_VariableSet* S14 = SetVarVal(G, TEXT("FamPickedGlass0"), nullptr, 2800, 0, TEXT("-1"));
         UK2Node_VariableSet* S15 = SetVarVal(G, TEXT("FamPickedGlass1"), nullptr, 3000, 0, TEXT("-1"));
-        // Slot 2 is placed by bartender (Femme) on board deal and tracked through Fisher-Yates shuffle
-        UK2Node_VariableSet* S16 = SetVarVal(G, TEXT("BartenderPlacedIdx"), nullptr, 3220, 0, TEXT("2"));
+        // Randomly pick which of the 3 dealt glasses (0..2) is placed by bartender (Femme) before shuffle
+        UK2Node_CallFunction* RndBP0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 3060, 160);
+        RndBP0->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+        RndBP0->FindPin(TEXT("Max"))->DefaultValue = TEXT("2");
+        UK2Node_VariableSet* S16 = SetVarVal(G, TEXT("BartenderPlacedIdx"), RndBP0->GetReturnValuePin(), 3220, 0);
 
         DGRBP::Exec(Entry, S1);
         DGRBP::Exec(S1, S2); DGRBP::Exec(S2, S3); DGRBP::Exec(S3, S4); DGRBP::Exec(S4, S5);
@@ -1120,10 +1124,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Ok"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Cost"), IntT, TEXT("0"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh1 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 140), nullptr, 360, 140, TEXT("1"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh1, BrPh->GetConditionPin());
 
         UK2Node_CallFunction* CallBase = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCostBase"), 760, -40);
@@ -1173,13 +1176,18 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_CallArrayFunction* SAl1 = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), 4560, 100), nullptr, Gen->FindPin(TEXT("Alc1")), 4600, -80, TEXT("1"));
         UK2Node_CallArrayFunction* SAl2 = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkAlcohols"), 4760, 100), nullptr, Gen->FindPin(TEXT("Alc2")), 4800, -80, TEXT("2"));
         UK2Node_VariableSet* SetBon = SetVarVal(G, TEXT("LastDeckBonus"), Gen->FindPin(TEXT("DeckBonus")), 5000, -80);
-        UK2Node_VariableSet* SetBPIdx = SetVarVal(G, TEXT("BartenderPlacedIdx"), nullptr, 5140, -80, TEXT("2"));
+        UK2Node_CallFunction* RndBPR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), 5020, 120);
+        RndBPR->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
+        RndBPR->FindPin(TEXT("Max"))->DefaultValue = TEXT("2");
+        UK2Node_VariableSet* SetBPIdx = SetVarVal(G, TEXT("BartenderPlacedIdx"), RndBPR->GetReturnValuePin(), 5140, -80);
         UK2Node_VariableSet* SetOkT = SetLocVal(G, TEXT("L_Ok"), nullptr, 5300, -80, TEXT("true"));
-        UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 5500, -80);
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, SetOkT, 5360, -320);
+        UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 5560, -80);
 
         DGRBP::Exec(Gen, SId0); DGRBP::Exec(SId0, SId1); DGRBP::Exec(SId1, SId2);
         DGRBP::Exec(SId2, SAl0); DGRBP::Exec(SAl0, SAl1); DGRBP::Exec(SAl1, SAl2);
-        DGRBP::Exec(SAl2, SetBon); DGRBP::Exec(SetBon, SetBPIdx); DGRBP::Exec(SetBPIdx, SetOkT); DGRBP::Exec(SetOkT, Bump);
+        DGRBP::Exec(SAl2, SetBon); DGRBP::Exec(SetBon, SetBPIdx); DGRBP::Exec(SetBPIdx, SetOkT);
+        DGRBP::Exec(AfterNotify, Bump, TEXT("then_0"));
 
         UK2Node_FunctionResult* Res = AddResult(G, 5740, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
@@ -1209,13 +1217,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_TmpID"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_TmpAlc"), IntT, TEXT("0"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh1 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 140), nullptr, 360, 140, TEXT("1"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh1, BrPh->GetConditionPin());
 
         // Award LastDeckBonus to PlayerCoins (capped at DT_DGR_MainGameRule.MaxHellCoins)
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, BrPh, 600, -320, UEdGraphSchema_K2::PN_Then);
         UK2Node_CallFunction* CallCfgP = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 740, -40);
         UEdGraphPin* SumC = MathBin(G, TEXT("Add_IntInt"), GetVarPin(G, TEXT("PlayerCoins"), 960, 140),
                                     GetVarPin(G, TEXT("LastDeckBonus"), 960, 220), 1120, 160);
@@ -1227,7 +1235,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* SetLB = SetLocVal(G, TEXT("L_Bon"), GetVarPin(G, TEXT("LastDeckBonus"), 1500, 140), 1620, -40);
         // Transition 1 -> 2 (ShuffleDrinksOnBoard): Fisher-Yates shuffle of 3 glasses (IDs, Alcohols & BartenderPlacedIdx in sync)
         UK2Node_VariableSet* SetPh2 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 1800, -40, TEXT("2"));
-        DGRBP::Exec(BrPh, CallCfgP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AfterNotify, CallCfgP, TEXT("then_0"));
         DGRBP::Exec(CallCfgP, SetPC); DGRBP::Exec(SetPC, SetLB); DGRBP::Exec(SetLB, SetPh2);
 
         auto EmitSwapStep = [&](int32 SwapI, UEdGraphNode* Prev, int32 X, int32 Y) -> UEdGraphNode* {
@@ -1402,10 +1410,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(GetLocPin(G, TEXT("L_Fail"), 6200, 220), OutF);
 
         // Must be BattlePhase == 3 (SelectTrickCard)
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh3 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 140), nullptr, 360, 140, TEXT("3"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh3, BrPh->GetConditionPin());
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
 
@@ -1449,7 +1456,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UEdGraphPin* NewC = MathMaxInt(G, MathBin(G, TEXT("Subtract_IntInt"), GetVarPin(G, TEXT("PlayerCoins"), 3760, 140),
                                                   CallTC->GetReturnValuePin(), 3940, 140), 0, 4100, 140);
         UK2Node_VariableSet* SetPC = SetVarVal(G, TEXT("PlayerCoins"), NewC, 4280, 0);
-        DGRBP::Exec(BrBadTgt, HasTax, UEdGraphSchema_K2::PN_Else);
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, BrBadTgt, 2860, -320, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(AfterNotify, HasTax, TEXT("then_0"));
         DGRBP::Exec(HasTax, CallCM); DGRBP::Exec(CallCM, CallTC); DGRBP::Exec(CallTC, SetPC);
 
         // Cache Rank, remove card from hand
@@ -1826,13 +1834,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Acc"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_DID"), IntT, TEXT("0"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh4 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 120), nullptr, 360, 120, TEXT("4"));
         UK2Node_CallFunction* ValC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 200);
         DGRBP::Connect(GetVarPin(G, TEXT("CoinFlipActor"), 180, 200), ValC->FindPin(TEXT("Object")));
         UEdGraphPin* CanStop = MathBin(G, TEXT("BooleanAND"), IsPh4, ValC->GetReturnValuePin(), 540, 160);
         UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 720, 0);
-        DGRBP::Exec(AfterNotify, Br, TEXT("then_0"));
+        DGRBP::Exec(Entry, Br);
         DGRBP::Connect(CanStop, Br->GetConditionPin());
 
         UK2Node_CallFunction* CallStop = DGRBP::AddCall(G, CoinClass, TEXT("StopCoinFlipAtPhase"), 960, -40);
@@ -1845,11 +1852,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(CallStop->FindPin(TEXT("bAccepted")), BrAcc->GetConditionPin());
 
         // Read ResultDrinkID alcohol live from DT_DGR_Drinks via DeckAndRules::GetDrinkMetadata
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, BrAcc, 1340, -340, UEdGraphSchema_K2::PN_Then);
         UK2Node_CallFunction* CallMeta = DGRBP::AddCall(G, DeckClass, TEXT("GetDrinkMetadata"), 1500, -80);
         DGRBP::Connect(GetVarPin(G, TEXT("DeckAndRules"), 1320, 120), CallMeta->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CallStop->FindPin(TEXT("ResultDrinkID")), CallMeta->FindPin(TEXT("DrinkID")));
         DGRBP::Connect(GetVarPin(G, TEXT("FamCurrentAlcohol"), 1320, 180), CallMeta->FindPin(TEXT("FamCurrentAlcohol")));
-        DGRBP::Exec(BrAcc, CallMeta, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AfterNotify, CallMeta, TEXT("then_0"));
 
         UK2Node_CallArrayFunction* SetID = ArrSet(G, GetVarPin(G, TEXT("BoardDrinkIDs"), 1720, 220),
                                                   GetVarPin(G, TEXT("PendingCoinFlipGlassIdx"), 1720, 280),
@@ -1883,14 +1891,14 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ProceedToSelectGlass"), Entry);
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh3 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 120), nullptr, 360, 120, TEXT("3"));
         UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, Br, TEXT("then_0"));
+        DGRBP::Exec(Entry, Br);
         DGRBP::Connect(IsPh3, Br->GetConditionPin());
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Br, 640, -320, UEdGraphSchema_K2::PN_Then);
         UK2Node_VariableSet* Set5 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 760, -40, TEXT("5"));
         UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 1000, -40);
-        DGRBP::Exec(Br, Set5, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AfterNotify, Set5, TEXT("then_0"));
         DGRBP::Exec(Set5, Bump);
     }
 
@@ -1959,10 +1967,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Ok"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Cost"), IntT, TEXT("0"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh10 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 120), nullptr, 360, 120, TEXT("10"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh10, BrPh->GetConditionPin());
 
         UK2Node_CallFunction* CallCM = DGRBP::AddSelfCall(G, TEXT("GetActiveCoinAndCostMult"), 760, -40);
@@ -1999,9 +2006,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* SetSB = SetVarVal(G, TEXT("SuggestedFamTrickB"), CallSug->FindPin(TEXT("OutTrickB")), 3220, -80);
         UK2Node_VariableSet* SetSC = SetVarVal(G, TEXT("SuggestedBaseChangeCost"), CallSug->FindPin(TEXT("OutBaseChangeCost")), 3440, -80);
         UK2Node_VariableSet* SetOkT = SetLocVal(G, TEXT("L_Ok"), nullptr, 3660, -80, TEXT("true"));
-        UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 3880, -80);
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, SetOkT, 3720, -340);
+        UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 3960, -80);
         DGRBP::Exec(CallSug, SetSA); DGRBP::Exec(SetSA, SetSB); DGRBP::Exec(SetSB, SetSC);
-        DGRBP::Exec(SetSC, SetOkT); DGRBP::Exec(SetOkT, Bump);
+        DGRBP::Exec(SetSC, SetOkT); DGRBP::Exec(AfterNotify, Bump, TEXT("then_0"));
 
         UK2Node_FunctionResult* Res = AddResult(G, 4180, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
@@ -2019,19 +2027,19 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Ok"), BoolT, TEXT("false"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_PickH"), IntT, TEXT("0"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh10 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 120), nullptr, 360, 120, TEXT("10"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh10, BrPh->GetConditionPin());
 
         // Replace ActiveFamTrickA/B with SuggestedFamTrickA/B
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, BrPh, 620, -320, UEdGraphSchema_K2::PN_Then);
         UK2Node_VariableSet* SetAA = SetVarVal(G, TEXT("ActiveFamTrickA"), GetVarPin(G, TEXT("SuggestedFamTrickA"), 640, 120), 760, -40);
         UK2Node_VariableSet* SetAB = SetVarVal(G, TEXT("ActiveFamTrickB"), GetVarPin(G, TEXT("SuggestedFamTrickB"), 860, 120), 980, -40);
         UK2Node_VariableSet* ClrSA = SetVarVal(G, TEXT("SuggestedFamTrickA"), nullptr, 1200, -40, TEXT("0"));
         UK2Node_VariableSet* ClrSB = SetVarVal(G, TEXT("SuggestedFamTrickB"), nullptr, 1420, -40, TEXT("0"));
         UK2Node_VariableSet* ClrSC = SetVarVal(G, TEXT("SuggestedBaseChangeCost"), nullptr, 1640, -40, TEXT("0"));
-        DGRBP::Exec(BrPh, SetAA, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AfterNotify, SetAA, TEXT("then_0"));
         DGRBP::Exec(SetAA, SetAB); DGRBP::Exec(SetAB, ClrSA); DGRBP::Exec(ClrSA, ClrSB); DGRBP::Exec(ClrSB, ClrSC);
 
         // Immediate effect 0006 (Astarquila): FamCurrentAlcohol /= 2
@@ -2710,14 +2718,14 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::AddLocalVariable(BP, G, TEXT("L_G0"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_G1"), IntT, TEXT("-1"));
 
-        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, Entry, -200, -320);
         UEdGraphPin* IsPh5 = MathBin(G, TEXT("EqualEqual_IntInt"), GetVarPin(G, TEXT("BattlePhase"), 180, 120), nullptr, 360, 120, TEXT("5"));
         UK2Node_IfThenElse* BrPh = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(AfterNotify, BrPh, TEXT("then_0"));
+        DGRBP::Exec(Entry, BrPh);
         DGRBP::Connect(IsPh5, BrPh->GetConditionPin());
 
+        UEdGraphNode* AfterNotify = WireNotifyCounterAction(G, GMClass, BrPh, 640, -320, UEdGraphSchema_K2::PN_Then);
         UK2Node_VariableSet* SetG0 = SetLocVal(G, TEXT("L_G0"), MathClampInt(G, InG0, 0, 2, 700, 140), 860, -40);
-        DGRBP::Exec(BrPh, SetG0, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AfterNotify, SetG0, TEXT("then_0"));
 
         // Branch: bBreakthroughActive ? break L_G0, player skips drinking
         UK2Node_IfThenElse* BrBt = DGRBP::AddBranch(G, 1120, -40);

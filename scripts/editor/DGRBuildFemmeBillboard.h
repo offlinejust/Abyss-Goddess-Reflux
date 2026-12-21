@@ -103,6 +103,12 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UDataTable* FamAnimChooserDT = DGRBP::RequireAsset<UDataTable>(
         TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnimChooser.DT_DGR_FamAnimChooser"), OutErr);
     if (!FamAnimChooserDT) return nullptr;
+    UDataTable* FlipbooksDT = DGRBP::RequireAsset<UDataTable>(
+        TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Flipbooks.DT_DGR_Flipbooks"), OutErr);
+    if (!FlipbooksDT || !FlipbooksDT->RowStruct) {
+        OutErr = TEXT("Failed to load DT_DGR_Flipbooks");
+        return nullptr;
+    }
     UTexture2D* StandTex = DGRBP::RequireAsset<UTexture2D>(
         TEXT("/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.T_FAM_STAND1_I_TYPEA"), OutErr);
     if (!StandTex) return nullptr;
@@ -1104,6 +1110,88 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             WireApplyMouthParams(true, BrIsLarge, UEdGraphSchema_K2::PN_Then, -260);
             WireApplyMouthParams(false, BrIsLarge, UEdGraphSchema_K2::PN_Else, 80);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Function: GetVfxFlipbookInfo(FlipbookRowName: FName)
+    //   -> (bFound: bool, AtlasTexture: FString, Cols: int, Rows: int, FrameCount: int, FPS: float)
+    //   Reads live DT_DGR_Flipbooks (9 PF_FAM_TRICK_TYPE_* banners, 5 PF_TRICKEFFECT_*, etc.)
+    // -------------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* FG = DGRBP::AddFunctionGraph(BP, TEXT("GetVfxFlipbookInfo"), Entry);
+        UEdGraphPin* InRow = Entry->CreateUserDefinedPin(TEXT("FlipbookRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_Found"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_Atlas"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_Cols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_Frames"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("15.0"));
+
+        UK2Node_GetDataTableRow* GetFB = DGRBP::AddGetDataTableRow(FG, FlipbooksDT, 240, 0);
+        DGRBP::Connect(InRow, GetFB->GetRowNamePin());
+        DGRBP::Exec(Entry, GetFB);
+
+        UK2Node_BreakStruct* BrkFB = DGRBP::AddBreakStruct(FG, FlipbooksDT->RowStruct, 540, 180);
+        DGRBP::Connect(GetFB->GetResultPin(), BrkFB->FindPin(FlipbooksDT->RowStruct->GetFName()));
+
+        UEdGraphPin* PAtlas = DGRBP::FindStructPin(BrkFB, TEXT("AtlasTexture"));
+        UEdGraphPin* PCols = DGRBP::FindStructPin(BrkFB, TEXT("Cols"));
+        UEdGraphPin* PRows = DGRBP::FindStructPin(BrkFB, TEXT("Rows"));
+        UEdGraphPin* PFrames = DGRBP::FindStructPin(BrkFB, TEXT("FrameCount"));
+        UEdGraphPin* PFPS = DGRBP::FindStructPin(BrkFB, TEXT("FPS"));
+        if (!PAtlas || !PCols || !PRows || !PFrames || !PFPS) {
+            OutErr = TEXT("Missing expected fields on ST_DGR_Flipbooks");
+            return nullptr;
+        }
+
+        UK2Node_VariableSet* SetF = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_Found"), 860, 0);
+        SetF->FindPin(TEXT("L_Found"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetA = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_Atlas"), 1080, 0);
+        DGRBP::Connect(PAtlas, SetA->FindPin(TEXT("L_Atlas")));
+        UK2Node_VariableSet* SetC = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_Cols"), 1300, 0);
+        DGRBP::Connect(PCols, SetC->FindPin(TEXT("L_Cols")));
+        UK2Node_VariableSet* SetR = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_Rows"), 1520, 0);
+        DGRBP::Connect(PRows, SetR->FindPin(TEXT("L_Rows")));
+        UK2Node_VariableSet* SetFr = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_Frames"), 1740, 0);
+        DGRBP::Connect(PFrames, SetFr->FindPin(TEXT("L_Frames")));
+        UK2Node_VariableSet* SetFPS = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_FPS"), 1960, 0);
+        DGRBP::Connect(PFPS, SetFPS->FindPin(TEXT("L_FPS")));
+
+        DGRBP::Exec(GetFB, SetF, GetFB->GetThenPin()->PinName);
+        DGRBP::Exec(SetF, SetA); DGRBP::Exec(SetA, SetC); DGRBP::Exec(SetC, SetR);
+        DGRBP::Exec(SetR, SetFr); DGRBP::Exec(SetFr, SetFPS);
+
+        UK2Node_FunctionResult* Res = nullptr;
+        for (UEdGraphNode* N : FG->Nodes) {
+            if (UK2Node_FunctionResult* Existing = Cast<UK2Node_FunctionResult>(N)) {
+                Res = Existing;
+                Res->NodePosX = 2240;
+                Res->NodePosY = 0;
+                break;
+            }
+        }
+        if (!Res) {
+            Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(FG, 2240, 0);
+            if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        }
+        UEdGraphPin* OutFound = Res->CreateUserDefinedPin(TEXT("bFound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
+        UEdGraphPin* OutAtlas = Res->CreateUserDefinedPin(TEXT("AtlasTexture"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutCols = Res->CreateUserDefinedPin(TEXT("Cols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutRows = Res->CreateUserDefinedPin(TEXT("Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutFrames = Res->CreateUserDefinedPin(TEXT("FrameCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutFPS = Res->CreateUserDefinedPin(TEXT("FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Found"), 2040, 120)->FindPin(TEXT("L_Found")), OutFound);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Atlas"), 2040, 180)->FindPin(TEXT("L_Atlas")), OutAtlas);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Cols"), 2040, 240)->FindPin(TEXT("L_Cols")), OutCols);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Rows"), 2040, 300)->FindPin(TEXT("L_Rows")), OutRows);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Frames"), 2040, 360)->FindPin(TEXT("L_Frames")), OutFrames);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_FPS"), 2040, 420)->FindPin(TEXT("L_FPS")), OutFPS);
+
+        DGRBP::Exec(SetFPS, Res);
+        DGRBP::ExecRowNotFoundWithLog(FG, GetFB, Res, 1500, 340);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
