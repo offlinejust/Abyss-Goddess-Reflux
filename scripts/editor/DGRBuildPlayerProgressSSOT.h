@@ -36,8 +36,6 @@ inline void AddSSOTVariables(UBlueprint* GMBP) {
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandSealedByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandRemainByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandInitializedByKey"), MakeStrBoolMap());
-    DGRBP::AddVariable(GMBP, TEXT("PlayerHandLimitByKey"), MakeStrIntMap());
-    DGRBP::AddVariable(GMBP, TEXT("PlayerTrickCountByKey"), MakeStrIntMap());
 }
 
 inline UK2Node_FunctionResult* MakeResultNode(UEdGraph* G, int32 X, int32 Y) {
@@ -228,8 +226,6 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* A11 = WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), InKey, nullptr, TEXT("false"), 3700, 0);
         UK2Node_CallFunction* A12 = WireMapAdd(G, TEXT("PlayerActiveSoulsCountByKey"), InKey, nullptr, TEXT("0"), 3960, 0);
         UK2Node_CallFunction* A13 = WireMapAdd(G, TEXT("PlayerPendingSoulsCountByKey"), InKey, nullptr, TEXT("0"), 4220, 0);
-        UK2Node_CallFunction* A14 = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, Lv1->FindPin(TEXT("HandLimit")), nullptr, 4480, 0);
-        UK2Node_CallFunction* A15 = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, Lv1->FindPin(TEXT("TrickCount")), nullptr, 4740, 0);
         UK2Node_CallFunction* A16 = WireMapAdd(G, TEXT("PlayerHandCardsByKey"), InKey, nullptr, TEXT(""), 5000, 0);
         UK2Node_CallFunction* A17 = WireMapAdd(G, TEXT("PlayerHandSealedByKey"), InKey, nullptr, TEXT(""), 5260, 0);
         UK2Node_CallFunction* A18 = WireMapAdd(G, TEXT("PlayerHandRemainByKey"), InKey, nullptr, TEXT(""), 5520, 0);
@@ -238,7 +234,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(Lv1, A1); DGRBP::Exec(A1, A2); DGRBP::Exec(A2, A3); DGRBP::Exec(A3, A4);
         DGRBP::Exec(A4, A5); DGRBP::Exec(A5, A6); DGRBP::Exec(A6, A7); DGRBP::Exec(A7, A8);
         DGRBP::Exec(A8, A9); DGRBP::Exec(A9, A10); DGRBP::Exec(A10, A11); DGRBP::Exec(A11, A12);
-        DGRBP::Exec(A12, A13); DGRBP::Exec(A13, A14); DGRBP::Exec(A14, A15); DGRBP::Exec(A15, A16);
+        DGRBP::Exec(A12, A13); DGRBP::Exec(A13, A16);
         DGRBP::Exec(A16, A17); DGRBP::Exec(A17, A18); DGRBP::Exec(A18, A19);
 
         // Initialize individual card ranks PlayerKey + ":1..10" -> 0
@@ -364,8 +360,6 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
 
         UK2Node_CallFunction* AddLv = WireMapAdd(G, TEXT("PlayerLiverLevelByKey"), InKey, CalcL->FindPin(TEXT("Level")), nullptr, 2140, 0);
         UK2Node_CallFunction* AddAM = WireMapAdd(G, TEXT("PlayerAlcoholMaxByKey"), InKey, CalcL->FindPin(TEXT("AlcoholMax")), nullptr, 2420, 0);
-        UK2Node_CallFunction* AddTC = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, CalcL->FindPin(TEXT("TrickCount")), nullptr, 2700, 0);
-        UK2Node_CallFunction* AddHL = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, CalcL->FindPin(TEXT("HandLimit")), nullptr, 2980, 0);
 
         // Add ONLY positive level-up LP delta Max(0, NewMaxLP - OldMaxLP) so spent Iron Will LP never regenerates on XP gain
         UK2Node_CallFunction* FindLP = WireMapFind(G, TEXT("PlayerCurrentLPByKey"), InKey, 3160, 180);
@@ -395,7 +389,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetOX); DGRBP::Exec(SetOX, CalcOld);
         DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, SetNX); DGRBP::Exec(SetNX, AddX);
         DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, AddAM);
-        DGRBP::Exec(AddAM, AddTC); DGRBP::Exec(AddTC, AddHL); DGRBP::Exec(AddHL, AddLP);
+        DGRBP::Exec(AddAM, AddLP);
         DGRBP::Exec(AddLP, Res);
     }
 
@@ -761,13 +755,18 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_VariableGet* GetDeck = DGRBP::AddVarGet(G, TEXT("DeckAndRules"), 760, 260);
         UK2Node_CallFunction* ValD = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 960, 260);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), ValD->FindPin(TEXT("Object")));
-        UK2Node_CallFunction* DoInit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1140, 200);
-        DGRBP::Connect(NotInit->GetReturnValuePin(), DoInit->FindPin(TEXT("A")));
-        DGRBP::Connect(ValD->GetReturnValuePin(), DoInit->FindPin(TEXT("B")));
 
-        UK2Node_IfThenElse* BrDo = DGRBP::AddBranch(G, 1320, 0);
-        DGRBP::Exec(Ensure, BrDo);
-        DGRBP::Connect(DoInit->GetReturnValuePin(), BrDo->GetConditionPin());
+        UK2Node_IfThenElse* BrNotInit = DGRBP::AddBranch(G, 1140, 0);
+        DGRBP::Exec(Ensure, BrNotInit);
+        DGRBP::Connect(NotInit->GetReturnValuePin(), BrNotInit->GetConditionPin());
+
+        UK2Node_IfThenElse* BrDeckValid = DGRBP::AddBranch(G, 1320, 0);
+        DGRBP::Exec(BrNotInit, BrDeckValid, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValD->GetReturnValuePin(), BrDeckValid->GetConditionPin());
+
+        UK2Node_CallFunction* LogNoDeck = DGRBP::AddPrint(
+            G, TEXT("[DGR ERROR] InitPlayerHandIfEmpty: DeckAndRules is invalid, skipping hand init"), 1480, 260, false);
+        DGRBP::Exec(BrDeckValid, LogNoDeck, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GetXP = DGRBP::AddSelfCall(G, TEXT("GetPlayerLiverXP"), 1480, 0);
         DGRBP::Connect(InKey, GetXP->FindPin(TEXT("PlayerKey")));
@@ -775,19 +774,15 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* CalcLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 1720, 0);
         DGRBP::Connect(GetXP->FindPin(TEXT("TotalXP")), CalcLv->FindPin(TEXT("TotalXP")));
         DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), CalcLv->FindPin(TEXT("bHardMode")));
-        UK2Node_CallFunction* UpdTC = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, CalcLv->FindPin(TEXT("TrickCount")), nullptr, 1980, 0);
-        UK2Node_CallFunction* UpdHL = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, CalcLv->FindPin(TEXT("HandLimit")), nullptr, 2240, 0);
 
         UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 2520, 0);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CalcLv->FindPin(TEXT("TrickCount")), BuildH->FindPin(TEXT("TrickCount")));
         BuildH->FindPin(TEXT("TrickCountBonus"))->DefaultValue = TEXT("0");
         DGRBP::Connect(CalcLv->FindPin(TEXT("HandLimit")), BuildH->FindPin(TEXT("HandLimit")));
-        DGRBP::Exec(BrDo, GetXP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrDeckValid, GetXP, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(GetXP, CalcLv);
-        DGRBP::Exec(CalcLv, UpdTC);
-        DGRBP::Exec(UpdTC, UpdHL);
-        DGRBP::Exec(UpdHL, BuildH);
+        DGRBP::Exec(CalcLv, BuildH);
 
         UK2Node_VariableSet* SetIC = DGRBP::AddLocalVarSet(G, G, TEXT("L_InitC"), 2820, 0);
         DGRBP::Connect(BuildH->FindPin(TEXT("InitialCards")), SetIC->FindPin(TEXT("L_InitC")));
@@ -1031,11 +1026,18 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Exec(Entry, BrPS);
         DGRBP::Connect(ValPS->GetReturnValuePin(), BrPS->GetConditionPin());
 
-        UK2Node_CallFunction* ResK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 560, 140);
-        DGRBP::Connect(InPS, ResK->FindPin(TEXT("TargetPS")));
-        UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Key"), 640, 0);
-        DGRBP::Connect(ResK->FindPin(TEXT("PlayerKey")), SetK->FindPin(TEXT("L_Key")));
-        DGRBP::Exec(BrPS, SetK, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* FindRegK = WireMapFind(G, TEXT("PlayerKeysByState"), InPS, 560, 160);
+        UK2Node_IfThenElse* BrRegK = DGRBP::AddBranch(G, 560, 0);
+        DGRBP::Exec(BrPS, BrRegK, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(FindRegK->GetReturnValuePin(), BrRegK->GetConditionPin());
+
+        UK2Node_CallFunction* LogUnreg = DGRBP::AddPrint(
+            G, TEXT("[DGR ERROR] Server_HandleConfirmEntryPaid rejected: PlayerKey not registered for RequesterPS"), 780, -180, false);
+        DGRBP::Exec(BrRegK, LogUnreg, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Key"), 760, 0);
+        DGRBP::Connect(FindRegK->FindPin(TEXT("Value")), SetK->FindPin(TEXT("L_Key")));
+        DGRBP::Exec(BrRegK, SetK, UEdGraphSchema_K2::PN_Then);
 
         UEdGraphPin* KPin = DGRBP::AddLocalVarGet(G, G, TEXT("L_Key"), 860, 160)->FindPin(TEXT("L_Key"));
         UK2Node_CallFunction* Ensure = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 920, 0);
@@ -1078,11 +1080,17 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
     // and BattleCore is valid, then sync BattleCore->ActivePlayerKey = ResolvePlayerKeyForPS(RequesterPS).
     auto WireOwnerValidation = [&](UEdGraph* G, UK2Node_FunctionEntry* Entry, UEdGraphPin* InPS,
                                    UK2Node_VariableGet*& OutGetBC) -> UK2Node_VariableSet* {
+        UK2Node_CallFunction* ValPS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 20, 140);
+        DGRBP::Connect(InPS, ValPS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrPS = DGRBP::AddBranch(G, 180, 0);
+        DGRBP::Exec(Entry, BrPS);
+        DGRBP::Connect(ValPS->GetReturnValuePin(), BrPS->GetConditionPin());
+
         UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 180, 140);
         UK2Node_CallFunction* ValSC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 140);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), ValSC->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrSC = DGRBP::AddBranch(G, 520, 0);
-        DGRBP::Exec(Entry, BrSC);
+        DGRBP::Exec(BrPS, BrSC, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(ValSC->GetReturnValuePin(), BrSC->GetConditionPin());
 
         UK2Node_VariableGet* GetSeated = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 680, 140, SeatCtrlClass);

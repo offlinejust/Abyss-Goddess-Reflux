@@ -416,13 +416,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DoesExist->FindPin(TEXT("SlotName"))->DefaultValue = TEXT("DGR_ClientId");
         DoesExist->FindPin(TEXT("UserIndex"))->DefaultValue = TEXT("0");
         UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 2080, 0);
-        UK2Node_CallFunction* CallBindWM = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 1680, -140);
-        DGRBP::Exec(ClearTryTimer, CallBindWM);
-        DGRBP::Exec(CallBindWM, DoesExist);
+        DGRBP::Exec(ClearTryTimer, DoesExist);
         DGRBP::Exec(DoesExist, BrExist);
         DGRBP::Connect(DoesExist->GetReturnValuePin(), BrExist->GetConditionPin());
 
-        // True: LoadGameFromSlot -> Cast<BP_DGR_ClientIdSave> -> Server_RegisterClientId(ClientGuid)
+        // True: LoadGameFromSlot -> Cast<BP_DGR_ClientIdSave> -> Server_RegisterClientId(ClientGuid) -> BindWindowManagerForBarMenu
         UK2Node_CallFunction* LoadSG = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("LoadGameFromSlot"), 2020, -100);
         LoadSG->FindPin(TEXT("SlotName"))->DefaultValue = TEXT("DGR_ClientId");
         LoadSG->FindPin(TEXT("UserIndex"))->DefaultValue = TEXT("0");
@@ -438,8 +436,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* CallReg1 = DGRBP::AddSelfCall(EG, TEXT("Server_RegisterClientId"), 2760, -100);
         DGRBP::Connect(GetLoadedGuid->FindPin(TEXT("ClientGuid")), CallReg1->FindPin(TEXT("InClientGuid")));
         DGRBP::Exec(CastLoaded, CallReg1);
+        UK2Node_CallFunction* CallBindWM1 = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 3060, -100);
+        DGRBP::Exec(CallReg1, CallBindWM1);
 
-        // False (or CastFailed): CreateSaveGameObject(SaveClass) -> NewGuid -> SaveGameToSlot -> Server_RegisterClientId
+        // False (or CastFailed): CreateSaveGameObject(SaveClass) -> NewGuid -> SaveGameToSlot -> Server_RegisterClientId -> BindWindowManagerForBarMenu
         UK2Node_CallFunction* CreateSG = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("CreateSaveGameObject"), 2020, 200);
         CreateSG->FindPin(TEXT("SaveGameClass"))->DefaultObject = SaveClass;
         DGRBP::Exec(BrExist, CreateSG, UEdGraphSchema_K2::PN_Else);
@@ -467,6 +467,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* CallReg2 = DGRBP::AddSelfCall(EG, TEXT("Server_RegisterClientId"), 3320, 200);
         DGRBP::Connect(GuidStr->GetReturnValuePin(), CallReg2->FindPin(TEXT("InClientGuid")));
         DGRBP::Exec(SaveSG, CallReg2);
+        UK2Node_CallFunction* CallBindWM2 = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 3620, 200);
+        DGRBP::Exec(CallReg2, CallBindWM2);
     }
 
     // ReceiveBeginPlay -> TryInitLocalClient; on remote clients (!HasAuthority && !bLocalClientInitialized), start 0.25s retry timer (cleared on init)
@@ -907,9 +909,17 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), SaveD->FindPin(UEdGraphSchema_K2::PN_Self));
             UK2Node_CallFunction* RefUI = DGRBP::AddSelfCall(EG, TEXT("Client_RefreshBarMenuPanel"), 2120, 7200);
 
+            UK2Node_CallFunction* LogGrantErr = DGRBP::AddPrint(
+                EG, TEXT("[DGR ERROR] Client_GrantCreditsPayout failed: invalid FSDGameInstance/SaveGame or CreditsPayout<=0"), 1600, 7420, false);
+            UK2Node_CallFunction* NoticeGrantErr = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 1900, 7420);
+            NoticeGrantErr->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Ошибка начисления кредитов");
+
             DGRBP::Exec(EvGrant, CastGI);
+            DGRBP::Exec(CastGI, LogGrantErr, UEdGraphSchema_K2::PN_CastFailed);
             DGRBP::Exec(CastGI, BrSG);
             DGRBP::Exec(BrSG, AddCr, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(BrSG, LogGrantErr, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(LogGrantErr, NoticeGrantErr);
             DGRBP::Exec(AddCr, SaveD);
             DGRBP::Exec(SaveD, RefUI);
         }
@@ -941,6 +951,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
 
             UK2Node_VariableSet* SetPendFail = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 1980, 7880);
             SetPendFail->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+            UK2Node_CallFunction* LogPayErr = DGRBP::AddPrint(
+                EG, TEXT("[DGR ERROR] Client_RequestEntryPayment failed: invalid FSDGameInstance or SaveGame"), 2260, 7880, false);
+            UK2Node_CallFunction* NoticePayErr = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 2560, 7880);
+            NoticePayErr->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Ошибка оплаты входа (SaveGame недоступен)");
 
             UEdGraphPin* CostPin = EvReqPay->FindPin(TEXT("EntryCost"));
             UK2Node_CallFunction* Deduct = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("TryDeductCredits"), 1980, 7600);
@@ -972,6 +986,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Exec(CastGI, SetPendFail, UEdGraphSchema_K2::PN_CastFailed);
             DGRBP::Exec(CastGI, BrSG);
             DGRBP::Exec(BrSG, SetPendFail, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(SetPendFail, LogPayErr);
+            DGRBP::Exec(LogPayErr, NoticePayErr);
             DGRBP::Exec(BrSG, Deduct, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(Deduct, BrDed);
             DGRBP::Exec(BrDed, SaveD, UEdGraphSchema_K2::PN_Then);

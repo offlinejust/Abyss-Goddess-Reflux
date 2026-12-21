@@ -131,10 +131,6 @@ inline UBlueprint* CreateGameManagerSkeleton(
     DGRBP::AddVariable(GMBP, TEXT("LastWonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"), true, false);
     DGRBP::AddVariable(GMBP, TEXT("StartRequestCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(GMBP, TEXT("CashOutRequestCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-    DGRBP::AddVariable(GMBP, TEXT("PlayerHellCoinsByKey"),
-                       DGRBP::MakeMapPinType(UEdGraphSchema_K2::PC_String, nullptr, UEdGraphSchema_K2::PC_Int, nullptr));
-    DGRBP::AddVariable(GMBP, TEXT("PlayerParticipatedInWonRoundByKey"),
-                       DGRBP::MakeMapPinType(UEdGraphSchema_K2::PC_String, nullptr, UEdGraphSchema_K2::PC_Boolean, nullptr));
 
     // --- Variables: Session 6 (DeckAndRules, DrinkVFX, CoinFlip; BattleCore added in Finalize) ---
     DGRBP::AddVariable(GMBP, TEXT("DeckAndRules"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, DeckClass), TEXT(""), true, false);
@@ -2124,18 +2120,6 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(CurK, SetLv->FindPin(TEXT("Key")));
         DGRBP::Connect(CallLv->FindPin(TEXT("Level")), SetLv->FindPin(TEXT("Value")));
 
-        UK2Node_VariableGet* GetHLMap = DGRBP::AddVarGet(G, TEXT("PlayerHandLimitByKey"), 9000, 560);
-        UK2Node_CallFunction* SetHL = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 9040, 420);
-        DGRBP::Connect(GetHLMap->FindPin(TEXT("PlayerHandLimitByKey")), SetHL->FindPin(TEXT("TargetMap")));
-        DGRBP::Connect(CurK, SetHL->FindPin(TEXT("Key")));
-        DGRBP::Connect(CallLv->FindPin(TEXT("HandLimit")), SetHL->FindPin(TEXT("Value")));
-
-        UK2Node_VariableGet* GetTCMap = DGRBP::AddVarGet(G, TEXT("PlayerTrickCountByKey"), 9180, 560);
-        UK2Node_CallFunction* SetTC = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 9220, 420);
-        DGRBP::Connect(GetTCMap->FindPin(TEXT("PlayerTrickCountByKey")), SetTC->FindPin(TEXT("TargetMap")));
-        DGRBP::Connect(CurK, SetTC->FindPin(TEXT("Key")));
-        DGRBP::Connect(CallLv->FindPin(TEXT("TrickCount")), SetTC->FindPin(TEXT("Value")));
-
         // Reset composite card ranks CurK + ":1..10" -> 0 (0-based, matching DGRBuildPlayerProgressSSOT schema)
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_RkIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
         UK2Node_VariableSet* ResetRkI = DGRBP::AddLocalVarSet(G, G, TEXT("L_RkIdx"), 9120, 420);
@@ -2172,9 +2156,7 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(CallLv, SetLP);
         DGRBP::Exec(SetLP, SetAM);
         DGRBP::Exec(SetAM, SetLv);
-        DGRBP::Exec(SetLv, SetHL);
-        DGRBP::Exec(SetHL, SetTC);
-        DGRBP::Exec(SetTC, ResetRkI);
+        DGRBP::Exec(SetLv, ResetRkI);
         DGRBP::Exec(ResetRkI, BrRkL);
         DGRBP::Exec(BrRkL, SyncBrReset, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SyncBrReset, SetNextIdx);
@@ -2506,18 +2488,39 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(Entry, BrAct);
         DGRBP::Connect(GetAct->FindPin(TEXT("bRoundActive")), BrAct->GetConditionPin());
 
-        // Entry payment gate (SPEC.md §8.3): if RequesterPS has a PlayerBridge and has not paid entry yet,
+        // Entry payment gate (SPEC.md §8.3): require registered PlayerKey first to prevent PlayerName vs PlayerName_Guid SSOT split.
+        UK2Node_CallFunction* FindRegK = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerKeysByState"), InPS, 420, -480);
+        UK2Node_IfThenElse* BrRegK = DGRBP::AddBranch(G, 440, -240);
+        DGRBP::Exec(BrAct, BrRegK, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(FindRegK->GetReturnValuePin(), BrRegK->GetConditionPin());
+
+        UK2Node_CallFunction* PrintUnreg = DGRBP::AddPrint(
+            G, TEXT("[DGR WARNING] Server_HandleStartOrContinueRequest blocked: PlayerKey not yet registered"), 460, -640, false);
+        UK2Node_CallFunction* FindBrU = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerBridges"), InPS, 760, -760);
+        UK2Node_CallFunction* ValBrU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 940, -760);
+        DGRBP::Connect(FindBrU->FindPin(TEXT("Value")), ValBrU->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* HasBrU = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1100, -760);
+        DGRBP::Connect(FindBrU->GetReturnValuePin(), HasBrU->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBrU->GetReturnValuePin(), HasBrU->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrBrU = DGRBP::AddBranch(G, 760, -640);
+        DGRBP::Connect(HasBrU->GetReturnValuePin(), BrBrU->GetConditionPin());
+        UK2Node_CallFunction* NoticeUnreg = DGRBP::AddCall(G, BridgeClass, TEXT("Client_ShowBarMenuNotice"), 1020, -640);
+        DGRBP::Connect(FindBrU->FindPin(TEXT("Value")), NoticeUnreg->FindPin(UEdGraphSchema_K2::PN_Self));
+        NoticeUnreg->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Инициализация профиля, повторите попытку");
+        DGRBP::Exec(BrRegK, PrintUnreg, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(PrintUnreg, BrBrU);
+        DGRBP::Exec(BrBrU, NoticeUnreg, UEdGraphSchema_K2::PN_Then);
+
+        // If RequesterPS has a PlayerBridge and has not paid entry yet,
         // request Client_RequestEntryPayment(EntryCostCredits) and return without starting the round for free.
-        UK2Node_CallFunction* ResPayK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 460, 240);
-        DGRBP::Connect(InPS, ResPayK->FindPin(TEXT("TargetPS")));
-        UK2Node_CallFunction* EnsPay = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 560, -240);
-        DGRBP::Connect(ResPayK->FindPin(TEXT("PlayerKey")), EnsPay->FindPin(TEXT("PlayerKey")));
-        DGRBP::Exec(BrAct, EnsPay, UEdGraphSchema_K2::PN_Else);
+        UK2Node_CallFunction* EnsPay = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 640, -240);
+        DGRBP::Connect(FindRegK->FindPin(TEXT("Value")), EnsPay->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(BrRegK, EnsPay, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_VariableGet* GetPaidMap = DGRBP::AddVarGet(G, TEXT("PlayerHasPaidEntryByKey"), 660, -100);
         UK2Node_CallFunction* FindPaid = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 840, -100);
         DGRBP::Connect(GetPaidMap->FindPin(TEXT("PlayerHasPaidEntryByKey")), FindPaid->FindPin(TEXT("TargetMap")));
-        DGRBP::Connect(ResPayK->FindPin(TEXT("PlayerKey")), FindPaid->FindPin(TEXT("Key")));
+        DGRBP::Connect(FindRegK->FindPin(TEXT("Value")), FindPaid->FindPin(TEXT("Key")));
         UK2Node_CallFunction* IsPaid = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, -100);
         DGRBP::Connect(FindPaid->GetReturnValuePin(), IsPaid->FindPin(TEXT("A")));
         DGRBP::Connect(FindPaid->FindPin(TEXT("Value")), IsPaid->FindPin(TEXT("B")));
@@ -2843,6 +2846,20 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(BrInter, BrFound, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(MapFind->GetReturnValuePin(), BrFound->GetConditionPin());
 
+        // Require registered PlayerKey before reading/mutating *ByKey SSOT (prevents PlayerName vs PlayerName_Guid split)
+        UK2Node_CallFunction* FindRegC = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerKeysByState"), InPS, 1020, -220);
+        UK2Node_IfThenElse* BrRegC = DGRBP::AddBranch(G, 1060, -40);
+        DGRBP::Exec(BrFound, BrRegC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(FindRegC->GetReturnValuePin(), BrRegC->GetConditionPin());
+
+        UK2Node_CallFunction* PrintUnregC = DGRBP::AddPrint(
+            G, TEXT("[DGR WARNING] Server_HandleCashOutRequest blocked: PlayerKey not yet registered"), 1180, -340, false);
+        UK2Node_CallFunction* NoticeUnregC = DGRBP::AddCall(G, BridgeClass, TEXT("Client_ShowBarMenuNotice"), 1480, -340);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), NoticeUnregC->FindPin(UEdGraphSchema_K2::PN_Self));
+        NoticeUnregC->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Профиль ещё не зарегистрирован");
+        DGRBP::Exec(BrRegC, PrintUnregC, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(PrintUnregC, NoticeUnregC);
+
         // Resolve authoritative PlayerKey and read eligibility & coin balance directly from *ByKey SSOT
         UK2Node_CallFunction* CashKey = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 1020, 260);
         DGRBP::Connect(InPS, CashKey->FindPin(TEXT("TargetPS")));
@@ -2850,7 +2867,7 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(CashKey->FindPin(TEXT("PlayerKey")), EnsCash->FindPin(TEXT("PlayerKey")));
         UK2Node_CallFunction* GetCoinsSSOT = DGRBP::AddSelfCall(G, TEXT("GetPlayerCoins"), 1440, 0);
         DGRBP::Connect(CashKey->FindPin(TEXT("PlayerKey")), GetCoinsSSOT->FindPin(TEXT("PlayerKey")));
-        DGRBP::Exec(BrFound, EnsCash, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrRegC, EnsCash, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(EnsCash, GetCoinsSSOT);
 
         UK2Node_CallFunction* FindWon = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerParticipatedWonByKey"), CashKey->FindPin(TEXT("PlayerKey")), 1380, 160);
