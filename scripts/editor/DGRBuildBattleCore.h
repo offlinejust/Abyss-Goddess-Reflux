@@ -250,7 +250,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     DGRBP::AddVariable(BP, TEXT("PlayerAlcoholMax"), IntT, TEXT("15"), true, false);
     DGRBP::AddVariable(BP, TEXT("PlayerLiverLevel"), IntT, TEXT("1"), true, false);
     DGRBP::AddVariable(BP, TEXT("PlayerTrickCount"), IntT, TEXT("0"), false, false);
-    DGRBP::AddVariable(BP, TEXT("PlayerHandLimit"), IntT, TEXT("4"), false, false);
+    DGRBP::AddVariable(BP, TEXT("PlayerHandLimit"), IntT, TEXT("2"), false, false);
     DGRBP::AddVariable(BP, TEXT("PlayerFreeChangeCount"), IntT, TEXT("0"), false, false);
     DGRBP::AddVariable(BP, TEXT("PlayerCoinMultSoul"), FloatT, TEXT("1.0"), false, false);
     DGRBP::AddVariable(BP, TEXT("PlayerSoulAlcoholOffset"), IntT, TEXT("0"), false, false);
@@ -1344,10 +1344,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(GetLocPin(G, TEXT("L_InitSealed"), 7900, 360), PushH->FindPin(TEXT("Sealed")));
         DGRBP::Connect(GetLocPin(G, TEXT("L_InitRemain"), 7900, 400), PushH->FindPin(TEXT("Remain")));
         DGRBP::Exec(BrLoop, PushH, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(BrD, PushH, UEdGraphSchema_K2::PN_Else);
+        UK2Node_CallFunction* LogNoDeck = DGRBP::AddPrint(
+            G, TEXT("[DGR ERROR] StartBattleRound: DeckAndRules is invalid, skipping hand init"), 7900, 480, false);
+        DGRBP::Exec(BrD, LogNoDeck, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* CallBoard = DGRBP::AddSelfCall(G, TEXT("EnterPlayDrinkToBoard"), 8400, 220);
         DGRBP::Exec(PushH, CallBoard);
+        DGRBP::Exec(LogNoDeck, CallBoard);
     }
 
     // -------------------------------------------------------------------------

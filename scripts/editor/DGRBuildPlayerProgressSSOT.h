@@ -155,6 +155,14 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(EqK->GetReturnValuePin(), BrMatch->GetConditionPin());
 
         UK2Node_CallFunction* FindBr = WireMapFind(G, TEXT("PlayerBridges"), GetPS->FindPin(TEXT("Item")), 2420, 160);
+        UK2Node_CallFunction* ValBr = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2600, 160);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), ValBr->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* HasValBr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2760, 120);
+        DGRBP::Connect(FindBr->GetReturnValuePin(), HasValBr->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBr->GetReturnValuePin(), HasValBr->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrValidBr = DGRBP::AddBranch(G, 2460, -80);
+        DGRBP::Connect(HasValBr->GetReturnValuePin(), BrValidBr->GetConditionPin());
+
         UK2Node_CallFunction* FindC = WireMapFind(G, TEXT("PlayerHellCoinsByKey"), InKey, 2420, 260);
         UK2Node_CallFunction* FindP = WireMapFind(G, TEXT("PlayerHasPaidEntryByKey"), InKey, 2420, 360);
         UK2Node_CallFunction* FindW = WireMapFind(G, TEXT("PlayerParticipatedWonByKey"), InKey, 2420, 460);
@@ -169,7 +177,8 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBrW->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(FindW->FindPin(TEXT("Value")), SetBrW->FindPin(TEXT("bParticipatedInWonRound")));
 
-        DGRBP::Exec(BrMatch, SetBrC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrMatch, BrValidBr, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrValidBr, SetBrC, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetBrC, SetBrP);
         DGRBP::Exec(SetBrP, SetBrW);
 
@@ -179,6 +188,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3560, 0);
         DGRBP::Connect(IncI->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
         DGRBP::Exec(SetBrW, SetI);
+        DGRBP::Exec(BrValidBr, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrMatch, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrLoop);
     }
