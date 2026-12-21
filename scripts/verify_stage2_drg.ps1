@@ -284,35 +284,51 @@ local function runTest()
                                                     local ph5 = safeNum(function() return cr.BattlePhase end)
                                                     hud:HandleGlassClicked(0)
 
-                                                    ExecuteWithDelay(1500, function()
+                                                    ExecuteWithDelay(700, function()
                                                         ExecuteInGameThread(function()
                                                             local avAfter = safeNum(function() return gm.AVEventCount end, 0)
                                                             local lastSnd = safeStr(function() return gm.LastPlayedCombatSoundPath:ToString() end, "")
                                                             local lastEv = safeStr(function() return gm.LastAVEventName:ToString() end, "")
-                                                            local handAfter = safeNum(function() return br.RepHandCards:GetArrayNum() end, -1)
+                                                            local shotVis3 = safeStr(function() return sc.bShotGlassHeld end)
                                                             local seated3 = safeStr(function() return sc.bIsSeated end)
                                                             local pitch3 = safeNum(function() return pc:GetControlRotation().Pitch end, -999)
-                                                            print(string.format("[DGR_ST2] AfterCheer Ph5=%d PhNow=%d AVBefore=%d AVAfter=%d LastEv='%s' LastSnd='%s' Hand=%d Seated=%s Pitch=%.1f\n",
+                                                            print(string.format("[DGR_ST2] AfterCheer Ph5=%d PhNow=%d AVBefore=%d AVAfter=%d LastEv='%s' LastSnd='%s' ShotVis=%s Seated=%s Pitch=%.1f\n",
                                                                 ph5, safeNum(function() return cr.BattlePhase end),
-                                                                avBefore, avAfter, lastEv, lastSnd, handAfter, seated3, pitch3))
+                                                                avBefore, avAfter, lastEv, lastSnd, shotVis3, seated3, pitch3))
                                                             print("[DGR_ST2] CAPTURE_3\n")
 
-                                                            -- 5. Click Stop Game -> Side A, HUD collapsed
-                                                            ExecuteWithDelay(1200, function()
+                                                            -- 4b. Wait for CheerHoldSeconds timer (1.8s) to advance naturally into next turn
+                                                            ExecuteWithDelay(2200, function()
                                                                 ExecuteInGameThread(function()
-                                                                    hud:HandleStopGameClicked()
+                                                                    local handNext = safeNum(function() return br.RepHandCards:GetArrayNum() end, -1)
+                                                                    local shotVisN = safeStr(function() return sc.bShotGlassHeld end)
+                                                                    local lastEvN = safeStr(function() return gm.LastAVEventName:ToString() end, "")
+                                                                    local lastSndN = safeStr(function() return gm.LastPlayedCombatSoundPath:ToString() end, "")
+                                                                    local seatedN = safeStr(function() return sc.bIsSeated end)
+                                                                    local pitchN = safeNum(function() return pc:GetControlRotation().Pitch end, -999)
+                                                                    print(string.format("[DGR_ST2] NextTurn Phase=%d Hand=%d ShotVis=%s LastEv='%s' LastSnd='%s' Seated=%s Pitch=%.1f\n",
+                                                                        safeNum(function() return cr.BattlePhase end),
+                                                                        handNext, shotVisN, lastEvN, lastSndN, seatedN, pitchN))
+                                                                    print("[DGR_ST2] CAPTURE_3B\n")
 
-                                                                    ExecuteWithDelay(1200, function()
+                                                                    -- 5. Click Stop Game -> Side A, HUD collapsed
+                                                                    ExecuteWithDelay(1000, function()
                                                                         ExecuteInGameThread(function()
-                                                                            local seated4 = safeStr(function() return sc.bIsSeated end)
-                                                                            local pitch4 = safeNum(function() return pc:GetControlRotation().Pitch end, -999)
-                                                                            print(string.format("[DGR_ST2] AfterStop RoundAct=%s IsSideB=%s HudVis=%s Seated=%s Pitch=%.1f\n",
-                                                                                safeStr(function() return gm.bRoundActive end),
-                                                                                safeStr(function() return bc.bIsSideB end),
-                                                                                safeStr(function() return hud.bLastVisible end),
-                                                                                seated4, pitch4))
-                                                                            print("[DGR_ST2] CAPTURE_4\n")
-                                                                            print("[DGR_ST2] DONE\n")
+                                                                            hud:HandleStopGameClicked()
+
+                                                                            ExecuteWithDelay(1200, function()
+                                                                                ExecuteInGameThread(function()
+                                                                                    local seated4 = safeStr(function() return sc.bIsSeated end)
+                                                                                    local pitch4 = safeNum(function() return pc:GetControlRotation().Pitch end, -999)
+                                                                                    print(string.format("[DGR_ST2] AfterStop RoundAct=%s IsSideB=%s HudVis=%s Seated=%s Pitch=%.1f\n",
+                                                                                        safeStr(function() return gm.bRoundActive end),
+                                                                                        safeStr(function() return bc.bIsSideB end),
+                                                                                        safeStr(function() return hud.bLastVisible end),
+                                                                                        seated4, pitch4))
+                                                                                    print("[DGR_ST2] CAPTURE_4\n")
+                                                                                    print("[DGR_ST2] DONE\n")
+                                                                                end)
+                                                                            end)
                                                                         end)
                                                                     end)
                                                                 end)
@@ -354,10 +370,11 @@ end)
     $done = $false
     $captured = @{}
     $captureMap = @{
-        'CAPTURE_1' = '01_phase1_board_hud.png'
-        'CAPTURE_2' = '02_phase3_shuffled_hud.png'
-        'CAPTURE_3' = '03_after_cheer_hud.png'
-        'CAPTURE_4' = '04_after_stop_game.png'
+        'CAPTURE_1'  = '01_phase1_board_hud.png'
+        'CAPTURE_2'  = '02_phase3_shuffled_hud.png'
+        'CAPTURE_3'  = '03_after_cheer_hud.png'
+        'CAPTURE_3B' = '03b_next_turn_hand.png'
+        'CAPTURE_4'  = '04_after_stop_game.png'
     }
     $lastSkipSentAt = [datetime]::MinValue
     $skipAttempts = 0
@@ -431,6 +448,7 @@ end)
     $ph1Line  = [string]($lines | Where-Object { $_ -match '\[DGR_ST2\] Phase1 ' } | Select-Object -First 1)
     $ph3Line  = [string]($lines | Where-Object { $_ -match '\[DGR_ST2\] Phase3 ' } | Select-Object -First 1)
     $chrLine  = [string]($lines | Where-Object { $_ -match '\[DGR_ST2\] AfterCheer ' } | Select-Object -First 1)
+    $nxtLine  = [string]($lines | Where-Object { $_ -match '\[DGR_ST2\] NextTurn ' } | Select-Object -First 1)
     $stpLine  = [string]($lines | Where-Object { $_ -match '\[DGR_ST2\] AfterStop ' } | Select-Object -First 1)
     $missingRows = @($lines | Where-Object { $_ -match 'Missing DataTable row' })
 
@@ -441,7 +459,7 @@ end)
     if (-not $menuLine -or $menuLine -notmatch 'PanelValid=true') {
         $failures += "BarMenuPanel mismatch: '$menuLine'"
     }
-    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*Coins:" -or $ph1Line -notmatch "LP='.*LP:") {
+    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.+0 / 6'") {
         $failures += "Phase1 HUD/board mismatch: '$ph1Line'"
     }
     if ($ph1Line -match 'RefCnt=(\d+)') {
@@ -455,13 +473,16 @@ end)
     if (-not $ph3Line -or $ph3Line -notmatch 'Phase=3 ' -or $ph3Line -notmatch 'ImgG=1,1,1' -or $ph3Line -notmatch "TxtG='\?','\?','\?'" -or $ph3Line -notmatch 'Hand=\d+') {
         $failures += "Phase3 shuffled HUD mismatch: '$ph3Line'"
     }
-    if (-not $chrLine -or $chrLine -notmatch 'Ph5=5 ' -or $chrLine -notmatch "LastSnd='.+'" -or $chrLine -notmatch 'Hand=([1-9]\d*)' -or $chrLine -notmatch 'Seated=true') {
+    if (-not $chrLine -or $chrLine -notmatch 'Ph5=5 ' -or $chrLine -notmatch 'PhNow=7 ' -or $chrLine -notmatch "LastEv='Cheer'" -or $chrLine -notmatch "LastSnd='.*SW_DGR_CheersReaction" -or $chrLine -notmatch 'ShotVis=true' -or $chrLine -notmatch 'Seated=true') {
         $failures += "AfterCheer mismatch: '$chrLine'"
     }
     if ($chrLine -match 'AVBefore=(\d+)\s+AVAfter=(\d+)') {
         if ([int]$Matches[2] -le [int]$Matches[1]) {
             $failures += "AVEventCount did not increment after Cheer: '$chrLine'"
         }
+    }
+    if (-not $nxtLine -or $nxtLine -notmatch 'Phase=(1|10) ' -or $nxtLine -notmatch 'Hand=([1-9]\d*)' -or $nxtLine -notmatch 'ShotVis=false' -or $nxtLine -notmatch 'Seated=true') {
+        $failures += "NextTurn mismatch: '$nxtLine'"
     }
     if (-not $stpLine -or $stpLine -notmatch 'RoundAct=false' -or $stpLine -notmatch 'IsSideB=false' -or $stpLine -notmatch 'HudVis=false' -or $stpLine -notmatch 'Seated=false') {
         $failures += "AfterStop mismatch: '$stpLine'"

@@ -1,5 +1,9 @@
 #include "DGRVerifyCombatCommandlet.h"
 
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/World.h"
@@ -1177,7 +1181,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("Bridge->GM Server_ProceedToSelectGlass transitioned phase (got %d)"),
                                           GetObjProp<int32>(Core, TEXT("BattlePhase"))));
 
-                    // 5) Server_SelectGlass (SubmitPlayerGlassChoice runs RunBartenderSelectAndCheer, transitioning out of phase 5)
+                    // 5) Server_SelectGlass holds BattlePhase==7 (Cheer) with Cheer AV & shot glass visible until RunPostCheerPhases runs
                     SetObjBool(Core, TEXT("bBreakthroughActive"), false);
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
                     SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), -1);
@@ -1185,9 +1189,21 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     SG.SetParam<int32>(TEXT("GlassIdx0"), 0);
                     SG.SetParam<int32>(TEXT("GlassIdx1"), -1);
                     SG.Execute();
-                    Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) != 5,
-                          FString::Printf(TEXT("Bridge->GM Server_SelectGlass resolved phase 5 (new phase=%d)"),
+                    Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) == 7,
+                          FString::Printf(TEXT("Bridge->GM Server_SelectGlass holds Cheer phase 7 (got %d)"),
                                           GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+                    Check(GetObjProp<FName>(GM, TEXT("LastAVEventName")) == FName(TEXT("Cheer")) &&
+                          GetObjProp<FString>(GM, TEXT("LastPlayedCombatSoundPath")).Contains(TEXT("SW_DGR_CheersReaction")) &&
+                          GetObjBool(SeatCtrl, TEXT("bShotGlassHeld")),
+                          FString::Printf(TEXT("Cheer AV preserved before next turn (ev=%s snd=%s shot=%d)"),
+                                          *GetObjProp<FName>(GM, TEXT("LastAVEventName")).ToString(),
+                                          *GetObjProp<FString>(GM, TEXT("LastPlayedCombatSoundPath")),
+                                          GetObjBool(SeatCtrl, TEXT("bShotGlassHeld")) ? 1 : 0));
+                    FBPFuncCall PostCheerAdv(Core, TEXT("RunPostCheerPhases"));
+                    PostCheerAdv.Execute();
+                    const int32 PostPh = GetObjProp<int32>(Core, TEXT("BattlePhase"));
+                    Check(PostPh == 1 || PostPh == 10,
+                          FString::Printf(TEXT("RunPostCheerPhases advances from Cheer to phase 1/10 (got %d)"), PostPh));
 
                     // 6) Server_RerollSuggestedRule
                     {
@@ -1217,12 +1233,20 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("Bridge->GM Server_AcceptSuggestedRule transitioned phase (got %d)"),
                                           GetObjProp<int32>(Core, TEXT("BattlePhase"))));
 
-                    // 8) Server_StandUp safe window
+                    // 8) Server_StandUp safe window (Phase 1, or Phase 3 with no forcing cards)
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 4);
                     FBPFuncCall StandUnsafe(Bridge_Owner, TEXT("Server_StandUp"));
                     StandUnsafe.Execute();
                     Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == Char_Owner,
                           TEXT("Bridge->GM Server_StandUp blocked outside safe window (BattlePhase=4)"));
+
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+                    SetObjBool(Core, TEXT("bTwoHandsActive"), true);
+                    FBPFuncCall StandForced(Bridge_Owner, TEXT("Server_StandUp"));
+                    StandForced.Execute();
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == Char_Owner,
+                          TEXT("Bridge->GM Server_StandUp blocked during forcing card (BattlePhase=3, bTwoHandsActive=true)"));
+                    SetObjBool(Core, TEXT("bTwoHandsActive"), false);
 
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
                     FBPFuncCall StandSafe(Bridge_Owner, TEXT("Server_StandUp"));
@@ -1525,7 +1549,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase")) == 2,
                           FString::Printf(TEXT("AV Cheer 80%% sets Jukebox phase 2 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
                 }
-                // RoundWin AV -> SW_DGR_me002 fanfare
+                // RoundWin AV -> SW_DGR_me002 fanfare + distinct overkill vs non-overkill voice rows
                 {
                     FBPFuncCall AVW(AVGM, TEXT("NotifyBattlePhaseAV"));
                     AVW.SetParam<FName>(TEXT("EventCode"), FName(TEXT("RoundWin")));
@@ -1535,11 +1559,23 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<FString>(AVGM, TEXT("LastPlayedCombatSoundPath")).Contains(TEXT("SW_DGR_me002")),
                           FString::Printf(TEXT("AV RoundWin plays SW_DGR_me002 (got '%s')"),
                                           *GetObjProp<FString>(AVGM, TEXT("LastPlayedCombatSoundPath"))));
+                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE000_000")),
+                          FString::Printf(TEXT("AV RoundWin overkill speaks BATTLE_WIN_PHASE000_000 (got '%s')"),
+                                          *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
+
+                    FBPFuncCall AVWN(AVGM, TEXT("NotifyBattlePhaseAV"));
+                    AVWN.SetParam<FName>(TEXT("EventCode"), FName(TEXT("RoundWin")));
+                    AVWN.SetParam<int32>(TEXT("ParamA"), 1);
+                    AVWN.SetParam<int32>(TEXT("ParamB"), 0);
+                    AVWN.Execute();
+                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE010_030")),
+                          FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_030 (got '%s')"),
+                                          *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
                 }
             }
         }
 
-        // 10c. W_DGR_PlayerHUD class & key functions/widgets check
+        // 10c. W_DGR_PlayerHUD class, key functions, focus config & cache flags check
         UClass* PHUDCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
         Check(PHUDCls != nullptr, TEXT("Loaded W_DGR_PlayerHUD_C"));
         if (PHUDCls) {
@@ -1553,6 +1589,21 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             Check(PHUDCls->FindPropertyByName(TEXT("bLastCoinIsHell")) != nullptr &&
                   PHUDCls->FindPropertyByName(TEXT("bCoinFaceInitialized")) != nullptr,
                   TEXT("W_DGR_PlayerHUD has coin-flip texture cache flags"));
+            UUserWidget* PHUDCDO = Cast<UUserWidget>(PHUDCls->GetDefaultObject());
+            Check(PHUDCDO && PHUDCDO->bIsFocusable, TEXT("W_DGR_PlayerHUD CDO has bIsFocusable=true"));
+            UWidgetBlueprintGeneratedClass* WBGC = Cast<UWidgetBlueprintGeneratedClass>(PHUDCls);
+            int32 FocusableButtons = 0;
+            if (WBGC && WBGC->GetWidgetTreeArchetype()) {
+                TArray<UWidget*> Ws;
+                WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws);
+                for (UWidget* W : Ws) {
+                    if (UButton* B = Cast<UButton>(W)) {
+                        if (B->IsFocusable) FocusableButtons++;
+                    }
+                }
+            }
+            Check(FocusableButtons == 0,
+                  FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
         }
     }
 

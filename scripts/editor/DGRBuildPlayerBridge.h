@@ -404,6 +404,19 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), RefHUD->FindPin(TEXT("InCore")));
         DGRBP::Exec(BrNeedRef, RefHUD, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddVP, RefHUD);
+
+        // Keep GameAndUIEx focused on W_DGR_PlayerHUD while visible so OnKeyDown (1-4/1-3/Space) always receives keys
+        UK2Node_IfThenElse* BrFocus = DGRBP::AddBranch(G, 4220, 0);
+        DGRBP::Exec(RefHUD, BrFocus);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), BrFocus->GetConditionPin());
+        UK2Node_CallFunction* SetModeHUD = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), 4460, -60);
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetModeHUD->FindPin(TEXT("PlayerController")));
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), SetModeHUD->FindPin(TEXT("InWidgetToFocus")));
+        SetModeHUD->FindPin(TEXT("bHideCursorDuringCapture"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* FocusHUD = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetKeyboardFocus"), 4760, -60);
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), FocusHUD->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrFocus, SetModeHUD, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetModeHUD, FocusHUD);
     }
 
     // Wire OnRep_* for combat HUD fields -> RefreshLocalCombatHUD() unless suppressed during atomic sync

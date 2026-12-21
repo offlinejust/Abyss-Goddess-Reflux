@@ -3626,11 +3626,14 @@ inline bool AddCoreAndEventGraph(
 
     // Body: Multicast_FemmeSpeak
     {
+        UK2Node_VariableSet* SetSpoken = DGRBP::AddVarSet(EG, TEXT("LastSpokenLocRow"), 160, 1600);
+        DGRBP::Connect(McLocRowPin, SetSpoken->FindPin(TEXT("LastSpokenLocRow")));
         UK2Node_VariableGet* GetFB = DGRBP::AddVarGet(EG, TEXT("FemmeBillboard"), 240, 1740);
         UK2Node_CallFunction* ValidFB = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 1740);
         DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), ValidFB->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrFB = DGRBP::AddBranch(EG, 600, 1600);
-        DGRBP::Exec(EvMcSpeak, BrFB);
+        DGRBP::Exec(EvMcSpeak, SetSpoken);
+        DGRBP::Exec(SetSpoken, BrFB);
         DGRBP::Connect(ValidFB->GetReturnValuePin(), BrFB->GetConditionPin());
 
         // Build AudioPath = "/Game/DGR_Mod/Audio/Voice/SW_DGR_" + Sanitized(LocRow, "-"->"_") + ".SW_DGR_" + Sanitized

@@ -25,9 +25,11 @@ inline UEdGraphNode* WireCallPlayAudio(UEdGraph* G, const TCHAR* PathStr, bool b
 }
 
 inline UEdGraphNode* WireCallFemmeSpeak(UEdGraph* G, const TCHAR* LocRow, float Duration, int32 X, int32 Y,
-                                        UEdGraphNode* Prev, FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+                                        UEdGraphNode* Prev, FName PrevPin = UEdGraphSchema_K2::PN_Then,
+                                        UEdGraphPin* LocRowPin = nullptr) {
     UK2Node_CallFunction* Call = DGRBP::AddSelfCall(G, TEXT("Multicast_FemmeSpeak"), X, Y);
-    Call->FindPin(TEXT("LocRowName"))->DefaultValue = LocRow;
+    if (LocRowPin) DGRBP::Connect(LocRowPin, Call->FindPin(TEXT("LocRowName")));
+    else Call->FindPin(TEXT("LocRowName"))->DefaultValue = LocRow;
     Call->FindPin(TEXT("ClipRowName"))->DefaultValue = TEXT("None");
     Call->FindPin(TEXT("Duration"))->DefaultValue = FString::Printf(TEXT("%.1f"), Duration);
     if (Prev) DGRBP::Exec(Prev, Call, PrevPin);
@@ -252,6 +254,7 @@ inline void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP, UEdGraph* EG) {
     DGRBP::AddVariable(GMBP, TEXT("AVEventCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(GMBP, TEXT("LastPlayedCombatSoundPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
     DGRBP::AddVariable(GMBP, TEXT("LastPlayedVfxBanner"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
+    DGRBP::AddVariable(GMBP, TEXT("LastSpokenLocRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
 
     UK2Node_CustomEvent* EvAudio = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_PlayCombatAudio"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 7600);
@@ -431,8 +434,12 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             DGRBP::Connect(GetSG->FindPin(TEXT("ShotGlassItem")), HideSG->FindPin(UEdGraphSchema_K2::PN_Self));
             HideSG->FindPin(TEXT("bVisible"))->DefaultValue = TEXT("false");
             DGRBP::Exec(BrSG, HideSG, UEdGraphSchema_K2::PN_Then);
-            UK2Node_ExecutionSequence* AfterSG = DGRBP::AddSequence(G, 1, 4220, Y);
-            DGRBP::Exec(HideSG, AfterSG); DGRBP::Exec(BrSG, AfterSG, UEdGraphSchema_K2::PN_Else); DGRBP::Exec(BrSC, AfterSG, UEdGraphSchema_K2::PN_Else);
+            UK2Node_VariableSet* ClrHeldSG = DGRBP::AddVarSet(G, TEXT("bShotGlassHeld"), 4120, Y - 80, SeatClass);
+            DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), ClrHeldSG->FindPin(UEdGraphSchema_K2::PN_Self));
+            ClrHeldSG->FindPin(TEXT("bShotGlassHeld"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(HideSG, ClrHeldSG);
+            UK2Node_ExecutionSequence* AfterSG = DGRBP::AddSequence(G, 1, 4340, Y);
+            DGRBP::Exec(ClrHeldSG, AfterSG); DGRBP::Exec(BrSG, AfterSG, UEdGraphSchema_K2::PN_Else); DGRBP::Exec(BrSC, AfterSG, UEdGraphSchema_K2::PN_Else);
 
             UEdGraphNode* AfterClip = Detail::WireFemmeChooserClip(G, FemmeClass, TEXT("Idle_00"), 4400, Y, AfterSG, TEXT("then_0"));
 
@@ -660,7 +667,13 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             DGRBP::Exec(CallPuke, AftWin); DGRBP::Exec(BrFO, AftWin, UEdGraphSchema_K2::PN_Else); DGRBP::Exec(WinNoOK, AftWin, TEXT("then_0"));
 
             UEdGraphNode* MeWin = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y, AftWin, TEXT("then_0"));
-            UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_WIN_PHASE000_000"), 4.0f, 3800, Y, MeWin);
+            UK2Node_CallFunction* WinLineSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3620, Y + 160);
+            DGRBP::Connect(IsOK->GetReturnValuePin(), WinLineSel->FindPin(TEXT("bPickA")));
+            WinLineSel->FindPin(TEXT("A"))->DefaultValue = TEXT("BATTLE_WIN_PHASE000_000");
+            WinLineSel->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_WIN_PHASE010_030");
+            UK2Node_CallFunction* WinLineName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3740, Y + 160);
+            DGRBP::Connect(WinLineSel->GetReturnValuePin(), WinLineName->FindPin(TEXT("InString")));
+            UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, nullptr, 4.0f, 3860, Y, MeWin, UEdGraphSchema_K2::PN_Then, WinLineName->GetReturnValuePin());
             DGRBP::Exec(SpkWin, Epilogue);
         }
 

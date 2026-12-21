@@ -326,11 +326,15 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
     RowA->AddChildToHorizontalBox(BtnLbl(TEXT("BtnStopGame"), TEXT("TxtStopGame"), TEXT("Stop Game")));
     BotV->AddChildToVerticalBox(RowA);
 
-    // Expose every constructed widget as a Blueprint variable so AddVarGet resolves cleanly
+    // Expose every constructed widget as a Blueprint variable and prevent buttons from stealing keyboard focus
     TArray<UWidget*> AllWidgets;
     T->GetAllWidgets(AllWidgets);
     for (UWidget* W : AllWidgets) {
-        if (W) W->bIsVariable = true;
+        if (!W) continue;
+        W->bIsVariable = true;
+        if (UButton* B = Cast<UButton>(W)) {
+            B->IsFocusable = false;
+        }
     }
 
     // Variables
@@ -433,17 +437,25 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         HideSelf->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
         DGRBP::Exec(BrVis, HideSelf, UEdGraphSchema_K2::PN_Else);
 
-        // Visible path -> show self (SelfHitTestInvisible)
+        // Visible path -> show self (SelfHitTestInvisible) and keep keyboard focus for OnKeyDown shortcuts
         UK2Node_CallFunction* ShowSelf = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 1580, 0);
         ShowSelf->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("SelfHitTestInvisible");
         DGRBP::Exec(BrVis, ShowSelf, UEdGraphSchema_K2::PN_Then);
 
+        UK2Node_CallFunction* HasKB = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("HasKeyboardFocus"), 1660, 120);
+        UK2Node_IfThenElse* BrNeedKB = DGRBP::AddBranch(G, 1740, 0);
+        DGRBP::Exec(ShowSelf, BrNeedKB);
+        DGRBP::Connect(HasKB->GetReturnValuePin(), BrNeedKB->GetConditionPin());
+        UK2Node_CallFunction* SetKB = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetKeyboardFocus"), 1840, -100);
+        DGRBP::Exec(BrNeedKB, SetKB, UEdGraphSchema_K2::PN_Else);
+
         // Cache BattlePhase & reset selection when phase changes
-        UK2Node_VariableGet* GetPh = DGRBP::AddVarGet(G, TEXT("BattlePhase"), 1760, 120, CoreClass);
+        UK2Node_VariableGet* GetPh = DGRBP::AddVarGet(G, TEXT("BattlePhase"), 1900, 120, CoreClass);
         DGRBP::Connect(CastCr->GetCastResultPin(), GetPh->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_VariableSet* SetLPh = DGRBP::AddLocalVarSet(G, G, TEXT("L_Phase"), 1840, 0);
+        UK2Node_VariableSet* SetLPh = DGRBP::AddLocalVarSet(G, G, TEXT("L_Phase"), 1980, 0);
         DGRBP::Connect(GetPh->FindPin(TEXT("BattlePhase")), SetLPh->FindPin(TEXT("L_Phase")));
-        DGRBP::Exec(ShowSelf, SetLPh);
+        DGRBP::Exec(BrNeedKB, SetLPh, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetKB, SetLPh);
 
         UK2Node_CallFunction* PhChg = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_IntInt"), 2040, 120);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Phase"), 1920, 120)->FindPin(TEXT("L_Phase")), PhChg->FindPin(TEXT("A")));
@@ -492,25 +504,46 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             DGRBP::Connect(B, N->FindPin(TEXT("B")));
             return N->GetReturnValuePin();
         };
-        auto LocUI = [&](const TCHAR* Row, int32 OX, int32 OY, UEdGraphNode* Prev, FName PPin, UEdGraphPin*& OutStr) -> UEdGraphNode* {
+        auto LocTable = [&](const TCHAR* Table, const TCHAR* Row, int32 OX, int32 OY, UEdGraphNode* Prev, FName PPin, UEdGraphPin*& OutStr) -> UEdGraphNode* {
             UK2Node_CallFunction* Call = DGRBP::AddCall(G, LocClass, TEXT("GetLocalizedRowFromTable"), OX, OY);
-            Call->FindPin(TEXT("TableCode"))->DefaultValue = TEXT("UI");
+            Call->FindPin(TEXT("TableCode"))->DefaultValue = Table;
             Call->FindPin(TEXT("RowName"))->DefaultValue = Row;
             Call->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
             DGRBP::Exec(Prev, Call, PPin);
             OutStr = Call->FindPin(TEXT("LocalizedText"));
             return Call;
         };
+        auto LocUI = [&](const TCHAR* Row, int32 OX, int32 OY, UEdGraphNode* Prev, FName PPin, UEdGraphPin*& OutStr) -> UEdGraphNode* {
+            return LocTable(TEXT("UI"), Row, OX, OY, Prev, PPin, OutStr);
+        };
+        auto FormatZero = [&](UEdGraphPin* TemplatePin, UEdGraphPin* ValIntPin, int32 OX, int32 OY) {
+            UK2Node_CallFunction* Rep = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Replace"), OX, OY);
+            DGRBP::Connect(TemplatePin, Rep->FindPin(TEXT("SourceString")));
+            Rep->FindPin(TEXT("From"))->DefaultValue = TEXT("{0}");
+            DGRBP::Connect(IntS(ValIntPin, OX - 140, OY + 60), Rep->FindPin(TEXT("To")));
+            return Rep->GetReturnValuePin();
+        };
 
-        // TopBar text & bars
-        UEdGraphPin* HdrS = Cat(Cat(IntS(GetCoreVar(TEXT("CurrentLevel"), 2980, 140), 3080, 140), nullptr, TEXT("  R"), 3200, 140),
-                                IntS(GetCoreVar(TEXT("CurrentRound"), 2980, 200), 3080, 200), nullptr, 3360, 140);
-        UEdGraphNode* Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRoundHeader"), PreCat(TEXT("L"), HdrS, 3660, 140), 3080, 0, SetCPh);
+        // TopBar text & bars (all labels read live from DT_DGR_Loc_UI / Help / Trick)
+        UEdGraphPin* SLvlFmt = nullptr;
+        UEdGraphPin* SRndFmt = nullptr;
+        UEdGraphPin* SFamLbl = nullptr;
+        UEdGraphPin* SYouLbl = nullptr;
+        UEdGraphPin* SCoinsLbl = nullptr;
+        UEdGraphPin* SLPLbl = nullptr;
+        UEdGraphNode* Cur = LocUI(TEXT("SYS_05BTN_TURN_000"), 3020, 0, SetCPh, UEdGraphSchema_K2::PN_Then, SLvlFmt);
+        Cur = LocUI(TEXT("SYS_05BTN_TURN_010"), 3240, 0, Cur, UEdGraphSchema_K2::PN_Then, SRndFmt);
+        UEdGraphPin* HdrS = Cat(
+            Cat(FormatZero(SLvlFmt, GetCoreVar(TEXT("CurrentLevel"), 3020, 220), 3360, 140), nullptr, TEXT("  "), 3520, 140),
+            FormatZero(SRndFmt, GetCoreVar(TEXT("CurrentRound"), 3240, 220), 3520, 220),
+            nullptr, 3700, 140);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRoundHeader"), HdrS, 3820, 0, Cur);
 
-        UEdGraphPin* FamA = GetCoreVar(TEXT("FamCurrentAlcohol"), 3800, 160);
-        UEdGraphPin* FamM = GetCoreVar(TEXT("FamAlcoholMax"), 3800, 220);
-        UEdGraphPin* FamTxt = PreCat(TEXT("Femme: "), Cat(Cat(IntS(FamA, 3960, 160), nullptr, TEXT(" / "), 4080, 160), IntS(FamM, 3960, 220), nullptr, 4200, 160), 4340, 160);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamAlcohol"), FamTxt, 4180, 0, Cur, TEXT("then_0"));
+        Cur = LocUI(TEXT("SYS_05BTN_BOARD_000"), 4020, 0, Cur, TEXT("then_0"), SFamLbl);
+        UEdGraphPin* FamA = GetCoreVar(TEXT("FamCurrentAlcohol"), 3960, 160);
+        UEdGraphPin* FamM = GetCoreVar(TEXT("FamAlcoholMax"), 3960, 220);
+        UEdGraphPin* FamTxt = Cat(Cat(SFamLbl, nullptr, TEXT(": "), 4180, 140), Cat(Cat(IntS(FamA, 4120, 200), nullptr, TEXT(" / "), 4240, 200), IntS(FamM, 4120, 260), nullptr, 4360, 200), nullptr, 4460, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamAlcohol"), FamTxt, 4380, 0, Cur);
         Cur = Detail::WireSetPct(G, TEXT("BarFamAlcohol"), FamA, FamM, 5240, 0, Cur, TEXT("then_0"));
 
         UEdGraphPin* SGaugeLbl = nullptr;
@@ -524,19 +557,25 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         Cur = Detail::WireSetPct(G, TEXT("BarFamRuleGauge"), GgA, GgMax->GetReturnValuePin(), 7000, 0, Cur, TEXT("then_0"));
 
         // Player status texts & bar
+        Cur = LocUI(TEXT("SYS_05BTN_BOARD_010"), 7440, 0, Cur, UEdGraphSchema_K2::PN_Then, SYouLbl);
         UEdGraphPin* PlA = GetBrVar(TEXT("RepPlayerCurrentAlcohol"), 7520, 160);
         UEdGraphPin* PlM = GetBrVar(TEXT("RepPlayerAlcoholMax"), 7520, 220);
-        UEdGraphPin* PlTxt = PreCat(TEXT("Alcohol: "), Cat(Cat(IntS(PlA, 7680, 160), nullptr, TEXT(" / "), 7800, 160), IntS(PlM, 7680, 220), nullptr, 7920, 160), 8060, 160);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayerAlcohol"), PlTxt, 7720, 0, Cur);
+        UEdGraphPin* PlTxt = Cat(Cat(SYouLbl, nullptr, TEXT(": "), 7660, 140), Cat(Cat(IntS(PlA, 7680, 200), nullptr, TEXT(" / "), 7800, 200), IntS(PlM, 7680, 260), nullptr, 7920, 200), nullptr, 8060, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayerAlcohol"), PlTxt, 7820, 0, Cur);
         Cur = Detail::WireSetPct(G, TEXT("BarPlayerAlcohol"), PlA, PlM, 8800, 0, Cur, TEXT("then_0"));
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtHellCoins"), PreCat(TEXT("  Coins: "), IntS(GetBrVar(TEXT("HellCoins"), 9300, 160), 9440, 160), 9580, 160), 9440, 0, Cur);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtCurrentLP"), PreCat(TEXT("  LP: "), IntS(GetBrVar(TEXT("RepCurrentLP"), 10300, 160), 10440, 160), 10580, 160), 10520, 0, Cur, TEXT("then_0"));
+
+        Cur = LocTable(TEXT("Help"), TEXT("HELP_030_TITLE"), 9160, 0, Cur, UEdGraphSchema_K2::PN_Then, SCoinsLbl);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtHellCoins"), Cat(Cat(PreCat(TEXT("  "), SCoinsLbl, 9320, 160), nullptr, TEXT(": "), 9460, 160), IntS(GetBrVar(TEXT("HellCoins"), 9300, 220), 9440, 220), nullptr, 9600, 160), 9520, 0, Cur);
+
+        Cur = LocUI(TEXT("SYS_05BTN_MNU_021"), 10200, 0, Cur, TEXT("then_0"), SLPLbl);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtCurrentLP"), Cat(Cat(PreCat(TEXT("  "), SLPLbl, 10360, 160), nullptr, TEXT(": "), 10500, 160), IntS(GetBrVar(TEXT("RepCurrentLP"), 10300, 220), 10440, 220), nullptr, 10640, 160), 10580, 0, Cur);
+
         UEdGraphPin* SBonusLbl = nullptr;
         Cur = LocUI(TEXT("SYS_05BTN_ING_010"), 11260, 0, Cur, TEXT("then_0"), SBonusLbl);
         UEdGraphPin* BonusTxt = Cat(Cat(PreCat(TEXT("  "), SBonusLbl, 11360, 160), nullptr, TEXT(": "), 11500, 160), IntS(GetCoreVar(TEXT("LastDeckBonus"), 11400, 220), 11540, 220), nullptr, 11680, 160);
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtDeckBonus"), BonusTxt, 11600, 0, Cur);
 
-        // Help & localized button labels from DT_DGR_Loc_UI / Help
+        // Help & localized button labels from DT_DGR_Loc_UI / Help / Trick
         UEdGraphPin* SPlay = nullptr;
         UEdGraphPin* SRer = nullptr;
         UEdGraphPin* SPro = nullptr;
@@ -562,7 +601,13 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         Cur = LocUI(TEXT("SYS_05BTN_MNU_013"), 17940, 0, Cur, TEXT("then_0"), SStop);
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopGame"), SStop, 17980, 0, Cur);
         Cur = LocUI(TEXT("SYS_05BTN_SET_051"), 18000, 0, Cur, TEXT("then_0"), SStopCoin);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopCoin"), Cat(SStopCoin, nullptr, TEXT(" (Space)"), 18010, 140), 18015, 0, Cur);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopCoin"), SStopCoin, 18015, 0, Cur);
+
+        UK2Node_CallFunction* CoinTitle = DGRBP::AddCall(G, LocClass, TEXT("GetSkillCardDisplayInfo"), 18018, 0);
+        CoinTitle->FindPin(TEXT("SkillID"))->DefaultValue = TEXT("8");
+        CoinTitle->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(Cur, CoinTitle, TEXT("then_0"));
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtCoinPhase"), CoinTitle->FindPin(TEXT("Name")), 18019, 0, CoinTitle);
 
         UK2Node_CallFunction* LocHelp = DGRBP::AddCall(G, LocClass, TEXT("GetLocalizedRowFromTable"), 18020, 0);
         LocHelp->FindPin(TEXT("TableCode"))->DefaultValue = TEXT("Help");
