@@ -178,7 +178,9 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
             errors.append(f"[STAGE 2] Combat RPC missing on BP_DGR_PlayerBridge: {rpc}")
 
     # Every *ByKey TMap that is read (Map_Find / Map_Keys) must have at least one runtime writer (Map_Add)
-    all_text = "\n".join(sources.values())
+    raw_text = "\n".join(sources.values())
+    all_text = re.sub(r"/\*.*?\*/", "", raw_text, flags=re.DOTALL)
+    all_text = re.sub(r"//[^\n]*", "", all_text)
     bykey_vars = set(re.findall(r'AddVariable\([^,]+,\s*TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text))
     for var in sorted(bykey_vars):
         has_read = False
@@ -201,6 +203,11 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
                             has_read = True
                         elif op == "Map_Add":
                             has_write = True
+        # Also recognize DGRPlayerProgressSSOT::WireMapAdd / WireMapFind inline wrappers
+        if re.search(rf'WireMapFind\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_read = True
+        if re.search(rf'WireMapAdd\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_write = True
         if has_read and not has_write:
             errors.append(f"[STAGE 2] Read-only *ByKey TMap without runtime Map_Add writer: {var}")
 

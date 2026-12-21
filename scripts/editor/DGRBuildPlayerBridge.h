@@ -6,12 +6,15 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "FSDGameInstance.h"
+#include "FSDSaveGame.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetGuidLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "WidgetBlueprint.h"
 #include "WindowManager.h"
@@ -36,7 +39,11 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("HellCoins"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("bHasPaidEntry"),
-                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
+    DGRBP::AddVariable(BP, TEXT("bEntryPaymentPending"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), false, false);
+    DGRBP::AddVariable(BP, TEXT("LastPendingEntryCost"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), false, false);
     DGRBP::AddVariable(BP, TEXT("LastCashOutPayout"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("bParticipatedInWonRound"),
@@ -55,7 +62,16 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddCustomEventParam(EvNotice, TEXT("Notice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
     DGRBP::AddCustomEvent(
         EG, TEXT("Client_RefreshBarMenuPanel"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1720);
-    DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 1950);
+    UK2Node_CustomEvent* EvGrant = DGRBP::AddCustomEvent(
+        EG, TEXT("Client_GrantCreditsPayout"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1840);
+    DGRBP::AddCustomEventParam(EvGrant, TEXT("CreditsPayout"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    UK2Node_CustomEvent* EvReqPay = DGRBP::AddCustomEvent(
+        EG, TEXT("Client_RequestEntryPayment"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1960);
+    DGRBP::AddCustomEventParam(EvReqPay, TEXT("EntryCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    UK2Node_CustomEvent* EvCancelPay = DGRBP::AddCustomEvent(
+        EG, TEXT("Client_CancelEntryPayment"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2040);
+    DGRBP::AddCustomEventParam(EvCancelPay, TEXT("Reason"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
+    DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 2100);
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         DGRBP::AddFunctionGraph(BP, TEXT("RefreshLocalSession7HUDs"), Entry);
@@ -405,13 +421,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DoesExist->FindPin(TEXT("SlotName"))->DefaultValue = TEXT("DGR_ClientId");
         DoesExist->FindPin(TEXT("UserIndex"))->DefaultValue = TEXT("0");
         UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 2080, 0);
-        UK2Node_CallFunction* CallBindWM = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 1680, -140);
-        DGRBP::Exec(ClearTryTimer, CallBindWM);
-        DGRBP::Exec(CallBindWM, DoesExist);
+        DGRBP::Exec(ClearTryTimer, DoesExist);
         DGRBP::Exec(DoesExist, BrExist);
         DGRBP::Connect(DoesExist->GetReturnValuePin(), BrExist->GetConditionPin());
 
-        // True: LoadGameFromSlot -> Cast<BP_DGR_ClientIdSave> -> Server_RegisterClientId(ClientGuid)
+        // True: LoadGameFromSlot -> Cast<BP_DGR_ClientIdSave> -> Server_RegisterClientId(ClientGuid) -> BindWindowManagerForBarMenu
         UK2Node_CallFunction* LoadSG = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("LoadGameFromSlot"), 2020, -100);
         LoadSG->FindPin(TEXT("SlotName"))->DefaultValue = TEXT("DGR_ClientId");
         LoadSG->FindPin(TEXT("UserIndex"))->DefaultValue = TEXT("0");
@@ -427,8 +441,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* CallReg1 = DGRBP::AddSelfCall(EG, TEXT("Server_RegisterClientId"), 2760, -100);
         DGRBP::Connect(GetLoadedGuid->FindPin(TEXT("ClientGuid")), CallReg1->FindPin(TEXT("InClientGuid")));
         DGRBP::Exec(CastLoaded, CallReg1);
+        UK2Node_CallFunction* CallBindWM1 = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 3060, -100);
+        DGRBP::Exec(CallReg1, CallBindWM1);
 
-        // False (or CastFailed): CreateSaveGameObject(SaveClass) -> NewGuid -> SaveGameToSlot -> Server_RegisterClientId
+        // False (or CastFailed): CreateSaveGameObject(SaveClass) -> NewGuid -> SaveGameToSlot -> Server_RegisterClientId -> BindWindowManagerForBarMenu
         UK2Node_CallFunction* CreateSG = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("CreateSaveGameObject"), 2020, 200);
         CreateSG->FindPin(TEXT("SaveGameClass"))->DefaultObject = SaveClass;
         DGRBP::Exec(BrExist, CreateSG, UEdGraphSchema_K2::PN_Else);
@@ -456,6 +472,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* CallReg2 = DGRBP::AddSelfCall(EG, TEXT("Server_RegisterClientId"), 3320, 200);
         DGRBP::Connect(GuidStr->GetReturnValuePin(), CallReg2->FindPin(TEXT("InClientGuid")));
         DGRBP::Exec(SaveSG, CallReg2);
+        UK2Node_CallFunction* CallBindWM2 = DGRBP::AddSelfCall(EG, TEXT("BindWindowManagerForBarMenu"), 3620, 200);
+        DGRBP::Exec(CallReg2, CallBindWM2);
     }
 
     // ReceiveBeginPlay -> TryInitLocalClient; on remote clients (!HasAuthority && !bLocalClientInitialized), start 0.25s retry timer (cleared on init)
@@ -636,13 +654,25 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(SetIC, CallRefFn);
     }
 
-    // Body: Client_RefreshBarMenuPanel() -> if IsValid(InjectedBarMenuPanel) -> RefreshFromGameState(...)
+    // Body: Client_RefreshBarMenuPanel() -> clear bEntryPaymentPending if bHasPaidEntry, then if IsValid(InjectedBarMenuPanel) -> RefreshFromGameState(...)
     {
-        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 280, 2940);
-        UK2Node_CallFunction* ValP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 480, 2940);
+        UK2Node_VariableGet* GetPaidRef = DGRBP::AddVarGet(EG, TEXT("bHasPaidEntry"), 180, 2940);
+        UK2Node_IfThenElse* BrClearPend = DGRBP::AddBranch(EG, 280, 2820);
+        DGRBP::Exec(EvClientRefresh, BrClearPend);
+        DGRBP::Connect(GetPaidRef->FindPin(TEXT("bHasPaidEntry")), BrClearPend->GetConditionPin());
+        UK2Node_VariableSet* SetPendCleared = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 480, 2700);
+        SetPendCleared->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* SetCostCleared = DGRBP::AddVarSet(EG, TEXT("LastPendingEntryCost"), 620, 2700);
+        SetCostCleared->FindPin(TEXT("LastPendingEntryCost"))->DefaultValue = TEXT("0");
+        DGRBP::Exec(BrClearPend, SetPendCleared, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetPendCleared, SetCostCleared);
+
+        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 480, 2940);
+        UK2Node_CallFunction* ValP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 680, 2940);
         DGRBP::Connect(GetCurP->FindPin(TEXT("InjectedBarMenuPanel")), ValP->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(EG, 680, 2820);
-        DGRBP::Exec(EvClientRefresh, BrP);
+        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(EG, 760, 2820);
+        DGRBP::Exec(SetCostCleared, BrP);
+        DGRBP::Exec(BrClearPend, BrP, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValP->GetReturnValuePin(), BrP->GetConditionPin());
 
         UK2Node_CallFunction* FindGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 920, 2820);
@@ -739,6 +769,19 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(RepG, TEXT("Client_RefreshBarMenuPanel"), 280, 0);
         DGRBP::Exec(RepEntry, CallRef);
     }
+    {
+        UK2Node_FunctionEntry* RepEntry = nullptr;
+        UEdGraph* RepG = DGRBP::RequireFunctionGraph(BridgeBP, TEXT("OnRep_bHasPaidEntry"), RepEntry, OutErr);
+        if (!RepG) return false;
+        UK2Node_VariableSet* SetPendF = DGRBP::AddVarSet(RepG, TEXT("bEntryPaymentPending"), 260, 0);
+        SetPendF->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* SetCost0 = DGRBP::AddVarSet(RepG, TEXT("LastPendingEntryCost"), 460, 0);
+        SetCost0->FindPin(TEXT("LastPendingEntryCost"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(RepG, TEXT("Client_RefreshBarMenuPanel"), 700, 0);
+        DGRBP::Exec(RepEntry, SetPendF);
+        DGRBP::Exec(SetPendF, SetCost0);
+        DGRBP::Exec(SetCost0, CallRef);
+    }
 
 
     // 5. Combat RPCs (Server_StopCoinFlip)
@@ -799,6 +842,257 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     AddBridgeRpc(TEXT("Server_ActivateIronWill"), TEXT("Server_HandleActivateIronWill"), 2200);
     AddBridgeRpc(TEXT("Server_Surrender"), TEXT("Server_HandleSurrender"), 2600);
     AddBridgeRpc(TEXT("Server_StopGame"), TEXT("Server_HandleStopGame"), 3000);
+    {
+        const int32 BaseY = 3600;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_ConfirmEntryPaid"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleConfirmEntryPaid"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        UK2Node_CallFunction* CancelNoGM = DGRBP::AddSelfCall(EG, TEXT("Client_CancelEntryPayment"), 900, BaseY + 220);
+        CancelNoGM->FindPin(TEXT("Reason"))->DefaultValue = TEXT("Менеджер игры недоступен — оплата входа возвращена");
+        DGRBP::Exec(EvRpc, GetGM);
+        DGRBP::Exec(GetGM, CastGM);
+        DGRBP::Exec(CastGM, CallGM);
+        DGRBP::Exec(CastGM, CancelNoGM, UEdGraphSchema_K2::PN_CastFailed);
+    }
+
+    // 7. Combat Reliable Server RPCs (PLAN.md Stage 2 §4)
+    AddBridgeRpc(TEXT("Server_PlayBoard"), TEXT("Server_HandlePlayBoard"), 4000);
+    AddBridgeRpc(TEXT("Server_ProceedToSelectGlass"), TEXT("Server_HandleProceedToSelectGlass"), 4400);
+    AddBridgeRpc(TEXT("Server_RerollBoard"), TEXT("Server_HandleRerollBoard"), 4800);
+    AddBridgeRpc(TEXT("Server_StandUp"), TEXT("Server_HandleStandUp"), 5200);
+    AddBridgeRpc(TEXT("Server_AcceptSuggestedRule"), TEXT("Server_HandleAcceptSuggestedRule"), 5600);
+    AddBridgeRpc(TEXT("Server_RerollSuggestedRule"), TEXT("Server_HandleRerollSuggestedRule"), 6000);
+
+    // Server_UseTrickCard(HandIndex, TargetGlassIdx)
+    {
+        const int32 BaseY = 6400;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_UseTrickCard"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UEdGraphPin* PHand = DGRBP::AddCustomEventParam(EvRpc, TEXT("HandIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UEdGraphPin* PGlass = DGRBP::AddCustomEventParam(EvRpc, TEXT("TargetGlassIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleUseTrickCard"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(PHand, CallGM->FindPin(TEXT("HandIndex")));
+        DGRBP::Connect(PGlass, CallGM->FindPin(TEXT("TargetGlassIdx")));
+        DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+    }
+
+    // Server_SelectGlass(GlassIdx0, GlassIdx1)
+    {
+        const int32 BaseY = 6800;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_SelectGlass"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UEdGraphPin* PG0 = DGRBP::AddCustomEventParam(EvRpc, TEXT("GlassIdx0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UEdGraphPin* PG1 = DGRBP::AddCustomEventParam(EvRpc, TEXT("GlassIdx1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleSelectGlass"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(PG0, CallGM->FindPin(TEXT("GlassIdx0")));
+        DGRBP::Connect(PG1, CallGM->FindPin(TEXT("GlassIdx1")));
+        DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BridgeBP);
+
+    // 8. Sandbox UFSDSaveGame Client Economy RPCs (Client_GrantCreditsPayout, Client_RequestEntryPayment, Client_CancelEntryPayment)
+    {
+        UK2Node_CustomEvent* EvGrant = nullptr;
+        UK2Node_CustomEvent* EvReqPay = nullptr;
+        UK2Node_CustomEvent* EvCancelPay = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
+                if (CE->CustomFunctionName == TEXT("Client_GrantCreditsPayout")) EvGrant = CE;
+                else if (CE->CustomFunctionName == TEXT("Client_RequestEntryPayment")) EvReqPay = CE;
+                else if (CE->CustomFunctionName == TEXT("Client_CancelEntryPayment")) EvCancelPay = CE;
+            }
+        }
+        if (EvGrant) {
+            UEdGraphPin* PayPin = EvGrant->FindPin(TEXT("CreditsPayout"));
+            UK2Node_CallFunction* GetGI = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetGameInstance"), 280, 7200);
+            UK2Node_DynamicCast* CastGI = DGRBP::AddCast(EG, UFSDGameInstance::StaticClass(), 560, 7200);
+            DGRBP::Connect(GetGI->GetReturnValuePin(), CastGI->GetCastSourcePin());
+            UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(EG, TEXT("SaveGame"), 800, 7320, UFSDGameInstance::StaticClass());
+            DGRBP::Connect(CastGI->GetCastResultPin(), GetSG->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* ValSG = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1000, 7320);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), ValSG->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* PayGt0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1000, 7400);
+            DGRBP::Connect(PayPin, PayGt0->FindPin(TEXT("A")));
+            PayGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* CanPay = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1180, 7340);
+            DGRBP::Connect(ValSG->GetReturnValuePin(), CanPay->FindPin(TEXT("A")));
+            DGRBP::Connect(PayGt0->GetReturnValuePin(), CanPay->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrSG = DGRBP::AddBranch(EG, 1340, 7200);
+            DGRBP::Connect(CanPay->GetReturnValuePin(), BrSG->GetConditionPin());
+
+            UK2Node_CallFunction* AddCr = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("AddCredits"), 1600, 7200);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), AddCr->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(PayPin, AddCr->FindPin(TEXT("amount")));
+            UK2Node_CallFunction* SaveD = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"), 1860, 7200);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), SaveD->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* RefUI = DGRBP::AddSelfCall(EG, TEXT("Client_RefreshBarMenuPanel"), 2120, 7200);
+
+            UK2Node_CallFunction* LogGrantErr = DGRBP::AddPrint(
+                EG, TEXT("[DGR ERROR] Client_GrantCreditsPayout failed: invalid FSDGameInstance/SaveGame or CreditsPayout<=0"), 1600, 7420, false);
+            UK2Node_CallFunction* NoticeGrantErr = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 1900, 7420);
+            NoticeGrantErr->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Ошибка начисления кредитов");
+
+            DGRBP::Exec(EvGrant, CastGI);
+            DGRBP::Exec(CastGI, LogGrantErr, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(CastGI, BrSG);
+            DGRBP::Exec(BrSG, AddCr, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(BrSG, LogGrantErr, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(LogGrantErr, NoticeGrantErr);
+            DGRBP::Exec(AddCr, SaveD);
+            DGRBP::Exec(SaveD, RefUI);
+        }
+        if (EvReqPay) {
+            UK2Node_VariableGet* GetPaid = DGRBP::AddVarGet(EG, TEXT("bHasPaidEntry"), 180, 7740);
+            UK2Node_CallFunction* NotPaid = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 360, 7740);
+            DGRBP::Connect(GetPaid->FindPin(TEXT("bHasPaidEntry")), NotPaid->FindPin(TEXT("A")));
+            UK2Node_VariableGet* GetPend = DGRBP::AddVarGet(EG, TEXT("bEntryPaymentPending"), 180, 7820);
+            UK2Node_CallFunction* NotPend = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 360, 7820);
+            DGRBP::Connect(GetPend->FindPin(TEXT("bEntryPaymentPending")), NotPend->FindPin(TEXT("A")));
+            UK2Node_CallFunction* CanReq = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 540, 7760);
+            DGRBP::Connect(NotPaid->GetReturnValuePin(), CanReq->FindPin(TEXT("A")));
+            DGRBP::Connect(NotPend->GetReturnValuePin(), CanReq->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrGuard = DGRBP::AddBranch(EG, 280, 7600);
+            DGRBP::Connect(CanReq->GetReturnValuePin(), BrGuard->GetConditionPin());
+
+            UK2Node_VariableSet* SetPendT = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 520, 7600);
+            SetPendT->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("true");
+
+            UK2Node_CallFunction* GetGI = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetGameInstance"), 780, 7600);
+            UK2Node_DynamicCast* CastGI = DGRBP::AddCast(EG, UFSDGameInstance::StaticClass(), 1060, 7600);
+            DGRBP::Connect(GetGI->GetReturnValuePin(), CastGI->GetCastSourcePin());
+            UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(EG, TEXT("SaveGame"), 1300, 7720, UFSDGameInstance::StaticClass());
+            DGRBP::Connect(CastGI->GetCastResultPin(), GetSG->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* ValSG = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1500, 7720);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), ValSG->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrSG = DGRBP::AddBranch(EG, 1700, 7600);
+            DGRBP::Connect(ValSG->GetReturnValuePin(), BrSG->GetConditionPin());
+
+            UK2Node_VariableSet* SetPendFail = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 1980, 7880);
+            SetPendFail->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+            UK2Node_VariableSet* SetCostFail = DGRBP::AddVarSet(EG, TEXT("LastPendingEntryCost"), 2140, 7880);
+            SetCostFail->FindPin(TEXT("LastPendingEntryCost"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* LogPayErr = DGRBP::AddPrint(
+                EG, TEXT("[DGR ERROR] Client_RequestEntryPayment failed: invalid FSDGameInstance or SaveGame"), 2340, 7880, false);
+            UK2Node_CallFunction* NoticePayErr = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 2640, 7880);
+            NoticePayErr->FindPin(TEXT("Notice"))->DefaultValue = TEXT("Ошибка оплаты входа (SaveGame недоступен)");
+
+            UEdGraphPin* CostPin = EvReqPay->FindPin(TEXT("EntryCost"));
+            UK2Node_CallFunction* Deduct = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("TryDeductCredits"), 1980, 7600);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), Deduct->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(CostPin, Deduct->FindPin(TEXT("amount")));
+            UK2Node_IfThenElse* BrDed = DGRBP::AddBranch(EG, 2280, 7600);
+            DGRBP::Connect(Deduct->GetReturnValuePin(), BrDed->GetConditionPin());
+
+            UK2Node_VariableSet* SetLastCost = DGRBP::AddVarSet(EG, TEXT("LastPendingEntryCost"), 2460, 7560);
+            DGRBP::Connect(CostPin, SetLastCost->FindPin(TEXT("LastPendingEntryCost")));
+            UK2Node_CallFunction* SaveD = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"), 2700, 7560);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), SaveD->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* Conf = DGRBP::AddSelfCall(EG, TEXT("Server_ConfirmEntryPaid"), 2960, 7560);
+
+            UK2Node_VariableSet* SetPendNoCred = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 2540, 7760);
+            SetPendNoCred->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+            UK2Node_VariableSet* SetCostNoCred = DGRBP::AddVarSet(EG, TEXT("LastPendingEntryCost"), 2700, 7760);
+            SetCostNoCred->FindPin(TEXT("LastPendingEntryCost"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* CostStr = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 2380, 7960);
+            DGRBP::Connect(CostPin, CostStr->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* MsgPre = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 2580, 7960);
+            MsgPre->FindPin(TEXT("A"))->DefaultValue = TEXT("Недостаточно кредитов (нужно ");
+            DGRBP::Connect(CostStr->GetReturnValuePin(), MsgPre->FindPin(TEXT("B")));
+            UK2Node_CallFunction* MsgFull = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 2780, 7960);
+            DGRBP::Connect(MsgPre->GetReturnValuePin(), MsgFull->FindPin(TEXT("A")));
+            MsgFull->FindPin(TEXT("B"))->DefaultValue = TEXT(")");
+            UK2Node_CallFunction* NoCred = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 2980, 7760);
+            DGRBP::Connect(MsgFull->GetReturnValuePin(), NoCred->FindPin(TEXT("Notice")));
+
+            DGRBP::Exec(EvReqPay, BrGuard);
+            DGRBP::Exec(BrGuard, SetPendT, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SetPendT, CastGI);
+            DGRBP::Exec(CastGI, SetPendFail, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(CastGI, BrSG);
+            DGRBP::Exec(BrSG, SetPendFail, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(SetPendFail, SetCostFail);
+            DGRBP::Exec(SetCostFail, LogPayErr);
+            DGRBP::Exec(LogPayErr, NoticePayErr);
+            DGRBP::Exec(BrSG, Deduct, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(Deduct, BrDed);
+            DGRBP::Exec(BrDed, SetLastCost, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SetLastCost, SaveD);
+            DGRBP::Exec(SaveD, Conf);
+            DGRBP::Exec(BrDed, SetPendNoCred, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(SetPendNoCred, SetCostNoCred);
+            DGRBP::Exec(SetCostNoCred, NoCred);
+        }
+        if (EvCancelPay) {
+            UEdGraphPin* ReasonPin = EvCancelPay->FindPin(TEXT("Reason"));
+            UK2Node_VariableSet* SetPendC = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 280, 8200);
+            SetPendC->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+            UK2Node_VariableGet* GetLC = DGRBP::AddVarGet(EG, TEXT("LastPendingEntryCost"), 520, 8340);
+            UK2Node_CallFunction* LCGt0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 700, 8340);
+            DGRBP::Connect(GetLC->FindPin(TEXT("LastPendingEntryCost")), LCGt0->FindPin(TEXT("A")));
+            LCGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_IfThenElse* BrHasCost = DGRBP::AddBranch(EG, 560, 8200);
+            DGRBP::Connect(LCGt0->GetReturnValuePin(), BrHasCost->GetConditionPin());
+
+            UK2Node_CallFunction* GetGI = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetGameInstance"), 820, 8200);
+            UK2Node_DynamicCast* CastGI = DGRBP::AddCast(EG, UFSDGameInstance::StaticClass(), 1080, 8200);
+            DGRBP::Connect(GetGI->GetReturnValuePin(), CastGI->GetCastSourcePin());
+            UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(EG, TEXT("SaveGame"), 1320, 8340, UFSDGameInstance::StaticClass());
+            DGRBP::Connect(CastGI->GetCastResultPin(), GetSG->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* ValSG = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1500, 8340);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), ValSG->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrSG = DGRBP::AddBranch(EG, 1680, 8200);
+            DGRBP::Connect(ValSG->GetReturnValuePin(), BrSG->GetConditionPin());
+
+            UK2Node_CallFunction* AddCr = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("AddCredits"), 1940, 8200);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), AddCr->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetLC->FindPin(TEXT("LastPendingEntryCost")), AddCr->FindPin(TEXT("amount")));
+            UK2Node_CallFunction* SaveD = DGRBP::AddCall(EG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"), 2200, 8200);
+            DGRBP::Connect(GetSG->FindPin(TEXT("SaveGame")), SaveD->FindPin(UEdGraphSchema_K2::PN_Self));
+
+            UK2Node_CallFunction* LogRefErr = DGRBP::AddPrint(
+                EG, TEXT("[DGR ERROR] Client_CancelEntryPayment: failed to refund credits (invalid SaveGame)"), 1940, 8420, false);
+
+            UK2Node_VariableSet* SetLC0 = DGRBP::AddVarSet(EG, TEXT("LastPendingEntryCost"), 2460, 8200);
+            SetLC0->FindPin(TEXT("LastPendingEntryCost"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* ShowR = DGRBP::AddSelfCall(EG, TEXT("Client_ShowBarMenuNotice"), 2720, 8200);
+            DGRBP::Connect(ReasonPin, ShowR->FindPin(TEXT("Notice")));
+
+            DGRBP::Exec(EvCancelPay, SetPendC);
+            DGRBP::Exec(SetPendC, BrHasCost);
+            DGRBP::Exec(BrHasCost, CastGI, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(CastGI, BrSG);
+            DGRBP::Exec(CastGI, LogRefErr, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(BrSG, AddCr, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(AddCr, SaveD);
+            DGRBP::Exec(SaveD, SetLC0);
+            DGRBP::Exec(BrSG, LogRefErr, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(LogRefErr, SetLC0);
+            DGRBP::Exec(SetLC0, ShowR);
+            DGRBP::Exec(BrHasCost, ShowR, UEdGraphSchema_K2::PN_Else);
+        }
+    }
 
     if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
     }

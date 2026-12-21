@@ -548,13 +548,19 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         UK2Node_CallFunction* Delay5 = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("Delay"), 700, 1840);
         Delay5->FindPin(TEXT("Duration"))->DefaultValue = TEXT("5.0");
 
-        UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(EG, TEXT("Character"), 920, 1940);
-        UK2Node_CallFunction* ChgState = DGRBP::AddCall(EG, APlayerCharacter::StaticClass(), TEXT("ChangeState"), 1120, 1840);
+        // Guard Delay(5.0) race: only transition to PassedOut if still IsPassOutDrunk()
+        UK2Node_CallFunction* StillPO = DGRBP::AddCall(EG, UCharacterIntoxicationComponent::StaticClass(), TEXT("IsPassOutDrunk"), 920, 1940);
+        UK2Node_IfThenElse* BrStillPO = DGRBP::AddBranch(EG, 1140, 1840);
+        DGRBP::Connect(StillPO->GetReturnValuePin(), BrStillPO->GetConditionPin());
+
+        UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(EG, TEXT("Character"), 1360, 1940);
+        UK2Node_CallFunction* ChgState = DGRBP::AddCall(EG, APlayerCharacter::StaticClass(), TEXT("ChangeState"), 1560, 1840);
         DGRBP::Connect(GetChar->FindPin(TEXT("Character")), ChgState->FindPin(UEdGraphSchema_K2::PN_Self));
         ChgState->FindPin(TEXT("NewState"))->DefaultValue = TEXT("PassedOut");
 
         DGRBP::Exec(BrAuth, Delay5, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(Delay5, ChgState);
+        DGRBP::Exec(Delay5, BrStillPO);
+        DGRBP::Exec(BrStillPO, ChgState, UEdGraphSchema_K2::PN_Then);
     }
 
     // 6h. ReceiveDrunkTick(DeltaTime, DrunkTime)

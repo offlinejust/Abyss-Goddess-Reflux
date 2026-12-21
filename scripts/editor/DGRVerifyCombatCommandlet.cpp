@@ -1,9 +1,14 @@
 #include "DGRVerifyCombatCommandlet.h"
 
+#include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerState.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/OutputDevice.h"
+#include "PlayerCharacter.h"
+#include "SingleUsableComponent.h"
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
 
@@ -14,10 +19,14 @@ namespace {
 class FArrayErrorCapture : public FOutputDevice {
 public:
     int32 ArrayErrors = 0;
+    int32 AccessedNoneWarnings = 0;
     virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override {
         if (Verbosity == ELogVerbosity::Error &&
             (Category == FName(TEXT("LogArray")) || FCString::Stristr(V, TEXT("Attempted to access index")))) {
             ++ArrayErrors;
+        }
+        if (Category == FName(TEXT("LogScript")) && FCString::Stristr(V, TEXT("Accessed None"))) {
+            ++AccessedNoneWarnings;
         }
     }
 };
@@ -399,8 +408,18 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // 9. Idle sobering anti-exploit: rejected RerollBoard does NOT reset IdleElapsedSeconds; valid PlayBoard DOES
     {
+        SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("DefaultPlayer"));
+        {
+            FBPFuncCall Ens(GM, TEXT("EnsurePlayerProgressInitialized"));
+            Ens.SetParam<FString>(TEXT("PlayerKey"), TEXT("DefaultPlayer"));
+            Ens.Execute();
+        }
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
-        SetObjProp<int32>(Core, TEXT("PlayerCoins"), 0);
+        {
+            FBPFuncCall SetC(Core, TEXT("SSOT_SetCoins"));
+            SetC.SetParam<int32>(TEXT("NewCoins"), 0);
+            SetC.Execute();
+        }
         SetObjProp<int32>(Core, TEXT("PlayerFreeChangeCount"), 0);
         SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 0);
         SetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), 12.0f);
@@ -420,6 +439,26 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
               FString::Printf(TEXT("Valid PlayBoard resets IdleElapsedSeconds=0.0 (got %.2f)"), IdleAfterGood));
     }
 
+    auto SetSSOTHand = [&](const TArray<int32>& C, const TArray<bool>& S, const TArray<int32>& R) {
+        FBPFuncCall SetH(Core, TEXT("SSOT_SetHand"));
+        SetH.SetParam<TArray<int32>>(TEXT("Cards"), C);
+        SetH.SetParam<TArray<bool>>(TEXT("Sealed"), S);
+        SetH.SetParam<TArray<int32>>(TEXT("Remain"), R);
+        SetH.Execute();
+    };
+    auto GetSSOTHandCards = [&]() -> TArray<int32> {
+        FBPFuncCall GetH(Core, TEXT("SSOT_GetHand"));
+        GetH.Execute();
+        return GetH.GetParam<TArray<int32>>(TEXT("Cards"));
+    };
+    auto SetSSOTPenalties = [&](int32 Pen, int32 Ice, bool bBlk) {
+        FBPFuncCall SetP(Core, TEXT("SSOT_SetPenalties"));
+        SetP.SetParam<int32>(TEXT("Penalty"), Pen);
+        SetP.SetParam<int32>(TEXT("IcepickCount"), Ice);
+        SetP.SetBool(TEXT("bIronWillBlocked"), bBlk);
+        SetP.Execute();
+    };
+
     // 10. Card 0007 (Doping) stacking in PendingDopingCardIDs
     {
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
@@ -427,9 +466,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 20);
         SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 0);
         SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
-        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { *HC = { 7, 7 }; }
-        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { *HS = { false, false }; }
-        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { *HR = { 0, 0 }; }
+        SetSSOTHand({ 7, 7 }, { false, false }, { 0, 0 });
         if (TArray<int32>* PD = GetIntArrayPtr(Core, TEXT("PendingDopingCardIDs"))) { PD->Reset(); }
 
         FBPFuncCall U1(Core, TEXT("UseTrickCard"));
@@ -445,7 +482,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         Check(U1.GetBool(TEXT("bSuccess")) && U2.GetBool(TEXT("bSuccess")) && PD && PD->Num() == 2,
               FString::Printf(TEXT("Card 0007 stacks into PendingDopingCardIDs (num=%d)"), PD ? PD->Num() : -1));
 
-        // Execute RunPostCheerPhases to verify BOTH stacked passive Demon Liver cards (101..104) are actually granted into HandCards
+        // Execute RunPostCheerPhases to verify BOTH stacked passive Demon Liver cards (101..104) are actually granted into SSOT hand
         SetObjProp<int32>(Core, TEXT("PlayerHandLimit"), 6);
         SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), -1);
         SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
@@ -458,12 +495,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         Check(PostCheer.IsValid(), TEXT("Find RunPostCheerPhases"));
         PostCheer.Execute();
 
-        TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"));
+        TArray<int32> HC = GetSSOTHandCards();
         int32 PassiveCount = 0;
-        if (HC) {
-            for (int32 CID : *HC) {
-                if (CID >= 101 && CID <= 104) ++PassiveCount;
-            }
+        for (int32 CID : HC) {
+            if (CID >= 101 && CID <= 104) ++PassiveCount;
         }
         Check(PassiveCount == 2 && PD && PD->Num() == 0,
               FString::Printf(TEXT("RunPostCheerPhases grants 2 stacked Demon Liver passives (got %d) and clears PendingDopingCardIDs (rem=%d)"),
@@ -476,13 +511,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         // PlayerAlcoholMax=25, Penalty=0 -> after +5 drink, PlayerAlc=15; Fam drinks +5 -> LastPlayerDelta(5) <= LastFamDelta(5)
         // triggers 0017 -> Penalty=10 -> EffectiveMax=15 -> 15 >= 15 MUST bust (would NOT bust with old >).
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
-        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
-        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
-        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
-        SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
+        SetSSOTHand({}, {}, {});
+        SetSSOTPenalties(0, 0, false);
         SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 10);
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 25);
-        SetObjProp<int32>(Core, TEXT("RoundAlcoholMaxPenalty"), 0);
         SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0);
         SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 30);
         SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 17);
@@ -502,11 +534,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
         // Test 0014 strictly BEFORE BustBoth: both exceed MaxAlc, Fam exceeds by only 2 (< OverkillMargin=10), so 0014 rolls Fam back and outcome must be BustPlayer(3), NOT BustBoth(1)!
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
-        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
-        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
-        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
-        SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
-        SetObjProp<int32>(Core, TEXT("RoundAlcoholMaxPenalty"), 0);
+        SetSSOTHand({}, {}, {});
+        SetSSOTPenalties(0, 0, false);
         SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 14);
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
         SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 10);
@@ -570,6 +599,666 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         Check(LvlAfter3 == 2 && WCAfter3 == 0,
               FString::Printf(TEXT("HandleBattleRoundEnded advances L1->L2 after 3 wins (Level=%d, WinCount=%d)"), LvlAfter3, WCAfter3));
     }
+
+    // 13. Zero duplicate personal scalars on BP_DGR_BattleCore (SSOT lives exclusively on GameManager *ByKey)
+    {
+        const TCHAR* RemovedVars[] = {
+            TEXT("RoundAlcoholMaxPenalty"), TEXT("PlayerCoins"), TEXT("PlayerTotalXP"),
+            TEXT("HandCards"), TEXT("HandSealed"), TEXT("HandRemainTurns"),
+            TEXT("IcepickUseCount"), TEXT("bIronWillBlockedByIcepick"), TEXT("CardRanks")
+        };
+        for (const TCHAR* VarName : RemovedVars) {
+            Check(CoreClass->FindPropertyByName(FName(VarName)) == nullptr,
+                  FString::Printf(TEXT("Removed duplicate personal var from BattleCore: %s"), VarName));
+        }
+    }
+
+    // 14. Multi-player SSOT isolation (PlayerA vs PlayerB: coins, XP, ranks, frozen RemainTurns on player switch)
+    {
+        for (const TCHAR* K : { TEXT("PlayerA"), TEXT("PlayerB") }) {
+            FBPFuncCall Ens(GM, TEXT("EnsurePlayerProgressInitialized"));
+            Ens.SetParam<FString>(TEXT("PlayerKey"), K);
+            Ens.Execute();
+        }
+        {
+            FBPFuncCall SC(GM, TEXT("SetPlayerCoins"));
+            SC.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            SC.SetParam<int32>(TEXT("NewCoins"), 140);
+            SC.Execute();
+            FBPFuncCall SCB(GM, TEXT("SetPlayerCoins"));
+            SCB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+            SCB.SetParam<int32>(TEXT("NewCoins"), 25);
+            SCB.Execute();
+        }
+        {
+            FBPFuncCall AX(GM, TEXT("AddPlayerLiverXP"));
+            Check(AX.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA")) &&
+                  AX.SetParam<int32>(TEXT("DeltaXP"), 35) &&
+                  AX.SetBool(TEXT("bInHardMode"), false),
+                  TEXT("Bind AddPlayerLiverXP(PlayerA, 35, bInHardMode=false)"));
+            AX.Execute();
+        }
+        {
+            FBPFuncCall SR(GM, TEXT("SetPlayerSkillRank"));
+            SR.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            SR.SetParam<int32>(TEXT("SkillID"), 1);
+            SR.SetParam<int32>(TEXT("Rank"), 3);
+            SR.Execute();
+        }
+        // Give PlayerA a passive card (101) with RemainTurns=2, switch to PlayerB and tick ReduceAlcohol -> PlayerA's RemainTurns stays frozen at 2!
+        SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("PlayerA"));
+        SetSSOTHand({ 1, 101 }, { false, false }, { 0, 2 });
+        SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("PlayerB"));
+        SetSSOTHand({ 2, 201 }, { false, false }, { 0, 2 });
+        {
+            FBPFuncCall Red(Core, TEXT("RunReduceAlcoholAndNextTurn"));
+            Red.Execute();
+        }
+        // Check PlayerB decremented 2 -> 1, while PlayerA remained frozen at 2
+        {
+            FBPFuncCall GB(GM, TEXT("GetPlayerHandArrays"));
+            GB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+            GB.Execute();
+            TArray<int32> RemB = GB.GetParam<TArray<int32>>(TEXT("Remain"));
+            Check(RemB.Num() == 2 && RemB[1] == 1,
+                  FString::Printf(TEXT("Active PlayerB passive RemainTurns decremented 2->1 (got %d)"), RemB.Num() == 2 ? RemB[1] : -1));
+        }
+        {
+            FBPFuncCall GA(GM, TEXT("GetPlayerHandArrays"));
+            GA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GA.Execute();
+            TArray<int32> RemA = GA.GetParam<TArray<int32>>(TEXT("Remain"));
+            Check(RemA.Num() == 2 && RemA[1] == 2,
+                  FString::Printf(TEXT("Benched PlayerA passive RemainTurns frozen at 2 (got %d)"), RemA.Num() == 2 ? RemA[1] : -1));
+        }
+        {
+            FBPFuncCall GCA(GM, TEXT("GetPlayerCoins"));
+            GCA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GCA.Execute();
+            FBPFuncCall GCB(GM, TEXT("GetPlayerCoins"));
+            GCB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+            GCB.Execute();
+            FBPFuncCall GXA(GM, TEXT("GetPlayerLiverXP"));
+            GXA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GXA.Execute();
+            FBPFuncCall GXB(GM, TEXT("GetPlayerLiverXP"));
+            GXB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+            GXB.Execute();
+            FBPFuncCall GRA(GM, TEXT("GetPlayerSkillRank"));
+            GRA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GRA.SetParam<int32>(TEXT("SkillID"), 1);
+            GRA.Execute();
+            FBPFuncCall GRB(GM, TEXT("GetPlayerSkillRank"));
+            GRB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+            GRB.SetParam<int32>(TEXT("SkillID"), 1);
+            GRB.Execute();
+            Check(GCA.GetParam<int32>(TEXT("Coins")) == 140 && GCB.GetParam<int32>(TEXT("Coins")) == 25,
+                  TEXT("SSOT isolated HellCoins (PlayerA=140, PlayerB=25)"));
+            Check(GXA.GetParam<int32>(TEXT("TotalXP")) == 35 && GXB.GetParam<int32>(TEXT("TotalXP")) == 0,
+                  TEXT("SSOT isolated LiverXP (PlayerA=35, PlayerB=0)"));
+            Check(GRA.GetParam<int32>(TEXT("Rank")) == 3 && GRB.GetParam<int32>(TEXT("Rank")) == 0,
+                  TEXT("SSOT isolated CardRank[1] (PlayerA=3, PlayerB=0)"));
+        }
+    }
+
+    // 15. AwardVictoryToParticipants: 100% reward to participants, 0 to non-participants
+    {
+        FBPFuncCall MarkA(GM, TEXT("MarkPlayerParticipatedInRound"));
+        MarkA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        MarkA.Execute();
+
+        FBPFuncCall Aw(GM, TEXT("AwardVictoryToParticipants"));
+        Aw.SetParam<int32>(TEXT("RewardCoins"), 50);
+        Aw.SetParam<int32>(TEXT("WonLevel"), 1);
+        Aw.Execute();
+
+        FBPFuncCall GCA(GM, TEXT("GetPlayerCoins"));
+        GCA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GCA.Execute();
+        FBPFuncCall GCB(GM, TEXT("GetPlayerCoins"));
+        GCB.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerB"));
+        GCB.Execute();
+        Check(GCA.GetParam<int32>(TEXT("Coins")) == 190 && GCB.GetParam<int32>(TEXT("Coins")) == 25,
+              FString::Printf(TEXT("AwardVictoryToParticipants gave +50 to PlayerA (190) and +0 to PlayerB (25): got A=%d B=%d"),
+                              GCA.GetParam<int32>(TEXT("Coins")), GCB.GetParam<int32>(TEXT("Coins"))));
+    }
+
+    // 16. TriggerRunDefeat preserves meta progress (LiverXP, HellCoins) and clears hands
+    {
+        SetObjBool(GM, TEXT("bInDGRGame"), true);
+        FBPFuncCall Def(GM, TEXT("TriggerRunDefeat"));
+        Def.SetBool(TEXT("bUseMedBay"), false);
+        Def.Execute();
+
+        Check(!GetObjBool(GM, TEXT("bInDGRGame"), true), TEXT("TriggerRunDefeat sets bInDGRGame=false"));
+        FBPFuncCall GCA(GM, TEXT("GetPlayerCoins"));
+        GCA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GCA.Execute();
+        FBPFuncCall GXA(GM, TEXT("GetPlayerLiverXP"));
+        GXA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GXA.Execute();
+        FBPFuncCall GHA(GM, TEXT("GetPlayerHandArrays"));
+        GHA.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GHA.Execute();
+        TArray<int32> CardsAfterDefeat = GHA.GetParam<TArray<int32>>(TEXT("Cards"));
+        FBPFuncCall GRDef(GM, TEXT("GetPlayerSkillRank"));
+        GRDef.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+        GRDef.SetParam<int32>(TEXT("SkillID"), 1);
+        GRDef.Execute();
+        Check(GCA.GetParam<int32>(TEXT("Coins")) == 190 && GXA.GetParam<int32>(TEXT("TotalXP")) == 35 &&
+              CardsAfterDefeat.Num() == 0 && GRDef.GetParam<int32>(TEXT("Rank")) == 0,
+              FString::Printf(TEXT("TriggerRunDefeat preserves Coins=190, XP=35, clears hand, resets composite CardRank[1]=0 (got Coins=%d XP=%d Cards=%d Rank=%d)"),
+                              GCA.GetParam<int32>(TEXT("Coins")), GXA.GetParam<int32>(TEXT("TotalXP")),
+                              CardsAfterDefeat.Num(), GRDef.GetParam<int32>(TEXT("Rank"))));
+
+        // Verify HandleBustBothDraw clears all players' round penalties (multi-player cleanup)
+        {
+            FBPFuncCall SP1(GM, TEXT("SetPlayerRoundPenalties"));
+            SP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            SP1.SetParam<int32>(TEXT("Penalty"), 10);
+            SP1.SetParam<int32>(TEXT("IcepickCount"), 2);
+            SP1.SetBool(TEXT("bIronWillBlocked"), true);
+            SP1.Execute();
+            FBPFuncCall DrawC(GM, TEXT("HandleBustBothDraw"));
+            Check(DrawC.IsValid(), TEXT("Find HandleBustBothDraw"));
+            DrawC.Execute();
+            FBPFuncCall GP1(GM, TEXT("GetPlayerRoundPenalties"));
+            GP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
+            GP1.Execute();
+            Check(GP1.GetParam<int32>(TEXT("Penalty")) == 0 && GP1.GetParam<int32>(TEXT("IcepickCount")) == 0 &&
+                  !GP1.GetBool(TEXT("bIronWillBlocked")),
+                  TEXT("HandleBustBothDraw clears all players' round penalties & icepick flags"));
+        }
+
+        // Create a single transient concrete Blueprint subclass of abstract APlayerCharacter for tests 16-17
+        UBlueprint* VerifyCharBP = FKismetEditorUtilities::CreateBlueprint(
+            APlayerCharacter::StaticClass(), GetTransientPackage(), FName(TEXT("BP_DGR_VerifyPlayerChar")),
+            BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+        if (VerifyCharBP) {
+            FKismetEditorUtilities::CompileBlueprint(VerifyCharBP);
+        }
+        UClass* ConcretePCClass = VerifyCharBP ? VerifyCharBP->GeneratedClass.Get() : nullptr;
+        Check(ConcretePCClass != nullptr, TEXT("Create transient concrete APlayerCharacter class"));
+        FActorSpawnParameters AlwaysSpawnParams;
+        AlwaysSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+        // Verify AddPlayerLiverXP never regenerates spent Iron Will LP (adds only positive level-up delta) via real runtime path
+        {
+            APlayerState* PS_LP = World->SpawnActor<APlayerState>();
+            APlayerCharacter* Char_LP = ConcretePCClass
+                ? World->SpawnActor<APlayerCharacter>(ConcretePCClass, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnParams)
+                : nullptr;
+            Check(PS_LP != nullptr && Char_LP != nullptr, TEXT("Spawn PS_LP and Char_LP for Iron Will LP test"));
+            if (PS_LP && Char_LP) {
+                UClass* IntoxClass = LoadObject<UClass>(nullptr, TEXT("/Game/GameElements/Bar/BP_IntoxicationComponent.BP_IntoxicationComponent_C"));
+                Check(IntoxClass != nullptr, TEXT("Load BP_IntoxicationComponent_C for test 16"));
+                if (IntoxClass) {
+                    UActorComponent* IntoxComp = NewObject<UActorComponent>(Char_LP, IntoxClass);
+                    IntoxComp->RegisterComponent();
+                    SetObjProp<UObject*>(Char_LP, TEXT("IntoxicationComponent"), IntoxComp);
+                }
+                UActorComponent* UsableComp = NewObject<UActorComponent>(Char_LP, USingleUsableComponent::StaticClass());
+                UsableComp->RegisterComponent();
+                SetObjProp<UObject*>(Char_LP, TEXT("UsableComponent"), UsableComp);
+
+                PS_LP->SetPlayerName(TEXT("LPTest"));
+                Char_LP->SetPlayerState(PS_LP);
+                Check(PS_LP->GetPawn() == Char_LP,
+                      TEXT("PS_LP->GetPawn() matches Char_LP after SetPlayerState"));
+
+                FBPFuncCall RegLP(GM, TEXT("RegisterPlayerClientId"));
+                RegLP.SetParam<UObject*>(TEXT("InPlayerState"), PS_LP);
+                RegLP.SetParam<FString>(TEXT("InClientGuid"), TEXT("LPGUID"));
+                RegLP.Execute();
+                const FString KeyLP = TEXT("LPTest_LPGUID");
+
+                // Level up from 0 -> 100 XP (reaches Lv3+ with MaxLP >= 1)
+                FBPFuncCall AX1(GM, TEXT("AddPlayerLiverXP"));
+                AX1.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                AX1.SetParam<int32>(TEXT("DeltaXP"), 100);
+                AX1.SetBool(TEXT("bInHardMode"), false);
+                AX1.Execute();
+
+                FBPFuncCall GetLP1(GM, TEXT("GetPlayerCurrentLP"));
+                GetLP1.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                GetLP1.Execute();
+                const int32 LPBeforeSpend = GetLP1.GetParam<int32>(TEXT("CurrentLP"));
+
+                // Simulate another player currently seated at the counter with active alcohol = 7
+                SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("OtherSeatedPlayer"));
+                SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 7);
+
+                // Spend LP through real gameplay path: BustPlayerInGame -> Server_HandleActivateIronWill
+                FBPFuncCall BustLP(GM, TEXT("BustPlayerInGame"));
+                BustLP.SetParam<UObject*>(TEXT("TargetChar"), Char_LP);
+                BustLP.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                BustLP.Execute();
+
+                FBPFuncCall IW(GM, TEXT("Server_HandleActivateIronWill"));
+                IW.SetParam<UObject*>(TEXT("RequesterPS"), PS_LP);
+                IW.Execute();
+                const bool bIWActivated = IW.GetBool(TEXT("bActivated"));
+
+                FBPFuncCall GetLPAfterIW(GM, TEXT("GetPlayerCurrentLP"));
+                GetLPAfterIW.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                GetLPAfterIW.Execute();
+                const int32 LPAfterIW = GetLPAfterIW.GetParam<int32>(TEXT("CurrentLP"));
+                const int32 OtherAlcAfterIW = GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), -1);
+                Check(LPBeforeSpend >= 1 && bIWActivated && LPAfterIW == LPBeforeSpend - 1,
+                      FString::Printf(TEXT("IronWill consumes 1 LP via runtime path (before=%d, activated=%d, after=%d)"),
+                                      LPBeforeSpend, bIWActivated ? 1 : 0, LPAfterIW));
+                Check(OtherAlcAfterIW == 7,
+                      FString::Printf(TEXT("IronWill by downed player does not wipe other active player's alcohol (got %d, expected 7)"),
+                                      OtherAlcAfterIW));
+
+                // Add +5 XP within the same LP tier -> CurrentLP MUST remain unchanged (no infinite Iron Will regeneration!)
+                FBPFuncCall AX2(GM, TEXT("AddPlayerLiverXP"));
+                AX2.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                AX2.SetParam<int32>(TEXT("DeltaXP"), 5);
+                AX2.SetBool(TEXT("bInHardMode"), false);
+                AX2.Execute();
+
+                FBPFuncCall GetLP2(GM, TEXT("GetPlayerCurrentLP"));
+                GetLP2.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
+                GetLP2.Execute();
+                const int32 LPAfterGain = GetLP2.GetParam<int32>(TEXT("CurrentLP"));
+                Check(LPAfterGain == LPAfterIW,
+                      FString::Printf(TEXT("AddPlayerLiverXP does not regenerate spent LP (afterIW=%d, after +5XP=%d)"),
+                                      LPAfterIW, LPAfterGain));
+            }
+        }
+
+        // Verify InitPlayerHandIfEmpty anti-exploit: once initialized in a round, emptying the hand does NOT refill it on re-seat
+        {
+            FBPFuncCall LvUp(GM, TEXT("AddPlayerLiverXP"));
+            LvUp.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            LvUp.SetParam<int32>(TEXT("DeltaXP"), 200);
+            LvUp.SetBool(TEXT("bInHardMode"), false);
+            LvUp.Execute();
+
+            FBPFuncCall Init1(GM, TEXT("InitPlayerHandIfEmpty"));
+            Init1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Init1.Execute();
+
+            FBPFuncCall Get1(GM, TEXT("GetPlayerHandArrays"));
+            Get1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Get1.Execute();
+            const int32 InitialCount = Get1.GetParam<TArray<int32>>(TEXT("Cards")).Num();
+
+            // Simulate legitimately playing out all cards -> hand becomes empty
+            FBPFuncCall EmptyH(GM, TEXT("SetPlayerHandArrays"));
+            EmptyH.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            EmptyH.SetParam<TArray<int32>>(TEXT("Cards"), {});
+            EmptyH.SetParam<TArray<bool>>(TEXT("Sealed"), {});
+            EmptyH.SetParam<TArray<int32>>(TEXT("Remain"), {});
+            EmptyH.Execute();
+
+            // StandUp + Re-seat triggers InitPlayerHandIfEmpty -> MUST NOT refill hand!
+            FBPFuncCall Init2(GM, TEXT("InitPlayerHandIfEmpty"));
+            Init2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Init2.Execute();
+
+            FBPFuncCall Get2(GM, TEXT("GetPlayerHandArrays"));
+            Get2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Get2.Execute();
+            const int32 CountAfterReseat = Get2.GetParam<TArray<int32>>(TEXT("Cards")).Num();
+            Check(InitialCount > 0 && CountAfterReseat == 0,
+                  FString::Printf(TEXT("InitPlayerHandIfEmpty anti-exploit: initial=%d, after empty+reseat=%d (expected 0)"),
+                                  InitialCount, CountAfterReseat));
+        }
+    }
+
+    // 17. All 9 combat RPCs + 3 Sandbox economy RPCs exist on BP_DGR_PlayerBridge_C,
+    //     all Server_Handle* exist on BP_DGR_GameManager_C, and live runtime handler contracts pass.
+    {
+        UClass* BridgeClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+        UClass* SeatCtrlClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+        Check(BridgeClass != nullptr, TEXT("Load BP_DGR_PlayerBridge_C"));
+        Check(SeatCtrlClass != nullptr, TEXT("Load BP_DGR_SeatController_C"));
+        if (BridgeClass) {
+            const TCHAR* BridgeRPCs[] = {
+                TEXT("Server_StopCoinFlip"), TEXT("Server_PlayBoard"), TEXT("Server_ProceedToSelectGlass"),
+                TEXT("Server_UseTrickCard"), TEXT("Server_SelectGlass"), TEXT("Server_RerollBoard"),
+                TEXT("Server_StandUp"), TEXT("Server_AcceptSuggestedRule"), TEXT("Server_RerollSuggestedRule"),
+                TEXT("Server_ConfirmEntryPaid"), TEXT("Client_GrantCreditsPayout"), TEXT("Client_RequestEntryPayment")
+            };
+            for (const TCHAR* Rpc : BridgeRPCs) {
+                Check(BridgeClass->FindFunctionByName(FName(Rpc)) != nullptr,
+                      FString::Printf(TEXT("BP_DGR_PlayerBridge_C declares %s"), Rpc));
+            }
+        }
+        const TCHAR* GMHandlers[] = {
+            TEXT("Server_HandleConfirmEntryPaid"), TEXT("Server_HandlePlayBoard"), TEXT("Server_HandleProceedToSelectGlass"),
+            TEXT("Server_HandleUseTrickCard"), TEXT("Server_HandleSelectGlass"), TEXT("Server_HandleRerollBoard"),
+            TEXT("Server_HandleStandUp"), TEXT("Server_HandleAcceptSuggestedRule"), TEXT("Server_HandleRerollSuggestedRule")
+        };
+        for (const TCHAR* H : GMHandlers) {
+            Check(GMClass->FindFunctionByName(FName(H)) != nullptr,
+                  FString::Printf(TEXT("BP_DGR_GameManager_C declares %s"), H));
+        }
+
+        if (BridgeClass && SeatCtrlClass) {
+            UBlueprint* VerifyCharBP17 = FindObject<UBlueprint>(GetTransientPackage(), TEXT("BP_DGR_VerifyPlayerChar"));
+            UClass* ConcretePCClass17 = VerifyCharBP17 ? VerifyCharBP17->GeneratedClass.Get() : nullptr;
+            FActorSpawnParameters AlwaysSpawnParams17;
+            AlwaysSpawnParams17.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            APlayerState* PS_Unreg = World->SpawnActor<APlayerState>();
+            APlayerState* PS_Owner = World->SpawnActor<APlayerState>();
+            APlayerState* PS_Other = World->SpawnActor<APlayerState>();
+            APlayerCharacter* Char_Owner = ConcretePCClass17
+                ? World->SpawnActor<APlayerCharacter>(ConcretePCClass17, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnParams17)
+                : nullptr;
+            APlayerCharacter* Char_NoPS = ConcretePCClass17
+                ? World->SpawnActor<APlayerCharacter>(ConcretePCClass17, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnParams17)
+                : nullptr;
+            AActor* Bridge_Owner = World->SpawnActor<AActor>(BridgeClass, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnParams17);
+            AActor* SeatCtrl = World->SpawnActor<AActor>(SeatCtrlClass, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnParams17);
+            Check(PS_Unreg && PS_Owner && PS_Other && Char_Owner && Char_NoPS && Bridge_Owner && SeatCtrl,
+                  TEXT("Spawn test 17 runtime fixtures"));
+            if (PS_Unreg && PS_Owner && PS_Other && Char_Owner && Char_NoPS && Bridge_Owner && SeatCtrl) {
+                PS_Unreg->SetPlayerName(TEXT("UnregPlayer"));
+                PS_Owner->SetPlayerName(TEXT("OwnerPlayer"));
+                PS_Other->SetPlayerName(TEXT("OtherPlayer"));
+                Char_Owner->SetPlayerState(PS_Owner);
+                SetObjProp<UObject*>(Bridge_Owner, TEXT("OwnerPlayerState"), PS_Owner);
+                SetObjProp<UObject*>(GM, TEXT("SeatController"), SeatCtrl);
+
+                // Register fixture bridge in GM->PlayerBridges (PollPlayerArray only runs in live GameState)
+                if (FMapProperty* BrMapProp = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerBridges"))))) {
+                    FScriptMapHelper Helper(BrMapProp, BrMapProp->ContainerPtrToValuePtr<void>(GM));
+                    Helper.AddPair(&PS_Owner, &Bridge_Owner);
+                }
+
+                // 17a. Unregistered PlayerKey guard (no orphan writes, no round start)
+                SetObjBool(GM, TEXT("bRoundActive"), false);
+                {
+                    FBPFuncCall ConfU(GM, TEXT("Server_HandleConfirmEntryPaid"));
+                    ConfU.SetParam<UObject*>(TEXT("RequesterPS"), PS_Unreg);
+                    ConfU.Execute();
+                    FBPFuncCall StartU(GM, TEXT("Server_HandleStartOrContinueRequest"));
+                    StartU.SetParam<UObject*>(TEXT("RequesterPS"), PS_Unreg);
+                    StartU.SetBool(TEXT("bRequestedHardMode"), false);
+                    StartU.Execute();
+                    bool bHasOrphanPaidKey17a = false;
+                    if (FMapProperty* PaidProp17a = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerHasPaidEntryByKey"))))) {
+                        FScriptMapHelper Helper17a(PaidProp17a, PaidProp17a->ContainerPtrToValuePtr<void>(GM));
+                        FString UnregName17a = PS_Unreg->GetPlayerName();
+                        bHasOrphanPaidKey17a = (Helper17a.FindValueFromHash(&UnregName17a) != nullptr);
+                    }
+                    Check(!bHasOrphanPaidKey17a && !GetObjBool(GM, TEXT("bRoundActive")),
+                          TEXT("Unregistered RequesterPS blocked in ConfirmEntryPaid and StartOrContinue"));
+                }
+
+                // 17b. Registered idempotent entry payment
+                const FString OwnerKey = TEXT("OwnerPlayer_OWN1");
+                {
+                    FBPFuncCall RegO(GM, TEXT("RegisterPlayerClientId"));
+                    RegO.SetParam<UObject*>(TEXT("InPlayerState"), PS_Owner);
+                    RegO.SetParam<FString>(TEXT("InClientGuid"), TEXT("OWN1"));
+                    RegO.Execute();
+
+                    for (int32 i = 0; i < 2; ++i) {
+                        FBPFuncCall ConfO(Bridge_Owner, TEXT("Server_ConfirmEntryPaid"));
+                        ConfO.Execute();
+                    }
+                    FBPFuncCall CoinsO(GM, TEXT("GetPlayerCoins"));
+                    CoinsO.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                    CoinsO.Execute();
+                    Check(CoinsO.GetParam<int32>(TEXT("Coins")) == 100 &&
+                          GetObjProp<int32>(Bridge_Owner, TEXT("HellCoins")) == 100 &&
+                          GetObjBool(Bridge_Owner, TEXT("bHasPaidEntry")),
+                          FString::Printf(TEXT("Idempotent Bridge->GM Server_ConfirmEntryPaid (coins=%d, brCoins=%d, paid=%d)"),
+                                          CoinsO.GetParam<int32>(TEXT("Coins")),
+                                          GetObjProp<int32>(Bridge_Owner, TEXT("HellCoins")),
+                                          GetObjBool(Bridge_Owner, TEXT("bHasPaidEntry")) ? 1 : 0));
+
+                    // Verify Client_CancelEntryPayment clears pending flag and pending cost
+                    SetObjBool(Bridge_Owner, TEXT("bEntryPaymentPending"), true);
+                    SetObjProp<int32>(Bridge_Owner, TEXT("LastPendingEntryCost"), 500);
+                    FBPFuncCall CancelO(Bridge_Owner, TEXT("Client_CancelEntryPayment"));
+                    CancelO.SetParam<FString>(TEXT("Reason"), TEXT("test"));
+                    CancelO.Execute();
+                    Check(!GetObjBool(Bridge_Owner, TEXT("bEntryPaymentPending")) &&
+                          GetObjProp<int32>(Bridge_Owner, TEXT("LastPendingEntryCost")) == 0,
+                          TEXT("Client_CancelEntryPayment resets bEntryPaymentPending and LastPendingEntryCost"));
+                }
+
+                // 17c. CashOut payout caching (L2 Hard: 100 * 8.0 * 1.25 = 1000) & balance zeroing
+                {
+                    FBPFuncCall MarkO(GM, TEXT("MarkPlayerParticipatedInRound"));
+                    MarkO.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                    MarkO.Execute();
+                    FBPFuncCall AwO(GM, TEXT("AwardVictoryToParticipants"));
+                    AwO.SetParam<int32>(TEXT("RewardCoins"), 0);
+                    AwO.SetParam<int32>(TEXT("WonLevel"), 2);
+                    AwO.Execute();
+                    SetObjProp<int32>(GM, TEXT("LastWonLevel"), 2);
+                    SetObjBool(GM, TEXT("bInIntermission"), true);
+                    SetObjBool(GM, TEXT("bHardMode"), true);
+
+                    FBPFuncCall CashO(GM, TEXT("Server_HandleCashOutRequest"));
+                    CashO.SetParam<UObject*>(TEXT("RequesterPS"), PS_Owner);
+                    CashO.Execute();
+
+                    FBPFuncCall CoinsAfter(GM, TEXT("GetPlayerCoins"));
+                    CoinsAfter.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                    CoinsAfter.Execute();
+                    const int32 CachedPay = GetObjProp<int32>(Bridge_Owner, TEXT("LastCashOutPayout"));
+                    Check(CachedPay == 1000 && CoinsAfter.GetParam<int32>(TEXT("Coins")) == 0 &&
+                          GetObjProp<int32>(Bridge_Owner, TEXT("HellCoins")) == 0 &&
+                          !GetObjBool(Bridge_Owner, TEXT("bHasPaidEntry")) &&
+                          !GetObjBool(Bridge_Owner, TEXT("bParticipatedInWonRound")),
+                          FString::Printf(TEXT("Server_HandleCashOutRequest cached payout=1000 & zeroed state (pay=%d coins=%d brCoins=%d paid=%d won=%d)"),
+                                          CachedPay, CoinsAfter.GetParam<int32>(TEXT("Coins")),
+                                          GetObjProp<int32>(Bridge_Owner, TEXT("HellCoins")),
+                                          GetObjBool(Bridge_Owner, TEXT("bHasPaidEntry")) ? 1 : 0,
+                                          GetObjBool(Bridge_Owner, TEXT("bParticipatedInWonRound")) ? 1 : 0));
+                }
+
+                // 17c-2. InitAllPaidPlayersHands initializes fresh hands for ALL paid players at round start
+                {
+                    SetObjBool(GM, TEXT("bHardMode"), false);
+                    const FString OtherKey = TEXT("OtherPlayer_OTH1");
+                    FBPFuncCall RegOth(GM, TEXT("RegisterPlayerClientId"));
+                    RegOth.SetParam<UObject*>(TEXT("InPlayerState"), PS_Other);
+                    RegOth.SetParam<FString>(TEXT("InClientGuid"), TEXT("OTH1"));
+                    RegOth.Execute();
+                    if (FMapProperty* PaidProp = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerHasPaidEntryByKey"))))) {
+                        FScriptMapHelper Helper(PaidProp, PaidProp->ContainerPtrToValuePtr<void>(GM));
+                        FString KO = OwnerKey; bool bT = true;
+                        FString KT = OtherKey;
+                        Helper.AddPair(&KO, &bT);
+                        Helper.AddPair(&KT, &bT);
+                    }
+                    for (const FString& K : { OwnerKey, OtherKey }) {
+                        FBPFuncCall AX(GM, TEXT("AddPlayerLiverXP"));
+                        AX.SetParam<FString>(TEXT("PlayerKey"), K);
+                        AX.SetParam<int32>(TEXT("DeltaXP"), 200);
+                        AX.SetBool(TEXT("bInHardMode"), false);
+                        AX.Execute();
+                    }
+                    FBPFuncCall ClrP(GM, TEXT("ClearAllRoundParticipationFlags"));
+                    ClrP.Execute();
+                    FBPFuncCall InitAll(GM, TEXT("InitAllPaidPlayersHands"));
+                    InitAll.Execute();
+                    FBPFuncCall GO(GM, TEXT("GetPlayerHandArrays"));
+                    GO.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                    GO.Execute();
+                    FBPFuncCall GT(GM, TEXT("GetPlayerHandArrays"));
+                    GT.SetParam<FString>(TEXT("PlayerKey"), OtherKey);
+                    GT.Execute();
+                    Check(GO.GetParam<TArray<int32>>(TEXT("Cards")).Num() > 0 &&
+                          GT.GetParam<TArray<int32>>(TEXT("Cards")).Num() > 0,
+                          FString::Printf(TEXT("InitAllPaidPlayersHands dealt hands to all paid players (owner=%d other=%d)"),
+                                          GO.GetParam<TArray<int32>>(TEXT("Cards")).Num(),
+                                          GT.GetParam<TArray<int32>>(TEXT("Cards")).Num()));
+                }
+
+                // 17d. End-to-end Bridge->GM->BattleCore routing for all 8 combat RPCs + owner validation
+                {
+                    SetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter"), Char_NoPS);
+                    SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("SENTINEL"));
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
+                    FBPFuncCall PBNull(GM, TEXT("Server_HandlePlayBoard"));
+                    PBNull.SetParam<UObject*>(TEXT("RequesterPS"), nullptr);
+                    PBNull.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == TEXT("SENTINEL"),
+                          TEXT("WireOwnerValidation rejects nullptr RequesterPS against nullptr PlayerState"));
+
+                    SetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter"), Char_Owner);
+                    FBPFuncCall PBOther(GM, TEXT("Server_HandlePlayBoard"));
+                    PBOther.SetParam<UObject*>(TEXT("RequesterPS"), PS_Other);
+                    PBOther.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == TEXT("SENTINEL"),
+                          TEXT("WireOwnerValidation rejects non-owner RequesterPS"));
+
+                    // Seed clean BattleCore round for OwnerKey and invoke all 8 RPCs strictly through Bridge_Owner
+                    SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), OwnerKey);
+                    SetObjBool(GM, TEXT("bHardMode"), false);
+                    {
+                        FBPFuncCall SetC(GM, TEXT("SetPlayerCoins"));
+                        SetC.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                        SetC.SetParam<int32>(TEXT("NewCoins"), 200);
+                        SetC.Execute();
+                        FBPFuncCall SR(Core, TEXT("StartBattleRound"));
+                        SR.SetParam<int32>(TEXT("Level"), 1);
+                        SR.SetParam<int32>(TEXT("Round"), 1);
+                        SR.SetBool(TEXT("bInHardMode"), false);
+                        SR.SetParam<int32>(TEXT("InPlayerAlcMax"), 15);
+                        SR.SetParam<int32>(TEXT("InPlayerTrickCount"), 1);
+                        SR.SetParam<int32>(TEXT("InPlayerHandLimit"), 4);
+                        SR.SetParam<int32>(TEXT("InPlayerCoins"), 200);
+                        SR.SetParam<int32>(TEXT("InPlayerTotalXP"), 200);
+                        SR.Execute();
+                    }
+
+                    // 1) Server_RerollBoard
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
+                    SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 0);
+                    FBPFuncCall RR(Bridge_Owner, TEXT("Server_RerollBoard"));
+                    RR.Execute();
+                    Check(GetObjProp<int32>(Core, TEXT("CurrentTurnRerolls")) == 1,
+                          FString::Printf(TEXT("Bridge->GM Server_RerollBoard incremented rerolls (got %d)"),
+                                          GetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"))));
+
+                    // 2) Server_PlayBoard
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
+                    SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("BEFORE_PB"));
+                    FBPFuncCall PB(Bridge_Owner, TEXT("Server_PlayBoard"));
+                    PB.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == OwnerKey &&
+                          GetObjProp<int32>(Core, TEXT("BattlePhase")) != 1,
+                          FString::Printf(TEXT("Bridge->GM Server_PlayBoard routed (key=%s phase=%d)"),
+                                          *GetObjProp<FString>(Core, TEXT("ActivePlayerKey")),
+                                          GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+
+                    // 3) Server_UseTrickCard
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+                    {
+                        FBPFuncCall SetH(GM, TEXT("SetPlayerHandArrays"));
+                        SetH.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                        SetH.SetParam<TArray<int32>>(TEXT("Cards"), { 1 });
+                        SetH.SetParam<TArray<bool>>(TEXT("Sealed"), { false });
+                        SetH.SetParam<TArray<int32>>(TEXT("Remain"), { 0 });
+                        SetH.Execute();
+                    }
+                    FBPFuncCall UT(Bridge_Owner, TEXT("Server_UseTrickCard"));
+                    UT.SetParam<int32>(TEXT("HandIndex"), 0);
+                    UT.SetParam<int32>(TEXT("TargetGlassIdx"), 0);
+                    UT.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == OwnerKey,
+                          TEXT("Bridge->GM Server_UseTrickCard routed through owner validation"));
+
+                    // 4) Server_ProceedToSelectGlass
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+                    FBPFuncCall PSG(Bridge_Owner, TEXT("Server_ProceedToSelectGlass"));
+                    PSG.Execute();
+                    Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) != 3,
+                          FString::Printf(TEXT("Bridge->GM Server_ProceedToSelectGlass transitioned phase (got %d)"),
+                                          GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+
+                    // 5) Server_SelectGlass (SubmitPlayerGlassChoice runs RunBartenderSelectAndCheer, transitioning out of phase 5)
+                    SetObjBool(Core, TEXT("bBreakthroughActive"), false);
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+                    SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), -1);
+                    FBPFuncCall SG(Bridge_Owner, TEXT("Server_SelectGlass"));
+                    SG.SetParam<int32>(TEXT("GlassIdx0"), 0);
+                    SG.SetParam<int32>(TEXT("GlassIdx1"), -1);
+                    SG.Execute();
+                    Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) != 5,
+                          FString::Printf(TEXT("Bridge->GM Server_SelectGlass resolved phase 5 (new phase=%d)"),
+                                          GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+
+                    // 6) Server_RerollSuggestedRule
+                    {
+                        FBPFuncCall SetC(GM, TEXT("SetPlayerCoins"));
+                        SetC.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                        SetC.SetParam<int32>(TEXT("NewCoins"), 200);
+                        SetC.Execute();
+                    }
+                    SetObjProp<int32>(Core, TEXT("SuggestedBaseChangeCost"), 50);
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 10);
+                    FBPFuncCall RRule(Bridge_Owner, TEXT("Server_RerollSuggestedRule"));
+                    RRule.Execute();
+                    {
+                        FBPFuncCall GetCR(GM, TEXT("GetPlayerCoins"));
+                        GetCR.SetParam<FString>(TEXT("PlayerKey"), OwnerKey);
+                        GetCR.Execute();
+                        Check(GetCR.GetParam<int32>(TEXT("Coins")) < 200,
+                              FString::Printf(TEXT("Bridge->GM Server_RerollSuggestedRule deducted coins (got %d)"),
+                                              GetCR.GetParam<int32>(TEXT("Coins"))));
+                    }
+
+                    // 7) Server_AcceptSuggestedRule
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 10);
+                    FBPFuncCall ARule(Bridge_Owner, TEXT("Server_AcceptSuggestedRule"));
+                    ARule.Execute();
+                    Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) != 10,
+                          FString::Printf(TEXT("Bridge->GM Server_AcceptSuggestedRule transitioned phase (got %d)"),
+                                          GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+
+                    // 8) Server_StandUp safe window
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 4);
+                    FBPFuncCall StandUnsafe(Bridge_Owner, TEXT("Server_StandUp"));
+                    StandUnsafe.Execute();
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == Char_Owner,
+                          TEXT("Bridge->GM Server_StandUp blocked outside safe window (BattlePhase=4)"));
+
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
+                    FBPFuncCall StandSafe(Bridge_Owner, TEXT("Server_StandUp"));
+                    StandSafe.Execute();
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == nullptr,
+                          TEXT("Bridge->GM Server_StandUp unseats owner inside safe window (BattlePhase=1)"));
+
+                    // Unregistered seated player must be rejected by both HandleCounterUsableUsed and WireOwnerValidation
+                    Char_NoPS->SetPlayerState(PS_Unreg);
+                    SetObjBool(GM, TEXT("bRoundActive"), true);
+                    FBPFuncCall UseUnreg(GM, TEXT("HandleCounterUsableUsed"));
+                    UseUnreg.SetParam<UObject*>(TEXT("User"), Char_NoPS);
+                    UseUnreg.Execute();
+                    bool bHasOrphanPaidKey = false;
+                    if (FMapProperty* PaidProp = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerHasPaidEntryByKey"))))) {
+                        FScriptMapHelper Helper(PaidProp, PaidProp->ContainerPtrToValuePtr<void>(GM));
+                        FString UnregName = PS_Unreg->GetPlayerName();
+                        bHasOrphanPaidKey = (Helper.FindValueFromHash(&UnregName) != nullptr);
+                    }
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) != Char_NoPS && !bHasOrphanPaidKey,
+                          TEXT("HandleCounterUsableUsed blocks unregistered player without orphan SSOT entry"));
+
+                    SetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter"), Char_NoPS);
+                    SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("SENTINEL"));
+                    FBPFuncCall PBUnreg(GM, TEXT("Server_HandlePlayBoard"));
+                    PBUnreg.SetParam<UObject*>(TEXT("RequesterPS"), PS_Unreg);
+                    PBUnreg.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == TEXT("SENTINEL"),
+                          TEXT("WireOwnerValidation rejects unregistered RequesterPS"));
+                }
+            }
+        }
+    }
+
+    Check(ArrayCap.AccessedNoneWarnings == 0,
+          FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));
 
     World->DestroyWorld(false);
     GLog->RemoveOutputDevice(&ArrayCap);
