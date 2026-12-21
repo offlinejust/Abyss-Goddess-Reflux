@@ -1,0 +1,583 @@
+#include "DGRVerifyCombatCommandlet.h"
+
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/OutputDevice.h"
+#include "UObject/Script.h"
+#include "UObject/UnrealType.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyCombat, Log, All);
+
+namespace {
+
+class FArrayErrorCapture : public FOutputDevice {
+public:
+    int32 ArrayErrors = 0;
+    virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override {
+        if (Verbosity == ELogVerbosity::Error &&
+            (Category == FName(TEXT("LogArray")) || FCString::Stristr(V, TEXT("Attempted to access index")))) {
+            ++ArrayErrors;
+        }
+    }
+};
+
+struct FBPFuncCall {
+    UObject* Target = nullptr;
+    UFunction* Func = nullptr;
+    TArray<uint8> ParamsBuf;
+
+    FBPFuncCall(UObject* InTarget, const TCHAR* FuncName) : Target(InTarget) {
+        if (Target) {
+            Func = Target->FindFunction(FName(FuncName));
+        }
+        if (Func) {
+            ParamsBuf.SetNumZeroed(Func->ParmsSize);
+            for (TFieldIterator<FProperty> It(Func); It; ++It) {
+                if (It->HasAnyPropertyFlags(CPF_Parm)) {
+                    It->InitializeValue_InContainer(ParamsBuf.GetData());
+                }
+            }
+        }
+    }
+
+    ~FBPFuncCall() {
+        if (Func && ParamsBuf.Num() > 0) {
+            for (TFieldIterator<FProperty> It(Func); It; ++It) {
+                if (It->HasAnyPropertyFlags(CPF_Parm)) {
+                    It->DestroyValue_InContainer(ParamsBuf.GetData());
+                }
+            }
+        }
+    }
+
+    bool IsValid() const { return Target != nullptr && Func != nullptr; }
+
+    template <typename T>
+    bool SetParam(const TCHAR* Name, const T& Val) {
+        if (!Func) return false;
+        FProperty* Prop = Func->FindPropertyByName(FName(Name));
+        if (!Prop) return false;
+        *Prop->ContainerPtrToValuePtr<T>(ParamsBuf.GetData()) = Val;
+        return true;
+    }
+
+    bool SetBool(const TCHAR* Name, bool Val) {
+        if (!Func) return false;
+        FBoolProperty* Prop = CastField<FBoolProperty>(Func->FindPropertyByName(FName(Name)));
+        if (!Prop) return false;
+        Prop->SetPropertyValue_InContainer(ParamsBuf.GetData(), Val);
+        return true;
+    }
+
+    void Execute() {
+        if (Target && Func) {
+            Target->ProcessEvent(Func, ParamsBuf.GetData());
+        }
+    }
+
+    template <typename T>
+    T GetParam(const TCHAR* Name, T DefaultVal = T()) const {
+        if (!Func) return DefaultVal;
+        FProperty* Prop = Func->FindPropertyByName(FName(Name));
+        if (!Prop) return DefaultVal;
+        return *Prop->ContainerPtrToValuePtr<T>(ParamsBuf.GetData());
+    }
+
+    bool GetBool(const TCHAR* Name, bool DefaultVal = false) const {
+        if (!Func) return DefaultVal;
+        FBoolProperty* Prop = CastField<FBoolProperty>(Func->FindPropertyByName(FName(Name)));
+        if (!Prop) return DefaultVal;
+        return Prop->GetPropertyValue_InContainer(ParamsBuf.GetData());
+    }
+};
+
+template <typename T>
+T GetObjProp(UObject* Obj, const TCHAR* Name, T DefaultVal = T()) {
+    if (!Obj) return DefaultVal;
+    FProperty* Prop = Obj->GetClass()->FindPropertyByName(FName(Name));
+    if (!Prop) return DefaultVal;
+    return *Prop->ContainerPtrToValuePtr<T>(Obj);
+}
+
+template <typename T>
+bool SetObjProp(UObject* Obj, const TCHAR* Name, const T& Val) {
+    if (!Obj) return false;
+    FProperty* Prop = Obj->GetClass()->FindPropertyByName(FName(Name));
+    if (!Prop) return false;
+    *Prop->ContainerPtrToValuePtr<T>(Obj) = Val;
+    return true;
+}
+
+bool SetObjBool(UObject* Obj, const TCHAR* Name, bool Val) {
+    if (!Obj) return false;
+    FBoolProperty* Prop = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(FName(Name)));
+    if (!Prop) return false;
+    Prop->SetPropertyValue_InContainer(Obj, Val);
+    return true;
+}
+
+bool GetObjBool(UObject* Obj, const TCHAR* Name, bool DefaultVal = false) {
+    if (!Obj) return DefaultVal;
+    FBoolProperty* Prop = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(FName(Name)));
+    if (!Prop) return DefaultVal;
+    return Prop->GetPropertyValue_InContainer(Obj);
+}
+
+bool SetObjPtr(UObject* Obj, const TCHAR* Name, UObject* Ptr) {
+    if (!Obj) return false;
+    FObjectPropertyBase* Prop = CastField<FObjectPropertyBase>(Obj->GetClass()->FindPropertyByName(FName(Name)));
+    if (!Prop) return false;
+    Prop->SetObjectPropertyValue_InContainer(Obj, Ptr);
+    return true;
+}
+
+TArray<int32>* GetIntArrayPtr(UObject* Obj, const TCHAR* Name) {
+    if (!Obj) return nullptr;
+    FArrayProperty* Prop = CastField<FArrayProperty>(Obj->GetClass()->FindPropertyByName(FName(Name)));
+    if (!Prop) return nullptr;
+    return Prop->ContainerPtrToValuePtr<TArray<int32>>(Obj);
+}
+
+TArray<bool>* GetBoolArrayPtr(UObject* Obj, const TCHAR* Name) {
+    if (!Obj) return nullptr;
+    FArrayProperty* Prop = CastField<FArrayProperty>(Obj->GetClass()->FindPropertyByName(FName(Name)));
+    if (!Prop) return nullptr;
+    return Prop->ContainerPtrToValuePtr<TArray<bool>>(Obj);
+}
+
+} // namespace
+
+UDGRVerifyCombatCommandlet::UDGRVerifyCombatCommandlet() {
+    IsClient = false;
+    IsServer = false;
+    IsEditor = true;
+    LogToConsole = true;
+}
+
+int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
+    int32 Failures = 0;
+    auto Check = [&](bool Cond, const FString& Msg) {
+        if (!Cond) {
+            ++Failures;
+            UE_LOG(LogDGRVerifyCombat, Error, TEXT("[FAIL] %s"), *Msg);
+        } else {
+            UE_LOG(LogDGRVerifyCombat, Display, TEXT("[PASS] %s"), *Msg);
+        }
+    };
+
+    FArrayErrorCapture ArrayCap;
+    GLog->AddOutputDevice(&ArrayCap);
+    FEditorScriptExecutionGuard ScriptGuard;
+
+    UClass* MathClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_BattleMath.BPFL_DGR_BattleMath_C"));
+    UClass* DeckClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules_C"));
+    UClass* CoreClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+    UClass* GMClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+    UClass* FemmeClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+
+    Check(MathClass != nullptr, TEXT("Load BPFL_DGR_BattleMath_C"));
+    Check(DeckClass != nullptr, TEXT("Load BP_DGR_DeckAndRules_C"));
+    Check(CoreClass != nullptr, TEXT("Load BP_DGR_BattleCore_C"));
+    Check(GMClass != nullptr, TEXT("Load BP_DGR_GameManager_C"));
+    Check(FemmeClass != nullptr, TEXT("Load BP_DGR_FemmeBillboard_C"));
+
+    if (Failures > 0) {
+        GLog->RemoveOutputDevice(&ArrayCap);
+        return 1;
+    }
+
+    UObject* MathCDO = MathClass->GetDefaultObject();
+
+    // 1. Live DT_DGR_MainGameRule via GetMainGameRuleConfig
+    {
+        FBPFuncCall Call(MathCDO, TEXT("GetMainGameRuleConfig"));
+        Check(Call.IsValid(), TEXT("Find GetMainGameRuleConfig"));
+        Call.Execute();
+        Check(FMath::IsNearlyEqual(Call.GetParam<float>(TEXT("HardFamAlcoholMaxMultiplier")), 1.5f, 0.001f),
+              TEXT("MainGameRule.HardFamAlcoholMaxMultiplier == 1.5"));
+        Check(Call.GetParam<int32>(TEXT("MaxHellCoins")) == 999, TEXT("MainGameRule.MaxHellCoins == 999"));
+        Check(FMath::IsNearlyEqual(Call.GetParam<float>(TEXT("FamIdleSoberDelaySec")), 15.0f, 0.001f),
+              TEXT("MainGameRule.FamIdleSoberDelaySec == 15.0"));
+        Check(FMath::IsNearlyEqual(Call.GetParam<float>(TEXT("FamIdleSoberRatePctPerSec")), 2.0f, 0.001f),
+              TEXT("MainGameRule.FamIdleSoberRatePctPerSec == 2.0"));
+        Check(FMath::IsNearlyEqual(Call.GetParam<float>(TEXT("WipeCountdownSec")), 10.0f, 0.001f),
+              TEXT("MainGameRule.WipeCountdownSec == 10.0"));
+    }
+
+    // 2. Live DT_DGR_GameLevels via GetFamAlcoholMax
+    {
+        auto TestFamMax = [&](int32 L, int32 R, bool bHard, int32 Expected) {
+            FBPFuncCall Call(MathCDO, TEXT("GetFamAlcoholMax"));
+            Call.SetParam<int32>(TEXT("Level"), L);
+            Call.SetParam<int32>(TEXT("Round"), R);
+            Call.SetBool(TEXT("bHardMode"), bHard);
+            Call.Execute();
+            const int32 Got = Call.GetParam<int32>(TEXT("ReturnValue"));
+            Check(Got == Expected, FString::Printf(TEXT("GetFamAlcoholMax(L%d R%d Hard=%d) == %d (got %d)"), L, R, bHard ? 1 : 0, Expected, Got));
+        };
+        TestFamMax(1, 1, false, 6);
+        TestFamMax(1, 2, false, 12);
+        TestFamMax(1, 3, false, 18);
+        TestFamMax(1, 1, true, 9);
+        TestFamMax(2, 1, false, 36);
+        TestFamMax(3, 1, false, 66);
+        TestFamMax(4, 3, false, 168);
+        TestFamMax(5, 1, false, 186);
+        TestFamMax(5, 3, false, 198);
+        TestFamMax(6, 1, false, 216);
+        TestFamMax(6, 1, true, 324);
+    }
+
+    // 3. Live DT_DGR_GameLevels via GetRerollCostBase (zero Array OOB on L1..L4)
+    {
+        const int32 ExpectedCosts[] = { 10, 20, 30, 40, 50, 60, 60 };
+        for (int32 L = 1; L <= 7; ++L) {
+            FBPFuncCall Call(MathCDO, TEXT("GetRerollCostBase"));
+            Call.SetParam<int32>(TEXT("Level"), L);
+            Call.Execute();
+            const int32 Got = Call.GetParam<int32>(TEXT("ReturnValue"));
+            Check(Got == ExpectedCosts[L - 1],
+                  FString::Printf(TEXT("GetRerollCostBase(L%d) == %d (got %d)"), L, ExpectedCosts[L - 1], Got));
+        }
+        Check(ArrayCap.ArrayErrors == 0, FString::Printf(TEXT("GetRerollCostBase zero Array OOB errors (got %d)"), ArrayCap.ArrayErrors));
+    }
+
+    // 4. Live DT_DGR_Flipbooks via BattleMath & FemmeBillboard
+    {
+        FBPFuncCall Call(MathCDO, TEXT("GetFlipbookMetadata"));
+        Check(Call.IsValid(), TEXT("Find BPFL_DGR_BattleMath::GetFlipbookMetadata"));
+        Call.SetParam<FName>(TEXT("FlipbookRowName"), FName(TEXT("PF_FAM_TRICK_TYPE_BOTTLE")));
+        Call.Execute();
+        Check(Call.GetBool(TEXT("bFound")), TEXT("GetFlipbookMetadata(PF_FAM_TRICK_TYPE_BOTTLE) bFound"));
+        Check(Call.GetParam<int32>(TEXT("Cols")) == 6 && Call.GetParam<int32>(TEXT("Rows")) == 5 &&
+              Call.GetParam<int32>(TEXT("FrameCount")) == 26,
+              TEXT("GetFlipbookMetadata grid 6x5 frames=26"));
+    }
+
+    // Spawn transient game world for Actor Blueprint runtime tests (read-only, never saved)
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    Check(World != nullptr, TEXT("Create transient UWorld"));
+    if (!World) {
+        GLog->RemoveOutputDevice(&ArrayCap);
+        return 1;
+    }
+
+    FActorSpawnParameters SpawnParams;
+    SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    AActor* Deck = World->SpawnActor<AActor>(DeckClass, FTransform::Identity, SpawnParams);
+    AActor* Core = World->SpawnActor<AActor>(CoreClass, FTransform::Identity, SpawnParams);
+    AActor* GM = World->SpawnActor<AActor>(GMClass, FTransform::Identity, SpawnParams);
+    AActor* Femme = World->SpawnActor<AActor>(FemmeClass, FTransform::Identity, SpawnParams);
+
+    Check(Deck && Core && GM && Femme, TEXT("Spawn transient Deck, Core, GM, Femme actors"));
+
+    // 4b. FemmeBillboard::GetVfxFlipbookInfo live DT_DGR_Flipbooks
+    {
+        FBPFuncCall Call(Femme, TEXT("GetVfxFlipbookInfo"));
+        Check(Call.IsValid(), TEXT("Find BP_DGR_FemmeBillboard::GetVfxFlipbookInfo"));
+        Call.SetParam<FName>(TEXT("FlipbookRowName"), FName(TEXT("PF_FAM_TRICK_TYPE_BOTTLE")));
+        Call.Execute();
+        Check(Call.GetBool(TEXT("bFound")) && Call.GetParam<int32>(TEXT("FrameCount")) == 26,
+              FString::Printf(TEXT("FemmeBillboard::GetVfxFlipbookInfo live DT_DGR_Flipbooks (found=%d frames=%d)"),
+                              Call.GetBool(TEXT("bFound")) ? 1 : 0, Call.GetParam<int32>(TEXT("FrameCount"))));
+    }
+
+    // 5. No 6-bottle cache on DeckAndRules + native GenerateBoard3Glasses
+    Check(DeckClass->FindPropertyByName(FName(TEXT("RoundDeckStrongPool"))) == nullptr &&
+          DeckClass->FindPropertyByName(FName(TEXT("RoundDeckWeakPool"))) == nullptr,
+          TEXT("6-bottle cache removed from BP_DGR_DeckAndRules"));
+    {
+        bool bAllValid = true;
+        for (int32 i = 0; i < 30; ++i) {
+            FBPFuncCall Call(Deck, TEXT("GenerateBoard3Glasses"));
+            Call.SetParam<int32>(TEXT("FamCurrentAlcohol"), 0);
+            Call.SetParam<int32>(TEXT("ActiveTrickA"), 0);
+            Call.SetParam<int32>(TEXT("ActiveTrickB"), 0);
+            Call.SetParam<float>(TEXT("CoinMult1"), 1.0f);
+            Call.SetParam<float>(TEXT("CoinMult2"), 1.0f);
+            Call.Execute();
+            const int32 ID0 = Call.GetParam<int32>(TEXT("ID0"));
+            const int32 ID1 = Call.GetParam<int32>(TEXT("ID1"));
+            const int32 ID2 = Call.GetParam<int32>(TEXT("ID2"));
+            if (ID0 <= 0 || ID1 <= 0 || ID2 <= 0) bAllValid = false;
+        }
+        Check(bAllValid, TEXT("GenerateBoard3Glasses produces valid drink IDs across 30 deals"));
+    }
+
+    // 6. SuggestFemmeRule on L3 and L4 never returns out-of-pool TrickID=1
+    {
+        bool bL3Valid = true;
+        bool bL4Valid = true;
+        for (int32 i = 0; i < 30; ++i) {
+            FBPFuncCall C3(Deck, TEXT("SuggestFemmeRule"));
+            C3.SetParam<int32>(TEXT("Level"), 3);
+            C3.SetParam<int32>(TEXT("FamCurrentAlcohol"), 10);
+            C3.SetParam<int32>(TEXT("FamAlcoholMax"), 66);
+            C3.SetParam<int32>(TEXT("ExcludeA"), 0);
+            C3.SetParam<int32>(TEXT("ExcludeB"), 0);
+            C3.Execute();
+            const int32 A3 = C3.GetParam<int32>(TEXT("OutTrickA"));
+            if (A3 == 1 || A3 <= 0) bL3Valid = false;
+
+            FBPFuncCall C4(Deck, TEXT("SuggestFemmeRule"));
+            C4.SetParam<int32>(TEXT("Level"), 4);
+            C4.SetParam<int32>(TEXT("FamCurrentAlcohol"), 10);
+            C4.SetParam<int32>(TEXT("FamAlcoholMax"), 108);
+            C4.SetParam<int32>(TEXT("ExcludeA"), 0);
+            C4.SetParam<int32>(TEXT("ExcludeB"), 0);
+            C4.Execute();
+            const int32 A4 = C4.GetParam<int32>(TEXT("OutTrickA"));
+            if (A4 == 1 || A4 <= 0) bL4Valid = false;
+        }
+        Check(bL3Valid, TEXT("SuggestFemmeRule(L3) never returns out-of-pool TrickID=1"));
+        Check(bL4Valid, TEXT("SuggestFemmeRule(L4) never returns out-of-pool TrickID=1"));
+    }
+
+    // 7. DrawRandomAvailableActiveCard: strictly live DT_DGR_SkillCards weights (only 1..3 have RandomDrawRate > 0) & HandCountDrawDecay = 0.7
+    {
+        bool bOnly123 = true;
+        bool SeenCard[4] = { false, false, false, false };
+        int32 Count1Base = 0;
+        int32 Count1Decayed = 0;
+        for (int32 i = 0; i < 40; ++i) {
+            const float Roll = static_cast<float>(i) / 40.0f;
+            FBPFuncCall Call(Deck, TEXT("DrawRandomAvailableActiveCard"));
+            Check(Call.SetParam<int32>(TEXT("Copies1"), 0) &&
+                  Call.SetParam<int32>(TEXT("Copies2"), 0) &&
+                  Call.SetParam<int32>(TEXT("Copies3"), 0) &&
+                  Call.SetParam<float>(TEXT("Roll01"), Roll),
+                  TEXT("Bind DrawRandomAvailableActiveCard params"));
+            Call.Execute();
+            const int32 SID = Call.GetParam<int32>(TEXT("SkillID"));
+            if (SID < 1 || SID > 3) bOnly123 = false;
+            else SeenCard[SID] = true;
+            if (SID == 1) ++Count1Base;
+
+            FBPFuncCall CallDec(Deck, TEXT("DrawRandomAvailableActiveCard"));
+            CallDec.SetParam<int32>(TEXT("Copies1"), 0);
+            CallDec.SetParam<int32>(TEXT("Copies2"), 2);
+            CallDec.SetParam<int32>(TEXT("Copies3"), 2);
+            CallDec.SetParam<float>(TEXT("Roll01"), Roll);
+            CallDec.Execute();
+            const int32 SIDDec = CallDec.GetParam<int32>(TEXT("SkillID"));
+            if (SIDDec < 1 || SIDDec > 3) bOnly123 = false;
+            if (SIDDec == 1) ++Count1Decayed;
+        }
+        Check(bOnly123 && SeenCard[1] && SeenCard[2] && SeenCard[3],
+              FString::Printf(TEXT("DrawRandomAvailableActiveCard sweeps [0,1) strictly within {1,2,3} (seen 1=%d 2=%d 3=%d)"),
+                              SeenCard[1] ? 1 : 0, SeenCard[2] ? 1 : 0, SeenCard[3] ? 1 : 0));
+        Check(Count1Decayed > Count1Base,
+              FString::Printf(TEXT("DrawRandomAvailableActiveCard HandCountDrawDecay=0.7 increases Card1 share when Copies2=Copies3=2 (%d > %d)"),
+                              Count1Decayed, Count1Base));
+    }
+
+    // Wire Core <-> Deck <-> GM
+    SetObjPtr(Core, TEXT("DeckAndRules"), Deck);
+    SetObjPtr(Core, TEXT("OwnerGameManager"), GM);
+    SetObjPtr(GM, TEXT("BattleCore"), Core);
+    SetObjPtr(GM, TEXT("DeckAndRules"), Deck);
+
+    // 8. StartBattleRound + BartenderPlacedIdx randomness (not stuck at 2)
+    {
+        FBPFuncCall StartC(Core, TEXT("StartBattleRound"));
+        StartC.SetParam<int32>(TEXT("Level"), 1);
+        StartC.SetParam<int32>(TEXT("Round"), 1);
+        Check(StartC.SetBool(TEXT("bInHardMode"), false), TEXT("Bind StartBattleRound::bInHardMode"));
+        StartC.Execute();
+
+        bool Seen[3] = { false, false, false };
+        for (int32 i = 0; i < 40; ++i) {
+            FBPFuncCall Deal(Core, TEXT("EnterPlayDrinkToBoard"));
+            Deal.Execute();
+            const int32 BPIdx = GetObjProp<int32>(Core, TEXT("BartenderPlacedIdx"), -1);
+            if (BPIdx >= 0 && BPIdx <= 2) Seen[BPIdx] = true;
+        }
+        Check(Seen[0] && Seen[1] && Seen[2], TEXT("BartenderPlacedIdx spans 0, 1, 2 across deals"));
+    }
+
+    // 9. Idle sobering anti-exploit: rejected RerollBoard does NOT reset IdleElapsedSeconds; valid PlayBoard DOES
+    {
+        SetObjProp<int32>(Core, TEXT("BattlePhase"), 1);
+        SetObjProp<int32>(Core, TEXT("PlayerCoins"), 0);
+        SetObjProp<int32>(Core, TEXT("PlayerFreeChangeCount"), 0);
+        SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 0);
+        SetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), 12.0f);
+
+        FBPFuncCall BadRR(Core, TEXT("RerollBoard"));
+        BadRR.Execute();
+        Check(!BadRR.GetBool(TEXT("bSuccess")), TEXT("RerollBoard with 0 coins rejected"));
+        const float IdleAfterBad = GetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), -1.0f);
+        Check(FMath::IsNearlyEqual(IdleAfterBad, 12.0f, 0.01f),
+              FString::Printf(TEXT("Rejected RerollBoard preserves IdleElapsedSeconds=12.0 (got %.2f)"), IdleAfterBad));
+
+        FBPFuncCall GoodPlay(Core, TEXT("PlayBoard"));
+        GoodPlay.Execute();
+        Check(GoodPlay.GetBool(TEXT("bSuccess")), TEXT("Valid PlayBoard succeeds"));
+        const float IdleAfterGood = GetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), -1.0f);
+        Check(FMath::IsNearlyEqual(IdleAfterGood, 0.0f, 0.01f),
+              FString::Printf(TEXT("Valid PlayBoard resets IdleElapsedSeconds=0.0 (got %.2f)"), IdleAfterGood));
+    }
+
+    // 10. Card 0007 (Doping) stacking in PendingDopingCardIDs
+    {
+        SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+        SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 10);
+        SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 20);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 0);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
+        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { *HC = { 7, 7 }; }
+        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { *HS = { false, false }; }
+        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { *HR = { 0, 0 }; }
+        if (TArray<int32>* PD = GetIntArrayPtr(Core, TEXT("PendingDopingCardIDs"))) { PD->Reset(); }
+
+        FBPFuncCall U1(Core, TEXT("UseTrickCard"));
+        U1.SetParam<int32>(TEXT("HandIndex"), 0);
+        U1.SetParam<int32>(TEXT("TargetGlassIdx"), 0);
+        U1.Execute();
+        FBPFuncCall U2(Core, TEXT("UseTrickCard"));
+        U2.SetParam<int32>(TEXT("HandIndex"), 0);
+        U2.SetParam<int32>(TEXT("TargetGlassIdx"), 0);
+        U2.Execute();
+
+        TArray<int32>* PD = GetIntArrayPtr(Core, TEXT("PendingDopingCardIDs"));
+        Check(U1.GetBool(TEXT("bSuccess")) && U2.GetBool(TEXT("bSuccess")) && PD && PD->Num() == 2,
+              FString::Printf(TEXT("Card 0007 stacks into PendingDopingCardIDs (num=%d)"), PD ? PD->Num() : -1));
+
+        // Execute RunPostCheerPhases to verify BOTH stacked passive Demon Liver cards (101..104) are actually granted into HandCards
+        SetObjProp<int32>(Core, TEXT("PlayerHandLimit"), 6);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), -1);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+        SetObjProp<int32>(Core, TEXT("PendingPukeyKissReplaceChecks"), -1);
+        SetObjProp<int32>(Core, TEXT("PendingBreakthroughChecks"), 0);
+        SetObjProp<int32>(Core, TEXT("FamRuleGauge"), 0);
+        SetObjProp<int32>(Core, TEXT("LastPlayerDrinkCount"), 1);
+
+        FBPFuncCall PostCheer(Core, TEXT("RunPostCheerPhases"));
+        Check(PostCheer.IsValid(), TEXT("Find RunPostCheerPhases"));
+        PostCheer.Execute();
+
+        TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"));
+        int32 PassiveCount = 0;
+        if (HC) {
+            for (int32 CID : *HC) {
+                if (CID >= 101 && CID <= 104) ++PassiveCount;
+            }
+        }
+        Check(PassiveCount == 2 && PD && PD->Num() == 0,
+              FString::Printf(TEXT("RunPostCheerPhases grants 2 stacked Demon Liver passives (got %d) and clears PendingDopingCardIDs (rem=%d)"),
+                              PassiveCount, PD ? PD->Num() : -1));
+    }
+
+    // 11. DA_FamSkillItem_0017 uses >= (PlayerCurrentAlcohol == PlayerAlcoholMax) AND 0014 fires strictly BEFORE BustBoth
+    {
+        // Test 0017 exact boundary >= (PlayerCurrentAlcohol == EffectiveMax after -10 penalty):
+        // PlayerAlcoholMax=25, Penalty=0 -> after +5 drink, PlayerAlc=15; Fam drinks +5 -> LastPlayerDelta(5) <= LastFamDelta(5)
+        // triggers 0017 -> Penalty=10 -> EffectiveMax=15 -> 15 >= 15 MUST bust (would NOT bust with old >).
+        SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
+        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
+        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
+        SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
+        SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 10);
+        SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 25);
+        SetObjProp<int32>(Core, TEXT("RoundAlcoholMaxPenalty"), 0);
+        SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0);
+        SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 30);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 17);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
+        if (TArray<int32>* IDs = GetIntArrayPtr(Core, TEXT("BoardDrinkIDs"))) { *IDs = { 20, 20, 20 }; }
+        if (TArray<int32>* Alcs = GetIntArrayPtr(Core, TEXT("BoardDrinkAlcohols"))) { *Alcs = { 5, 5, 5 }; }
+        if (TArray<bool>* Brk = GetBoolArrayPtr(Core, TEXT("BoardGlassBroken"))) { *Brk = { false, false, false }; }
+        if (TArray<bool>* Opn = GetBoolArrayPtr(Core, TEXT("BoardGlassOpened"))) { *Opn = { false, false, false }; }
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+
+        FBPFuncCall Cheer17(Core, TEXT("RunBartenderSelectAndCheer"));
+        Cheer17.Execute();
+        const int32 Out17 = GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0);
+        const int32 PA17 = GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), -1);
+        Check(Out17 == 3 && PA17 == 15, FString::Printf(TEXT("Trick 0017 triggers at exact boundary PlayerAlcohol(15) == EffectiveMax(15) (LastRoundOutcome=%d, PA=%d)"), Out17, PA17));
+
+        // Test 0014 strictly BEFORE BustBoth: both exceed MaxAlc, Fam exceeds by only 2 (< OverkillMargin=10), so 0014 rolls Fam back and outcome must be BustPlayer(3), NOT BustBoth(1)!
+        SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
+        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
+        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
+        SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
+        SetObjProp<int32>(Core, TEXT("RoundAlcoholMaxPenalty"), 0);
+        SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 14);
+        SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
+        SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 10);
+        SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 12);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 14);
+        SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
+        if (TArray<int32>* IDs = GetIntArrayPtr(Core, TEXT("BoardDrinkIDs"))) { *IDs = { 20, 20, 20 }; }
+        if (TArray<int32>* Alcs = GetIntArrayPtr(Core, TEXT("BoardDrinkAlcohols"))) { *Alcs = { 5, 5, 5 }; }
+        if (TArray<bool>* Brk = GetBoolArrayPtr(Core, TEXT("BoardGlassBroken"))) { *Brk = { false, false, false }; }
+        if (TArray<bool>* Opn = GetBoolArrayPtr(Core, TEXT("BoardGlassOpened"))) { *Opn = { false, false, false }; }
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+
+        FBPFuncCall Cheer14(Core, TEXT("RunBartenderSelectAndCheer"));
+        Cheer14.Execute();
+        const int32 Out14 = GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0);
+        const int32 FamAlcAfter14 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
+        Check(Out14 == 3 && FamAlcAfter14 < 12,
+              FString::Printf(TEXT("Trick 0014 fires BEFORE BustBoth (LastRoundOutcome=%d, expected 3; FamAlc=%d < 12)"), Out14, FamAlcAfter14));
+    }
+
+    // 12. TickFemmeIdleSobering enforces 15.0s delay when counter is empty + LevelWinCount increments
+    {
+        SetObjBool(GM, TEXT("bInDGRGame"), true);
+        SetObjPtr(GM, TEXT("SeatedPlayer"), nullptr);
+        SetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), 0.0f);
+        SetObjProp<float>(GM, TEXT("FamSoberAccumulator"), 0.0f);
+        SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 100);
+        SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 50);
+
+        FBPFuncCall T10(GM, TEXT("TickFemmeIdleSobering"));
+        T10.SetParam<float>(TEXT("DeltaSeconds"), 10.0f);
+        T10.Execute();
+        const int32 FamAfter10 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
+        Check(FamAfter10 == 50, FString::Printf(TEXT("IdleSobering empty counter: 10s (<15s) keeps FamAlc=50 (got %d)"), FamAfter10));
+
+        FBPFuncCall T6(GM, TEXT("TickFemmeIdleSobering"));
+        T6.SetParam<float>(TEXT("DeltaSeconds"), 6.0f);
+        T6.Execute();
+        const int32 FamAfter16 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
+        Check(FamAfter16 == 48, FString::Printf(TEXT("IdleSobering threshold crossing (10+6=16s -> 1.0s sober): FamAlc == 48 (got %d)"), FamAfter16));
+
+        FBPFuncCall T2(GM, TEXT("TickFemmeIdleSobering"));
+        T2.SetParam<float>(TEXT("DeltaSeconds"), 2.0f);
+        T2.Execute();
+        const int32 FamAfter18 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
+        Check(FamAfter18 == 44, FString::Printf(TEXT("IdleSobering empty counter (18s -> 3.0s sober @ 2%%/s of 100): FamAlc == 44 (got %d)"), FamAfter18));
+
+        // LevelWinCount increment (0 -> 1 -> 2 -> 0 and Level 1 -> 2)
+        SetObjProp<int32>(GM, TEXT("CurrentLevel"), 1);
+        SetObjProp<int32>(GM, TEXT("CurrentRound"), 1);
+        SetObjProp<int32>(GM, TEXT("LevelWinCount"), 0);
+        for (int32 w = 1; w <= 3; ++w) {
+            FBPFuncCall WinC(GM, TEXT("HandleBattleRoundEnded"));
+            WinC.SetParam<int32>(TEXT("Outcome"), 2);
+            WinC.SetParam<int32>(TEXT("WonLevel"), 1);
+            WinC.Execute();
+        }
+        const int32 LvlAfter3 = GetObjProp<int32>(GM, TEXT("CurrentLevel"), -1);
+        const int32 WCAfter3 = GetObjProp<int32>(GM, TEXT("LevelWinCount"), -1);
+        Check(LvlAfter3 == 2 && WCAfter3 == 0,
+              FString::Printf(TEXT("HandleBattleRoundEnded advances L1->L2 after 3 wins (Level=%d, WinCount=%d)"), LvlAfter3, WCAfter3));
+    }
+
+    World->DestroyWorld(false);
+    GLog->RemoveOutputDevice(&ArrayCap);
+
+    if (Failures > 0) {
+        UE_LOG(LogDGRVerifyCombat, Error, TEXT("DGR_VERIFY_COMBAT_FAIL (failures=%d)"), Failures);
+        return 1;
+    }
+    UE_LOG(LogDGRVerifyCombat, Display, TEXT("DGR_VERIFY_COMBAT_PASS (all runtime combat assertions passed)"));
+    return 0;
+}
