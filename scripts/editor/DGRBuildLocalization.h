@@ -444,10 +444,26 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Icon"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Alc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
 
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 2940, 0);
+        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutAlc = Res->CreateUserDefinedPin(TEXT("Alcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 2760, 120)->FindPin(TEXT("L_Name")), OutNm);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 2760, 180)->FindPin(TEXT("L_Icon")), OutIc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Alc"), 2760, 240)->FindPin(TEXT("L_Alc")), OutAlc);
+
+        UK2Node_CallFunction* ValidID = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 180, -140);
+        DGRBP::Connect(InID, ValidID->FindPin(TEXT("A")));
+        ValidID->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrID = DGRBP::AddBranch(G, 360, -140);
+        DGRBP::Exec(Entry, BrID);
+        DGRBP::Connect(ValidID->GetReturnValuePin(), BrID->GetConditionPin());
+        DGRBP::Exec(BrID, Res, UEdGraphSchema_K2::PN_Else);
+
         UEdGraphPin* RowNamePin = Detail::MakeZeroPaddedName(G, TEXT("DA_Drink_"), InID, 4, 200, 180);
         UK2Node_GetDataTableRow* GetDR = DGRBP::AddGetDataTableRow(G, DrinksDT, 1480, 0);
         DGRBP::Connect(RowNamePin, GetDR->GetRowNamePin());
-        DGRBP::Exec(Entry, GetDR);
+        DGRBP::Exec(BrID, GetDR, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, DrinksDT->RowStruct, 1780, 200);
         if (!DGRBP::RequireConnect(GetDR->GetResultPin(), Brk->FindPin(DrinksDT->RowStruct->GetFName()), OutErr, TEXT("DrinksDT Break"))) {
@@ -480,13 +496,6 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::Connect(Lookup->FindPin(TEXT("LocalizedText")), SetNm->FindPin(TEXT("L_Name")));
         DGRBP::Exec(Lookup, SetNm);
 
-        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 2940, 0);
-        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutAlc = Res->CreateUserDefinedPin(TEXT("Alcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 2760, 120)->FindPin(TEXT("L_Name")), OutNm);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 2760, 180)->FindPin(TEXT("L_Icon")), OutIc);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Alc"), 2760, 240)->FindPin(TEXT("L_Alc")), OutAlc);
         DGRBP::Exec(SetNm, Res);
         DGRBP::ExecRowNotFoundWithLog(G, GetDR, Res, 2200, 320);
     }
@@ -506,13 +515,31 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::AddLocalVariable(BP, G, TEXT("L_LocKey"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Rank"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
 
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 5100, 0);
+        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutDs = Res->CreateUserDefinedPin(TEXT("Desc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutRq = Res->CreateUserDefinedPin(TEXT("BaseReqAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 4900, 100)->FindPin(TEXT("L_Name")), OutNm);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Desc"), 4900, 160)->FindPin(TEXT("L_Desc")), OutDs);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 4900, 220)->FindPin(TEXT("L_Icon")), OutIc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Req"), 4900, 280)->FindPin(TEXT("L_Req")), OutRq);
+
+        UK2Node_CallFunction* ValidID = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 180, -140);
+        DGRBP::Connect(InID, ValidID->FindPin(TEXT("A")));
+        ValidID->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrID = DGRBP::AddBranch(G, 360, -140);
+        DGRBP::Exec(Entry, BrID);
+        DGRBP::Connect(ValidID->GetReturnValuePin(), BrID->GetConditionPin());
+        DGRBP::Exec(BrID, Res, UEdGraphSchema_K2::PN_Else);
+
         UK2Node_CallFunction* ClampR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Clamp"), 180, 120);
         DGRBP::Connect(InRank, ClampR->FindPin(TEXT("Value")));
         ClampR->FindPin(TEXT("Min"))->DefaultValue = TEXT("1");
         ClampR->FindPin(TEXT("Max"))->DefaultValue = TEXT("4");
         UK2Node_VariableSet* SetR = DGRBP::AddLocalVarSet(G, G, TEXT("L_Rank"), 220, 0);
         DGRBP::Connect(ClampR->GetReturnValuePin(), SetR->FindPin(TEXT("L_Rank")));
-        DGRBP::Exec(Entry, SetR);
+        DGRBP::Exec(BrID, SetR, UEdGraphSchema_K2::PN_Then);
 
         UEdGraphPin* RowNamePin = Detail::MakeZeroPaddedName(G, TEXT("DA_SkillItemV2_"), InID, 4, 420, 180);
         UK2Node_GetDataTableRow* GetSR = DGRBP::AddGetDataTableRow(G, SkillCardsDT, 1700, 0);
@@ -650,15 +677,6 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::Connect(LookDesc->FindPin(TEXT("LocalizedText")), SetDs->FindPin(TEXT("L_Desc")));
         DGRBP::Exec(LookDesc, SetDs);
 
-        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 5100, 0);
-        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutDs = Res->CreateUserDefinedPin(TEXT("Desc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutRq = Res->CreateUserDefinedPin(TEXT("BaseReqAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 4900, 100)->FindPin(TEXT("L_Name")), OutNm);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Desc"), 4900, 160)->FindPin(TEXT("L_Desc")), OutDs);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 4900, 220)->FindPin(TEXT("L_Icon")), OutIc);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Req"), 4900, 280)->FindPin(TEXT("L_Req")), OutRq);
         DGRBP::Exec(SetDs, Res);
         DGRBP::ExecRowNotFoundWithLog(G, GetSR, Res, 2900, 380);
     }
@@ -676,10 +694,28 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Cat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_LocKey"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
 
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 4300, 0);
+        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutDs = Res->CreateUserDefinedPin(TEXT("Desc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        UEdGraphPin* OutCt = Res->CreateUserDefinedPin(TEXT("CutInCategory"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 4100, 100)->FindPin(TEXT("L_Name")), OutNm);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Desc"), 4100, 160)->FindPin(TEXT("L_Desc")), OutDs);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 4100, 220)->FindPin(TEXT("L_Icon")), OutIc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cat"), 4100, 280)->FindPin(TEXT("L_Cat")), OutCt);
+
+        UK2Node_CallFunction* ValidID = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 180, -140);
+        DGRBP::Connect(InID, ValidID->FindPin(TEXT("A")));
+        ValidID->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrID = DGRBP::AddBranch(G, 360, -140);
+        DGRBP::Exec(Entry, BrID);
+        DGRBP::Connect(ValidID->GetReturnValuePin(), BrID->GetConditionPin());
+        DGRBP::Exec(BrID, Res, UEdGraphSchema_K2::PN_Else);
+
         UEdGraphPin* RowNamePin = Detail::MakeZeroPaddedName(G, TEXT("DA_FamSkillItem_"), InID, 4, 200, 180);
         UK2Node_GetDataTableRow* GetFT = DGRBP::AddGetDataTableRow(G, FamTricksDT, 1480, 0);
         DGRBP::Connect(RowNamePin, GetFT->GetRowNamePin());
-        DGRBP::Exec(Entry, GetFT);
+        DGRBP::Exec(BrID, GetFT, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, FamTricksDT->RowStruct, 1780, 220);
         if (!DGRBP::RequireConnect(GetFT->GetResultPin(), Brk->FindPin(FamTricksDT->RowStruct->GetFName()), OutErr, TEXT("FamTricksDT Break"))) {
@@ -734,15 +770,6 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::Connect(LookDs->FindPin(TEXT("LocalizedText")), SetDs->FindPin(TEXT("L_Desc")));
         DGRBP::Exec(LookDs, SetDs);
 
-        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 4300, 0);
-        UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutDs = Res->CreateUserDefinedPin(TEXT("Desc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        UEdGraphPin* OutCt = Res->CreateUserDefinedPin(TEXT("CutInCategory"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 4100, 100)->FindPin(TEXT("L_Name")), OutNm);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Desc"), 4100, 160)->FindPin(TEXT("L_Desc")), OutDs);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 4100, 220)->FindPin(TEXT("L_Icon")), OutIc);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cat"), 4100, 280)->FindPin(TEXT("L_Cat")), OutCt);
         DGRBP::Exec(SetDs, Res);
         DGRBP::ExecRowNotFoundWithLog(G, GetFT, Res, 2400, 340);
     }

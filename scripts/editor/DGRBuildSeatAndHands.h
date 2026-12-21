@@ -1030,12 +1030,59 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DetShot->FindPin(TEXT("bVisible"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrShot, DetShot, UEdGraphSchema_K2::PN_Then);
 
+        // Stop any active FP/TP drink or gesture montages while SeatedCharacter is still valid
+        UK2Node_CallFunction* GetFPMeshU = DGRBP::AddCall(G, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"), 1580, 160);
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetFPMeshU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValFPMeshU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1720, 160);
+        DGRBP::Connect(GetFPMeshU->GetReturnValuePin(), ValFPMeshU->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFPMeshU = DGRBP::AddBranch(G, 1740, 0);
+        DGRBP::Exec(DetShot, BrFPMeshU);
+        DGRBP::Exec(BrShot, BrFPMeshU, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ValFPMeshU->GetReturnValuePin(), BrFPMeshU->GetConditionPin());
+
+        UK2Node_CallFunction* GetFPAnimU = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 1880, 160);
+        DGRBP::Connect(GetFPMeshU->GetReturnValuePin(), GetFPAnimU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValFPAnimU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2020, 160);
+        DGRBP::Connect(GetFPAnimU->GetReturnValuePin(), ValFPAnimU->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFPAnimU = DGRBP::AddBranch(G, 2000, -40);
+        DGRBP::Exec(BrFPMeshU, BrFPAnimU, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValFPAnimU->GetReturnValuePin(), BrFPAnimU->GetConditionPin());
+
+        UK2Node_CallFunction* StopFPU = DGRBP::AddCall(G, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), 2220, -40);
+        DGRBP::Connect(GetFPAnimU->GetReturnValuePin(), StopFPU->FindPin(UEdGraphSchema_K2::PN_Self));
+        StopFPU->FindPin(TEXT("InBlendOutTime"))->DefaultValue = TEXT("0.15");
+        DGRBP::Exec(BrFPAnimU, StopFPU, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetTPMeshU = DGRBP::AddVarGet(G, TEXT("Mesh"), 2380, 160, ACharacter::StaticClass());
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetTPMeshU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValTPMeshU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2520, 160);
+        DGRBP::Connect(GetTPMeshU->FindPin(TEXT("Mesh")), ValTPMeshU->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrTPMeshU = DGRBP::AddBranch(G, 2500, 0);
+        DGRBP::Exec(StopFPU, BrTPMeshU);
+        DGRBP::Exec(BrFPAnimU, BrTPMeshU, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrFPMeshU, BrTPMeshU, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ValTPMeshU->GetReturnValuePin(), BrTPMeshU->GetConditionPin());
+
+        UK2Node_CallFunction* GetTPAnimU = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 2680, 160);
+        DGRBP::Connect(GetTPMeshU->FindPin(TEXT("Mesh")), GetTPAnimU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValTPAnimU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2820, 160);
+        DGRBP::Connect(GetTPAnimU->GetReturnValuePin(), ValTPAnimU->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrTPAnimU = DGRBP::AddBranch(G, 2800, -40);
+        DGRBP::Exec(BrTPMeshU, BrTPAnimU, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValTPAnimU->GetReturnValuePin(), BrTPAnimU->GetConditionPin());
+
+        UK2Node_CallFunction* StopTPU = DGRBP::AddCall(G, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), 3020, -40);
+        DGRBP::Connect(GetTPAnimU->GetReturnValuePin(), StopTPU->FindPin(UEdGraphSchema_K2::PN_Self));
+        StopTPU->FindPin(TEXT("InBlendOutTime"))->DefaultValue = TEXT("0.15");
+        DGRBP::Exec(BrTPAnimU, StopTPU, UEdGraphSchema_K2::PN_Then);
+
         // Reset scale + Reset Player Scale On Clients + ChangeState(Walking)
-        UK2Node_CallFunction* SetScale = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("SetActorScale3D"), 1780, 0);
+        UK2Node_CallFunction* SetScale = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("SetActorScale3D"), 3280, 0);
         DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), SetScale->FindPin(UEdGraphSchema_K2::PN_Self));
         SetScale->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("1.0,1.0,1.0");
-        DGRBP::Exec(DetShot, SetScale);
-        DGRBP::Exec(BrShot, SetScale, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(StopTPU, SetScale);
+        DGRBP::Exec(BrTPAnimU, SetScale, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrTPMeshU, SetScale, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GetCtrl = DGRBP::AddCall(G, APawn::StaticClass(), TEXT("GetController"), 1980, 140);
         DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetCtrl->FindPin(UEdGraphSchema_K2::PN_Self));

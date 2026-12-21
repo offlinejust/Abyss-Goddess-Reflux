@@ -526,7 +526,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         {
             const int32 Y = 4520;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("Cheer"), Y);
-            UEdGraphNode* N1 = Detail::WireSeatGesture(G, SeatClass, TEXT("Drinking"), true, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
+            UEdGraphNode* N1 = Detail::WireSeatGesture(G, SeatClass, TEXT("Cheers"), true, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
             UEdGraphNode* N2 = Detail::WireFemmeChooserClip(G, FemmeClass, TEXT("Cheers_00"), 2100, Y, N1, TEXT("then_0"));
             UEdGraphNode* N3 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction"), false, 2960, Y, N2, TEXT("then_0"));
             UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_CHEERS_PHASE000_000"), 3.0f, 3260, Y, N3);
@@ -790,23 +790,33 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(EqPS->GetReturnValuePin(), SetSTrue->FindPin(TEXT("L_Seated")));
         DGRBP::Exec(BrSC, SetSTrue, UEdGraphSchema_K2::PN_Then);
 
-        // Push RepIsSeatedAtCounter
+        // Suppress intermediate OnRep HUD rebuilds while updating replicated combat HUD fields
         UK2Node_VariableGet* GetLB = DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 4600, 140);
-        UK2Node_VariableSet* PushSeat = DGRBP::AddVarSet(G, TEXT("RepIsSeatedAtCounter"), 4640, 0, BridgeClass);
+        UK2Node_VariableSet* SuppressOn = DGRBP::AddVarSet(G, TEXT("bSuppressHudRepRefresh"), 4560, 0, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), SuppressOn->FindPin(UEdGraphSchema_K2::PN_Self));
+        SuppressOn->FindPin(TEXT("bSuppressHudRepRefresh"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(SetSTrue, SuppressOn);
+        DGRBP::Exec(BrSC, SuppressOn, UEdGraphSchema_K2::PN_Else);
+
+        // Push RepIsSeatedAtCounter
+        UK2Node_VariableSet* PushSeat = DGRBP::AddVarSet(G, TEXT("RepIsSeatedAtCounter"), 4740, 0, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushSeat->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Seated"), 4560, 200)->FindPin(TEXT("L_Seated")), PushSeat->FindPin(TEXT("RepIsSeatedAtCounter")));
-        DGRBP::Exec(SetSTrue, PushSeat);
-        DGRBP::Exec(BrSC, PushSeat, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SuppressOn, PushSeat);
 
         // If L_Seated -> push hand, ranks, CanUse, alcohol, RerollCost, SuggestedChangeCost, RepCanStandUp
-        UK2Node_IfThenElse* BrDoSync = DGRBP::AddBranch(G, 4900, 0);
+        UK2Node_IfThenElse* BrDoSync = DGRBP::AddBranch(G, 4960, 0);
         DGRBP::Exec(PushSeat, BrDoSync);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Seated"), 4760, 120)->FindPin(TEXT("L_Seated")), BrDoSync->GetConditionPin());
 
-        // Not seated -> refresh local HUD (so it hides cleanly) and continue
-        UK2Node_CallFunction* RefOff = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalCombatHUD"), 5160, 180);
+        // Not seated -> clear suppress flag, refresh local HUD (so it hides cleanly) and continue
+        UK2Node_VariableSet* SuppressOffElse = DGRBP::AddVarSet(G, TEXT("bSuppressHudRepRefresh"), 5080, 180, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), SuppressOffElse->FindPin(UEdGraphSchema_K2::PN_Self));
+        SuppressOffElse->FindPin(TEXT("bSuppressHudRepRefresh"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* RefOff = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalCombatHUD"), 5340, 180);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), RefOff->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Exec(BrDoSync, RefOff, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrDoSync, SuppressOffElse, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SuppressOffElse, RefOff);
         DGRBP::Exec(RefOff, SetIncI);
 
         // Seated branch: fetch key from PlayerKeysByState
@@ -959,13 +969,16 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushSC->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(SugFlr->GetReturnValuePin(), PushSC->FindPin(TEXT("RepSuggestedChangeCost")));
 
-        // Direct call for listen-host (clients receive OnRep)
-        UK2Node_CallFunction* RefOn = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalCombatHUD"), 10800, -100);
+        // Clear suppress flag, then direct call for listen-host (clients receive OnRep)
+        UK2Node_VariableSet* SuppressOffOn = DGRBP::AddVarSet(G, TEXT("bSuppressHudRepRefresh"), 10720, -100, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), SuppressOffOn->FindPin(UEdGraphSchema_K2::PN_Self));
+        SuppressOffOn->FindPin(TEXT("bSuppressHudRepRefresh"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* RefOn = DGRBP::AddCall(G, BridgeClass, TEXT("RefreshLocalCombatHUD"), 11020, -100);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), RefOn->FindPin(UEdGraphSchema_K2::PN_Self));
 
         DGRBP::Exec(PHandCU, PushPA); DGRBP::Exec(PushPA, GetEffM); DGRBP::Exec(GetEffM, PushPM);
         DGRBP::Exec(PushPM, PushSU); DGRBP::Exec(PushSU, CallCM); DGRBP::Exec(CallCM, PushRC);
-        DGRBP::Exec(PushRC, PushSC); DGRBP::Exec(PushSC, RefOn); DGRBP::Exec(RefOn, SetIncI);
+        DGRBP::Exec(PushRC, PushSC); DGRBP::Exec(PushSC, SuppressOffOn); DGRBP::Exec(SuppressOffOn, RefOn); DGRBP::Exec(RefOn, SetIncI);
     }
 
     return true;

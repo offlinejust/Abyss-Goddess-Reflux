@@ -2633,11 +2633,17 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(FindBrP->GetReturnValuePin(), BrBrP->GetConditionPin());
 
         UK2Node_CallFunction* CfgEntry = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 1380, -340);
+        UK2Node_VariableSet* SetPendPS = DGRBP::AddVarSet(G, TEXT("PendingStartRequesterPS"), 1380, -480);
+        DGRBP::Connect(InPS, SetPendPS->FindPin(TEXT("PendingStartRequesterPS")));
+        UK2Node_VariableSet* SetPendHard = DGRBP::AddVarSet(G, TEXT("bPendingStartHardMode"), 1540, -480);
+        DGRBP::Connect(InHard, SetPendHard->FindPin(TEXT("bPendingStartHardMode")));
         UK2Node_CallFunction* CallReqPay = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RequestEntryPayment"), 1680, -340);
         DGRBP::Connect(FindBrP->FindPin(TEXT("Value")), CallReqPay->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CfgEntry->FindPin(TEXT("EntryCostCredits")), CallReqPay->FindPin(TEXT("EntryCost")));
         UK2Node_CallFunction* PrintNoBr = DGRBP::AddPrint(G, TEXT("[DGR WARNING] StartOrContinue blocked: unpaid player has no PlayerBridge"), 1380, -160, false);
-        DGRBP::Exec(BrBrP, CfgEntry, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrBrP, SetPendPS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetPendPS, SetPendHard);
+        DGRBP::Exec(SetPendHard, CfgEntry);
         DGRBP::Exec(CfgEntry, CallReqPay);
         DGRBP::Exec(BrBrP, PrintNoBr, UEdGraphSchema_K2::PN_Else);
 

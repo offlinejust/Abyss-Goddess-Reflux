@@ -36,6 +36,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
     DGRBP::AddVariable(BP, TEXT("bLocalClientInitialized"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("bSuppressHudRepRefresh"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), false, false);
     DGRBP::AddVariable(BP, TEXT("HellCoins"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("bHasPaidEntry"),
@@ -343,31 +345,54 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(CastGM, BrBC);
         DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
 
-        UK2Node_VariableGet* GetW1 = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 2000, 140);
-        UK2Node_CallFunction* ValW1 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2160, 140);
+        // ShouldShow = RepIsSeatedAtCounter && CastGM->bRoundActive (avoid creating/refreshing HUD in polling loop when unseated)
+        UK2Node_VariableGet* GetSeat = DGRBP::AddVarGet(G, TEXT("RepIsSeatedAtCounter"), 1900, 140);
+        UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 1900, 200, GMClass);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetRA->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ShouldShow = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2060, 160);
+        DGRBP::Connect(GetSeat->FindPin(TEXT("RepIsSeatedAtCounter")), ShouldShow->FindPin(TEXT("A")));
+        DGRBP::Connect(GetRA->FindPin(TEXT("bRoundActive")), ShouldShow->FindPin(TEXT("B")));
+
+        UK2Node_VariableGet* GetW1 = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 2000, 300);
+        UK2Node_CallFunction* ValW1 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2160, 300);
         DGRBP::Connect(GetW1->FindPin(TEXT("PlayerHUDWidget")), ValW1->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrHasW = DGRBP::AddBranch(G, 2320, 0);
         DGRBP::Exec(BrBC, BrHasW, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(ValW1->GetReturnValuePin(), BrHasW->GetConditionPin());
 
+        // If widget doesn't exist yet -> only create when ShouldShow == true
+        UK2Node_IfThenElse* BrCreate = DGRBP::AddBranch(G, 2400, -160);
+        DGRBP::Exec(BrHasW, BrCreate, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), BrCreate->GetConditionPin());
+
         // Create W_DGR_PlayerHUD lazily if not created yet
-        UK2Node_CallFunction* CreateW = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 2540, -120);
+        UK2Node_CallFunction* CreateW = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 2640, -160);
         CreateW->FindPin(TEXT("WidgetType"))->DefaultObject = PHUDClass;
         DGRBP::Connect(CastPC->GetCastResultPin(), CreateW->FindPin(TEXT("OwningPlayer")));
-        UK2Node_DynamicCast* CastW = DGRBP::AddCast(G, PHUDClass, 2820, -120);
+        UK2Node_DynamicCast* CastW = DGRBP::AddCast(G, PHUDClass, 2920, -160);
         DGRBP::Connect(CreateW->GetReturnValuePin(), CastW->GetCastSourcePin());
-        UK2Node_VariableSet* SetW = DGRBP::AddVarSet(G, TEXT("PlayerHUDWidget"), 3080, -120);
+        UK2Node_VariableSet* SetW = DGRBP::AddVarSet(G, TEXT("PlayerHUDWidget"), 3180, -160);
         DGRBP::Connect(CastW->GetCastResultPin(), SetW->FindPin(TEXT("PlayerHUDWidget")));
-        UK2Node_VariableSet* SetOw = DGRBP::AddVarSet(G, TEXT("OwningBridge"), 3320, -120, PHUDClass);
+        UK2Node_VariableSet* SetOw = DGRBP::AddVarSet(G, TEXT("OwningBridge"), 3420, -160, PHUDClass);
         DGRBP::Connect(CastW->GetCastResultPin(), SetOw->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_Self* SelfN1 = DGRBP::SpawnNode<UK2Node_Self>(G, 3160, -240);
+        UK2Node_Self* SelfN1 = DGRBP::SpawnNode<UK2Node_Self>(G, 3260, -280);
         SelfN1->AllocateDefaultPins();
         DGRBP::Connect(SelfN1->FindPin(UEdGraphSchema_K2::PN_Self), SetOw->FindPin(TEXT("OwningBridge")));
-        UK2Node_CallFunction* AddVP = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 3560, -120);
+        UK2Node_CallFunction* AddVP = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 3660, -160);
         DGRBP::Connect(CastW->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
         AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("40");
-        DGRBP::Exec(BrHasW, CreateW, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrCreate, CreateW, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(CreateW, CastW); DGRBP::Exec(CastW, SetW); DGRBP::Exec(SetW, SetOw); DGRBP::Exec(SetOw, AddVP);
+
+        // If widget already exists -> only refresh when ShouldShow || bLastVisible (no redundant refreshes while hidden)
+        UK2Node_VariableGet* GetLV = DGRBP::AddVarGet(G, TEXT("bLastVisible"), 2560, 140, PHUDClass);
+        DGRBP::Connect(GetW1->FindPin(TEXT("PlayerHUDWidget")), GetLV->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* NeedRef = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 2760, 140);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), NeedRef->FindPin(TEXT("A")));
+        DGRBP::Connect(GetLV->FindPin(TEXT("bLastVisible")), NeedRef->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrNeedRef = DGRBP::AddBranch(G, 2940, 80);
+        DGRBP::Exec(BrHasW, BrNeedRef, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(NeedRef->GetReturnValuePin(), BrNeedRef->GetConditionPin());
 
         UK2Node_VariableGet* GetW2 = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 3840, 140);
         UK2Node_CallFunction* RefHUD = DGRBP::AddCall(G, PHUDClass, TEXT("RefreshFromBattleState"), 3920, 0);
@@ -377,11 +402,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(SelfN2->FindPin(UEdGraphSchema_K2::PN_Self), RefHUD->FindPin(TEXT("InBridge")));
         DGRBP::Connect(CastGM->GetCastResultPin(), RefHUD->FindPin(TEXT("InGM")));
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), RefHUD->FindPin(TEXT("InCore")));
-        DGRBP::Exec(BrHasW, RefHUD, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrNeedRef, RefHUD, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddVP, RefHUD);
     }
 
-    // Wire OnRep_* for combat HUD fields -> RefreshLocalCombatHUD()
+    // Wire OnRep_* for combat HUD fields -> RefreshLocalCombatHUD() unless suppressed during atomic sync
     for (const TCHAR* RepFn : {
              TEXT("OnRep_RepIsSeatedAtCounter"), TEXT("OnRep_RepCanStandUp"),
              TEXT("OnRep_RepPlayerCurrentAlcohol"), TEXT("OnRep_RepPlayerAlcoholMax"),
@@ -392,8 +417,12 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::RequireFunctionGraph(BridgeBP, RepFn, Entry, OutErr);
         if (!G) return false;
-        UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(G, TEXT("RefreshLocalCombatHUD"), 260, 0);
-        DGRBP::Exec(Entry, CallRef);
+        UK2Node_VariableGet* GetSup = DGRBP::AddVarGet(G, TEXT("bSuppressHudRepRefresh"), 160, 140);
+        UK2Node_IfThenElse* BrSup = DGRBP::AddBranch(G, 360, 0);
+        DGRBP::Exec(Entry, BrSup);
+        DGRBP::Connect(GetSup->FindPin(TEXT("bSuppressHudRepRefresh")), BrSup->GetConditionPin());
+        UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(G, TEXT("RefreshLocalCombatHUD"), 620, 80);
+        DGRBP::Exec(BrSup, CallRef, UEdGraphSchema_K2::PN_Else);
     }
 
     // 6a-2. Wire OnRep_bRepCanActivateIronWill, OnRep_RepCurrentLP, OnRep_bRepCanSurrender -> RefreshLocalSession7HUDs()

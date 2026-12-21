@@ -339,6 +339,8 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
     DGRBP::AddVariable(WBP, TEXT("PendingTwoHandsGlass0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
     DGRBP::AddVariable(WBP, TEXT("CachedBattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(WBP, TEXT("LastCoinPhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(WBP, TEXT("bLastCoinIsHell"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(WBP, TEXT("bCoinFaceInitialized"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(WBP, TEXT("bLastVisible"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(WBP, TEXT("RefreshCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
 
@@ -484,37 +486,12 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             return N->FindPin(Name);
         };
 
-        // TopBar text & bars
-        UEdGraphPin* HdrS = Cat(Cat(Cat(IntS(GetCoreVar(TEXT("CurrentLevel"), 2980, 140), 3080, 140), nullptr, TEXT("  R"), 3200, 140),
-                                    IntS(GetCoreVar(TEXT("CurrentRound"), 2980, 200), 3080, 200), nullptr, 3360, 140), nullptr, TEXT(""), 3520, 140);
-        UK2Node_CallFunction* HdrPre = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 3660, 140);
-        HdrPre->FindPin(TEXT("A"))->DefaultValue = TEXT("L");
-        DGRBP::Connect(HdrS, HdrPre->FindPin(TEXT("B")));
-        UEdGraphNode* Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRoundHeader"), HdrPre->GetReturnValuePin(), 3080, 0, SetCPh);
-
-        UEdGraphPin* FamA = GetCoreVar(TEXT("FamCurrentAlcohol"), 3800, 160);
-        UEdGraphPin* FamM = GetCoreVar(TEXT("FamAlcoholMax"), 3800, 220);
-        UEdGraphPin* FamTxt = Cat(Cat(Cat(IntS(FamA, 3960, 160), nullptr, TEXT(" / "), 4080, 160), IntS(FamM, 3960, 220), nullptr, 4200, 160), nullptr, TEXT(""), 4320, 160);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamAlcohol"), FamTxt, 4180, 0, Cur, TEXT("then_0"));
-        Cur = Detail::WireSetPct(G, TEXT("BarFamAlcohol"), FamA, FamM, 5240, 0, Cur, TEXT("then_0"));
-
-        UEdGraphPin* GgA = GetCoreVar(TEXT("FamRuleGauge"), 5720, 160);
-        UK2Node_CallFunction* GgMax = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 5720, 220);
-        GgMax->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
-        GgMax->FindPin(TEXT("A"))->DefaultValue = TEXT("3");
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamRuleGauge"), Cat(IntS(GgA, 5860, 160), nullptr, TEXT(" / 3"), 5980, 160), 5920, 0, Cur);
-        Cur = Detail::WireSetPct(G, TEXT("BarFamRuleGauge"), GgA, GgMax->GetReturnValuePin(), 7000, 0, Cur, TEXT("then_0"));
-
-        // Player status texts & bar
-        UEdGraphPin* PlA = GetBrVar(TEXT("RepPlayerCurrentAlcohol"), 7520, 160);
-        UEdGraphPin* PlM = GetBrVar(TEXT("RepPlayerAlcoholMax"), 7520, 220);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayerAlcohol"), Cat(Cat(IntS(PlA, 7680, 160), nullptr, TEXT(" / "), 7800, 160), IntS(PlM, 7680, 220), nullptr, 7920, 160), 7720, 0, Cur);
-        Cur = Detail::WireSetPct(G, TEXT("BarPlayerAlcohol"), PlA, PlM, 8800, 0, Cur, TEXT("then_0"));
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtHellCoins"), IntS(GetBrVar(TEXT("HellCoins"), 9300, 160), 9440, 160), 9440, 0, Cur);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtCurrentLP"), IntS(GetBrVar(TEXT("RepCurrentLP"), 10300, 160), 10440, 160), 10520, 0, Cur, TEXT("then_0"));
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtDeckBonus"), IntS(GetCoreVar(TEXT("LastDeckBonus"), 11400, 160), 11540, 160), 11600, 0, Cur, TEXT("then_0"));
-
-        // Help & localized button labels from DT_DGR_Loc_UI / Help
+        auto PreCat = [&](const TCHAR* Prefix, UEdGraphPin* B, int32 OX, int32 OY) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), OX, OY);
+            N->FindPin(TEXT("A"))->DefaultValue = Prefix;
+            DGRBP::Connect(B, N->FindPin(TEXT("B")));
+            return N->GetReturnValuePin();
+        };
         auto LocUI = [&](const TCHAR* Row, int32 OX, int32 OY, UEdGraphNode* Prev, FName PPin, UEdGraphPin*& OutStr) -> UEdGraphNode* {
             UK2Node_CallFunction* Call = DGRBP::AddCall(G, LocClass, TEXT("GetLocalizedRowFromTable"), OX, OY);
             Call->FindPin(TEXT("TableCode"))->DefaultValue = TEXT("UI");
@@ -524,10 +501,49 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             OutStr = Call->FindPin(TEXT("LocalizedText"));
             return Call;
         };
+
+        // TopBar text & bars
+        UEdGraphPin* HdrS = Cat(Cat(IntS(GetCoreVar(TEXT("CurrentLevel"), 2980, 140), 3080, 140), nullptr, TEXT("  R"), 3200, 140),
+                                IntS(GetCoreVar(TEXT("CurrentRound"), 2980, 200), 3080, 200), nullptr, 3360, 140);
+        UEdGraphNode* Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRoundHeader"), PreCat(TEXT("L"), HdrS, 3660, 140), 3080, 0, SetCPh);
+
+        UEdGraphPin* FamA = GetCoreVar(TEXT("FamCurrentAlcohol"), 3800, 160);
+        UEdGraphPin* FamM = GetCoreVar(TEXT("FamAlcoholMax"), 3800, 220);
+        UEdGraphPin* FamTxt = PreCat(TEXT("Femme: "), Cat(Cat(IntS(FamA, 3960, 160), nullptr, TEXT(" / "), 4080, 160), IntS(FamM, 3960, 220), nullptr, 4200, 160), 4340, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamAlcohol"), FamTxt, 4180, 0, Cur, TEXT("then_0"));
+        Cur = Detail::WireSetPct(G, TEXT("BarFamAlcohol"), FamA, FamM, 5240, 0, Cur, TEXT("then_0"));
+
+        UEdGraphPin* SGaugeLbl = nullptr;
+        Cur = LocUI(TEXT("SYS_05BTN_ING_060"), 5600, 0, Cur, UEdGraphSchema_K2::PN_Then, SGaugeLbl);
+        UEdGraphPin* GgA = GetCoreVar(TEXT("FamRuleGauge"), 5720, 160);
+        UK2Node_CallFunction* GgMax = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 5720, 220);
+        GgMax->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
+        GgMax->FindPin(TEXT("A"))->DefaultValue = TEXT("3");
+        UEdGraphPin* GgTxt = Cat(Cat(SGaugeLbl, nullptr, TEXT(": "), 5820, 160), Cat(IntS(GgA, 5860, 220), nullptr, TEXT(" / 3"), 5980, 220), nullptr, 6100, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtFamRuleGauge"), GgTxt, 5920, 0, Cur);
+        Cur = Detail::WireSetPct(G, TEXT("BarFamRuleGauge"), GgA, GgMax->GetReturnValuePin(), 7000, 0, Cur, TEXT("then_0"));
+
+        // Player status texts & bar
+        UEdGraphPin* PlA = GetBrVar(TEXT("RepPlayerCurrentAlcohol"), 7520, 160);
+        UEdGraphPin* PlM = GetBrVar(TEXT("RepPlayerAlcoholMax"), 7520, 220);
+        UEdGraphPin* PlTxt = PreCat(TEXT("Alcohol: "), Cat(Cat(IntS(PlA, 7680, 160), nullptr, TEXT(" / "), 7800, 160), IntS(PlM, 7680, 220), nullptr, 7920, 160), 8060, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayerAlcohol"), PlTxt, 7720, 0, Cur);
+        Cur = Detail::WireSetPct(G, TEXT("BarPlayerAlcohol"), PlA, PlM, 8800, 0, Cur, TEXT("then_0"));
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtHellCoins"), PreCat(TEXT("  Coins: "), IntS(GetBrVar(TEXT("HellCoins"), 9300, 160), 9440, 160), 9580, 160), 9440, 0, Cur);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtCurrentLP"), PreCat(TEXT("  LP: "), IntS(GetBrVar(TEXT("RepCurrentLP"), 10300, 160), 10440, 160), 10580, 160), 10520, 0, Cur, TEXT("then_0"));
+        UEdGraphPin* SBonusLbl = nullptr;
+        Cur = LocUI(TEXT("SYS_05BTN_ING_010"), 11260, 0, Cur, TEXT("then_0"), SBonusLbl);
+        UEdGraphPin* BonusTxt = Cat(Cat(PreCat(TEXT("  "), SBonusLbl, 11360, 160), nullptr, TEXT(": "), 11500, 160), IntS(GetCoreVar(TEXT("LastDeckBonus"), 11400, 220), 11540, 220), nullptr, 11680, 160);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtDeckBonus"), BonusTxt, 11600, 0, Cur);
+
+        // Help & localized button labels from DT_DGR_Loc_UI / Help
         UEdGraphPin* SPlay = nullptr;
         UEdGraphPin* SRer = nullptr;
         UEdGraphPin* SPro = nullptr;
         UEdGraphPin* SAcc = nullptr;
+        UEdGraphPin* SStand = nullptr;
+        UEdGraphPin* SStop = nullptr;
+        UEdGraphPin* SStopCoin = nullptr;
         Cur = LocUI(TEXT("SYS_05BTN_ING_001"), 12660, 0, Cur, TEXT("then_0"), SPlay);
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayBoard"), SPlay, 12940, 0, Cur);
         Cur = LocUI(TEXT("SYS_05BTN_ING_000"), 14000, 0, Cur, TEXT("then_0"), SRer);
@@ -541,6 +557,12 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         Cur = LocUI(TEXT("SYS_05BTN_ING_050"), 17420, 0, Cur, TEXT("then_0"), RuleRRStr);
         UEdGraphPin* RuleRRWithCost = Cat(Cat(Cat(RuleRRStr, nullptr, TEXT(" ("), 17560, 120), IntS(GetBrVar(TEXT("RepSuggestedChangeCost"), 17400, 180), 17540, 180), nullptr, 17680, 140), nullptr, TEXT(")"), 17820, 140);
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRerollRule"), RuleRRWithCost, 17760, 0, Cur);
+        Cur = LocUI(TEXT("SYS_05BTN_MNU_014"), 17860, 0, Cur, TEXT("then_0"), SStand);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStandUp"), SStand, 17900, 0, Cur);
+        Cur = LocUI(TEXT("SYS_05BTN_MNU_013"), 17940, 0, Cur, TEXT("then_0"), SStop);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopGame"), SStop, 17980, 0, Cur);
+        Cur = LocUI(TEXT("SYS_05BTN_SET_051"), 18000, 0, Cur, TEXT("then_0"), SStopCoin);
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopCoin"), Cat(SStopCoin, nullptr, TEXT(" (Space)"), 18010, 140), 18015, 0, Cur);
 
         UK2Node_CallFunction* LocHelp = DGRBP::AddCall(G, LocClass, TEXT("GetLocalizedRowFromTable"), 18020, 0);
         LocHelp->FindPin(TEXT("TableCode"))->DefaultValue = TEXT("Help");
@@ -549,40 +571,60 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(Cur, LocHelp, TEXT("then_0"));
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtHelpHint"), LocHelp->FindPin(TEXT("LocalizedText")), 18320, 0, LocHelp);
 
-        // Active & Suggested Femme Tricks (A + optional B) via DT_DGR_FamTricks + DT_DGR_Loc_FamRule
+        // Active & Suggested Femme Tricks (A + optional B) via DT_DGR_FamTricks + DT_DGR_Loc_FamRule (ID <= 0 returns "")
+        UEdGraphPin* ActAId = GetCoreVar(TEXT("ActiveFamTrickA"), 19240, 120);
         UEdGraphPin* ActBId = GetCoreVar(TEXT("ActiveFamTrickB"), 19240, 180);
         UK2Node_CallFunction* FTAct = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 19400, 0);
-        DGRBP::Connect(GetCoreVar(TEXT("ActiveFamTrickA"), 19240, 120), FTAct->FindPin(TEXT("TrickID")));
+        DGRBP::Connect(ActAId, FTAct->FindPin(TEXT("TrickID")));
         FTAct->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(Cur, FTAct, TEXT("then_0"));
         UK2Node_CallFunction* FTActB = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 19660, 0);
         DGRBP::Connect(ActBId, FTActB->FindPin(TEXT("TrickID")));
         FTActB->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(FTAct, FTActB);
-        UK2Node_CallFunction* HasActB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 19780, 140);
+        UK2Node_CallFunction* HasActA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 19780, 100);
+        DGRBP::Connect(ActAId, HasActA->FindPin(TEXT("A"))); HasActA->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* HasActB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 19780, 160);
         DGRBP::Connect(ActBId, HasActB->FindPin(TEXT("A"))); HasActB->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* ActPair = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 19940, 140);
-        DGRBP::Connect(HasActB->GetReturnValuePin(), ActPair->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* HasActBoth = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 19900, 120);
+        DGRBP::Connect(HasActA->GetReturnValuePin(), HasActBoth->FindPin(TEXT("A")));
+        DGRBP::Connect(HasActB->GetReturnValuePin(), HasActBoth->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ActPair = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 20020, 140);
+        DGRBP::Connect(HasActBoth->GetReturnValuePin(), ActPair->FindPin(TEXT("bPickA")));
         DGRBP::Connect(Cat(Cat(FTAct->FindPin(TEXT("Name")), nullptr, TEXT(" + "), 19780, 220), FTActB->FindPin(TEXT("Name")), nullptr, 19940, 220), ActPair->FindPin(TEXT("A")));
         DGRBP::Connect(FTAct->FindPin(TEXT("Name")), ActPair->FindPin(TEXT("B")));
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtActiveFamTricks"), ActPair->GetReturnValuePin(), 20120, 0, FTActB);
+        UK2Node_CallFunction* ActFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 20080, 220);
+        DGRBP::Connect(HasActA->GetReturnValuePin(), ActFinal->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(ActPair->GetReturnValuePin(), ActFinal->FindPin(TEXT("A")));
+        ActFinal->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtActiveFamTricks"), ActFinal->GetReturnValuePin(), 20120, 0, FTActB);
 
+        UEdGraphPin* SugAId = GetCoreVar(TEXT("SuggestedFamTrickA"), 20580, 120);
         UEdGraphPin* SugBId = GetCoreVar(TEXT("SuggestedFamTrickB"), 20580, 180);
         UK2Node_CallFunction* FTSug = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 20740, 0);
-        DGRBP::Connect(GetCoreVar(TEXT("SuggestedFamTrickA"), 20580, 120), FTSug->FindPin(TEXT("TrickID")));
+        DGRBP::Connect(SugAId, FTSug->FindPin(TEXT("TrickID")));
         FTSug->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(Cur, FTSug, TEXT("then_0"));
         UK2Node_CallFunction* FTSugB = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 21000, 0);
         DGRBP::Connect(SugBId, FTSugB->FindPin(TEXT("TrickID")));
         FTSugB->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(FTSug, FTSugB);
-        UK2Node_CallFunction* HasSugB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 21120, 140);
+        UK2Node_CallFunction* HasSugA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 21120, 100);
+        DGRBP::Connect(SugAId, HasSugA->FindPin(TEXT("A"))); HasSugA->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* HasSugB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 21120, 160);
         DGRBP::Connect(SugBId, HasSugB->FindPin(TEXT("A"))); HasSugB->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* SugPair = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 21280, 140);
-        DGRBP::Connect(HasSugB->GetReturnValuePin(), SugPair->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* HasSugBoth = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 21240, 120);
+        DGRBP::Connect(HasSugA->GetReturnValuePin(), HasSugBoth->FindPin(TEXT("A")));
+        DGRBP::Connect(HasSugB->GetReturnValuePin(), HasSugBoth->FindPin(TEXT("B")));
+        UK2Node_CallFunction* SugPair = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 21340, 140);
+        DGRBP::Connect(HasSugBoth->GetReturnValuePin(), SugPair->FindPin(TEXT("bPickA")));
         DGRBP::Connect(Cat(Cat(FTSug->FindPin(TEXT("Name")), nullptr, TEXT(" + "), 21120, 220), FTSugB->FindPin(TEXT("Name")), nullptr, 21280, 220), SugPair->FindPin(TEXT("A")));
         DGRBP::Connect(FTSug->FindPin(TEXT("Name")), SugPair->FindPin(TEXT("B")));
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtSuggestedRule"), SugPair->GetReturnValuePin(), 21460, 0, FTSugB);
+        UK2Node_CallFunction* SugFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 21400, 220);
+        DGRBP::Connect(HasSugA->GetReturnValuePin(), SugFinal->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(SugPair->GetReturnValuePin(), SugFinal->FindPin(TEXT("A")));
+        SugFinal->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtSuggestedRule"), SugFinal->GetReturnValuePin(), 21460, 0, FTSugB);
 
         // Toggle BoxCoinFlip (Phase == 4) and BoxSuggestRule (Phase == 10)
         UEdGraphPin* LPhPin = DGRBP::AddLocalVarGet(G, G, TEXT("L_Phase"), 22100, 140)->FindPin(TEXT("L_Phase"));
@@ -617,6 +659,13 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(EqPh(1, 24020), CanRR->FindPin(TEXT("A")));
         DGRBP::Connect(CanAffRR->GetReturnValuePin(), CanRR->FindPin(TEXT("B")));
         Cur = Detail::WireSetEnabled(G, TEXT("BtnRerollBoard"), CanRR->GetReturnValuePin(), 24260, 0, Cur);
+        UK2Node_CallFunction* CanAffRuleRR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 24360, 140);
+        DGRBP::Connect(GetBrVar(TEXT("HellCoins"), 24220, 140), CanAffRuleRR->FindPin(TEXT("A")));
+        DGRBP::Connect(GetBrVar(TEXT("RepSuggestedChangeCost"), 24220, 200), CanAffRuleRR->FindPin(TEXT("B")));
+        UK2Node_CallFunction* CanRuleRR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 24480, 120);
+        DGRBP::Connect(EqPh(10, 24360), CanRuleRR->FindPin(TEXT("A")));
+        DGRBP::Connect(CanAffRuleRR->GetReturnValuePin(), CanRuleRR->FindPin(TEXT("B")));
+        Cur = Detail::WireSetEnabled(G, TEXT("BtnRerollRule"), CanRuleRR->GetReturnValuePin(), 24500, 0, Cur);
         Cur = Detail::WireSetEnabled(G, TEXT("BtnProceedGlass"), EqPh(3, 24560), 24620, 0, Cur);
         Cur = Detail::WireSetEnabled(G, TEXT("BtnStandUp"), GetBrVar(TEXT("RepCanStandUp"), 24860, 120), 24980, 0, Cur);
         Cur = Detail::WireSetEnabled(G, TEXT("BtnStopGame"), GetRA->FindPin(TEXT("bRoundActive")), 25340, 0, Cur);
@@ -663,19 +712,21 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             DGRBP::Exec(GCur, BrFace, GCurPin);
             DGRBP::Connect(ShowFace->GetReturnValuePin(), BrFace->GetConditionPin());
 
-            UK2Node_CallFunction* DrInfo = DGRBP::AddCall(G, LocClass, TEXT("GetDrinkDisplayInfo"), 1080, GY - 60);
+            UEdGraphNode* GOpenVis = Detail::WireSetVis(G, *FString::Printf(TEXT("ImgGlass%d"), i), ESlateVisibility::Visible, 1020, GY - 60, BrFace, UEdGraphSchema_K2::PN_Then);
+            UK2Node_CallFunction* DrInfo = DGRBP::AddCall(G, LocClass, TEXT("GetDrinkDisplayInfo"), 1180, GY - 60);
             DGRBP::Connect(GId->FindPin(TEXT("Item")), DrInfo->FindPin(TEXT("DrinkID")));
             DrInfo->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
-            DGRBP::Exec(BrFace, DrInfo, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(GOpenVis, DrInfo);
             UEdGraphNode* GOpenTxt = DGRBP::AddSetTextStr(G, *FString::Printf(TEXT("TxtGlass%d"), i), DrInfo->FindPin(TEXT("Name")), 1360, GY - 60, DrInfo);
             UEdGraphNode* GOpenImg = Detail::WireSetImgFromPath(G, *FString::Printf(TEXT("ImgGlass%d"), i), DrInfo->FindPin(TEXT("IconPath")), 2420, GY - 60, GOpenTxt, TEXT("then_0"));
 
             UK2Node_CallFunction* HidS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1120, GY + 120);
             HidS->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true"); HidS->FindPin(TEXT("A"))->DefaultValue = TEXT("?");
             UEdGraphNode* GHidTxt = DGRBP::AddSetTextStr(G, *FString::Printf(TEXT("TxtGlass%d"), i), HidS->GetReturnValuePin(), 1360, GY + 100, BrFace, UEdGraphSchema_K2::PN_Else);
+            UEdGraphNode* GHidImg = Detail::WireSetVis(G, *FString::Printf(TEXT("ImgGlass%d"), i), ESlateVisibility::Collapsed, 2420, GY + 100, GHidTxt, TEXT("then_0"));
 
             UK2Node_ExecutionSequence* MG = DGRBP::AddSequence(G, 1, 4220, GY);
-            DGRBP::Exec(GOpenImg, MG, TEXT("then_0")); DGRBP::Exec(GHidTxt, MG, TEXT("then_0"));
+            DGRBP::Exec(GOpenImg, MG, TEXT("then_0")); DGRBP::Exec(GHidImg, MG);
 
             UK2Node_CallFunction* NotBrk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 4380, GY + 100);
             DGRBP::Connect(GBr->FindPin(TEXT("Item")), NotBrk->FindPin(TEXT("A")));
@@ -830,7 +881,8 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             DGRBP::Connect(A, O->FindPin(TEXT("A"))); DGRBP::Connect(B, O->FindPin(TEXT("B")));
             return O->GetReturnValuePin();
         };
-        UEdGraphPin* NeedsTarget = OrB(OrB(EqID(1, 1320), EqID(4, 1440), 1560), OrB(EqID(6, 1320), EqID(8, 1440), 1560), 1680);
+        // Cards requiring a glass target in Phase 3: Check (1), Blessing (4), CoinFlip (8). Breakthrough (6) ignores TargetGlassIdx.
+        UEdGraphPin* NeedsTarget = OrB(EqID(1, 1320), OrB(EqID(4, 1440), EqID(8, 1560), 1600), 1700);
         UK2Node_IfThenElse* BrTgt = DGRBP::AddBranch(G, 1840, 0);
         DGRBP::Exec(BrV, BrTgt, UEdGraphSchema_K2::PN_Then); DGRBP::Connect(NeedsTarget, BrTgt->GetConditionPin());
 
@@ -961,15 +1013,12 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
 
         UK2Node_CallFunction* GetKey = DGRBP::AddCall(KG, UKismetInputLibrary::StaticClass(), TEXT("GetKey"), 220, 140);
         DGRBP::Connect(Entry->FindPin(TEXT("InKeyEvent")), GetKey->FindPin(TEXT("Input")));
-        UK2Node_CallFunction* KeyName = DGRBP::AddCall(KG, UKismetInputLibrary::StaticClass(), TEXT("Key_GetDisplayName"), 420, 140);
-        DGRBP::Connect(GetKey->GetReturnValuePin(), KeyName->FindPin(TEXT("Key")));
-        UK2Node_CallFunction* KeyStr = DGRBP::AddCall(KG, UKismetTextLibrary::StaticClass(), TEXT("Conv_TextToString"), 620, 140);
-        DGRBP::Connect(KeyName->GetReturnValuePin(), KeyStr->FindPin(TEXT("InText")));
 
-        auto IsKeyStr = [&](const TCHAR* K, int32 OX, int32 OY) {
-            UK2Node_CallFunction* Eq = DGRBP::AddCall(KG, UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StriStri"), OX, OY);
-            DGRBP::Connect(KeyStr->GetReturnValuePin(), Eq->FindPin(TEXT("A")));
-            Eq->FindPin(TEXT("B"))->DefaultValue = K;
+        // Locale-independent key comparison via EqualEqual_KeyKey (FKey::KeyName)
+        auto IsKey = [&](const TCHAR* KeyNameStr, int32 OX, int32 OY) {
+            UK2Node_CallFunction* Eq = DGRBP::AddCall(KG, UKismetInputLibrary::StaticClass(), TEXT("EqualEqual_KeyKey"), OX, OY);
+            DGRBP::Connect(GetKey->GetReturnValuePin(), Eq->FindPin(TEXT("A")));
+            Eq->FindPin(TEXT("B"))->DefaultValue = KeyNameStr;
             return Eq->GetReturnValuePin();
         };
 
@@ -985,7 +1034,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         // SpaceBar during CoinFlip (Phase == 4)
         UK2Node_CallFunction* IsCoinKey = DGRBP::AddCall(KG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 860, 0);
         DGRBP::Connect(EqI(PhPin, 4, 780, 20), IsCoinKey->FindPin(TEXT("A")));
-        DGRBP::Connect(IsKeyStr(TEXT("Space Bar"), 780, 80), IsCoinKey->FindPin(TEXT("B")));
+        DGRBP::Connect(IsKey(TEXT("SpaceBar"), 780, 80), IsCoinKey->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrCoinK = DGRBP::AddBranch(KG, 1020, 0);
         DGRBP::Exec(Entry, BrCoinK); DGRBP::Connect(IsCoinKey->GetReturnValuePin(), BrCoinK->GetConditionPin());
         UK2Node_CallFunction* StopCoin = DGRBP::AddSelfCall(KG, TEXT("HandleStopCoinClicked"), 1280, -160);
@@ -993,14 +1042,14 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(StopCoin, ResHandled);
 
         // Digit keys 1..4 in Phase 3 (card) or 1..3 in Phase 5 / Phase 3 with SelectedCardIdx >= 0 (glass)
-        const TCHAR* Digits[4] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4") };
+        const TCHAR* Digits[4] = { TEXT("One"), TEXT("Two"), TEXT("Three"), TEXT("Four") };
         UEdGraphNode* Prev = BrCoinK;
         FName PPin = UEdGraphSchema_K2::PN_Else;
         for (int32 d = 0; d < 4; ++d) {
             const int32 DY = 160 + d * 240;
             UK2Node_IfThenElse* BrD = DGRBP::AddBranch(KG, 1020, DY);
             DGRBP::Exec(Prev, BrD, PPin);
-            DGRBP::Connect(IsKeyStr(Digits[d], 840, DY + 80), BrD->GetConditionPin());
+            DGRBP::Connect(IsKey(Digits[d], 840, DY + 80), BrD->GetConditionPin());
 
             // Glass mode: Phase == 5 || (Phase == 3 && SelectedCardIdx >= 0) — only for d < 3
             if (d < 3) {
@@ -1058,7 +1107,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         if (!Detail::BindBtnClicked(WBP, EG, *FString::Printf(TEXT("BtnCard%d"), i), TEXT("HandleCardClicked"), 1400, i * 160, OutErr, TEXT("CardIdx"), i)) return false;
     }
 
-    // Tick: update 2D CoinFlip indicator live while CachedBattlePhase == 4
+    // Tick: update 2D CoinFlip indicator live while CachedBattlePhase == 4 (only reload texture when face flips)
     {
         UK2Node_Event* Tick = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Tick"), 0, 1400);
         UK2Node_CallFunction* Is4 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 220, 1520);
@@ -1066,6 +1115,11 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         Is4->FindPin(TEXT("B"))->DefaultValue = TEXT("4");
         UK2Node_IfThenElse* Br4 = DGRBP::AddBranch(EG, 380, 1400);
         DGRBP::Exec(Tick, Br4); DGRBP::Connect(Is4->GetReturnValuePin(), Br4->GetConditionPin());
+
+        // Outside CoinFlip -> reset initialization flag so next flip always draws initial side
+        UK2Node_VariableSet* ResetInit = DGRBP::AddVarSet(EG, TEXT("bCoinFaceInitialized"), 600, 1660);
+        ResetInit->FindPin(TEXT("bCoinFaceInitialized"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(Br4, ResetInit, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 600, 1520);
         GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
@@ -1093,11 +1147,31 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(GetPh->FindPin(TEXT("CurrentPhase")), Le14->FindPin(TEXT("A"))); Le14->FindPin(TEXT("B"))->DefaultValue = TEXT("14");
         UK2Node_CallFunction* IsHell = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2320, 1520);
         DGRBP::Connect(Ge6->GetReturnValuePin(), IsHell->FindPin(TEXT("A"))); DGRBP::Connect(Le14->GetReturnValuePin(), IsHell->FindPin(TEXT("B")));
-        UK2Node_CallFunction* FacePath = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 2480, 1520);
+
+        UK2Node_CallFunction* NotInit = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2320, 1620);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bCoinFaceInitialized"), 2160, 1620)->FindPin(TEXT("bCoinFaceInitialized")), NotInit->FindPin(TEXT("A")));
+        UK2Node_CallFunction* SideChanged = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_BoolBool"), 2320, 1700);
+        DGRBP::Connect(IsHell->GetReturnValuePin(), SideChanged->FindPin(TEXT("A")));
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bLastCoinIsHell"), 2160, 1700)->FindPin(TEXT("bLastCoinIsHell")), SideChanged->FindPin(TEXT("B")));
+        UK2Node_CallFunction* NeedRedraw = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 2480, 1660);
+        DGRBP::Connect(NotInit->GetReturnValuePin(), NeedRedraw->FindPin(TEXT("A")));
+        DGRBP::Connect(SideChanged->GetReturnValuePin(), NeedRedraw->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrRedraw = DGRBP::AddBranch(EG, 2600, 1360);
+        DGRBP::Exec(SetLCP, BrRedraw);
+        DGRBP::Connect(NeedRedraw->GetReturnValuePin(), BrRedraw->GetConditionPin());
+
+        UK2Node_VariableSet* SetInit = DGRBP::AddVarSet(EG, TEXT("bCoinFaceInitialized"), 2780, 1360);
+        SetInit->FindPin(TEXT("bCoinFaceInitialized"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetSide = DGRBP::AddVarSet(EG, TEXT("bLastCoinIsHell"), 2980, 1360);
+        DGRBP::Connect(IsHell->GetReturnValuePin(), SetSide->FindPin(TEXT("bLastCoinIsHell")));
+        DGRBP::Exec(BrRedraw, SetInit, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetInit, SetSide);
+
+        UK2Node_CallFunction* FacePath = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 2860, 1520);
         DGRBP::Connect(IsHell->GetReturnValuePin(), FacePath->FindPin(TEXT("bPickA")));
         FacePath->FindPin(TEXT("A"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEB.T_COINFLIP_I_TYPEB");
         FacePath->FindPin(TEXT("B"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA");
-        Detail::WireSetImgFromPath(EG, TEXT("ImgCoinFace"), FacePath->GetReturnValuePin(), 2680, 1360, SetLCP);
+        Detail::WireSetImgFromPath(EG, TEXT("ImgCoinFace"), FacePath->GetReturnValuePin(), 3180, 1360, SetSide);
     }
 
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr);

@@ -7,6 +7,7 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -50,19 +51,25 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
     UBorder* Container = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SubtitleContainer"));
     Container->bIsVariable = true;
     Container->SetBrushColor(FLinearColor(0.02f, 0.02f, 0.04f, 0.72f));
-    Container->SetPadding(FMargin(18.0f, 10.0f, 18.0f, 10.0f));
+    Container->SetPadding(FMargin(14.0f, 6.0f, 14.0f, 6.0f));
     Container->SetVisibility(ESlateVisibility::Collapsed);
 
     if (UCanvasPanelSlot* BorderSlot = RootCanvas->AddChildToCanvas(Container)) {
-        BorderSlot->SetAnchors(FAnchors(0.5f, 0.85f, 0.5f, 0.85f));
-        BorderSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+        BorderSlot->SetAnchors(FAnchors(0.5f, 0.75f, 0.5f, 0.75f));
+        BorderSlot->SetAlignment(FVector2D(0.5f, 1.0f));
         BorderSlot->SetAutoSize(true);
         BorderSlot->SetPosition(FVector2D(0.0f, 0.0f));
     }
 
+    USizeBox* SubSizeBox = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SubtitleSizeBox"));
+    SubSizeBox->bIsVariable = true;
+    SubSizeBox->SetMinDesiredWidth(580.0f);
+    SubSizeBox->SetMaxDesiredWidth(860.0f);
+    Container->SetContent(SubSizeBox);
+
     UVerticalBox* Stack = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SubtitleStack"));
     Stack->bIsVariable = true;
-    Container->SetContent(Stack);
+    SubSizeBox->SetContent(Stack);
 
     auto MakeLineText = [&](const TCHAR* Name) -> UTextBlock* {
         UTextBlock* TB = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
@@ -75,7 +82,7 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
         TB->SetVisibility(ESlateVisibility::Collapsed);
         if (UVerticalBoxSlot* VSlot = Stack->AddChildToVerticalBox(TB)) {
             VSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 2.0f));
-            VSlot->SetHorizontalAlignment(HAlign_Center);
+            VSlot->SetHorizontalAlignment(HAlign_Fill);
         }
         return TB;
     };
@@ -501,7 +508,7 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
         MakeFontInfo->AllocateDefaultPins();
         DGRBP::Connect(CastFont->GetCastResultPin(), MakeFontInfo->FindPin(TEXT("FontObject")));
         if (UEdGraphPin* SizePin = MakeFontInfo->FindPin(TEXT("Size"))) {
-            SizePin->DefaultValue = TEXT("22");
+            SizePin->DefaultValue = TEXT("18");
         }
 
         const TArray<FName> LineVars = { TEXT("Line0Text"), TEXT("Line1Text"), TEXT("Line2Text") };

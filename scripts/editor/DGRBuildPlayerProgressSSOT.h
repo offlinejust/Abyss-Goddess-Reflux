@@ -36,6 +36,8 @@ inline void AddSSOTVariables(UBlueprint* GMBP) {
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandSealedByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandRemainByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandInitializedByKey"), MakeStrBoolMap());
+    DGRBP::AddVariable(GMBP, TEXT("PendingStartRequesterPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()));
+    DGRBP::AddVariable(GMBP, TEXT("bPendingStartHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
 }
 
 inline UK2Node_FunctionResult* MakeResultNode(UEdGraph* G, int32 X, int32 Y) {
@@ -1150,6 +1152,33 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         UK2Node_CallFunction* RefUI = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RefreshBarMenuPanel"), 3740, 0);
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), RefUI->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrBr, RefUI, UEdGraphSchema_K2::PN_Then);
+
+        // Auto-continue start request if this player initiated "Start Game" before paying entry fee (1-click flow)
+        UK2Node_ExecutionSequence* AftRef = DGRBP::AddSequence(G, 1, 4000, 0);
+        DGRBP::Exec(RefUI, AftRef);
+        DGRBP::Exec(BrBr, AftRef, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 4160, 120);
+        UK2Node_CallFunction* NotRA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 4320, 120);
+        DGRBP::Connect(GetRA->FindPin(TEXT("bRoundActive")), NotRA->FindPin(TEXT("A")));
+        UK2Node_VariableGet* GetPendPS = DGRBP::AddVarGet(G, TEXT("PendingStartRequesterPS"), 4160, 180);
+        UK2Node_CallFunction* SamePendPS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 4320, 180);
+        DGRBP::Connect(GetPendPS->FindPin(TEXT("PendingStartRequesterPS")), SamePendPS->FindPin(TEXT("A")));
+        DGRBP::Connect(InPS, SamePendPS->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ShouldAutoStart = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 4500, 140);
+        DGRBP::Connect(NotRA->GetReturnValuePin(), ShouldAutoStart->FindPin(TEXT("A")));
+        DGRBP::Connect(SamePendPS->GetReturnValuePin(), ShouldAutoStart->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrAutoStart = DGRBP::AddBranch(G, 4660, 0);
+        DGRBP::Exec(AftRef, BrAutoStart, TEXT("then_0"));
+        DGRBP::Connect(ShouldAutoStart->GetReturnValuePin(), BrAutoStart->GetConditionPin());
+
+        UK2Node_VariableSet* ClrPendPS = DGRBP::AddVarSet(G, TEXT("PendingStartRequesterPS"), 4880, 0);
+        UK2Node_VariableGet* GetPendHard = DGRBP::AddVarGet(G, TEXT("bPendingStartHardMode"), 4880, 140);
+        UK2Node_CallFunction* CallStart = DGRBP::AddSelfCall(G, TEXT("Server_HandleStartOrContinueRequest"), 5160, 0);
+        DGRBP::Connect(InPS, CallStart->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(GetPendHard->FindPin(TEXT("bPendingStartHardMode")), CallStart->FindPin(TEXT("bRequestedHardMode")));
+        DGRBP::Exec(BrAutoStart, ClrPendPS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(ClrPendPS, CallStart);
     }
 
     // Helper: validate via cascading Branches (zero Accessed-None warnings) that RequesterPS owns SeatController->SeatedCharacter

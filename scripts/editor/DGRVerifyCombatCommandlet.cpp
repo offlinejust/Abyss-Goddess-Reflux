@@ -1321,6 +1321,25 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 const FString Cat = FT1.GetParam<FString>(TEXT("CutInCategory"));
                 Check(!FT1.GetParam<FString>(TEXT("Name")).IsEmpty() && Cat.Contains(TEXT("Rule")),
                       FString::Printf(TEXT("GetFamTrickDisplayInfo(1,ru): name='%s' cat='%s'"), *FT1.GetParam<FString>(TEXT("Name")), *Cat));
+
+                // ID <= 0 guard regression: empty output, zero missing-row logs
+                FBPFuncCall FT0(LocCDO, TEXT("GetFamTrickDisplayInfo"));
+                FT0.SetParam<int32>(TEXT("TrickID"), 0);
+                FT0.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                FT0.Execute();
+                FBPFuncCall Dr0(LocCDO, TEXT("GetDrinkDisplayInfo"));
+                Dr0.SetParam<int32>(TEXT("DrinkID"), 0);
+                Dr0.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                Dr0.Execute();
+                FBPFuncCall Sk0(LocCDO, TEXT("GetSkillCardDisplayInfo"));
+                Sk0.SetParam<int32>(TEXT("SkillID"), 0);
+                Sk0.SetParam<int32>(TEXT("Rank"), 1);
+                Sk0.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                Sk0.Execute();
+                Check(FT0.GetParam<FString>(TEXT("Name")).IsEmpty() &&
+                      Dr0.GetParam<FString>(TEXT("Name")).IsEmpty() &&
+                      Sk0.GetParam<FString>(TEXT("Name")).IsEmpty(),
+                      TEXT("Loc ID<=0 guards return empty strings without DT lookup"));
             }
             auto TestTable = [&](const TCHAR* Tbl, const TCHAR* Row, const TCHAR* Cult) {
                 FBPFuncCall C(LocCDO, TEXT("GetLocalizedRowFromTable"));
@@ -1531,6 +1550,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(PHUDCls->FindFunctionByName(FName(Fn)) != nullptr,
                       FString::Printf(TEXT("W_DGR_PlayerHUD has function %s"), Fn));
             }
+            Check(PHUDCls->FindPropertyByName(TEXT("bLastCoinIsHell")) != nullptr &&
+                  PHUDCls->FindPropertyByName(TEXT("bCoinFaceInitialized")) != nullptr,
+                  TEXT("W_DGR_PlayerHUD has coin-flip texture cache flags"));
         }
     }
 
