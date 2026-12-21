@@ -335,19 +335,42 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         Check(bL4Valid, TEXT("SuggestFemmeRule(L4) never returns out-of-pool TrickID=1"));
     }
 
-    // 7. DrawRandomAvailableActiveCard: strictly live DT_DGR_SkillCards weights (never 9 or 10)
+    // 7. DrawRandomAvailableActiveCard: strictly live DT_DGR_SkillCards weights (only 1..3 have RandomDrawRate > 0) & HandCountDrawDecay = 0.7
     {
-        bool bValidActive = true;
+        bool bOnly123 = true;
+        bool SeenCard[4] = { false, false, false, false };
+        int32 Count1Base = 0;
+        int32 Count1Decayed = 0;
         for (int32 i = 0; i < 40; ++i) {
+            const float Roll = static_cast<float>(i) / 40.0f;
             FBPFuncCall Call(Deck, TEXT("DrawRandomAvailableActiveCard"));
-            Call.SetParam<int32>(TEXT("Copies1"), 0);
-            Call.SetParam<int32>(TEXT("Copies2"), 0);
-            Call.SetParam<int32>(TEXT("Copies3"), 0);
+            Check(Call.SetParam<int32>(TEXT("Copies1"), 0) &&
+                  Call.SetParam<int32>(TEXT("Copies2"), 0) &&
+                  Call.SetParam<int32>(TEXT("Copies3"), 0) &&
+                  Call.SetParam<float>(TEXT("Roll01"), Roll),
+                  TEXT("Bind DrawRandomAvailableActiveCard params"));
             Call.Execute();
             const int32 SID = Call.GetParam<int32>(TEXT("SkillID"));
-            if (SID < 1 || SID > 8) bValidActive = false;
+            if (SID < 1 || SID > 3) bOnly123 = false;
+            else SeenCard[SID] = true;
+            if (SID == 1) ++Count1Base;
+
+            FBPFuncCall CallDec(Deck, TEXT("DrawRandomAvailableActiveCard"));
+            CallDec.SetParam<int32>(TEXT("Copies1"), 0);
+            CallDec.SetParam<int32>(TEXT("Copies2"), 2);
+            CallDec.SetParam<int32>(TEXT("Copies3"), 2);
+            CallDec.SetParam<float>(TEXT("Roll01"), Roll);
+            CallDec.Execute();
+            const int32 SIDDec = CallDec.GetParam<int32>(TEXT("SkillID"));
+            if (SIDDec < 1 || SIDDec > 3) bOnly123 = false;
+            if (SIDDec == 1) ++Count1Decayed;
         }
-        Check(bValidActive, TEXT("DrawRandomAvailableActiveCard respects live RandomDrawRate > 0 (never 9/10)"));
+        Check(bOnly123 && SeenCard[1] && SeenCard[2] && SeenCard[3],
+              FString::Printf(TEXT("DrawRandomAvailableActiveCard sweeps [0,1) strictly within {1,2,3} (seen 1=%d 2=%d 3=%d)"),
+                              SeenCard[1] ? 1 : 0, SeenCard[2] ? 1 : 0, SeenCard[3] ? 1 : 0));
+        Check(Count1Decayed > Count1Base,
+              FString::Printf(TEXT("DrawRandomAvailableActiveCard HandCountDrawDecay=0.7 increases Card1 share when Copies2=Copies3=2 (%d > %d)"),
+                              Count1Decayed, Count1Base));
     }
 
     // Wire Core <-> Deck <-> GM
@@ -361,7 +384,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         FBPFuncCall StartC(Core, TEXT("StartBattleRound"));
         StartC.SetParam<int32>(TEXT("Level"), 1);
         StartC.SetParam<int32>(TEXT("Round"), 1);
-        StartC.SetBool(TEXT("bHard"), false);
+        Check(StartC.SetBool(TEXT("bInHardMode"), false), TEXT("Bind StartBattleRound::bInHardMode"));
         StartC.Execute();
 
         bool Seen[3] = { false, false, false };

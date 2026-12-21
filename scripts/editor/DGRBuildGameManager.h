@@ -1615,7 +1615,8 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(BrPO, BrSeat, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValSeat->GetReturnValuePin(), BrSeat->GetConditionPin());
 
-        // Check time >= 10s
+        // Check time >= SurrenderDelaySec (live from DT_DGR_MainGameRule)
+        UK2Node_CallFunction* CallSurrCfg = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 2020, 40);
         UK2Node_VariableGet* GetFallT = DGRBP::AddVarGet(G, TEXT("CounterHolderFallTime"), 1860, 280);
         UK2Node_CallFunction* FallGe0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 2080, 260);
         DGRBP::Connect(GetFallT->FindPin(TEXT("CounterHolderFallTime")), FallGe0->FindPin(TEXT("A")));
@@ -1626,15 +1627,16 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(GetFallT->FindPin(TEXT("CounterHolderFallTime")), Elap->FindPin(TEXT("B")));
         UK2Node_CallFunction* Ge10 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 2260, 360);
         DGRBP::Connect(Elap->GetReturnValuePin(), Ge10->FindPin(TEXT("A")));
-        Ge10->FindPin(TEXT("B"))->DefaultValue = TEXT("10.0");
+        DGRBP::Connect(CallSurrCfg->FindPin(TEXT("SurrenderDelaySec")), Ge10->FindPin(TEXT("B")));
         UK2Node_CallFunction* TimeOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2440, 300);
         DGRBP::Connect(FallGe0->GetReturnValuePin(), TimeOk->FindPin(TEXT("A")));
         DGRBP::Connect(Ge10->GetReturnValuePin(), TimeOk->FindPin(TEXT("B")));
 
-        UK2Node_VariableSet* SetCanTime = DGRBP::AddLocalVarSet(G, G, TEXT("L_Can"), 2160, 40);
+        UK2Node_VariableSet* SetCanTime = DGRBP::AddLocalVarSet(G, G, TEXT("L_Can"), 2380, 40);
         DGRBP::Connect(TimeOk->GetReturnValuePin(), SetCanTime->FindPin(TEXT("L_Can")));
+        DGRBP::Exec(CallSurrCfg, SetCanTime);
 
-        // If SeatController valid -> check SeatedCharacter not valid before SetCanTime
+        // If SeatController valid -> check SeatedCharacter not valid before CallSurrCfg -> SetCanTime
         UK2Node_VariableGet* GetSeated = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 1860, -140, SeatClass);
         DGRBP::Connect(GetSeat->FindPin(TEXT("SeatController")), GetSeated->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2080, -140);
@@ -1643,9 +1645,9 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(ValCh->GetReturnValuePin(), BrSeated->GetConditionPin());
 
         DGRBP::Exec(BrSeat, BrSeated, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(BrSeat, SetCanTime, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrSeat, CallSurrCfg, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrSeated, Res, UEdGraphSchema_K2::PN_Then); // Someone seated -> false
-        DGRBP::Exec(BrSeated, SetCanTime, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrSeated, CallSurrCfg, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetCanTime, Res);
     }
 
@@ -2883,7 +2885,7 @@ inline bool AddBarAndRoundFunctions(
 inline bool AddCoreAndEventGraph(
     UBlueprint* GMBP, UClass* BridgeClass, UClass* FemmeClass, UClass* SubtitlesClass,
     UClass* CounterClass, UClass* JukeboxCtrlClass, UClass* SeatCtrlClass,
-    UClass* DeckClass, UClass* VFXClass, UClass* CoinClass, UClass* CoreClass,
+    UClass* MathClass, UClass* DeckClass, UClass* VFXClass, UClass* CoinClass, UClass* CoreClass,
     UDataTable* BarFemmeLocDT, UK2Node_CustomEvent* EvMcSpeak, UK2Node_CustomEvent* EvCloseMenus,
     UK2Node_CustomEvent* EvInitS5, UK2Node_CustomEvent* EvInitS6, FString& OutErr) {
     (void)SubtitlesClass;
@@ -3960,21 +3962,23 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(BrGuard, BrLP, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(HasLP->FindPin(TEXT("bHasLP")), BrLP->GetConditionPin());
 
-        // True (LP > 0): start 10s WipeCountdownTimer
-        UK2Node_VariableSet* SetAct = DGRBP::AddVarSet(EG, TEXT("bWipeCountdownActive"), 1600, 5920);
+        // True (LP > 0): start WipeCountdownTimer with WipeCountdownSec from DT_DGR_MainGameRule
+        UK2Node_CallFunction* CallWipeCfg = DGRBP::AddCall(EG, MathClass, TEXT("GetMainGameRuleConfig"), 1560, 5920);
+        UK2Node_VariableSet* SetAct = DGRBP::AddVarSet(EG, TEXT("bWipeCountdownActive"), 1840, 5920);
         SetAct->FindPin(TEXT("bWipeCountdownActive"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* SetRem = DGRBP::AddVarSet(EG, TEXT("WipeCountdownRemaining"), 1860, 5920);
-        SetRem->FindPin(TEXT("WipeCountdownRemaining"))->DefaultValue = TEXT("10.0");
+        UK2Node_VariableSet* SetRem = DGRBP::AddVarSet(EG, TEXT("WipeCountdownRemaining"), 2100, 5920);
+        DGRBP::Connect(CallWipeCfg->FindPin(TEXT("WipeCountdownSec")), SetRem->FindPin(TEXT("WipeCountdownRemaining")));
 
-        UK2Node_CallFunction* SetTimer = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2140, 5920);
+        UK2Node_CallFunction* SetTimer = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2380, 5920);
         SetTimer->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TickWipeCountdown");
         SetTimer->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.25");
         SetTimer->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
 
-        UK2Node_VariableSet* SetH = DGRBP::AddVarSet(EG, TEXT("WipeCountdownHandle"), 2480, 5920);
+        UK2Node_VariableSet* SetH = DGRBP::AddVarSet(EG, TEXT("WipeCountdownHandle"), 2720, 5920);
         DGRBP::Connect(SetTimer->GetReturnValuePin(), SetH->FindPin(TEXT("WipeCountdownHandle")));
 
-        DGRBP::Exec(BrLP, SetAct, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrLP, CallWipeCfg, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallWipeCfg, SetAct);
         DGRBP::Exec(SetAct, SetRem);
         DGRBP::Exec(SetRem, SetTimer);
         DGRBP::Exec(SetTimer, SetH);
@@ -4250,7 +4254,7 @@ inline bool FinalizeGameManager(
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
-    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, DeckClass, VFXClass, CoinClass, CoreClass, BarFemmeLocDT, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, BarFemmeLocDT, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);
