@@ -444,6 +444,30 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         TArray<int32>* PD = GetIntArrayPtr(Core, TEXT("PendingDopingCardIDs"));
         Check(U1.GetBool(TEXT("bSuccess")) && U2.GetBool(TEXT("bSuccess")) && PD && PD->Num() == 2,
               FString::Printf(TEXT("Card 0007 stacks into PendingDopingCardIDs (num=%d)"), PD ? PD->Num() : -1));
+
+        // Execute RunPostCheerPhases to verify BOTH stacked passive Demon Liver cards (101..104) are actually granted into HandCards
+        SetObjProp<int32>(Core, TEXT("PlayerHandLimit"), 6);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), -1);
+        SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+        SetObjProp<int32>(Core, TEXT("PendingPukeyKissReplaceChecks"), -1);
+        SetObjProp<int32>(Core, TEXT("PendingBreakthroughChecks"), 0);
+        SetObjProp<int32>(Core, TEXT("FamRuleGauge"), 0);
+        SetObjProp<int32>(Core, TEXT("LastPlayerDrinkCount"), 1);
+
+        FBPFuncCall PostCheer(Core, TEXT("RunPostCheerPhases"));
+        Check(PostCheer.IsValid(), TEXT("Find RunPostCheerPhases"));
+        PostCheer.Execute();
+
+        TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"));
+        int32 PassiveCount = 0;
+        if (HC) {
+            for (int32 CID : *HC) {
+                if (CID >= 101 && CID <= 104) ++PassiveCount;
+            }
+        }
+        Check(PassiveCount == 2 && PD && PD->Num() == 0,
+              FString::Printf(TEXT("RunPostCheerPhases grants 2 stacked Demon Liver passives (got %d) and clears PendingDopingCardIDs (rem=%d)"),
+                              PassiveCount, PD ? PD->Num() : -1));
     }
 
     // 11. DA_FamSkillItem_0017 uses >= (PlayerCurrentAlcohol == PlayerAlcoholMax) AND 0014 fires strictly BEFORE BustBoth
@@ -452,6 +476,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         // PlayerAlcoholMax=25, Penalty=0 -> after +5 drink, PlayerAlc=15; Fam drinks +5 -> LastPlayerDelta(5) <= LastFamDelta(5)
         // triggers 0017 -> Penalty=10 -> EffectiveMax=15 -> 15 >= 15 MUST bust (would NOT bust with old >).
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
+        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
+        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
         SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
         SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 10);
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 25);
@@ -475,6 +502,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
         // Test 0014 strictly BEFORE BustBoth: both exceed MaxAlc, Fam exceeds by only 2 (< OverkillMargin=10), so 0014 rolls Fam back and outcome must be BustPlayer(3), NOT BustBoth(1)!
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+        if (TArray<int32>* HC = GetIntArrayPtr(Core, TEXT("HandCards"))) { HC->Reset(); }
+        if (TArray<bool>* HS = GetBoolArrayPtr(Core, TEXT("HandSealed"))) { HS->Reset(); }
+        if (TArray<int32>* HR = GetIntArrayPtr(Core, TEXT("HandRemainTurns"))) { HR->Reset(); }
+        SetObjProp<int32>(Core, TEXT("PlayerTotalXP"), 0);
+        SetObjProp<int32>(Core, TEXT("RoundAlcoholMaxPenalty"), 0);
         SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 14);
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
         SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 10);
@@ -514,11 +546,14 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         FBPFuncCall T6(GM, TEXT("TickFemmeIdleSobering"));
         T6.SetParam<float>(TEXT("DeltaSeconds"), 6.0f);
         T6.Execute();
+        const int32 FamAfter16 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
+        Check(FamAfter16 == 48, FString::Printf(TEXT("IdleSobering threshold crossing (10+6=16s -> 1.0s sober): FamAlc == 48 (got %d)"), FamAfter16));
+
         FBPFuncCall T2(GM, TEXT("TickFemmeIdleSobering"));
         T2.SetParam<float>(TEXT("DeltaSeconds"), 2.0f);
         T2.Execute();
         const int32 FamAfter18 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
-        Check(FamAfter18 < 50, FString::Printf(TEXT("IdleSobering empty counter: after 18s FamAlc drops below 50 (got %d)"), FamAfter18));
+        Check(FamAfter18 == 44, FString::Printf(TEXT("IdleSobering empty counter (18s -> 3.0s sober @ 2%%/s of 100): FamAlc == 44 (got %d)"), FamAfter18));
 
         // LevelWinCount increment (0 -> 1 -> 2 -> 0 and Level 1 -> 2)
         SetObjProp<int32>(GM, TEXT("CurrentLevel"), 1);

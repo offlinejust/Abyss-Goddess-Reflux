@@ -1292,21 +1292,28 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(AddIdle->GetReturnValuePin(), SetIdle->FindPin(TEXT("IdleElapsedSeconds")));
         DGRBP::Exec(CallRuleCfg, SetIdle);
 
-        UK2Node_CallFunction* GeDelay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 2500, -140);
-        DGRBP::Connect(SetIdle->FindPin(TEXT("Output_Get")), GeDelay->FindPin(TEXT("A")));
-        DGRBP::Connect(CallRuleCfg->FindPin(TEXT("FamIdleSoberDelaySec")), GeDelay->FindPin(TEXT("B")));
-        UK2Node_VariableSet* SetSh1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_ShouldSober"), 2740, 0);
-        DGRBP::Connect(GeDelay->GetReturnValuePin(), SetSh1->FindPin(TEXT("L_ShouldSober")));
+        // EffectiveSoberDt = Min(DeltaSeconds, IdleElapsedSeconds - FamIdleSoberDelaySec); sober strictly when EffectiveSoberDt > 0.0 (SPEC.md §6.3)
+        UK2Node_CallFunction* OverDelay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 2460, -140);
+        DGRBP::Connect(SetIdle->FindPin(TEXT("Output_Get")), OverDelay->FindPin(TEXT("A")));
+        DGRBP::Connect(CallRuleCfg->FindPin(TEXT("FamIdleSoberDelaySec")), OverDelay->FindPin(TEXT("B")));
+        UK2Node_CallFunction* EffDt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FMin"), 2640, -140);
+        DGRBP::Connect(InDt, EffDt->FindPin(TEXT("A")));
+        DGRBP::Connect(OverDelay->GetReturnValuePin(), EffDt->FindPin(TEXT("B")));
+        UK2Node_CallFunction* GtZeroDt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 2820, -140);
+        DGRBP::Connect(EffDt->GetReturnValuePin(), GtZeroDt->FindPin(TEXT("A")));
+        GtZeroDt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* SetSh1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_ShouldSober"), 3000, 0);
+        DGRBP::Connect(GtZeroDt->GetReturnValuePin(), SetSh1->FindPin(TEXT("L_ShouldSober")));
         DGRBP::Exec(SetIdle, SetSh1);
 
         // Branch on L_ShouldSober
-        UK2Node_VariableGet* GetSh = DGRBP::AddLocalVarGet(G, G, TEXT("L_ShouldSober"), 2960, 120);
-        UK2Node_IfThenElse* BrSob = DGRBP::AddBranch(G, 3140, 0);
+        UK2Node_VariableGet* GetSh = DGRBP::AddLocalVarGet(G, G, TEXT("L_ShouldSober"), 3180, 120);
+        UK2Node_IfThenElse* BrSob = DGRBP::AddBranch(G, 3360, 0);
         DGRBP::Connect(GetSh->FindPin(TEXT("L_ShouldSober")), BrSob->GetConditionPin());
         DGRBP::Exec(SetSh1, BrSob);
         DGRBP::Exec(BrSob, SetOff, UEdGraphSchema_K2::PN_Else);
 
-        // Sobering active: bFamSoberingActive = true; FamSoberAccumulator += (RatePct/100) * float(FamAlcoholMax) * DeltaSeconds
+        // Sobering active: bFamSoberingActive = true; FamSoberAccumulator += (RatePct/100) * float(FamAlcoholMax) * EffectiveSoberDt
         UK2Node_VariableSet* SetOn = DGRBP::AddVarSet(G, TEXT("bFamSoberingActive"), 4180, 0);
         SetOn->FindPin(TEXT("bFamSoberingActive"))->DefaultValue = TEXT("true");
         DGRBP::Exec(BrSob, SetOn, UEdGraphSchema_K2::PN_Then);
@@ -1323,7 +1330,7 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(RateFrac->GetReturnValuePin(), MulRate->FindPin(TEXT("B")));
         UK2Node_CallFunction* MulDt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 4780, 160);
         DGRBP::Connect(MulRate->GetReturnValuePin(), MulDt->FindPin(TEXT("A")));
-        DGRBP::Connect(InDt, MulDt->FindPin(TEXT("B")));
+        DGRBP::Connect(EffDt->GetReturnValuePin(), MulDt->FindPin(TEXT("B")));
 
         UK2Node_VariableGet* GetAcc = DGRBP::AddVarGet(G, TEXT("FamSoberAccumulator"), 4780, 260);
         UK2Node_CallFunction* AddAcc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 4980, 180);
@@ -2215,30 +2222,32 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(GetAMMap->FindPin(TEXT("PlayerAlcoholMaxByKey")), FindAM->FindPin(TEXT("TargetMap")));
         DGRBP::Connect(ResPK->FindPin(TEXT("PlayerKey")), FindAM->FindPin(TEXT("Key")));
 
-        // BaseMax = found ? Value : 15 (L1 base from DT_DGR_PlayerLevelStatus)
+        // BaseMax = found ? Value : DT_DGR_MainGameRule.BaseLevel1AlcoholMax
+        UK2Node_CallFunction* CallDefCfg = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 9380, 740);
         UK2Node_CallFunction* SelBaseMax = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 9980, 1080);
         DGRBP::Connect(FindAM->FindPin(TEXT("Value")), SelBaseMax->FindPin(TEXT("A")));
-        SelBaseMax->FindPin(TEXT("B"))->DefaultValue = TEXT("15");
+        DGRBP::Connect(CallDefCfg->FindPin(TEXT("BaseLevel1AlcoholMax")), SelBaseMax->FindPin(TEXT("B")));
         DGRBP::Connect(FindAM->GetReturnValuePin(), SelBaseMax->FindPin(TEXT("bPickA")));
 
         // Pull true CurrentAlcohol using OLD Intox->DGRPlayerAlcoholMax BEFORE applying reduction to SelBaseMax (SPEC.md §6.1)
         UK2Node_VariableGet* GetIntP = DGRBP::AddVarGet(G, TEXT("IntoxicationComponent"), 9460, 960, APlayerCharacter::StaticClass());
         DGRBP::Connect(CurChar, GetIntP->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_DynamicCast* CastIntP = DGRBP::AddCast(G, IntoxClass, 9540, 880);
+        UK2Node_DynamicCast* CastIntP = DGRBP::AddCast(G, IntoxClass, 9680, 880);
         DGRBP::Connect(GetIntP->FindPin(TEXT("IntoxicationComponent")), CastIntP->GetCastSourcePin());
-        UK2Node_VariableGet* GetOldMax = DGRBP::AddVarGet(G, TEXT("DGRPlayerAlcoholMax"), 9760, 1000, IntoxClass);
+        UK2Node_VariableGet* GetOldMax = DGRBP::AddVarGet(G, TEXT("DGRPlayerAlcoholMax"), 9880, 1000, IntoxClass);
         DGRBP::Connect(CastIntP->GetCastResultPin(), GetOldMax->FindPin(UEdGraphSchema_K2::PN_Self));
 
-        UK2Node_CallFunction* PullAlc = DGRBP::AddSelfCall(G, TEXT("PullCurrentAlcoholFromDRG"), 9840, 880);
+        UK2Node_CallFunction* PullAlc = DGRBP::AddSelfCall(G, TEXT("PullCurrentAlcoholFromDRG"), 9980, 880);
         DGRBP::Connect(CurChar, PullAlc->FindPin(TEXT("TargetChar")));
         DGRBP::Connect(GetOldMax->FindPin(TEXT("DGRPlayerAlcoholMax")), PullAlc->FindPin(TEXT("AlcoholMax")));
 
-        UK2Node_CallFunction* ApplyRed = DGRBP::AddSelfCall(G, TEXT("ApplyNonCombatAlcoholMaxReduction"), 10200, 880);
+        UK2Node_CallFunction* ApplyRed = DGRBP::AddSelfCall(G, TEXT("ApplyNonCombatAlcoholMaxReduction"), 10340, 880);
         DGRBP::Connect(CurChar, ApplyRed->FindPin(TEXT("TargetChar")));
         DGRBP::Connect(PullAlc->FindPin(TEXT("CurrentAlcohol")), ApplyRed->FindPin(TEXT("CurrentAlcohol")));
         DGRBP::Connect(SelBaseMax->GetReturnValuePin(), ApplyRed->FindPin(TEXT("NewAlcoholMax")));
 
-        DGRBP::Exec(BrC, CastIntP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrC, CallDefCfg, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallDefCfg, CastIntP);
         DGRBP::Exec(CastIntP, PullAlc);
         DGRBP::Exec(PullAlc, ApplyRed);
         DGRBP::Exec(ApplyRed, SetNextP);
