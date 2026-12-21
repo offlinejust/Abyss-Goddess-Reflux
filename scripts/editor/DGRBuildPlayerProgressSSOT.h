@@ -80,7 +80,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         Entry->AddExtraFlags(FUNC_BlueprintPure);
         UEdGraphPin* InPS = Entry->CreateUserDefinedPin(
             TEXT("TargetPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass()), EGPD_Output);
-        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Key"), StrT, TEXT("DefaultPlayer"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Key"), StrT, TEXT(""));
 
         UK2Node_FunctionResult* Res = MakeResultNode(G, 1280, 0);
         UEdGraphPin* OutKey = Res->CreateUserDefinedPin(TEXT("PlayerKey"), StrT, EGPD_Input);
@@ -94,11 +94,9 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(BrPS, Res, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* FindK = WireMapFind(G, TEXT("PlayerKeysByState"), InPS, 640, 160);
-        UK2Node_CallFunction* GetNm = DGRBP::AddCall(G, APlayerState::StaticClass(), TEXT("GetPlayerName"), 640, 280);
-        DGRBP::Connect(InPS, GetNm->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_CallFunction* SelS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 880, 180);
         DGRBP::Connect(FindK->FindPin(TEXT("Value")), SelS->FindPin(TEXT("A")));
-        DGRBP::Connect(GetNm->GetReturnValuePin(), SelS->FindPin(TEXT("B")));
+        SelS->FindPin(TEXT("B"))->DefaultValue = TEXT("");
         DGRBP::Connect(FindK->GetReturnValuePin(), SelS->FindPin(TEXT("bPickA")));
 
         UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Key"), 960, -20);
@@ -1004,6 +1002,61 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(BrV, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrL);
     }
+
+    // -------------------------------------------------------------------------
+    // 11b. InitAllPaidPlayersHands()
+    //      Initializes fresh round hands for every registered PlayerKey with HasPaidEntry == true (SPEC.md §8.2)
+    // -------------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("InitAllPaidPlayersHands"), Entry);
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Keys"), StrArrT);
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Idx"), IntT, TEXT("0"));
+
+        UK2Node_VariableGet* GetPaidM = DGRBP::AddVarGet(G, TEXT("PlayerHasPaidEntryByKey"), 160, 160);
+        UK2Node_CallFunction* GetKeys = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Keys"), 340, 0);
+        DGRBP::Connect(GetPaidM->FindPin(TEXT("PlayerHasPaidEntryByKey")), GetKeys->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableSet* SetKs = DGRBP::AddLocalVarSet(G, G, TEXT("L_Keys"), 600, 0);
+        DGRBP::Connect(GetKeys->FindPin(TEXT("Keys")), SetKs->FindPin(TEXT("L_Keys")));
+        DGRBP::Exec(Entry, GetKeys);
+        DGRBP::Exec(GetKeys, SetKs);
+
+        UK2Node_VariableGet* GKs = DGRBP::AddLocalVarGet(G, G, TEXT("L_Keys"), 800, 160);
+        UK2Node_CallArrayFunction* KLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 980, 160);
+        DGRBP::Connect(GKs->FindPin(TEXT("L_Keys")), KLen->FindPin(TEXT("TargetArray")));
+        UK2Node_VariableGet* GIdx = DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 980, 80);
+        UK2Node_CallFunction* Lt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 1160, 120);
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), Lt->FindPin(TEXT("A")));
+        DGRBP::Connect(KLen->GetReturnValuePin(), Lt->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrL = DGRBP::AddBranch(G, 1340, 0);
+        DGRBP::Exec(SetKs, BrL);
+        DGRBP::Connect(Lt->GetReturnValuePin(), BrL->GetConditionPin());
+
+        UK2Node_CallArrayFunction* GetK = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1540, 160);
+        DGRBP::Connect(GKs->FindPin(TEXT("L_Keys")), GetK->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), GetK->FindPin(TEXT("Index")));
+
+        UK2Node_CallFunction* FindP = WireMapFind(G, TEXT("PlayerHasPaidEntryByKey"), GetK->FindPin(TEXT("Item")), 1820, 160);
+        UK2Node_CallFunction* IsPaid = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2020, 160);
+        DGRBP::Connect(FindP->GetReturnValuePin(), IsPaid->FindPin(TEXT("A")));
+        DGRBP::Connect(FindP->FindPin(TEXT("Value")), IsPaid->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrPaid = DGRBP::AddBranch(G, 2060, -20);
+        DGRBP::Exec(BrL, BrPaid, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(IsPaid->GetReturnValuePin(), BrPaid->GetConditionPin());
+
+        UK2Node_CallFunction* InitH = DGRBP::AddSelfCall(G, TEXT("InitPlayerHandIfEmpty"), 2320, -60);
+        DGRBP::Connect(GetK->FindPin(TEXT("Item")), InitH->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(BrPaid, InitH, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2560, 120);
+        DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), Inc->FindPin(TEXT("A")));
+        Inc->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 2720, 0);
+        DGRBP::Connect(Inc->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
+        DGRBP::Exec(InitH, SetI);
+        DGRBP::Exec(BrPaid, SetI, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetI, BrL);
+    }
 }
 
 // Phase 2 (called from FinalizeGameManager): economy entry confirmation + 8 validated combat RPC handlers
@@ -1033,7 +1086,20 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
 
         UK2Node_CallFunction* LogUnreg = DGRBP::AddPrint(
             G, TEXT("[DGR ERROR] Server_HandleConfirmEntryPaid rejected: PlayerKey not registered for RequesterPS"), 780, -180, false);
+        UK2Node_CallFunction* FindBrU = WireMapFind(G, TEXT("PlayerBridges"), InPS, 1020, -320);
+        UK2Node_CallFunction* ValBrU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1200, -320);
+        DGRBP::Connect(FindBrU->FindPin(TEXT("Value")), ValBrU->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* HasBrU = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1360, -320);
+        DGRBP::Connect(FindBrU->GetReturnValuePin(), HasBrU->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBrU->GetReturnValuePin(), HasBrU->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrBrU = DGRBP::AddBranch(G, 1080, -180);
+        DGRBP::Connect(HasBrU->GetReturnValuePin(), BrBrU->GetConditionPin());
+        UK2Node_CallFunction* CancelPay = DGRBP::AddCall(G, BridgeClass, TEXT("Client_CancelEntryPayment"), 1340, -180);
+        DGRBP::Connect(FindBrU->FindPin(TEXT("Value")), CancelPay->FindPin(UEdGraphSchema_K2::PN_Self));
+        CancelPay->FindPin(TEXT("Reason"))->DefaultValue = TEXT("Ошибка регистрации профиля — оплата входа возвращена");
         DGRBP::Exec(BrRegK, LogUnreg, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(LogUnreg, BrBrU);
+        DGRBP::Exec(BrBrU, CancelPay, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Key"), 760, 0);
         DGRBP::Connect(FindRegK->FindPin(TEXT("Value")), SetK->FindPin(TEXT("L_Key")));
