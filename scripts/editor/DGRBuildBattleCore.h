@@ -175,6 +175,32 @@ inline UEdGraphNode* WireNotifyCounterAction(UEdGraph* G, UClass* GMClass, UEdGr
     return Merge;
 }
 
+inline UEdGraphNode* WireNotifyAV(UEdGraph* G, UClass* GMClass, UEdGraphNode* Entry, const TCHAR* EventCode,
+                                  UEdGraphPin* ParamAPin, UEdGraphPin* ParamBPin, int32 X, int32 Y,
+                                  FName EntryPin = UEdGraphSchema_K2::PN_Then,
+                                  const TCHAR* DefA = TEXT("0"), const TCHAR* DefB = TEXT("0")) {
+    UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), X, Y + 90);
+    UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 180, Y + 90);
+    DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+    UK2Node_IfThenElse* BrGM = DGRBP::AddBranch(G, X + 360, Y);
+    if (Entry) DGRBP::Exec(Entry, BrGM, EntryPin);
+    DGRBP::Connect(ValGM->GetReturnValuePin(), BrGM->GetConditionPin());
+
+    UK2Node_CallFunction* Notify = DGRBP::AddCall(G, GMClass, TEXT("NotifyBattlePhaseAV"), X + 580, Y - 40);
+    DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), Notify->FindPin(UEdGraphSchema_K2::PN_Self));
+    Notify->FindPin(TEXT("EventCode"))->DefaultValue = EventCode;
+    if (ParamAPin) DGRBP::Connect(ParamAPin, Notify->FindPin(TEXT("ParamA")));
+    else Notify->FindPin(TEXT("ParamA"))->DefaultValue = DefA;
+    if (ParamBPin) DGRBP::Connect(ParamBPin, Notify->FindPin(TEXT("ParamB")));
+    else Notify->FindPin(TEXT("ParamB"))->DefaultValue = DefB;
+    DGRBP::Exec(BrGM, Notify, UEdGraphSchema_K2::PN_Then);
+
+    UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, X + 900, Y);
+    DGRBP::Exec(Notify, Merge);
+    DGRBP::Exec(BrGM, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
+}
+
 inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP,
                                             UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
                                             UBlueprint* GameManagerBP, FString& OutErr) {
@@ -313,6 +339,15 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(Entry, SetRev);
         UK2Node_CallFunction* CallUpd = DGRBP::AddSelfCall(G, TEXT("OnTableStateUpdated"), 760, 0);
         DGRBP::Exec(SetRev, CallUpd);
+        UK2Node_VariableGet* GetGM = DGRBP::AddVarGet(G, TEXT("OwnerGameManager"), 980, 120);
+        UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1160, 120);
+        DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), ValGM->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrGM = DGRBP::AddBranch(G, 1340, 0);
+        DGRBP::Exec(CallUpd, BrGM);
+        DGRBP::Connect(ValGM->GetReturnValuePin(), BrGM->GetConditionPin());
+        UK2Node_CallFunction* SyncHUD = DGRBP::AddCall(G, GMClass, TEXT("SyncActivePlayerHUDState"), 1580, -40);
+        DGRBP::Connect(GetGM->FindPin(TEXT("OwnerGameManager")), SyncHUD->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrGM, SyncHUD, UEdGraphSchema_K2::PN_Then);
     }
 
     // Helper: CleanupRoundVisuals() — resets Malt Rockbearer scale & hides 3D coin on round end / BustPlayer
@@ -1233,6 +1268,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetBon, SetPh);
         DGRBP::Exec(BrD, SetPh, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetPh, Bump);
+        WireNotifyAV(G, GMClass, Bump, TEXT("PlayDrinkToBoard"), nullptr, nullptr, 9160, 0, UEdGraphSchema_K2::PN_Then, TEXT("0"), TEXT("0"));
     }
 
     // -------------------------------------------------------------------------
@@ -1430,10 +1466,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SAl2, SetBon); DGRBP::Exec(SetBon, SetBPIdx); DGRBP::Exec(SetBPIdx, SetOkT);
         DGRBP::Exec(AfterNotify, Bump, TEXT("then_0"));
 
-        UK2Node_FunctionResult* Res = AddResult(G, 5740, 0);
+        UK2Node_FunctionResult* Res = AddResult(G, 6700, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
         UEdGraphPin* OutC = Res->CreateUserDefinedPin(TEXT("CostPaid"), IntT, EGPD_Input);
-        DGRBP::Exec(Bump, Res);
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, Bump, TEXT("PlayDrinkToBoard"), nullptr, nullptr, 5780, -280, UEdGraphSchema_K2::PN_Then, TEXT("1"), TEXT("0"));
+        DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrAff, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 5520, 180), OutOk);
@@ -1633,10 +1670,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(BrLim, SetOkT, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetOkT, Bump);
 
-        UK2Node_FunctionResult* Res = AddResult(G, 8340, 420);
+        UK2Node_FunctionResult* Res = AddResult(G, 9340, 420);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
         UEdGraphPin* OutB = Res->CreateUserDefinedPin(TEXT("BonusAwarded"), IntT, EGPD_Input);
-        DGRBP::Exec(Bump, Res);
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, Bump, TEXT("Shuffle"), nullptr, nullptr, 8280, 420);
+        DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 8120, 600), OutOk);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Bon"), 8120, 680), OutB);
@@ -1747,9 +1785,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetRk, Rm1); DGRBP::Exec(Rm1, Rm2); DGRBP::Exec(Rm2, Rm3);
         DGRBP::Exec(Rm3, PushH); DGRBP::Exec(PushH, SetOkT); DGRBP::Exec(SetOkT, SetF0);
 
-        // Common epilogue node: BumpTableStateRevision -> Res
+        // Common epilogue node: BumpTableStateRevision -> NotifyBattlePhaseAV("UseTrickCard", L_SkillID) -> Res
         UK2Node_CallFunction* Bump = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 6120, 0);
-        DGRBP::Exec(Bump, Res);
+        UEdGraphNode* AftUseAV = WireNotifyAV(G, GMClass, Bump, TEXT("UseTrickCard"), GetLocPin(G, TEXT("L_SkillID"), 6260, 140), nullptr, 6420, 0);
+        DGRBP::Exec(AftUseAV, Res, TEXT("then_0"));
 
         // Dispatch chain for SkillID 1..10
         UEdGraphNode* PrevChain = SetF0;
@@ -1891,7 +1930,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(Call3rd, CallEM);
             DGRBP::Exec(BrGM3, CallEM, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(CallEM, SetPA); DGRBP::Exec(SetPA, SetOut); DGRBP::Exec(SetOut, SetPhE);
-            DGRBP::Exec(SetPhE, CleanIce); DGRBP::Exec(CleanIce, Bump);
+            DGRBP::Exec(SetPhE, CleanIce);
+            UEdGraphNode* AftIceAV = WireNotifyAV(G, GMClass, CleanIce, TEXT("RoundBustPlayer"), nullptr, nullptr, 4560, Y - 80);
+            DGRBP::Exec(AftIceAV, Bump, TEXT("then_0"));
 
             // 1st/2nd use: Alc -= (R3 ? 10 : 8), RoundAlcoholMaxPenalty += (R0?3 : R1?2 : 1), check immediate bust
             UEdGraphPin* Rk = GetLocPin(G, TEXT("L_Rank"), 1840, Y + 220);
@@ -2122,10 +2163,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetID, SetAl); DGRBP::Exec(SetAl, SetPh3); DGRBP::Exec(SetPh3, SetTG);
         DGRBP::Exec(SetTG, SetLA); DGRBP::Exec(SetLA, SetLD); DGRBP::Exec(SetLD, Bump);
 
-        UK2Node_FunctionResult* Res = AddResult(G, 3440, 0);
+        UK2Node_FunctionResult* Res = AddResult(G, 4440, 0);
         UEdGraphPin* OutA = Res->CreateUserDefinedPin(TEXT("bAccepted"), BoolT, EGPD_Input);
         UEdGraphPin* OutD = Res->CreateUserDefinedPin(TEXT("ResultDrinkID"), IntT, EGPD_Input);
-        DGRBP::Exec(Bump, Res);
+        UEdGraphPin* IsHell = MathBin(G, TEXT("EqualEqual_IntInt"), GetLocPin(G, TEXT("L_DID"), 3240, 120), nullptr, 3360, 120, TEXT("40"));
+        UEdGraphPin* HellInt = MathSelectInt(G, IsHell, nullptr, nullptr, 3480, 120, TEXT("1"), TEXT("0"));
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, Bump, TEXT("CoinFlipResult"), HellInt, nullptr, 3480, -80);
+        DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrAcc, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(Br, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Acc"), 3240, 160), OutA);
@@ -2275,10 +2319,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(CallSug, SetSA); DGRBP::Exec(SetSA, SetSB); DGRBP::Exec(SetSB, SetSC);
         DGRBP::Exec(SetSC, SetOkT); DGRBP::Exec(AfterNotify, Bump, TEXT("then_0"));
 
-        UK2Node_FunctionResult* Res = AddResult(G, 4180, 0);
+        UK2Node_FunctionResult* Res = AddResult(G, 5180, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
         UEdGraphPin* OutC = Res->CreateUserDefinedPin(TEXT("CostPaid"), IntT, EGPD_Input);
-        DGRBP::Exec(Bump, Res);
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, Bump, TEXT("SuggestRule"),
+                                           GetVarPin(G, TEXT("SuggestedFamTrickA"), 4020, 100),
+                                           GetVarPin(G, TEXT("SuggestedFamTrickB"), 4020, 160), 4200, -80);
+        DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrAff, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 3960, 180), OutOk);
@@ -2374,9 +2421,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(Br15, SetOkT, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetOkT, CallRed);
 
-        UK2Node_FunctionResult* Res = AddResult(G, 6560, 0);
+        UK2Node_FunctionResult* Res = AddResult(G, 7560, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
-        DGRBP::Exec(CallRed, Res);
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, CallRed, TEXT("AcceptRule"), nullptr, nullptr, 6680, -40);
+        DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 6360, 160), OutOk);
     }
@@ -2542,6 +2590,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(CallCon, SetNG); DGRBP::Exec(SetNG, SetNO); DGRBP::Exec(SetNO, CallSug);
         DGRBP::Exec(CallSug, SetSA); DGRBP::Exec(SetSA, SetSB); DGRBP::Exec(SetSB, SetSC);
         DGRBP::Exec(SetSC, SetPh10); DGRBP::Exec(SetPh10, Bump);
+        WireNotifyAV(G, GMClass, Bump, TEXT("SuggestRule"),
+                     GetVarPin(G, TEXT("SuggestedFamTrickA"), 9840, 260),
+                     GetVarPin(G, TEXT("SuggestedFamTrickB"), 9840, 320), 10020, 120);
 
         // False: skip directly to RunReduceAlcoholAndNextTurn
         UK2Node_CallFunction* CallRed = DGRBP::AddSelfCall(G, TEXT("RunReduceAlcoholAndNextTurn"), 7760, 440);
@@ -2645,13 +2696,15 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(BrBell, SetPh7, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* CallMult = DGRBP::AddSelfCall(G, TEXT("GetActiveCoinAndCostMult"), 5720, 0);
+        DGRBP::Exec(SetPh7, CallMult);
+
         UK2Node_VariableSet* CacheM = SetLocVal(G, TEXT("L_Mult"), CallMult->FindPin(TEXT("Mult")), 5980, 0);
         UK2Node_CallFunction* CallPass = DGRBP::AddSelfCall(G, TEXT("SumPassiveOffsets"), 6200, 0);
         UK2Node_VariableSet* CacheDL = SetLocVal(G, TEXT("L_DL"), CallPass->FindPin(TEXT("DemonLiverOffset")), 6460, 0);
         UK2Node_VariableSet* CacheHI = SetLocVal(G, TEXT("L_HI"), CallPass->FindPin(TEXT("HeavyIntoxOffset")), 6680, 0);
         UK2Node_VariableSet* RstPCnt = SetVarVal(G, TEXT("LastPlayerDrinkCount"), nullptr, 6900, 0, TEXT("0"));
         UK2Node_VariableSet* RstFCnt = SetVarVal(G, TEXT("LastFamDrinkCount"), nullptr, 7120, 0, TEXT("0"));
-        DGRBP::Exec(SetPh7, CallMult); DGRBP::Exec(CallMult, CacheM); DGRBP::Exec(CacheM, CallPass);
+        DGRBP::Exec(CallMult, CacheM); DGRBP::Exec(CacheM, CallPass);
         DGRBP::Exec(CallPass, CacheDL); DGRBP::Exec(CacheDL, CacheHI); DGRBP::Exec(CacheHI, RstPCnt); DGRBP::Exec(RstPCnt, RstFCnt);
 
         // Helper to accumulate a drunk glass for Player or Fam
@@ -2757,9 +2810,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* SetFA = SetVarVal(G, TEXT("FamCurrentAlcohol"), AppF->GetReturnValuePin(), 2080, YC);
         DGRBP::Exec(SetLFD, AppP); DGRBP::Exec(AppP, SetPA); DGRBP::Exec(SetPA, AppF); DGRBP::Exec(AppF, SetFA);
 
-        // Mark active player as participated in this round, then add Liver XP via GM SSOT & apply mid-round level-up deltas
+        // Notify Cheer AV AFTER FamCurrentAlcohol is updated so Jukebox BGM crossfades on the same turn
         UK2Node_CallFunction* MarkPart = DGRBP::AddSelfCall(G, TEXT("SSOT_MarkParticipated"), 2260, YC);
-        DGRBP::Exec(SetFA, MarkPart);
+        UEdGraphNode* AftCheerAV = WireNotifyAV(G, GMClass, SetFA, TEXT("Cheer"),
+                                                GetVarPin(G, TEXT("FamCurrentAlcohol"), 2120, YC + 140),
+                                                GetVarPin(G, TEXT("FamAlcoholMax"), 2120, YC + 200), 2200, YC - 200);
+        DGRBP::Exec(AftCheerAV, MarkPart, TEXT("then_0"));
 
         UK2Node_CallFunction* ValGMX = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2380, YC + 140);
         DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 2220, YC + 140), ValGMX->FindPin(TEXT("Object")));
@@ -2934,7 +2990,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(D6, D7); DGRBP::Exec(D7, D8); DGRBP::Exec(D8, D9);
             DGRBP::Exec(D9, D10); DGRBP::Exec(D10, CleanD); DGRBP::Exec(CleanD, BrGMD);
             DGRBP::Exec(BrGMD, CallDrawGM, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(CallDrawGM, CallBoard);
+            UEdGraphNode* AftDrawAV = WireNotifyAV(G, GMClass, CallDrawGM, TEXT("RoundDraw"), nullptr, nullptr, 7120, YD - 220);
+            DGRBP::Exec(AftDrawAV, CallBoard, TEXT("then_0"));
             DGRBP::Exec(BrGMD, CallBoard, UEdGraphSchema_K2::PN_Else);
         }
 
@@ -3000,6 +3057,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             CallGMWin->FindPin(TEXT("Outcome"))->DefaultValue = TEXT("2");
             DGRBP::Connect(GetVarPin(G, TEXT("CurrentLevel"), 8940, YV + 200), CallGMWin->FindPin(TEXT("WonLevel")));
             DGRBP::Exec(BrGM, CallGMWin, UEdGraphSchema_K2::PN_Then);
+            UEdGraphPin* OKInt = MathSelectInt(G, GetVarPin(G, TEXT("bLastIsOverkill"), 9220, YV + 160), nullptr, nullptr, 9360, YV + 160, TEXT("1"), TEXT("0"));
+            WireNotifyAV(G, GMClass, CallGMWin, TEXT("RoundWin"), GetVarPin(G, TEXT("CurrentLevel"), 9220, YV + 100), OKInt, 9460, YV - 40);
         }
 
         // STEP 4: BustPlayer (L_PBust) vs Both Alive (RunPostCheerPhases)
@@ -3016,6 +3075,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(BrPB, SetOutL, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetOutL, BustL); DGRBP::Exec(BustL, SetPhL);
         DGRBP::Exec(SetPhL, CleanL); DGRBP::Exec(CleanL, BumpL);
+        WireNotifyAV(G, GMClass, BumpL, TEXT("RoundBustPlayer"), nullptr, nullptr, 6160, YB + 780);
 
         // Both Alive -> sync intoxication using BASE PlayerAlcoholMax (never overwrite DGRPlayerAlcoholMax with penalized MaxAlc)
         UK2Node_CallFunction* SyncAlive = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4840, YB + 980);
@@ -3086,8 +3146,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetP1No, SetOkT);
         DGRBP::Exec(SetOkT, CallRun);
 
-        UK2Node_FunctionResult* Res = AddResult(G, 3420, 0);
+        UK2Node_FunctionResult* Res = AddResult(G, 4420, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
+        UEdGraphNode* AftSelAV = WireNotifyAV(G, GMClass, SetOkT, TEXT("SelectGlass"),
+                                              GetVarPin(G, TEXT("PlayerPickedGlass0"), 2880, 120),
+                                              GetVarPin(G, TEXT("PlayerPickedGlass1"), 2880, 180), 3000, -180);
+        DGRBP::Exec(AftSelAV, CallRun, TEXT("then_0"));
         DGRBP::Exec(CallRun, Res);
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 3220, 160), OutOk);

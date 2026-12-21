@@ -636,12 +636,18 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
 
         UK2Node_CallFunction* GetFPMesh = DGRBP::AddCall(EG, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"), 4360, 940);
         DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetFPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* GetFPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 4580, 940);
+        UK2Node_CallFunction* ValFPMesh = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4500, 940);
+        DGRBP::Connect(GetFPMesh->GetReturnValuePin(), ValFPMesh->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFPMesh = DGRBP::AddBranch(EG, 4580, 740);
+        DGRBP::Exec(CastFPM, BrFPMesh);
+        DGRBP::Connect(ValFPMesh->GetReturnValuePin(), BrFPMesh->GetConditionPin());
+
+        UK2Node_CallFunction* GetFPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 4720, 940);
         DGRBP::Connect(GetFPMesh->GetReturnValuePin(), GetFPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValFPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4800, 940);
+        UK2Node_CallFunction* ValFPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4880, 940);
         DGRBP::Connect(GetFPAnim->GetReturnValuePin(), ValFPAnim->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrFPAnim = DGRBP::AddBranch(EG, 4980, 740);
-        DGRBP::Exec(CastFPM, BrFPAnim);
+        UK2Node_IfThenElse* BrFPAnim = DGRBP::AddBranch(EG, 5020, 740);
+        DGRBP::Exec(BrFPMesh, BrFPAnim, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(ValFPAnim->GetReturnValuePin(), BrFPAnim->GetConditionPin());
 
         UK2Node_CallFunction* PlayFP = DGRBP::AddCall(EG, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 5240, 700);
@@ -663,6 +669,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         UK2Node_IfThenElse* BrTPFound = DGRBP::AddBranch(EG, 6240, 800);
         DGRBP::Exec(BrFPFound, BrTPFound, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(CastFPM, BrTPFound, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(BrFPMesh, BrTPFound, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrFPAnim, BrTPFound, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetFPLen, BrTPFound);
         DGRBP::Connect(FindTP->GetReturnValuePin(), BrTPFound->GetConditionPin());
@@ -681,12 +688,18 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
 
         UK2Node_VariableGet* GetTPMesh = DGRBP::AddVarGet(EG, TEXT("Mesh"), 7440, 940, ACharacter::StaticClass());
         DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetTPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* GetTPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 7660, 940);
+        UK2Node_CallFunction* ValTPMesh = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7580, 940);
+        DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), ValTPMesh->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrTPMesh = DGRBP::AddBranch(EG, 7660, 740);
+        DGRBP::Exec(CastTPM, BrTPMesh);
+        DGRBP::Connect(ValTPMesh->GetReturnValuePin(), BrTPMesh->GetConditionPin());
+
+        UK2Node_CallFunction* GetTPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 7800, 940);
         DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), GetTPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValTPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7880, 940);
+        UK2Node_CallFunction* ValTPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7960, 940);
         DGRBP::Connect(GetTPAnim->GetReturnValuePin(), ValTPAnim->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrTPAnim = DGRBP::AddBranch(EG, 8060, 740);
-        DGRBP::Exec(CastTPM, BrTPAnim);
+        UK2Node_IfThenElse* BrTPAnim = DGRBP::AddBranch(EG, 8100, 740);
+        DGRBP::Exec(BrTPMesh, BrTPAnim, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(ValTPAnim->GetReturnValuePin(), BrTPAnim->GetConditionPin());
 
         UK2Node_CallFunction* PlayTP = DGRBP::AddCall(EG, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 8320, 700);

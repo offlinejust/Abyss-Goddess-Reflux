@@ -1547,6 +1547,34 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Exec(SetOk, Res);
     }
 
+    // --- Function: SyncTrayGlasses(bBroken0, bBroken1, bBroken2) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SyncTrayGlasses"), Entry);
+        UEdGraphPin* PBrk[3] = {
+            Entry->CreateUserDefinedPin(TEXT("bBroken0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+            Entry->CreateUserDefinedPin(TEXT("bBroken1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+            Entry->CreateUserDefinedPin(TEXT("bBroken2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+        };
+        const TCHAR* GlassNames[3] = { TEXT("ShotGlass0"), TEXT("ShotGlass1"), TEXT("ShotGlass2") };
+        UK2Node_VariableGet* GetSide = DGRBP::AddVarGet(G, TEXT("bIsSideB"), 160, 140);
+        UEdGraphNode* Prev = Entry;
+        for (int32 i = 0; i < 3; ++i) {
+            const int32 X = 360 + i * 520;
+            UK2Node_CallFunction* NotBrk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), X, 160);
+            DGRBP::Connect(PBrk[i], NotBrk->FindPin(TEXT("A")));
+            UK2Node_CallFunction* VisCond = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), X + 160, 140);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), VisCond->FindPin(TEXT("A")));
+            DGRBP::Connect(NotBrk->GetReturnValuePin(), VisCond->FindPin(TEXT("B")));
+            UK2Node_VariableGet* GetG = DGRBP::AddVarGet(G, GlassNames[i], X + 220, 240);
+            UK2Node_CallFunction* SetV = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), X + 300, 0);
+            DGRBP::Connect(GetG->FindPin(GlassNames[i]), SetV->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(VisCond->GetReturnValuePin(), SetV->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(Prev, SetV);
+            Prev = SetV;
+        }
+    }
+
     // --- Function: FlipToSideA() (Authority) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;

@@ -5,7 +5,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateRange(1, 5)]
+    [ValidateRange(1, 4)]
     [int]$Stage = 1,
     [string]$UE4Root = 'C:\Program Files\Epic Games\UE_4.27',
     [switch]$RebuildEditorModule,
@@ -128,6 +128,7 @@ $RequiredCookedMod = @(
     'Core\BP_DGR_JukeboxController.uasset',
     'Core\BP_DGR_SeatController.uasset',
     'Core\BPFL_DGR_BattleMath.uasset',
+    'Core\BPFL_DGR_Localization.uasset',
     'Core\BP_DGR_DeckAndRules.uasset',
     'Core\BP_DGR_DrinkVFXController.uasset',
     'Core\BP_DGR_CoinFlipActor.uasset',
@@ -138,6 +139,7 @@ $RequiredCookedMod = @(
     'UI\W_DGR_BarMenuPanel.uasset',
     'UI\W_DGR_IronWillHUD.uasset',
     'UI\W_DGR_SurrenderHUD.uasset',
+    'UI\W_DGR_PlayerHUD.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND1_I_TYPEA.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset'
 )
@@ -227,14 +229,30 @@ New-Item -ItemType Directory -Force -Path $PassedOutStageDir | Out-Null
 Copy-Item $CookedPassedOut $PassedOutStageDir -Force
 Copy-Item $CookedPassedOutExp $PassedOutStageDir -Force
 
+# Stage AssetRegistry.bin with InitSpacerig_C registration (PLAN.md §1.4)
+$AssetRegistryPath = Join-Path $TemplateDir 'Saved\Cooked\WindowsNoEditor\FSD\AssetRegistry.bin'
+if (-not (Test-Path $AssetRegistryPath)) {
+    throw "Cooked AssetRegistry.bin missing: $AssetRegistryPath"
+}
+$arBytes = [System.IO.File]::ReadAllBytes($AssetRegistryPath)
+$arAscii = [System.Text.Encoding]::ASCII.GetString($arBytes)
+if (-not $arAscii.Contains('InitSpacerig_C')) {
+    throw "Cooked AssetRegistry.bin does not contain InitSpacerig_C: $AssetRegistryPath"
+}
+Copy-Item $AssetRegistryPath (Join-Path $StagingDir 'FSD\AssetRegistry.bin') -Force
+
 # Stage 25 Lloyd data-only overrides
 Copy-Item (Join-Path $OverridesDir 'FSD') $StagingDir -Recurse -Force
 
 Write-Host "=== Packaging $PakPath via repak ==="
 if (Test-Path $PakPath) { Remove-Item $PakPath -Force }
-& $RepakExe pack --version V11 --mount-point '../../../' $StagingDir $PakPath
+& $RepakExe pack --version V11 --compression Zlib --mount-point '../../../' $StagingDir $PakPath
 if ($LASTEXITCODE -ne 0) { throw "repak pack failed with exit code $LASTEXITCODE" }
 Remove-Item $StagingDir -Recurse -Force
+
+Write-Host "=== Running post-pack check_dgr_integrity.py --stage $Stage --pak $PakPath ==="
+& python (Join-Path $RepoRoot 'scripts\check_dgr_integrity.py') --stage $Stage --pak $PakPath
+if ($LASTEXITCODE -ne 0) { throw "Post-pack check_dgr_integrity.py failed with exit code $LASTEXITCODE" }
 
 $pakFiles = & $RepakExe list $PakPath
 $pakSizeMB = [math]::Round((Get-Item $PakPath).Length / 1MB, 2)

@@ -30,10 +30,14 @@
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/BlueprintMapLibrary.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetArrayLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/KismetTextLibrary.h"
+#include "Components/TextBlock.h"
+#include "Sound/SoundWave.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -576,6 +580,108 @@ inline USCS_Node* AddSCSComponent(UBlueprint* BP, UClass* CompClass, FName CompN
         BP->SimpleConstructionScript->AddNode(Node);
     }
     return Node;
+}
+
+inline UK2Node_DynamicCast* AddSoftLoadObject(UEdGraph* Graph, UEdGraphPin* PathStrPin, UClass* TargetClass,
+                                              int32 X, int32 Y, UEdGraphNode* Prev,
+                                              FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UK2Node_CallFunction* MakeSoft = AddCall(Graph, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), X, Y + 140);
+    Connect(PathStrPin, MakeSoft->FindPin(TEXT("PathString")));
+    UK2Node_CallFunction* ToRef = AddCall(Graph, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), X + 220, Y + 140);
+    Connect(MakeSoft->GetReturnValuePin(), ToRef->FindPin(TEXT("SoftObjectPath")));
+    UK2Node_CallFunction* LoadBlk = AddCall(Graph, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), X + 460, Y);
+    Connect(ToRef->GetReturnValuePin(), LoadBlk->FindPin(TEXT("Asset")));
+    if (Prev) Exec(Prev, LoadBlk, PrevPin);
+    UK2Node_DynamicCast* CastObj = AddCast(Graph, TargetClass, X + 740, Y);
+    Connect(LoadBlk->GetReturnValuePin(), CastObj->GetCastSourcePin());
+    Exec(LoadBlk, CastObj);
+    return CastObj;
+}
+
+inline UEdGraphNode* AddPlaySound2DByPath(UEdGraph* Graph, UEdGraphPin* PathStrPin, int32 X, int32 Y,
+                                          UEdGraphNode* Prev, FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UK2Node_CallFunction* LenN = AddCall(Graph, UKismetStringLibrary::StaticClass(), TEXT("Len"), X, Y + 140);
+    Connect(PathStrPin, LenN->FindPin(TEXT("S")));
+    UK2Node_CallFunction* Gt0 = AddCall(Graph, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), X + 160, Y + 140);
+    Connect(LenN->GetReturnValuePin(), Gt0->FindPin(TEXT("A")));
+    Gt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+    UK2Node_IfThenElse* Br = AddBranch(Graph, X + 320, Y);
+    if (Prev) Exec(Prev, Br, PrevPin);
+    Connect(Gt0->GetReturnValuePin(), Br->GetConditionPin());
+
+    UK2Node_DynamicCast* CastSW = AddSoftLoadObject(Graph, PathStrPin, USoundWave::StaticClass(), X + 520, Y - 60, Br, UEdGraphSchema_K2::PN_Then);
+    UK2Node_CallFunction* PlayN = AddCall(Graph, UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), X + 1540, Y - 60);
+    Connect(CastSW->GetCastResultPin(), PlayN->FindPin(TEXT("Sound")));
+    Exec(CastSW, PlayN);
+
+    UK2Node_CallFunction* PrintFail = AddPrint(Graph, TEXT("[DGR_MOD] ERROR: PlaySound2DByPath failed to load SoundWave"), X + 1540, Y + 180, false);
+    Connect(PathStrPin, PrintFail->FindPin(TEXT("InString")));
+    Exec(CastSW, PrintFail, UEdGraphSchema_K2::PN_CastFailed);
+
+    UK2Node_ExecutionSequence* Merge = AddSequence(Graph, 1, X + 1900, Y);
+    Exec(PlayN, Merge);
+    Exec(PrintFail, Merge);
+    Exec(Br, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
+}
+
+inline UEdGraphNode* AddPlaySoundAtLocationByPath(UEdGraph* Graph, UEdGraphPin* PathStrPin, const FVector& Loc,
+                                                  int32 X, int32 Y, UEdGraphNode* Prev,
+                                                  FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UK2Node_CallFunction* LenN = AddCall(Graph, UKismetStringLibrary::StaticClass(), TEXT("Len"), X, Y + 140);
+    Connect(PathStrPin, LenN->FindPin(TEXT("S")));
+    UK2Node_CallFunction* Gt0 = AddCall(Graph, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), X + 160, Y + 140);
+    Connect(LenN->GetReturnValuePin(), Gt0->FindPin(TEXT("A")));
+    Gt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+    UK2Node_IfThenElse* Br = AddBranch(Graph, X + 320, Y);
+    if (Prev) Exec(Prev, Br, PrevPin);
+    Connect(Gt0->GetReturnValuePin(), Br->GetConditionPin());
+
+    UK2Node_DynamicCast* CastSW = AddSoftLoadObject(Graph, PathStrPin, USoundWave::StaticClass(), X + 520, Y - 60, Br, UEdGraphSchema_K2::PN_Then);
+    UK2Node_CallFunction* PlayN = AddCall(Graph, UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), X + 1540, Y - 60);
+    Connect(CastSW->GetCastResultPin(), PlayN->FindPin(TEXT("Sound")));
+    if (UEdGraphPin* LocPin = PlayN->FindPin(TEXT("Location"))) {
+        LocPin->DefaultValue = FString::Printf(TEXT("%.1f,%.1f,%.1f"), Loc.X, Loc.Y, Loc.Z);
+    }
+    Exec(CastSW, PlayN);
+
+    UK2Node_CallFunction* PrintFail = AddPrint(Graph, TEXT("[DGR_MOD] ERROR: PlaySoundAtLocationByPath failed to load SoundWave"), X + 1540, Y + 180, false);
+    Connect(PathStrPin, PrintFail->FindPin(TEXT("InString")));
+    Exec(CastSW, PrintFail, UEdGraphSchema_K2::PN_CastFailed);
+
+    UK2Node_ExecutionSequence* Merge = AddSequence(Graph, 1, X + 1900, Y);
+    Exec(PlayN, Merge);
+    Exec(PrintFail, Merge);
+    Exec(Br, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
+}
+
+inline UEdGraphNode* AddSetTextStr(UEdGraph* Graph, const TCHAR* WidgetVarName, UEdGraphPin* StrPin,
+                                   int32 X, int32 Y, UEdGraphNode* Prev,
+                                   FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UK2Node_VariableGet* GetW = AddVarGet(Graph, WidgetVarName, X, Y + 120);
+    UEdGraphPin* WPin = GetW->FindPin(WidgetVarName);
+    if (!WPin) {
+        UE_LOG(LogTemp, Error, TEXT("DGRBP::AddSetTextStr: variable pin '%s' not found in graph '%s'"),
+               WidgetVarName, Graph ? *Graph->GetName() : TEXT("NULL"));
+    }
+    UK2Node_CallFunction* ValW = AddCall(Graph, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 180, Y + 120);
+    Connect(WPin, ValW->FindPin(TEXT("Object")));
+    UK2Node_IfThenElse* Br = AddBranch(Graph, X + 360, Y);
+    if (Prev) Exec(Prev, Br, PrevPin);
+    Connect(ValW->GetReturnValuePin(), Br->GetConditionPin());
+
+    UK2Node_CallFunction* ToTxt = AddCall(Graph, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), X + 540, Y + 120);
+    Connect(StrPin, ToTxt->FindPin(TEXT("InString")));
+    UK2Node_CallFunction* SetTxt = AddCall(Graph, UTextBlock::StaticClass(), TEXT("SetText"), X + 760, Y - 40);
+    Connect(WPin, SetTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+    Connect(ToTxt->GetReturnValuePin(), SetTxt->FindPin(TEXT("InText")));
+    Exec(Br, SetTxt, UEdGraphSchema_K2::PN_Then);
+
+    UK2Node_ExecutionSequence* Merge = AddSequence(Graph, 1, X + 1040, Y);
+    Exec(SetTxt, Merge);
+    Exec(Br, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
 }
 
 } // namespace DGRBP

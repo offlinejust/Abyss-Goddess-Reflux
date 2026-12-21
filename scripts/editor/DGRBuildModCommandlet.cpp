@@ -10,9 +10,11 @@
 #include "DGRBuildGameManager.h"
 #include "DGRBuildIntoxicationComponent.h"
 #include "DGRBuildJukeboxController.h"
+#include "DGRBuildLocalization.h"
 #include "DGRBuildPassedOutHUDs.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildPlayerBridge.h"
+#include "DGRBuildPlayerHUD.h"
 #include "DGRBuildSeatAndHands.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -138,6 +140,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
 
+    UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
+    if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
+
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
     if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
 
@@ -163,6 +168,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* SurrenderWBP = DGRPassedOutHUDs::BuildSurrenderHUDSkeleton(Err);
     if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
 
+    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(Err);
+    if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
+
     UBlueprint* GameManagerBP = DGRGameManager::CreateGameManagerSkeleton(
         BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
         BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, Err);
@@ -181,16 +189,21 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     // 5. Finalize GameManager, PlayerBridge, HUD widgets, and InitSpacerig in one clean pass each
     if (!DGRGameManager::FinalizeGameManager(
-            GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
-            SeatCtrlBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
-            IntoxBP, PassedOutBP, Err)) {
+            GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
+            SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
+            IntoxBP, PassedOutBP, LocBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
         return 1;
     }
 
     if (!DGRPlayerBridge::FinalizePlayerBridge(
-            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, BarOrderMenuStub, Err)) {
+            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, BarOrderMenuStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, LocBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
         return 1;
     }
 

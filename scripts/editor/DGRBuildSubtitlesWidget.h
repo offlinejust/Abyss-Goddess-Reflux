@@ -296,12 +296,18 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
         UEdGraphPin* InDur = Entry->CreateUserDefinedPin(
             TEXT("InDuration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
 
-        // Guard 1: UFSDGameUserSettings::GetFSDGameUserSettings()->GetShowSubtitles() == true
+        // Guard 1: IsValid(GetFSDGameUserSettings()) && GetShowSubtitles() == true
         UK2Node_CallFunction* GetSettings = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"), 220, 140);
-        UK2Node_CallFunction* GetShowSub = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetShowSubtitles"), 460, 140);
+        UK2Node_CallFunction* ValSettings = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 140);
+        DGRBP::Connect(GetSettings->GetReturnValuePin(), ValSettings->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSettings = DGRBP::AddBranch(G, 520, 0);
+        DGRBP::Exec(Entry, BrSettings);
+        DGRBP::Connect(ValSettings->GetReturnValuePin(), BrSettings->GetConditionPin());
+
+        UK2Node_CallFunction* GetShowSub = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetShowSubtitles"), 600, 140);
         DGRBP::Connect(GetSettings->GetReturnValuePin(), GetShowSub->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_IfThenElse* BrShow = DGRBP::AddBranch(G, 680, 0);
-        DGRBP::Exec(Entry, BrShow);
+        UK2Node_IfThenElse* BrShow = DGRBP::AddBranch(G, 760, 0);
+        DGRBP::Exec(BrSettings, BrShow, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(GetShowSub->GetReturnValuePin(), BrShow->GetConditionPin());
 
         // Guard 2: Len(InText) > 0

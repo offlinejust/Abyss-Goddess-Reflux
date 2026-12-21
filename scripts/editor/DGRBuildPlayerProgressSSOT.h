@@ -1284,6 +1284,8 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         UK2Node_CallFunction* Unseat = DGRBP::AddCall(G, SeatCtrlClass, TEXT("UnseatCurrentPlayer"), 2900, 0);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), Unseat->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrSafe, Unseat, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* SyncStand = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 3200, 0);
+        DGRBP::Exec(Unseat, SyncStand);
     }
 }
 
