@@ -25,10 +25,17 @@ inline void AddSSOTVariables(UBlueprint* GMBP) {
         T.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_String;
         return T;
     };
+    auto MakeStrBoolMap = []() {
+        FEdGraphPinType T = DGRBP::MakePinType(UEdGraphSchema_K2::PC_String);
+        T.ContainerType = EPinContainerType::Map;
+        T.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_Boolean;
+        return T;
+    };
 
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandCardsByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandSealedByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandRemainByKey"), MakeStrStrMap());
+    DGRBP::AddVariable(GMBP, TEXT("PlayerHandInitializedByKey"), MakeStrBoolMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandLimitByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerTrickCountByKey"), MakeStrIntMap());
 }
@@ -216,20 +223,21 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* A16 = WireMapAdd(G, TEXT("PlayerHandCardsByKey"), InKey, nullptr, TEXT(""), 5000, 0);
         UK2Node_CallFunction* A17 = WireMapAdd(G, TEXT("PlayerHandSealedByKey"), InKey, nullptr, TEXT(""), 5260, 0);
         UK2Node_CallFunction* A18 = WireMapAdd(G, TEXT("PlayerHandRemainByKey"), InKey, nullptr, TEXT(""), 5520, 0);
+        UK2Node_CallFunction* A19 = WireMapAdd(G, TEXT("PlayerHandInitializedByKey"), InKey, nullptr, TEXT("false"), 5780, 0);
 
         DGRBP::Exec(Lv1, A1); DGRBP::Exec(A1, A2); DGRBP::Exec(A2, A3); DGRBP::Exec(A3, A4);
         DGRBP::Exec(A4, A5); DGRBP::Exec(A5, A6); DGRBP::Exec(A6, A7); DGRBP::Exec(A7, A8);
         DGRBP::Exec(A8, A9); DGRBP::Exec(A9, A10); DGRBP::Exec(A10, A11); DGRBP::Exec(A11, A12);
         DGRBP::Exec(A12, A13); DGRBP::Exec(A13, A14); DGRBP::Exec(A14, A15); DGRBP::Exec(A15, A16);
-        DGRBP::Exec(A16, A17); DGRBP::Exec(A17, A18);
+        DGRBP::Exec(A16, A17); DGRBP::Exec(A17, A18); DGRBP::Exec(A18, A19);
 
         // Initialize individual card ranks PlayerKey + ":1..10" -> 0
-        UK2Node_VariableGet* GCI = DGRBP::AddLocalVarGet(G, G, TEXT("L_CardIdx"), 5720, 140);
-        UK2Node_CallFunction* Le10 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_IntInt"), 5880, 140);
+        UK2Node_VariableGet* GCI = DGRBP::AddLocalVarGet(G, G, TEXT("L_CardIdx"), 5980, 140);
+        UK2Node_CallFunction* Le10 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_IntInt"), 6140, 140);
         DGRBP::Connect(GCI->FindPin(TEXT("L_CardIdx")), Le10->FindPin(TEXT("A")));
         Le10->FindPin(TEXT("B"))->DefaultValue = TEXT("10");
-        UK2Node_IfThenElse* BrCL = DGRBP::AddBranch(G, 6060, 0);
-        DGRBP::Exec(A18, BrCL);
+        UK2Node_IfThenElse* BrCL = DGRBP::AddBranch(G, 6320, 0);
+        DGRBP::Exec(A19, BrCL);
         DGRBP::Connect(Le10->GetReturnValuePin(), BrCL->GetConditionPin());
 
         UK2Node_CallFunction* Col = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 6260, 200);
@@ -708,14 +716,17 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* StC = JoinAndStore(TEXT("L_CS"), TEXT("PlayerHandCardsByKey"), 1200);
         UK2Node_CallFunction* StS = JoinAndStore(TEXT("L_SS"), TEXT("PlayerHandSealedByKey"), 1720);
         UK2Node_CallFunction* StR = JoinAndStore(TEXT("L_RS"), TEXT("PlayerHandRemainByKey"), 2240);
+        UK2Node_CallFunction* StInit = WireMapAdd(G, TEXT("PlayerHandInitializedByKey"), InKey, nullptr, TEXT("true"), 2640, 420);
         DGRBP::Exec(BrLoop, StC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(StC, StS);
         DGRBP::Exec(StS, StR);
+        DGRBP::Exec(StR, StInit);
     }
 
     // -------------------------------------------------------------------------
     // 10. InitPlayerHandIfEmpty(PlayerKey: FString)
-    //     Builds initial hand via DeckAndRules->BuildInitialHand if PlayerHandCardsByKey[K] is empty
+    //     Builds initial hand via DeckAndRules->BuildInitialHand ONCE per round (gated by PlayerHandInitializedByKey,
+    //     preventing stand-up + re-seat infinite hand refill after legitimately playing out all cards).
     // -------------------------------------------------------------------------
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -730,16 +741,18 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(InKey, Ensure->FindPin(TEXT("PlayerKey")));
         DGRBP::Exec(Entry, Ensure);
 
-        UK2Node_CallFunction* FindH = WireMapFind(G, TEXT("PlayerHandCardsByKey"), InKey, 520, 160);
-        UK2Node_CallFunction* IsEmp = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StrStr"), 760, 160);
-        DGRBP::Connect(FindH->FindPin(TEXT("Value")), IsEmp->FindPin(TEXT("A")));
-        IsEmp->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+        UK2Node_CallFunction* FindInit = WireMapFind(G, TEXT("PlayerHandInitializedByKey"), InKey, 520, 160);
+        UK2Node_CallFunction* AlreadyInit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 740, 160);
+        DGRBP::Connect(FindInit->GetReturnValuePin(), AlreadyInit->FindPin(TEXT("A")));
+        DGRBP::Connect(FindInit->FindPin(TEXT("Value")), AlreadyInit->FindPin(TEXT("B")));
+        UK2Node_CallFunction* NotInit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 920, 160);
+        DGRBP::Connect(AlreadyInit->GetReturnValuePin(), NotInit->FindPin(TEXT("A")));
 
         UK2Node_VariableGet* GetDeck = DGRBP::AddVarGet(G, TEXT("DeckAndRules"), 760, 260);
         UK2Node_CallFunction* ValD = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 960, 260);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), ValD->FindPin(TEXT("Object")));
         UK2Node_CallFunction* DoInit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1140, 200);
-        DGRBP::Connect(IsEmp->GetReturnValuePin(), DoInit->FindPin(TEXT("A")));
+        DGRBP::Connect(NotInit->GetReturnValuePin(), DoInit->FindPin(TEXT("A")));
         DGRBP::Connect(ValD->GetReturnValuePin(), DoInit->FindPin(TEXT("B")));
 
         UK2Node_IfThenElse* BrDo = DGRBP::AddBranch(G, 1320, 0);
@@ -928,14 +941,18 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_VariableGet* GMH3 = DGRBP::AddVarGet(G, TEXT("PlayerHandRemainByKey"), 1060, 120);
         UK2Node_CallFunction* ClrH3 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1100, 0);
         DGRBP::Connect(GMH3->FindPin(TEXT("PlayerHandRemainByKey")), ClrH3->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableGet* GMH4 = DGRBP::AddVarGet(G, TEXT("PlayerHandInitializedByKey"), 1260, 120);
+        UK2Node_CallFunction* ClrH4 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1300, 0);
+        DGRBP::Connect(GMH4->FindPin(TEXT("PlayerHandInitializedByKey")), ClrH4->FindPin(TEXT("TargetMap")));
 
-        UK2Node_VariableGet* GetBrM = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 1260, 140);
-        UK2Node_CallFunction* GetVals = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Values"), 1360, 0);
+        UK2Node_VariableGet* GetBrM = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 1460, 140);
+        UK2Node_CallFunction* GetVals = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Values"), 1560, 0);
         DGRBP::Connect(GetBrM->FindPin(TEXT("PlayerBridges")), GetVals->FindPin(TEXT("TargetMap")));
-        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_BrArr"), 1620, 0);
+        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_BrArr"), 1820, 0);
         DGRBP::Connect(GetVals->FindPin(TEXT("Values")), SetArr->FindPin(TEXT("L_BrArr")));
         DGRBP::Exec(Entry, Clr1); DGRBP::Exec(Clr1, Clr2); DGRBP::Exec(Clr2, ClrH1);
-        DGRBP::Exec(ClrH1, ClrH2); DGRBP::Exec(ClrH2, ClrH3); DGRBP::Exec(ClrH3, GetVals); DGRBP::Exec(GetVals, SetArr);
+        DGRBP::Exec(ClrH1, ClrH2); DGRBP::Exec(ClrH2, ClrH3); DGRBP::Exec(ClrH3, ClrH4);
+        DGRBP::Exec(ClrH4, GetVals); DGRBP::Exec(GetVals, SetArr);
 
         UK2Node_VariableGet* GArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_BrArr"), 1320, 160);
         UK2Node_CallArrayFunction* ALen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 1500, 160);
@@ -1036,45 +1053,46 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Exec(BrBr, RefUI, UEdGraphSchema_K2::PN_Then);
     }
 
-    // Helper: validate that RequesterPS owns SeatController->SeatedCharacter (or if SeatController is null in unit tests, allow)
-    // and sync BattleCore->ActivePlayerKey = ResolvePlayerKeyForPS(RequesterPS).
-    // Returns the Branch node whose PN_Then pin runs the validated combat call, plus BattleCore Get pin.
+    // Helper: validate via cascading Branches (zero Accessed-None warnings) that RequesterPS owns SeatController->SeatedCharacter
+    // and BattleCore is valid, then sync BattleCore->ActivePlayerKey = ResolvePlayerKeyForPS(RequesterPS).
     auto WireOwnerValidation = [&](UEdGraph* G, UK2Node_FunctionEntry* Entry, UEdGraphPin* InPS,
                                    UK2Node_VariableGet*& OutGetBC) -> UK2Node_VariableSet* {
         UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 180, 140);
         UK2Node_CallFunction* ValSC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 140);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), ValSC->FindPin(TEXT("Object")));
-        UK2Node_VariableGet* GetSeated = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 360, 240, SeatCtrlClass);
+        UK2Node_IfThenElse* BrSC = DGRBP::AddBranch(G, 520, 0);
+        DGRBP::Exec(Entry, BrSC);
+        DGRBP::Connect(ValSC->GetReturnValuePin(), BrSC->GetConditionPin());
+
+        UK2Node_VariableGet* GetSeated = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 680, 140, SeatCtrlClass);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), GetSeated->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 560, 240);
+        UK2Node_CallFunction* ValCh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 880, 140);
         DGRBP::Connect(GetSeated->FindPin(TEXT("SeatedCharacter")), ValCh->FindPin(TEXT("Object")));
-        UK2Node_VariableGet* GetSeatPS = DGRBP::AddVarGet(G, TEXT("PlayerState"), 560, 340, APawn::StaticClass());
+        UK2Node_IfThenElse* BrCh = DGRBP::AddBranch(G, 1040, 0);
+        DGRBP::Exec(BrSC, BrCh, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValCh->GetReturnValuePin(), BrCh->GetConditionPin());
+
+        UK2Node_VariableGet* GetSeatPS = DGRBP::AddVarGet(G, TEXT("PlayerState"), 1180, 160, APawn::StaticClass());
         DGRBP::Connect(GetSeated->FindPin(TEXT("SeatedCharacter")), GetSeatPS->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* SamePS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 760, 300);
+        UK2Node_CallFunction* SamePS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 1380, 160);
         DGRBP::Connect(GetSeatPS->FindPin(TEXT("PlayerState")), SamePS->FindPin(TEXT("A")));
         DGRBP::Connect(InPS, SamePS->FindPin(TEXT("B")));
 
-        OutGetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 760, 140);
-        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 940, 140);
+        OutGetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 1180, 260);
+        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1380, 260);
         DGRBP::Connect(OutGetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
 
-        UK2Node_CallFunction* And1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 940, 240);
-        DGRBP::Connect(ValSC->GetReturnValuePin(), And1->FindPin(TEXT("A")));
-        DGRBP::Connect(ValCh->GetReturnValuePin(), And1->FindPin(TEXT("B")));
-        UK2Node_CallFunction* And2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1120, 240);
-        DGRBP::Connect(And1->GetReturnValuePin(), And2->FindPin(TEXT("A")));
-        DGRBP::Connect(SamePS->GetReturnValuePin(), And2->FindPin(TEXT("B")));
-        UK2Node_CallFunction* And3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1280, 180);
-        DGRBP::Connect(And2->GetReturnValuePin(), And3->FindPin(TEXT("A")));
-        DGRBP::Connect(ValBC->GetReturnValuePin(), And3->FindPin(TEXT("B")));
+        UK2Node_CallFunction* AndFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 200);
+        DGRBP::Connect(SamePS->GetReturnValuePin(), AndFinal->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBC->GetReturnValuePin(), AndFinal->FindPin(TEXT("B")));
 
-        UK2Node_IfThenElse* BrOk = DGRBP::AddBranch(G, 1460, 0);
-        DGRBP::Exec(Entry, BrOk);
-        DGRBP::Connect(And3->GetReturnValuePin(), BrOk->GetConditionPin());
+        UK2Node_IfThenElse* BrOk = DGRBP::AddBranch(G, 1680, 0);
+        DGRBP::Exec(BrCh, BrOk, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(AndFinal->GetReturnValuePin(), BrOk->GetConditionPin());
 
-        UK2Node_CallFunction* ResK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 1640, 160);
+        UK2Node_CallFunction* ResK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 1840, 160);
         DGRBP::Connect(InPS, ResK->FindPin(TEXT("TargetPS")));
-        UK2Node_VariableSet* SetAK = DGRBP::AddVarSet(G, TEXT("ActivePlayerKey"), 1760, 0, CoreClass);
+        UK2Node_VariableSet* SetAK = DGRBP::AddVarSet(G, TEXT("ActivePlayerKey"), 1960, 0, CoreClass);
         DGRBP::Connect(OutGetBC->FindPin(TEXT("BattleCore")), SetAK->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(ResK->FindPin(TEXT("PlayerKey")), SetAK->FindPin(TEXT("ActivePlayerKey")));
         DGRBP::Exec(BrOk, SetAK, UEdGraphSchema_K2::PN_Then);

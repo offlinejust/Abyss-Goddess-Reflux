@@ -802,6 +802,45 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                   FString::Printf(TEXT("AddPlayerLiverXP does not regenerate spent LP (before=%d, after +5XP=%d)"),
                                   LPBeforeSpend, LPAfterGain));
         }
+
+        // Verify InitPlayerHandIfEmpty anti-exploit: once initialized in a round, emptying the hand does NOT refill it on re-seat
+        {
+            FBPFuncCall LvUp(GM, TEXT("AddPlayerLiverXP"));
+            LvUp.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            LvUp.SetParam<int32>(TEXT("DeltaXP"), 200);
+            LvUp.SetBool(TEXT("bInHardMode"), false);
+            LvUp.Execute();
+
+            FBPFuncCall Init1(GM, TEXT("InitPlayerHandIfEmpty"));
+            Init1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Init1.Execute();
+
+            FBPFuncCall Get1(GM, TEXT("GetPlayerHandArrays"));
+            Get1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Get1.Execute();
+            const int32 InitialCount = Get1.GetParam<TArray<int32>>(TEXT("Cards")).Num();
+
+            // Simulate legitimately playing out all cards -> hand becomes empty
+            FBPFuncCall EmptyH(GM, TEXT("SetPlayerHandArrays"));
+            EmptyH.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            EmptyH.SetParam<TArray<int32>>(TEXT("Cards"), {});
+            EmptyH.SetParam<TArray<bool>>(TEXT("Sealed"), {});
+            EmptyH.SetParam<TArray<int32>>(TEXT("Remain"), {});
+            EmptyH.Execute();
+
+            // StandUp + Re-seat triggers InitPlayerHandIfEmpty -> MUST NOT refill hand!
+            FBPFuncCall Init2(GM, TEXT("InitPlayerHandIfEmpty"));
+            Init2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Init2.Execute();
+
+            FBPFuncCall Get2(GM, TEXT("GetPlayerHandArrays"));
+            Get2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerHandAntiExploit"));
+            Get2.Execute();
+            const int32 CountAfterReseat = Get2.GetParam<TArray<int32>>(TEXT("Cards")).Num();
+            Check(InitialCount > 0 && CountAfterReseat == 0,
+                  FString::Printf(TEXT("InitPlayerHandIfEmpty anti-exploit: initial=%d, after empty+reseat=%d (expected 0)"),
+                                  InitialCount, CountAfterReseat));
+        }
     }
 
     // 17. All 9 combat RPCs + 3 Sandbox economy RPCs exist on BP_DGR_PlayerBridge_C and all Server_Handle* exist on BP_DGR_GameManager_C
