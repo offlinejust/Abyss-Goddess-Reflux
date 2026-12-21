@@ -5,6 +5,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -14,6 +15,7 @@
 #include "ECharacterState.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
@@ -49,18 +51,18 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         return nullptr;
     }
 
-    UStaticMesh* ShotMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"), OutErr);
+    USkeletalMesh* ShotMesh = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_ShotGlass.SK_DGR_ShotGlass"), OutErr);
     if (!ShotMesh) {
-        OutErr = TEXT("Failed to load SM_DGR_ShotGlass");
+        OutErr = TEXT("Failed to load SK_DGR_ShotGlass");
         return nullptr;
     }
 
     USCS_Node* RootNode = BP->SimpleConstructionScript->CreateNode(USceneComponent::StaticClass(), TEXT("Root"));
     BP->SimpleConstructionScript->AddNode(RootNode);
 
-    USCS_Node* FPNode = BP->SimpleConstructionScript->CreateNode(UStaticMeshComponent::StaticClass(), TEXT("FPShotMesh"));
-    if (UStaticMeshComponent* FPComp = Cast<UStaticMeshComponent>(FPNode->ComponentTemplate)) {
-        FPComp->SetStaticMesh(ShotMesh);
+    USCS_Node* FPNode = BP->SimpleConstructionScript->CreateNode(USkeletalMeshComponent::StaticClass(), TEXT("FPShotMesh"));
+    if (USkeletalMeshComponent* FPComp = Cast<USkeletalMeshComponent>(FPNode->ComponentTemplate)) {
+        FPComp->SetSkeletalMesh(ShotMesh);
         FPComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         FPComp->SetGenerateOverlapEvents(false);
         FPComp->SetSimulatePhysics(false);
@@ -70,9 +72,9 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
     }
     RootNode->AddChildNode(FPNode);
 
-    USCS_Node* TPNode = BP->SimpleConstructionScript->CreateNode(UStaticMeshComponent::StaticClass(), TEXT("TPShotMesh"));
-    if (UStaticMeshComponent* TPComp = Cast<UStaticMeshComponent>(TPNode->ComponentTemplate)) {
-        TPComp->SetStaticMesh(ShotMesh);
+    USCS_Node* TPNode = BP->SimpleConstructionScript->CreateNode(USkeletalMeshComponent::StaticClass(), TEXT("TPShotMesh"));
+    if (USkeletalMeshComponent* TPComp = Cast<USkeletalMeshComponent>(TPNode->ComponentTemplate)) {
+        TPComp->SetSkeletalMesh(ShotMesh);
         TPComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         TPComp->SetGenerateOverlapEvents(false);
         TPComp->SetSimulatePhysics(false);
@@ -301,17 +303,20 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
     DGRBP::AddVariable(BP, TEXT("bShotGlassHeld"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean),
                        TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bLocalInputLocked"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean),
+                       TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("LastPlayedGestureName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_String),
                        TEXT(""), true, false);
 
-    // Config & diagnostics
+    // Config & diagnostics (aligned to exact BarCounter & Tray center X=2312.6)
     DGRBP::AddVariable(BP, TEXT("SeatLocation"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Struct, TBaseStructure<FVector>::Get()),
-                       TEXT("2323.0,-565.0,-625.0"));
+                       TEXT("2312.6,-565.0,-625.0"));
     DGRBP::AddVariable(BP, TEXT("BystanderDisplaceLocation"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Struct, TBaseStructure<FVector>::Get()),
-                       TEXT("2323.0,-475.0,-625.0"));
+                       TEXT("2312.6,-475.0,-625.0"));
     DGRBP::AddVariable(BP, TEXT("SeatRotation"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Struct, TBaseStructure<FRotator>::Get()),
                        TEXT("0.0,-90.0,0.0"));
@@ -380,7 +385,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Connect(HasAuth->GetReturnValuePin(), BrAuth->GetConditionPin());
 
         UK2Node_SpawnActorFromClass* SpawnShot = DGRBP::AddSpawnActor(
-            EG, ShotGlassClass, 700, 0, FVector(2323.0f, -565.0f, -625.0f), FRotator::ZeroRotator);
+            EG, ShotGlassClass, 700, 0, FVector(2312.6f, -565.0f, -625.0f), FRotator::ZeroRotator);
         DGRBP::Exec(BrAuth, SpawnShot, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_VariableSet* SetShot = DGRBP::AddVarSet(EG, TEXT("ShotGlassItem"), 1060, 0);
@@ -391,47 +396,114 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Exec(BrAuth, CallRepCam, UEdGraphSchema_K2::PN_Else);
     }
 
-    // Wire OnRep_SeatedCharacter: if IsValid(SeatedCharacter) && local PC->Pawn == SeatedCharacter -> SetCameraMode(FirstPerson)
+    // Wire OnRep_SeatedCharacter:
+    //   - Seated locally: FirstPerson camera + snap ControlRotation to BaseControlRotation + lock look/move input + show mouse cursor (GameAndUIEx)
+    //   - Unseated locally (when bLocalInputLocked): restore look/move input + hide cursor + GameOnly
     {
         UK2Node_FunctionEntry* RepEntry = nullptr;
         UEdGraph* RepG = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_SeatedCharacter"), RepEntry, OutErr);
         if (!RepG) return nullptr;
         {
-            UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(RepG, TEXT("SeatedCharacter"), 200, 140);
-            UK2Node_CallFunction* ValChar = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 400, 140);
-            DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
-            UK2Node_IfThenElse* BrChar = DGRBP::AddBranch(RepG, 600, 0);
-            DGRBP::Exec(RepEntry, BrChar);
-            DGRBP::Connect(ValChar->GetReturnValuePin(), BrChar->GetConditionPin());
-
-            UK2Node_CallFunction* GetPC = DGRBP::AddCall(RepG, UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), 820, 140);
+            UK2Node_CallFunction* GetPC = DGRBP::AddCall(RepG, UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), 200, 180);
             GetPC->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
-            UK2Node_CallFunction* ValPC = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1040, 140);
+            UK2Node_CallFunction* ValPC = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 440, 180);
             DGRBP::Connect(GetPC->GetReturnValuePin(), ValPC->FindPin(TEXT("Object")));
-            UK2Node_CallFunction* GetPawn = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("K2_GetPawn"), 1040, 240);
+            UK2Node_IfThenElse* BrPC = DGRBP::AddBranch(RepG, 640, 0);
+            DGRBP::Exec(RepEntry, BrPC);
+            DGRBP::Connect(ValPC->GetReturnValuePin(), BrPC->GetConditionPin());
+
+            UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(RepG, TEXT("SeatedCharacter"), 840, 160);
+            UK2Node_CallFunction* ValChar = DGRBP::AddCall(RepG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1040, 160);
+            DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* GetPawn = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("K2_GetPawn"), 1040, 260);
             DGRBP::Connect(GetPC->GetReturnValuePin(), GetPawn->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_CallFunction* EqPawn = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 1260, 220);
+            UK2Node_CallFunction* EqPawn = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_ObjectObject"), 1260, 240);
             DGRBP::Connect(GetPawn->GetReturnValuePin(), EqPawn->FindPin(TEXT("A")));
             DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), EqPawn->FindPin(TEXT("B")));
-            UK2Node_CallFunction* AndLocal = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1480, 160);
-            DGRBP::Connect(ValPC->GetReturnValuePin(), AndLocal->FindPin(TEXT("A")));
+            UK2Node_CallFunction* AndLocal = DGRBP::AddCall(RepG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1480, 180);
+            DGRBP::Connect(ValChar->GetReturnValuePin(), AndLocal->FindPin(TEXT("A")));
             DGRBP::Connect(EqPawn->GetReturnValuePin(), AndLocal->FindPin(TEXT("B")));
 
             UK2Node_IfThenElse* BrLocal = DGRBP::AddBranch(RepG, 1680, 0);
-            DGRBP::Exec(BrChar, BrLocal, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(BrPC, BrLocal, UEdGraphSchema_K2::PN_Then);
             DGRBP::Connect(AndLocal->GetReturnValuePin(), BrLocal->GetConditionPin());
 
-            UK2Node_CallFunction* SetCamLocal = DGRBP::AddCall(RepG, APlayerCharacter::StaticClass(), TEXT("SetCameraMode"), 1940, 0);
+            // TRUE branch: lock camera & enable UI cursor mode for minigame
+            UK2Node_CallFunction* SetCamLocal = DGRBP::AddCall(RepG, APlayerCharacter::StaticClass(), TEXT("SetCameraMode"), 1940, -120);
             DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), SetCamLocal->FindPin(UEdGraphSchema_K2::PN_Self));
             SetCamLocal->FindPin(TEXT("NewCameraMode"))->DefaultValue = TEXT("FirstPerson");
             DGRBP::Exec(BrLocal, SetCamLocal, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableGet* GetBaseCR = DGRBP::AddVarGet(RepG, TEXT("BaseControlRotation"), 2080, -20);
+            UK2Node_CallFunction* SetCR = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("SetControlRotation"), 2260, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), SetCR->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetBaseCR->FindPin(TEXT("BaseControlRotation")), SetCR->FindPin(TEXT("NewRotation")));
+            DGRBP::Exec(SetCamLocal, SetCR);
+
+            UK2Node_CallFunction* RstLook1 = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("ResetIgnoreLookInput"), 2540, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), RstLook1->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(SetCR, RstLook1);
+
+            UK2Node_CallFunction* IgnLook = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("SetIgnoreLookInput"), 2800, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), IgnLook->FindPin(UEdGraphSchema_K2::PN_Self));
+            IgnLook->FindPin(TEXT("bNewLookInput"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(RstLook1, IgnLook);
+
+            UK2Node_CallFunction* RstMove1 = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("ResetIgnoreMoveInput"), 3080, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), RstMove1->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(IgnLook, RstMove1);
+
+            UK2Node_CallFunction* IgnMove = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("SetIgnoreMoveInput"), 3340, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), IgnMove->FindPin(UEdGraphSchema_K2::PN_Self));
+            IgnMove->FindPin(TEXT("bNewMoveInput"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(RstMove1, IgnMove);
+
+            UK2Node_VariableSet* SetCurT = DGRBP::AddVarSet(RepG, TEXT("bShowMouseCursor"), 3620, -120, APlayerController::StaticClass());
+            DGRBP::Connect(GetPC->GetReturnValuePin(), SetCurT->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetCurT->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(IgnMove, SetCurT);
+
+            UK2Node_CallFunction* SetModeUI = DGRBP::AddCall(RepG, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), 3900, -120);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), SetModeUI->FindPin(TEXT("PlayerController")));
+            SetModeUI->FindPin(TEXT("bHideCursorDuringCapture"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(SetCurT, SetModeUI);
+
+            UK2Node_VariableSet* SetLockT = DGRBP::AddVarSet(RepG, TEXT("bLocalInputLocked"), 4220, -120);
+            SetLockT->FindPin(TEXT("bLocalInputLocked"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(SetModeUI, SetLockT);
+
+            // FALSE branch: if bLocalInputLocked -> restore camera, movement, and GameOnly input
+            UK2Node_VariableGet* GetLock = DGRBP::AddVarGet(RepG, TEXT("bLocalInputLocked"), 1860, 260);
+            UK2Node_IfThenElse* BrUnlock = DGRBP::AddBranch(RepG, 2060, 180);
+            DGRBP::Exec(BrLocal, BrUnlock, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Connect(GetLock->FindPin(TEXT("bLocalInputLocked")), BrUnlock->GetConditionPin());
+
+            UK2Node_CallFunction* RstLook2 = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("ResetIgnoreLookInput"), 2340, 180);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), RstLook2->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(BrUnlock, RstLook2, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallFunction* RstMove2 = DGRBP::AddCall(RepG, AController::StaticClass(), TEXT("ResetIgnoreMoveInput"), 2620, 180);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), RstMove2->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(RstLook2, RstMove2);
+
+            UK2Node_VariableSet* SetCurF = DGRBP::AddVarSet(RepG, TEXT("bShowMouseCursor"), 2900, 180, APlayerController::StaticClass());
+            DGRBP::Connect(GetPC->GetReturnValuePin(), SetCurF->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetCurF->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(RstMove2, SetCurF);
+
+            UK2Node_CallFunction* SetModeG = DGRBP::AddCall(RepG, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), 3180, 180);
+            DGRBP::Connect(GetPC->GetReturnValuePin(), SetModeG->FindPin(TEXT("PlayerController")));
+            DGRBP::Exec(SetCurF, SetModeG);
+
+            UK2Node_VariableSet* SetLockF = DGRBP::AddVarSet(RepG, TEXT("bLocalInputLocked"), 3480, 180);
+            SetLockF->FindPin(TEXT("bLocalInputLocked"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(SetModeG, SetLockF);
         }
     }
 
-    // ReceiveTick(DeltaSeconds): if bIsSeated && IsValid(SeatedCharacter) && local PC->Pawn == SeatedCharacter -> RInterpTo(ControlRotation, BaseControlRotation, DeltaSeconds, CameraReturnInterpSpeed)
+    // ReceiveTick(DeltaSeconds): while seated locally, hold ControlRotation rigidly at BaseControlRotation and ensure cursor + look-lock stay active after UI_Bar_OrderMenu closes
     {
         UK2Node_Event* TickEv = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveTick"), 0, 360);
-        UEdGraphPin* DeltaPin = TickEv->FindPin(TEXT("DeltaSeconds"));
 
         UK2Node_VariableGet* GetSeated = DGRBP::AddVarGet(EG, TEXT("bIsSeated"), 220, 480);
         UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(EG, TEXT("SeatedCharacter"), 220, 560);
@@ -465,21 +537,37 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Exec(BrSeated, BrLocal, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(And2->GetReturnValuePin(), BrLocal->GetConditionPin());
 
-        UK2Node_CallFunction* GetCR = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("GetControlRotation"), 2120, 500);
-        DGRBP::Connect(GetPC->GetReturnValuePin(), GetCR->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_VariableGet* GetBaseCR = DGRBP::AddVarGet(EG, TEXT("BaseControlRotation"), 2120, 580);
-        UK2Node_VariableGet* GetSpd = DGRBP::AddVarGet(EG, TEXT("CameraReturnInterpSpeed"), 2120, 660);
-
-        UK2Node_CallFunction* Interp = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("RInterpTo"), 2400, 500);
-        DGRBP::Connect(GetCR->GetReturnValuePin(), Interp->FindPin(TEXT("Current")));
-        DGRBP::Connect(GetBaseCR->FindPin(TEXT("BaseControlRotation")), Interp->FindPin(TEXT("Target")));
-        DGRBP::Connect(DeltaPin, Interp->FindPin(TEXT("DeltaTime")));
-        DGRBP::Connect(GetSpd->FindPin(TEXT("CameraReturnInterpSpeed")), Interp->FindPin(TEXT("InterpSpeed")));
-
-        UK2Node_CallFunction* SetCR = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("SetControlRotation"), 2700, 360);
+        UK2Node_VariableGet* GetBaseCR = DGRBP::AddVarGet(EG, TEXT("BaseControlRotation"), 2120, 500);
+        UK2Node_CallFunction* SetCR = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("SetControlRotation"), 2380, 360);
         DGRBP::Connect(GetPC->GetReturnValuePin(), SetCR->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(Interp->GetReturnValuePin(), SetCR->FindPin(TEXT("NewRotation")));
+        DGRBP::Connect(GetBaseCR->FindPin(TEXT("BaseControlRotation")), SetCR->FindPin(TEXT("NewRotation")));
         DGRBP::Exec(BrLocal, SetCR, UEdGraphSchema_K2::PN_Then);
+
+        // If vanilla UI_Bar_OrderMenu close reset mouse cursor to false, immediately restore cursor + GameAndUIEx + look lock
+        UK2Node_VariableGet* GetCurNow = DGRBP::AddVarGet(EG, TEXT("bShowMouseCursor"), 2560, 500, APlayerController::StaticClass());
+        DGRBP::Connect(GetPC->GetReturnValuePin(), GetCurNow->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrCurOk = DGRBP::AddBranch(EG, 2780, 360);
+        DGRBP::Exec(SetCR, BrCurOk);
+        DGRBP::Connect(GetCurNow->FindPin(TEXT("bShowMouseCursor")), BrCurOk->GetConditionPin());
+
+        UK2Node_VariableSet* SetCurTick = DGRBP::AddVarSet(EG, TEXT("bShowMouseCursor"), 3040, 420, APlayerController::StaticClass());
+        DGRBP::Connect(GetPC->GetReturnValuePin(), SetCurTick->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetCurTick->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BrCurOk, SetCurTick, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_CallFunction* SetModeTick = DGRBP::AddCall(EG, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), 3320, 420);
+        DGRBP::Connect(GetPC->GetReturnValuePin(), SetModeTick->FindPin(TEXT("PlayerController")));
+        SetModeTick->FindPin(TEXT("bHideCursorDuringCapture"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(SetCurTick, SetModeTick);
+
+        UK2Node_CallFunction* RstLookT = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("ResetIgnoreLookInput"), 3620, 420);
+        DGRBP::Connect(GetPC->GetReturnValuePin(), RstLookT->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(SetModeTick, RstLookT);
+
+        UK2Node_CallFunction* IgnLookT = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("SetIgnoreLookInput"), 3880, 420);
+        DGRBP::Connect(GetPC->GetReturnValuePin(), IgnLookT->FindPin(UEdGraphSchema_K2::PN_Self));
+        IgnLookT->FindPin(TEXT("bNewLookInput"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(RstLookT, IgnLookT);
     }
 
     // Body of Multicast_PlayDGRGesture(GestureId, bShowShotGlass)

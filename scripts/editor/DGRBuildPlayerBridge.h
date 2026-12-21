@@ -55,6 +55,7 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddCustomEventParam(EvNotice, TEXT("Notice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
     DGRBP::AddCustomEvent(
         EG, TEXT("Client_RefreshBarMenuPanel"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1720);
+    DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 1950);
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         DGRBP::AddFunctionGraph(BP, TEXT("RefreshLocalSession7HUDs"), Entry);
@@ -119,7 +120,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* ValIW = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1260, 160);
         DGRBP::Connect(GetIW->FindPin(TEXT("IronWillHUDWidget")), ValIW->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrIW = DGRBP::AddBranch(G, 1440, 0);
-        DGRBP::Exec(BrLoc, BrIW, UEdGraphSchema_K2::PN_Then);
+        // Also poll TryInjectBarMenuPanel on local 0.25s timer as timing-race safeguard for UI_Bar_OrderMenu
+        UK2Node_CallFunction* CallTryInjPoll = DGRBP::AddSelfCall(G, TEXT("TryInjectBarMenuPanel"), 1120, -120);
+        DGRBP::Exec(BrLoc, CallTryInjPoll, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallTryInjPoll, BrIW);
         DGRBP::Connect(ValIW->GetReturnValuePin(), BrIW->GetConditionPin());
 
         UK2Node_CallFunction* CreateIW = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 1680, -140);
@@ -286,39 +290,49 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     UK2Node_CustomEvent* EvReqCash = DGRBP::AddCustomEvent(
         EG, TEXT("Server_RequestCashOut"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, 1300);
 
-    // Find pre-declared Client_ShowBarMenuNotice & Client_RefreshBarMenuPanel custom events
+    // Find pre-declared Client_ShowBarMenuNotice, Client_RefreshBarMenuPanel, & TryInjectBarMenuPanel custom events
     UK2Node_CustomEvent* EvClientNotice = nullptr;
     UK2Node_CustomEvent* EvClientRefresh = nullptr;
+    UK2Node_CustomEvent* EvTryInject = nullptr;
     for (UEdGraphNode* N : EG->Nodes) {
         if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
             if (CE->CustomFunctionName == TEXT("Client_ShowBarMenuNotice")) {
                 EvClientNotice = CE;
             } else if (CE->CustomFunctionName == TEXT("Client_RefreshBarMenuPanel")) {
                 EvClientRefresh = CE;
+            } else if (CE->CustomFunctionName == TEXT("TryInjectBarMenuPanel")) {
+                EvTryInject = CE;
             }
         }
     }
     UEdGraphPin* NoticePin = EvClientNotice ? EvClientNotice->FindPin(TEXT("Notice")) : nullptr;
-    if (!EvClientNotice || !NoticePin || !EvClientRefresh) {
-        OutErr = TEXT("Pre-declared Client_ShowBarMenuNotice or Client_RefreshBarMenuPanel not found on BP_DGR_PlayerBridge");
+    if (!EvClientNotice || !NoticePin || !EvClientRefresh || !EvTryInject) {
+        OutErr = TEXT("Pre-declared BarMenu custom events not found on BP_DGR_PlayerBridge");
         return false;
     }
 
     UK2Node_CustomEvent* EvWinOpened = DGRBP::AddCustomEvent(EG, TEXT("HandleFirstWindowOpened"), 0, 0, 1800);
-    UK2Node_CustomEvent* EvTryInject = DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 1950);
     UK2Node_CustomEvent* EvBindWM = DGRBP::AddCustomEvent(EG, TEXT("BindWindowManagerForBarMenu"), 0, 0, 2500);
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BridgeBP);
 
-    // HandleFirstWindowOpened -> TryInjectBarMenuPanel immediately + 0.05s next-frame timer (in case OnFirstWindowOpened fires before WindowStack push)
+    // HandleFirstWindowOpened -> TryInjectBarMenuPanel + Client_RefreshBarMenuPanel immediately & via one-shot next-frame timers
+    // (guarantees fresh state on cached UI_Bar_OrderMenu reopen without clearing active notices on 0.25s poll ticks)
     {
         UK2Node_CallFunction* CallNow = DGRBP::AddSelfCall(EG, TEXT("TryInjectBarMenuPanel"), 320, 1800);
         DGRBP::Exec(EvWinOpened, CallNow);
-        UK2Node_CallFunction* TimerInj = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 620, 1800);
+        UK2Node_CallFunction* RefNow = DGRBP::AddSelfCall(EG, TEXT("Client_RefreshBarMenuPanel"), 580, 1800);
+        DGRBP::Exec(CallNow, RefNow);
+        UK2Node_CallFunction* TimerInj = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 860, 1800);
         TimerInj->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TryInjectBarMenuPanel");
         TimerInj->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.05");
         TimerInj->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(CallNow, TimerInj);
+        DGRBP::Exec(RefNow, TimerInj);
+        UK2Node_CallFunction* TimerRef = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 1160, 1800);
+        TimerRef->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("Client_RefreshBarMenuPanel");
+        TimerRef->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.06");
+        TimerRef->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(TimerInj, TimerRef);
     }
 
 
@@ -604,17 +618,21 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         SetPos->FindPin(TEXT("InPosition"))->DefaultValue = TEXT("(X=-40.0,Y=140.0)");
         DGRBP::Exec(SetAlign, SetPos);
 
-        UK2Node_VariableGet* GetIC = DGRBP::AddVarGet(EG, TEXT("BarMenuInjectionCount"), 5800, 2100);
-        UK2Node_CallFunction* IncIC = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 5980, 2100);
+        UK2Node_CallFunction* SetZOrd = DGRBP::AddCall(EG, UCanvasPanelSlot::StaticClass(), TEXT("SetZOrder"), 5760, 1950);
+        DGRBP::Connect(AddChild->GetReturnValuePin(), SetZOrd->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetZOrd->FindPin(TEXT("InZOrder"))->DefaultValue = TEXT("100");
+        DGRBP::Exec(SetPos, SetZOrd);
+
+        UK2Node_VariableGet* GetIC = DGRBP::AddVarGet(EG, TEXT("BarMenuInjectionCount"), 5960, 2100);
+        UK2Node_CallFunction* IncIC = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 6140, 2100);
         DGRBP::Connect(GetIC->FindPin(TEXT("BarMenuInjectionCount")), IncIC->FindPin(TEXT("A")));
         IncIC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_VariableSet* SetIC = DGRBP::AddVarSet(EG, TEXT("BarMenuInjectionCount"), 5880, 1950);
+        UK2Node_VariableSet* SetIC = DGRBP::AddVarSet(EG, TEXT("BarMenuInjectionCount"), 6040, 1950);
         DGRBP::Connect(IncIC->GetReturnValuePin(), SetIC->FindPin(TEXT("BarMenuInjectionCount")));
-        DGRBP::Exec(SetPos, SetIC);
+        DGRBP::Exec(SetZOrd, SetIC);
 
-        // Merge -> Client_RefreshBarMenuPanel (updates panel from live GameManager & PlayerBridge state)
+        // Call Client_RefreshBarMenuPanel on fresh injection only (avoid clearing active notices on 0.25s poll ticks)
         UK2Node_CallFunction* CallRefFn = DGRBP::AddSelfCall(EG, TEXT("Client_RefreshBarMenuPanel"), 6200, 1950);
-        DGRBP::Exec(BrAlready, CallRefFn, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetIC, CallRefFn);
     }
 

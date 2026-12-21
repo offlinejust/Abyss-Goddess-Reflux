@@ -103,6 +103,9 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UDataTable* FamAnimChooserDT = DGRBP::RequireAsset<UDataTable>(
         TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnimChooser.DT_DGR_FamAnimChooser"), OutErr);
     if (!FamAnimChooserDT) return nullptr;
+    UTexture2D* StandTex = DGRBP::RequireAsset<UTexture2D>(
+        TEXT("/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.T_FAM_STAND1_I_TYPEA"), OutErr);
+    if (!StandTex) return nullptr;
 
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_FemmeBillboard"), AActor::StaticClass());
@@ -125,10 +128,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             FVector(0.0f, 0.0f, -1.0f),
             FVector(1.0f, 0.0f, 0.0f),
             FVector::ZeroVector);
-        MeshTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 90.0f));
+        MeshTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 95.0f));
         MeshTpl->SetRelativeRotation(OrientMat.Rotator());
-        // Source 16:9 clips are packed into square 512x512 SubUV tiles; restore exact 16:9 aspect (320 x 180 uu)
-        MeshTpl->SetRelativeScale3D(FVector(3.2f, 1.8f, 1.0f));
+        // Default non-combat standing pose (T_FAM_STAND1_I_TYPEA 1024x1988, 98x190 uu, width < 257.3 uu)
+        MeshTpl->SetRelativeScale3D(FVector(0.98f, 1.90f, 1.0f));
         MeshTpl->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         MeshTpl->SetCastShadow(false);
     }
@@ -151,6 +154,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInstanceDynamic::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("CurrentClipRowName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"), true, true);
+    DGRBP::AddVariable(BP, TEXT("bCombatMode"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BP, TEXT("DefaultIdleRowName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"));
     DGRBP::AddVariable(BP, TEXT("Brightness"),
@@ -207,8 +212,24 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraphPin* InRowPin = Entry->CreateUserDefinedPin(
             TEXT("InRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
 
+        // Guard: strictly forbid combat SubUV clips outside combat mode (AMENDMENT 2)
+        UK2Node_VariableGet* GetCMClip = DGRBP::AddVarGet(G, TEXT("bCombatMode"), -320, 140);
+        UK2Node_IfThenElse* BrCMClip = DGRBP::AddBranch(G, -200, 0);
+        DGRBP::Exec(Entry, BrCMClip);
+        DGRBP::Connect(GetCMClip->FindPin(TEXT("bCombatMode")), BrCMClip->GetConditionPin());
+
         UK2Node_GetDataTableRow* GetAnimRow = DGRBP::AddGetDataTableRow(G, FamAnimsDT, 260, 0);
-        DGRBP::Exec(Entry, GetAnimRow);
+        // Combat SubUV 16:9 tabletop framing: 224x126 uu (< 257.3 uu counter width), bottom tucked behind counter edge Z=-608 (RelativeZ=+148)
+        UK2Node_VariableGet* GetMeshC = DGRBP::AddVarGet(G, TEXT("BillboardMesh"), -120, 140);
+        UK2Node_CallFunction* SetLocC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), -40, 0);
+        DGRBP::Connect(GetMeshC->FindPin(TEXT("BillboardMesh")), SetLocC->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetLocC->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,134.0");
+        UK2Node_CallFunction* SetSclC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 110, 0);
+        DGRBP::Connect(GetMeshC->FindPin(TEXT("BillboardMesh")), SetSclC->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetSclC->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("2.24,1.26,1.0");
+        DGRBP::Exec(BrCMClip, SetLocC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetLocC, SetSclC);
+        DGRBP::Exec(SetSclC, GetAnimRow);
         DGRBP::Connect(InRowPin, GetAnimRow->GetRowNamePin());
 
         UK2Node_BreakStruct* BreakAnim = DGRBP::AddBreakStruct(G, FamAnimsDT->RowStruct, 580, 140);
@@ -365,6 +386,103 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
+    // --- Function: ApplyStandingPose() ---
+    // Non-combat standing Femme pose (T_FAM_STAND1_I_TYPEA): 98x190 uu, feet on floor Z=-693, torso above counter
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ApplyStandingPose"), Entry);
+
+        UK2Node_VariableGet* GetMeshS = DGRBP::AddVarGet(G, TEXT("BillboardMesh"), 180, 140);
+        UK2Node_CallFunction* SetLocS = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), 340, 0);
+        DGRBP::Connect(GetMeshS->FindPin(TEXT("BillboardMesh")), SetLocS->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetLocS->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,95.0");
+        DGRBP::Exec(Entry, SetLocS);
+
+        UK2Node_CallFunction* SetSclS = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 620, 0);
+        DGRBP::Connect(GetMeshS->FindPin(TEXT("BillboardMesh")), SetSclS->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetSclS->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("0.98,1.90,1.0");
+        DGRBP::Exec(SetLocS, SetSclS);
+
+        UK2Node_VariableSet* SetTot1 = DGRBP::AddVarSet(G, TEXT("TotalFrames"), 900, 0);
+        SetTot1->FindPin(TEXT("TotalFrames"))->DefaultValue = TEXT("1");
+        DGRBP::Exec(SetSclS, SetTot1);
+
+        UK2Node_VariableSet* SetNoM = DGRBP::AddVarSet(G, TEXT("bHasMouthData"), 1120, 0);
+        SetNoM->FindPin(TEXT("bHasMouthData"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(SetTot1, SetNoM);
+
+        UK2Node_VariableGet* GetMID = DGRBP::AddVarGet(G, TEXT("BillboardMID"), 1320, 140);
+        UK2Node_CallFunction* ValMID = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1500, 140);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), ValMID->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrMID = DGRBP::AddBranch(G, 1680, 0);
+        DGRBP::Exec(SetNoM, BrMID);
+        DGRBP::Connect(ValMID->GetReturnValuePin(), BrMID->GetConditionPin());
+
+        UK2Node_CallFunction* SetTex = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), 1940, -60);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetTex->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetTex->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("SubUVTex");
+        SetTex->FindPin(TEXT("Value"))->DefaultObject = StandTex;
+        DGRBP::Exec(BrMID, SetTex, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* SetC = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 2260, -60);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetC->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetC->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Cols");
+        SetC->FindPin(TEXT("Value"))->DefaultValue = TEXT("1.0");
+        DGRBP::Exec(SetTex, SetC);
+
+        UK2Node_CallFunction* SetR = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 2560, -60);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetR->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetR->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Rows");
+        SetR->FindPin(TEXT("Value"))->DefaultValue = TEXT("1.0");
+        DGRBP::Exec(SetC, SetR);
+
+        UK2Node_CallFunction* SetF = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 2860, -60);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetF->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetF->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
+        SetF->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetR, SetF);
+
+        UK2Node_CallFunction* SetME = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 3160, -60);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetME->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetME->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("MouthEnable");
+        SetME->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetF, SetME);
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+    // --- OnRep_bCombatMode ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_bCombatMode"), Entry, OutErr);
+        if (!G) return nullptr;
+        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(G, TEXT("bCombatMode"), 180, 120);
+        UK2Node_IfThenElse* BrCM = DGRBP::AddBranch(G, 360, 0);
+        DGRBP::Exec(Entry, BrCM);
+        DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), BrCM->GetConditionPin());
+
+        UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 580, -60);
+        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 780, -80);
+        DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(BrCM, CallApply, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* CallStand = DGRBP::AddSelfCall(G, TEXT("ApplyStandingPose"), 780, 100);
+        DGRBP::Exec(BrCM, CallStand, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // --- Function: SetCombatMode(bInCombat: bool) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetCombatMode"), Entry);
+        UEdGraphPin* InComb = Entry->CreateUserDefinedPin(
+            TEXT("bInCombat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(G, TEXT("bCombatMode"), 240, 0);
+        DGRBP::Connect(InComb, SetCM->FindPin(TEXT("bCombatMode")));
+        DGRBP::Exec(Entry, SetCM);
+        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bCombatMode"), 520, 0);
+        DGRBP::Exec(SetCM, CallRep);
+    }
+
     // --- OnRep_CurrentClipRowName ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -385,13 +503,17 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraphPin* InClipPin = Entry->CreateUserDefinedPin(
             TEXT("OptionalClipRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
 
-        // If OptionalClipRow != None -> ApplyClipByRowName(OptionalClipRow)
-        UK2Node_CallFunction* NeNone = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 240, 160);
+        // Strictly guard combat SubUV clip switching: only apply OptionalClipRow when bCombatMode == true && OptionalClipRow != None
+        UK2Node_VariableGet* GetCMPlay = DGRBP::AddVarGet(G, TEXT("bCombatMode"), 80, 160);
+        UK2Node_CallFunction* NeNone = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 200, 220);
         DGRBP::Connect(InClipPin, NeNone->FindPin(TEXT("A")));
         NeNone->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
-        UK2Node_IfThenElse* BrClip = DGRBP::AddBranch(G, 440, 0);
+        UK2Node_CallFunction* CanSwapClip = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 340, 160);
+        DGRBP::Connect(GetCMPlay->FindPin(TEXT("bCombatMode")), CanSwapClip->FindPin(TEXT("A")));
+        DGRBP::Connect(NeNone->GetReturnValuePin(), CanSwapClip->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrClip = DGRBP::AddBranch(G, 480, 0);
         DGRBP::Exec(Entry, BrClip);
-        DGRBP::Connect(NeNone->GetReturnValuePin(), BrClip->GetConditionPin());
+        DGRBP::Connect(CanSwapClip->GetReturnValuePin(), BrClip->GetConditionPin());
 
         UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 680, -80);
         DGRBP::Connect(InClipPin, CallApply->FindPin(TEXT("InRowName")));
@@ -573,6 +695,14 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_VariableSet* SetEnv = DGRBP::AddVarSet(EG, TEXT("LastEnvelopeValue"), 740, 980);
         SetEnv->FindPin(TEXT("LastEnvelopeValue"))->DefaultValue = TEXT("0.0");
         DGRBP::Exec(SetMS, SetEnv);
+
+        // Return to standing pose when voice finishes outside combat
+        UK2Node_VariableGet* GetCMFin = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 960, 1080);
+        UK2Node_IfThenElse* BrCMFin = DGRBP::AddBranch(EG, 1140, 980);
+        DGRBP::Exec(SetEnv, BrCMFin);
+        DGRBP::Connect(GetCMFin->FindPin(TEXT("bCombatMode")), BrCMFin->GetConditionPin());
+        UK2Node_CallFunction* CallStandFin = DGRBP::AddSelfCall(EG, TEXT("ApplyStandingPose"), 1380, 1040);
+        DGRBP::Exec(BrCMFin, CallStandFin, UEdGraphSchema_K2::PN_Else);
     }
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
@@ -631,15 +761,13 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(DelFin->GetDelegateOutPin(), BindFin->GetDelegatePin());
         DGRBP::Exec(BindEnv, BindFin);
 
-        // ApplyClipByRowName(CurrentClipRowName)
-        UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(EG, TEXT("CurrentClipRowName"), 2940, 120);
-        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 3120, 0);
-        DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
-        DGRBP::Exec(BindFin, CallApply);
+        // Sync initial pose: standing T_FAM_STAND outside combat, SubUV clip if already in combat (Late Join)
+        UK2Node_CallFunction* CallInitMode = DGRBP::AddSelfCall(EG, TEXT("OnRep_bCombatMode"), 3120, 0);
+        DGRBP::Exec(BindFin, CallInitMode);
 
         UK2Node_CallFunction* PrintInit = DGRBP::AddPrint(
             EG, TEXT("[DGR_MOD] BP_DGR_FemmeBillboard initialized"), 3420, 0, false);
-        DGRBP::Exec(CallApply, PrintInit);
+        DGRBP::Exec(CallInitMode, PrintInit);
     }
 
     // ReceiveTick(DeltaSeconds): 1) Local Yaw billboard to camera, 2) Advance SubUV frame, 3) Update lipsync overlay
@@ -679,15 +807,23 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrCam, SetRot, UEdGraphSchema_K2::PN_Then);
         }
 
-        // --- Branch 1: Advance SubUV frame (supports 1 or 2 atlas pages) ---
+        // --- Branch 1: Advance SubUV frame (only when TotalFrames > 1; standing pose has TotalFrames == 1) ---
         {
-            UK2Node_VariableGet* GetEl = DGRBP::AddVarGet(EG, TEXT("AnimElapsed"), 480, -420);
-            UK2Node_CallFunction* AddEl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 640, -420);
+            UK2Node_VariableGet* GetTotGuard = DGRBP::AddVarGet(EG, TEXT("TotalFrames"), 300, -420);
+            UK2Node_CallFunction* GtOne = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 440, -420);
+            DGRBP::Connect(GetTotGuard->FindPin(TEXT("TotalFrames")), GtOne->FindPin(TEXT("A")));
+            GtOne->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_IfThenElse* BrAnim = DGRBP::AddBranch(EG, 620, -520);
+            DGRBP::Exec(Seq, BrAnim, TEXT("then_1"));
+            DGRBP::Connect(GtOne->GetReturnValuePin(), BrAnim->GetConditionPin());
+
+            UK2Node_VariableGet* GetEl = DGRBP::AddVarGet(EG, TEXT("AnimElapsed"), 480, -340);
+            UK2Node_CallFunction* AddEl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 640, -340);
             DGRBP::Connect(GetEl->FindPin(TEXT("AnimElapsed")), AddEl->FindPin(TEXT("A")));
             DGRBP::Connect(DeltaPin, AddEl->FindPin(TEXT("B")));
             UK2Node_VariableSet* SetEl = DGRBP::AddVarSet(EG, TEXT("AnimElapsed"), 840, -520);
             DGRBP::Connect(AddEl->GetReturnValuePin(), SetEl->FindPin(TEXT("AnimElapsed")));
-            DGRBP::Exec(Seq, SetEl, TEXT("then_1"));
+            DGRBP::Exec(BrAnim, SetEl, UEdGraphSchema_K2::PN_Then);
 
             UK2Node_VariableGet* GetFPS = DGRBP::AddVarGet(EG, TEXT("CurrentFPS"), 1020, -380);
             UK2Node_CallFunction* MulFPS = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1180, -400);
@@ -830,6 +966,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(Seq, BrMID, TEXT("then_2"));
             DGRBP::Connect(ValidMID->GetReturnValuePin(), BrMID->GetConditionPin());
 
+            UK2Node_VariableGet* GetCMTick = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 1020, -140);
             UK2Node_VariableGet* GetSpk = DGRBP::AddVarGet(EG, TEXT("bIsSpeaking"), 1020, -80);
             UK2Node_VariableGet* GetHasM = DGRBP::AddVarGet(EG, TEXT("bHasMouthData"), 1020, -20);
             UK2Node_VariableGet* GetMS = DGRBP::AddVarGet(EG, TEXT("CurrentMouthState"), 1020, 40);
@@ -837,8 +974,11 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(GetMS->FindPin(TEXT("CurrentMouthState")), MsGt0->FindPin(TEXT("A")));
             MsGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
 
+            UK2Node_CallFunction* And0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1200, -120);
+            DGRBP::Connect(GetCMTick->FindPin(TEXT("bCombatMode")), And0->FindPin(TEXT("A")));
+            DGRBP::Connect(GetSpk->FindPin(TEXT("bIsSpeaking")), And0->FindPin(TEXT("B")));
             UK2Node_CallFunction* And1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1380, -60);
-            DGRBP::Connect(GetSpk->FindPin(TEXT("bIsSpeaking")), And1->FindPin(TEXT("A")));
+            DGRBP::Connect(And0->GetReturnValuePin(), And1->FindPin(TEXT("A")));
             DGRBP::Connect(GetHasM->FindPin(TEXT("bHasMouthData")), And1->FindPin(TEXT("B")));
             UK2Node_CallFunction* And2 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1560, -20);
             DGRBP::Connect(And1->GetReturnValuePin(), And2->FindPin(TEXT("A")));

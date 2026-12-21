@@ -55,7 +55,7 @@ inline UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
     }
 
     UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/UI/Art/Fonts/AcuminPro"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
         if (!TB || !NativeFont) return;
         FSlateFontInfo FI = TB->Font;
@@ -268,7 +268,7 @@ inline UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
     }
 
     UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/UI/Art/Fonts/AcuminPro"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
         if (!TB || !NativeFont) return;
         FSlateFontInfo FI = TB->Font;

@@ -11,11 +11,13 @@
 #include "Components/CheckBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
 #include "Fonts/SlateFontInfo.h"
+#include "K2Node_MakeStruct.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -39,7 +41,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
     }
 
     UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/UI/Art/Fonts/AcuminPro"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
 
     auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
         if (!TB || !NativeFont) return;
@@ -49,12 +51,17 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         TB->SetFont(FI);
     };
 
-    // WidgetTree: RootBorder -> MainVBox
+    // WidgetTree: RootSizeBox (MinDesiredWidth=360) -> RootBorder -> MainVBox
+    USizeBox* RootSizeBox = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
+    RootSizeBox->bIsVariable = true;
+    RootSizeBox->SetMinDesiredWidth(360.0f);
+    WBP->WidgetTree->RootWidget = RootSizeBox;
+
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
-    RootBorder->SetBrushColor(FLinearColor(0.05f, 0.03f, 0.08f, 0.88f));
+    RootBorder->SetBrushColor(FLinearColor(0.05f, 0.03f, 0.08f, 0.90f));
     RootBorder->SetPadding(FMargin(18.0f, 14.0f, 18.0f, 14.0f));
-    WBP->WidgetTree->RootWidget = RootBorder;
+    RootSizeBox->SetContent(RootBorder);
 
     UVerticalBox* MainVBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
     MainVBox->bIsVariable = true;
@@ -403,6 +410,43 @@ inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeB
         DGRBP::Connect(GetBtnC->FindPin(TEXT("BtnCashOut")), BindC->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(DelC->GetDelegateOutPin(), BindC->GetDelegatePin());
         DGRBP::Exec(BindS, BindC);
+
+        // Load real native DRG font (/Game/Art/Fonts/Acumin_Pro_Condensed) at runtime and apply to all text blocks
+        UK2Node_CallFunction* MakeSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 1220, 140);
+        MakeSoft->FindPin(TEXT("PathString"))->DefaultValue = TEXT("/Game/Art/Fonts/Acumin_Pro_Condensed.Acumin_Pro_Condensed");
+        UK2Node_CallFunction* ToSoftRef = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 1440, 140);
+        DGRBP::Connect(MakeSoft->GetReturnValuePin(), ToSoftRef->FindPin(TEXT("SoftObjectPath")));
+        UK2Node_CallFunction* LoadFont = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 1680, 0);
+        DGRBP::Connect(ToSoftRef->GetReturnValuePin(), LoadFont->FindPin(TEXT("Asset")));
+        DGRBP::Exec(BindC, LoadFont);
+
+        UK2Node_DynamicCast* CastFont = DGRBP::AddCast(EG, UFont::StaticClass(), 1960, 0);
+        DGRBP::Connect(LoadFont->GetReturnValuePin(), CastFont->GetCastSourcePin());
+        DGRBP::Exec(LoadFont, CastFont);
+
+        struct FTextFontSpec { const TCHAR* Name; const TCHAR* SizeStr; };
+        const FTextFontSpec Specs[5] = {
+            {TEXT("TitleText"), TEXT("20")},
+            {TEXT("StartContinueText"), TEXT("18")},
+            {TEXT("HardModeLabel"), TEXT("15")},
+            {TEXT("CashOutText"), TEXT("16")},
+            {TEXT("StatusNoticeText"), TEXT("14")}
+        };
+        UEdGraphNode* PrevF = CastFont;
+        for (int32 i = 0; i < 5; ++i) {
+            const int32 FX = 2240 + i * 320;
+            UK2Node_MakeStruct* MakeFI = DGRBP::SpawnNode<UK2Node_MakeStruct>(EG, FX, 180);
+            MakeFI->StructType = FSlateFontInfo::StaticStruct();
+            MakeFI->AllocateDefaultPins();
+            DGRBP::Connect(CastFont->GetCastResultPin(), MakeFI->FindPin(TEXT("FontObject")));
+            if (UEdGraphPin* SzP = MakeFI->FindPin(TEXT("Size"))) SzP->DefaultValue = Specs[i].SizeStr;
+            UK2Node_VariableGet* GetTB = DGRBP::AddVarGet(EG, Specs[i].Name, FX, -120);
+            UK2Node_CallFunction* SetFnt = DGRBP::AddCall(EG, UTextBlock::StaticClass(), TEXT("SetFont"), FX + 140, 0);
+            DGRBP::Connect(GetTB->FindPin(Specs[i].Name), SetFnt->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MakeFI->FindPin(FSlateFontInfo::StaticStruct()->GetFName()), SetFnt->FindPin(TEXT("InFontInfo")));
+            DGRBP::Exec(PrevF, SetFnt);
+            PrevF = SetFnt;
+        }
     }
 
     // HandleStartContinueClicked -> Cast<BP_DGR_PlayerBridge>(OwningBridge) -> Server_RequestStartOrContinueGame(ChkHardMode->IsChecked())
