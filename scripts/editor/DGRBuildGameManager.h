@@ -2829,22 +2829,31 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(BrInter, BrFound, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(MapFind->GetReturnValuePin(), BrFound->GetConditionPin());
 
-        // Check per-player eligibility: bParticipatedInWonRound == true && HellCoins > 0
-        UK2Node_VariableGet* GetPart = DGRBP::AddVarGet(G, TEXT("bParticipatedInWonRound"), 1180, 140, BridgeClass);
-        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), GetPart->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_VariableGet* GetCoins = DGRBP::AddVarGet(G, TEXT("HellCoins"), 1180, 240, BridgeClass);
-        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), GetCoins->FindPin(UEdGraphSchema_K2::PN_Self));
+        // Resolve authoritative PlayerKey and read eligibility & coin balance directly from *ByKey SSOT
+        UK2Node_CallFunction* CashKey = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 1020, 260);
+        DGRBP::Connect(InPS, CashKey->FindPin(TEXT("TargetPS")));
+        UK2Node_CallFunction* EnsCash = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 1180, 0);
+        DGRBP::Connect(CashKey->FindPin(TEXT("PlayerKey")), EnsCash->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* GetCoinsSSOT = DGRBP::AddSelfCall(G, TEXT("GetPlayerCoins"), 1440, 0);
+        DGRBP::Connect(CashKey->FindPin(TEXT("PlayerKey")), GetCoinsSSOT->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(BrFound, EnsCash, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(EnsCash, GetCoinsSSOT);
 
-        UK2Node_CallFunction* CoinsGt0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1420, 240);
-        DGRBP::Connect(GetCoins->FindPin(TEXT("HellCoins")), CoinsGt0->FindPin(TEXT("A")));
+        UK2Node_CallFunction* FindWon = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerParticipatedWonByKey"), CashKey->FindPin(TEXT("PlayerKey")), 1380, 160);
+        UK2Node_CallFunction* HasWon = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1580, 160);
+        DGRBP::Connect(FindWon->GetReturnValuePin(), HasWon->FindPin(TEXT("A")));
+        DGRBP::Connect(FindWon->FindPin(TEXT("Value")), HasWon->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* CoinsGt0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1580, 260);
+        DGRBP::Connect(GetCoinsSSOT->FindPin(TEXT("Coins")), CoinsGt0->FindPin(TEXT("A")));
         CoinsGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
 
-        UK2Node_CallFunction* Eligible = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1620, 180);
-        DGRBP::Connect(GetPart->FindPin(TEXT("bParticipatedInWonRound")), Eligible->FindPin(TEXT("A")));
+        UK2Node_CallFunction* Eligible = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1760, 200);
+        DGRBP::Connect(HasWon->GetReturnValuePin(), Eligible->FindPin(TEXT("A")));
         DGRBP::Connect(CoinsGt0->GetReturnValuePin(), Eligible->FindPin(TEXT("B")));
 
-        UK2Node_IfThenElse* BrElig = DGRBP::AddBranch(G, 1820, 0);
-        DGRBP::Exec(BrFound, BrElig, UEdGraphSchema_K2::PN_Then);
+        UK2Node_IfThenElse* BrElig = DGRBP::AddBranch(G, 1880, 0);
+        DGRBP::Exec(GetCoinsSSOT, BrElig);
         DGRBP::Connect(Eligible->GetReturnValuePin(), BrElig->GetConditionPin());
 
         // Compute ExchangeRate(LastWonLevel, bHardMode): L1=5.5, L2=8, L3=12, L4=18, L5+=25, Hard x1.25
@@ -2888,41 +2897,25 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(HMult->GetReturnValuePin(), RateF->FindPin(TEXT("B")));
 
         UK2Node_CallFunction* CoinsF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 3100, 180);
-        DGRBP::Connect(GetCoins->FindPin(TEXT("HellCoins")), CoinsF->FindPin(TEXT("InInt")));
+        DGRBP::Connect(GetCoinsSSOT->FindPin(TEXT("Coins")), CoinsF->FindPin(TEXT("InInt")));
         UK2Node_CallFunction* RawPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 3300, 220);
         DGRBP::Connect(CoinsF->GetReturnValuePin(), RawPay->FindPin(TEXT("A")));
         DGRBP::Connect(RateF->GetReturnValuePin(), RawPay->FindPin(TEXT("B")));
         UK2Node_CallFunction* FloorPay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 3480, 220);
         DGRBP::Connect(RawPay->GetReturnValuePin(), FloorPay->FindPin(TEXT("A")));
 
-        // Apply per-player payout & reset HellCoins=0, bHasPaidEntry=false, bParticipatedInWonRound=false
+        // Apply per-player payout, zero *ByKey SSOT maps, and sync economy to PlayerBridge
         UK2Node_VariableSet* SetPay = DGRBP::AddVarSet(G, TEXT("LastCashOutPayout"), 2160, 0, BridgeClass);
         DGRBP::Connect(MapFind->FindPin(TEXT("Value")), SetPay->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(FloorPay->GetReturnValuePin(), SetPay->FindPin(TEXT("LastCashOutPayout")));
         DGRBP::Exec(BrElig, SetPay, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableSet* ZeroCoins = DGRBP::AddVarSet(G, TEXT("HellCoins"), 2460, 0, BridgeClass);
-        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ZeroCoins->FindPin(UEdGraphSchema_K2::PN_Self));
-        ZeroCoins->FindPin(TEXT("HellCoins"))->DefaultValue = TEXT("0");
-        DGRBP::Exec(SetPay, ZeroCoins);
-
-        UK2Node_VariableSet* ClrPaid = DGRBP::AddVarSet(G, TEXT("bHasPaidEntry"), 2760, 0, BridgeClass);
-        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ClrPaid->FindPin(UEdGraphSchema_K2::PN_Self));
-        ClrPaid->FindPin(TEXT("bHasPaidEntry"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(ZeroCoins, ClrPaid);
-
-        UK2Node_VariableSet* ClrPart = DGRBP::AddVarSet(G, TEXT("bParticipatedInWonRound"), 3060, 0, BridgeClass);
-        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), ClrPart->FindPin(UEdGraphSchema_K2::PN_Self));
-        ClrPart->FindPin(TEXT("bParticipatedInWonRound"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(ClrPaid, ClrPart);
-
-        // Sync zeroed economy back to *ByKey SSOT & grant payout on client's Sandbox UFSDSaveGame
-        UK2Node_CallFunction* CashKey = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 3120, 340);
-        DGRBP::Connect(InPS, CashKey->FindPin(TEXT("TargetPS")));
-        UK2Node_CallFunction* ZKeyC = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHellCoinsByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("0"), 3260, 0);
-        UK2Node_CallFunction* ZKeyP = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHasPaidEntryByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 3480, 0);
-        UK2Node_CallFunction* ZKeyW = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 3700, 0);
-        DGRBP::Exec(ClrPart, ZKeyC); DGRBP::Exec(ZKeyC, ZKeyP); DGRBP::Exec(ZKeyP, ZKeyW);
+        UK2Node_CallFunction* ZKeyC = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHellCoinsByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("0"), 2520, 0);
+        UK2Node_CallFunction* ZKeyP = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHasPaidEntryByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 2800, 0);
+        UK2Node_CallFunction* ZKeyW = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 3080, 0);
+        UK2Node_CallFunction* SyncBr = DGRBP::AddSelfCall(G, TEXT("SyncBridgeEconomyFromKey"), 3400, 0);
+        DGRBP::Connect(CashKey->FindPin(TEXT("PlayerKey")), SyncBr->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(SetPay, ZKeyC); DGRBP::Exec(ZKeyC, ZKeyP); DGRBP::Exec(ZKeyP, ZKeyW); DGRBP::Exec(ZKeyW, SyncBr);
 
         UK2Node_VariableGet* GetCC = DGRBP::AddVarGet(G, TEXT("CashOutRequestCount"), 3860, 120);
         UK2Node_CallFunction* IncCC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 4020, 120);
@@ -2930,7 +2923,7 @@ inline bool AddBarAndRoundFunctions(
         IncCC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
         UK2Node_VariableSet* SetCC = DGRBP::AddVarSet(G, TEXT("CashOutRequestCount"), 3960, 0);
         DGRBP::Connect(IncCC->GetReturnValuePin(), SetCC->FindPin(TEXT("CashOutRequestCount")));
-        DGRBP::Exec(ZKeyW, SetCC);
+        DGRBP::Exec(SyncBr, SetCC);
 
         // Pass cached LastCashOutPayout (NOT pure FloorPay which would re-evaluate after ZeroCoins!)
         UK2Node_CallFunction* CallGrant = DGRBP::AddCall(G, BridgeClass, TEXT("Client_GrantCreditsPayout"), 4240, 0);
@@ -3218,7 +3211,7 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Connect(Concat1->GetReturnValuePin(), Concat2->FindPin(TEXT("A")));
         DGRBP::Connect(InGuid, Concat2->FindPin(TEXT("B")));
 
-        // PlayerKeysByState.Add(InPS, PlayerKey)
+        // PlayerKeysByState.Add(InPS, PlayerKey) -> initialize per-player SSOT & sync economy to PlayerBridge (supports reconnect!)
         UK2Node_VariableGet* GetKeysMap = DGRBP::AddVarGet(G, TEXT("PlayerKeysByState"), 1020, -120);
         UK2Node_CallFunction* MapAdd = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1220, 0);
         DGRBP::Connect(GetKeysMap->FindPin(TEXT("PlayerKeysByState")), MapAdd->FindPin(TEXT("TargetMap")));
@@ -3226,14 +3219,21 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Connect(Concat2->GetReturnValuePin(), MapAdd->FindPin(TEXT("Value")));
         DGRBP::Exec(BrValid, MapAdd, UEdGraphSchema_K2::PN_Then);
 
+        UK2Node_CallFunction* EnsReg = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 1480, 0);
+        DGRBP::Connect(Concat2->GetReturnValuePin(), EnsReg->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* SyncReg = DGRBP::AddSelfCall(G, TEXT("SyncBridgeEconomyFromKey"), 1760, 0);
+        DGRBP::Connect(Concat2->GetReturnValuePin(), SyncReg->FindPin(TEXT("PlayerKey")));
+
         // PrintString("[DGR_MOD] Registered PlayerKey=" + PlayerKey)
-        UK2Node_CallFunction* ConcatLog = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1420, 160);
+        UK2Node_CallFunction* ConcatLog = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1840, 160);
         ConcatLog->FindPin(TEXT("A"))->DefaultValue = TEXT("[DGR_MOD] Registered PlayerKey=");
         DGRBP::Connect(Concat2->GetReturnValuePin(), ConcatLog->FindPin(TEXT("B")));
 
-        UK2Node_CallFunction* Print = DGRBP::AddPrint(G, TEXT(""), 1640, 0, false);
+        UK2Node_CallFunction* Print = DGRBP::AddPrint(G, TEXT(""), 2080, 0, false);
         DGRBP::Connect(ConcatLog->GetReturnValuePin(), Print->FindPin(TEXT("InString")));
-        DGRBP::Exec(MapAdd, Print);
+        DGRBP::Exec(MapAdd, EnsReg);
+        DGRBP::Exec(EnsReg, SyncReg);
+        DGRBP::Exec(SyncReg, Print);
     }
 
     // --- EventGraph: BeginPlay, EnforceLloydHidden, PollPlayerArray, HandlePlayerStateDestroyed, HandlePlayerCharacterPossesed ---

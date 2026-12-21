@@ -1923,10 +1923,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(SetPhB, CleanB);
             DGRBP::Exec(CleanB, Bump);
 
-            // Non-bust CoolOff -> SSOT_SyncIntox
+            // Non-bust CoolOff -> SSOT_SyncIntox with BASE PlayerAlcoholMax (preserves DGRPlayerAlcoholMax for Variant A beer scaling)
             UK2Node_CallFunction* SyncS = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4280, Y + 320);
             DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 4100, Y + 420), SyncS->FindPin(TEXT("CurrentAlcohol")));
-            DGRBP::Connect(CallEM2->FindPin(TEXT("MaxAlc")), SyncS->FindPin(TEXT("AlcoholMax")));
+            DGRBP::Connect(GetVarPin(G, TEXT("PlayerAlcoholMax"), 4100, Y + 480), SyncS->FindPin(TEXT("AlcoholMax")));
             SyncS->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
             DGRBP::Exec(BrBust, SyncS, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(SyncS, Bump);
@@ -3004,23 +3004,20 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(BrFamB, BrPB, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_PBust"), 4400, YB + 940), BrPB->GetConditionPin());
 
+        // SSOT_BustPlayer -> BustPlayerInGame already syncs 100% bust while preserving base DGRPlayerAlcoholMax
         UK2Node_VariableSet* SetOutL = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 4840, YB + 780, TEXT("3"));
-        UK2Node_CallFunction* SyncL = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 5080, YB + 780);
-        DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 4900, YB + 900), SyncL->FindPin(TEXT("CurrentAlcohol")));
-        DGRBP::Connect(CallEM->FindPin(TEXT("MaxAlc")), SyncL->FindPin(TEXT("AlcoholMax")));
-        SyncL->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("true");
-        UK2Node_CallFunction* BustL = DGRBP::AddSelfCall(G, TEXT("SSOT_BustPlayer"), 5340, YB + 780);
-        UK2Node_VariableSet* SetPhL = SetVarVal(G, TEXT("BattlePhase"), nullptr, 5580, YB + 780, TEXT("12"));
-        UK2Node_CallFunction* CleanL = DGRBP::AddSelfCall(G, TEXT("CleanupRoundVisuals"), 5800, YB + 780);
-        UK2Node_CallFunction* BumpL = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 6040, YB + 780);
+        UK2Node_CallFunction* BustL = DGRBP::AddSelfCall(G, TEXT("SSOT_BustPlayer"), 5120, YB + 780);
+        UK2Node_VariableSet* SetPhL = SetVarVal(G, TEXT("BattlePhase"), nullptr, 5400, YB + 780, TEXT("12"));
+        UK2Node_CallFunction* CleanL = DGRBP::AddSelfCall(G, TEXT("CleanupRoundVisuals"), 5640, YB + 780);
+        UK2Node_CallFunction* BumpL = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 5900, YB + 780);
         DGRBP::Exec(BrPB, SetOutL, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SetOutL, SyncL); DGRBP::Exec(SyncL, BustL); DGRBP::Exec(BustL, SetPhL);
+        DGRBP::Exec(SetOutL, BustL); DGRBP::Exec(BustL, SetPhL);
         DGRBP::Exec(SetPhL, CleanL); DGRBP::Exec(CleanL, BumpL);
 
-        // Both Alive -> sync intoxication to actual CurrentAlcohol/MaxAlc, then RunPostCheerPhases
+        // Both Alive -> sync intoxication using BASE PlayerAlcoholMax (never overwrite DGRPlayerAlcoholMax with penalized MaxAlc)
         UK2Node_CallFunction* SyncAlive = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4840, YB + 980);
         DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 4660, YB + 1100), SyncAlive->FindPin(TEXT("CurrentAlcohol")));
-        DGRBP::Connect(CallEM->FindPin(TEXT("MaxAlc")), SyncAlive->FindPin(TEXT("AlcoholMax")));
+        DGRBP::Connect(GetVarPin(G, TEXT("PlayerAlcoholMax"), 4660, YB + 1160), SyncAlive->FindPin(TEXT("AlcoholMax")));
         SyncAlive->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
         UK2Node_CallFunction* CallPost = DGRBP::AddSelfCall(G, TEXT("RunPostCheerPhases"), 5140, YB + 980);
         DGRBP::Exec(BrPB, SyncAlive, UEdGraphSchema_K2::PN_Else);
