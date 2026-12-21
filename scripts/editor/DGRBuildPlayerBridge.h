@@ -649,13 +649,22 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(SetIC, CallRefFn);
     }
 
-    // Body: Client_RefreshBarMenuPanel() -> if IsValid(InjectedBarMenuPanel) -> RefreshFromGameState(...)
+    // Body: Client_RefreshBarMenuPanel() -> clear bEntryPaymentPending if bHasPaidEntry, then if IsValid(InjectedBarMenuPanel) -> RefreshFromGameState(...)
     {
-        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 280, 2940);
-        UK2Node_CallFunction* ValP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 480, 2940);
+        UK2Node_VariableGet* GetPaidRef = DGRBP::AddVarGet(EG, TEXT("bHasPaidEntry"), 180, 2940);
+        UK2Node_IfThenElse* BrClearPend = DGRBP::AddBranch(EG, 280, 2820);
+        DGRBP::Exec(EvClientRefresh, BrClearPend);
+        DGRBP::Connect(GetPaidRef->FindPin(TEXT("bHasPaidEntry")), BrClearPend->GetConditionPin());
+        UK2Node_VariableSet* SetPendCleared = DGRBP::AddVarSet(EG, TEXT("bEntryPaymentPending"), 480, 2700);
+        SetPendCleared->FindPin(TEXT("bEntryPaymentPending"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrClearPend, SetPendCleared, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetCurP = DGRBP::AddVarGet(EG, TEXT("InjectedBarMenuPanel"), 480, 2940);
+        UK2Node_CallFunction* ValP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 680, 2940);
         DGRBP::Connect(GetCurP->FindPin(TEXT("InjectedBarMenuPanel")), ValP->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(EG, 680, 2820);
-        DGRBP::Exec(EvClientRefresh, BrP);
+        UK2Node_IfThenElse* BrP = DGRBP::AddBranch(EG, 760, 2820);
+        DGRBP::Exec(SetPendCleared, BrP);
+        DGRBP::Exec(BrClearPend, BrP, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValP->GetReturnValuePin(), BrP->GetConditionPin());
 
         UK2Node_CallFunction* FindGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 920, 2820);

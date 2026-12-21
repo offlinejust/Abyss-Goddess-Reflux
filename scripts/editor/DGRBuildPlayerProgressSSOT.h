@@ -1067,10 +1067,20 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Exec(Cfg, SetPaid); DGRBP::Exec(SetPaid, GetC);
         DGRBP::Exec(GetC, SetC); DGRBP::Exec(SetC, InitH);
 
+        UK2Node_CallFunction* SyncBrAlready = DGRBP::AddSelfCall(G, TEXT("SyncBridgeEconomyFromKey"), 2980, -180);
+        DGRBP::Connect(KPin, SyncBrAlready->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(BrAlready, SyncBrAlready, UEdGraphSchema_K2::PN_Then);
+
         UK2Node_CallFunction* FindBr = WireMapFind(G, TEXT("PlayerBridges"), InPS, 3260, 160);
+        UK2Node_CallFunction* ValBr = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3440, 160);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), ValBr->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* HasBr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 3580, 120);
+        DGRBP::Connect(FindBr->GetReturnValuePin(), HasBr->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBr->GetReturnValuePin(), HasBr->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrBr = DGRBP::AddBranch(G, 3480, 0);
         DGRBP::Exec(InitH, BrBr);
-        DGRBP::Connect(FindBr->GetReturnValuePin(), BrBr->GetConditionPin());
+        DGRBP::Exec(SyncBrAlready, BrBr);
+        DGRBP::Connect(HasBr->GetReturnValuePin(), BrBr->GetConditionPin());
         UK2Node_CallFunction* RefUI = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RefreshBarMenuPanel"), 3740, 0);
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), RefUI->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrBr, RefUI, UEdGraphSchema_K2::PN_Then);
@@ -1111,19 +1121,21 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1380, 260);
         DGRBP::Connect(OutGetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
 
-        UK2Node_CallFunction* AndFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 200);
-        DGRBP::Connect(SamePS->GetReturnValuePin(), AndFinal->FindPin(TEXT("A")));
-        DGRBP::Connect(ValBC->GetReturnValuePin(), AndFinal->FindPin(TEXT("B")));
+        UK2Node_CallFunction* FindRegK = WireMapFind(G, TEXT("PlayerKeysByState"), InPS, 1380, 360);
+        UK2Node_CallFunction* AndBase = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 200);
+        DGRBP::Connect(SamePS->GetReturnValuePin(), AndBase->FindPin(TEXT("A")));
+        DGRBP::Connect(ValBC->GetReturnValuePin(), AndBase->FindPin(TEXT("B")));
+        UK2Node_CallFunction* AndFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1680, 260);
+        DGRBP::Connect(AndBase->GetReturnValuePin(), AndFinal->FindPin(TEXT("A")));
+        DGRBP::Connect(FindRegK->GetReturnValuePin(), AndFinal->FindPin(TEXT("B")));
 
-        UK2Node_IfThenElse* BrOk = DGRBP::AddBranch(G, 1680, 0);
+        UK2Node_IfThenElse* BrOk = DGRBP::AddBranch(G, 1780, 0);
         DGRBP::Exec(BrCh, BrOk, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(AndFinal->GetReturnValuePin(), BrOk->GetConditionPin());
 
-        UK2Node_CallFunction* ResK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 1840, 160);
-        DGRBP::Connect(InPS, ResK->FindPin(TEXT("TargetPS")));
-        UK2Node_VariableSet* SetAK = DGRBP::AddVarSet(G, TEXT("ActivePlayerKey"), 1960, 0, CoreClass);
+        UK2Node_VariableSet* SetAK = DGRBP::AddVarSet(G, TEXT("ActivePlayerKey"), 2040, 0, CoreClass);
         DGRBP::Connect(OutGetBC->FindPin(TEXT("BattleCore")), SetAK->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(ResK->FindPin(TEXT("PlayerKey")), SetAK->FindPin(TEXT("ActivePlayerKey")));
+        DGRBP::Connect(FindRegK->FindPin(TEXT("Value")), SetAK->FindPin(TEXT("ActivePlayerKey")));
         DGRBP::Exec(BrOk, SetAK, UEdGraphSchema_K2::PN_Then);
         return SetAK;
     };

@@ -8,6 +8,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/OutputDevice.h"
 #include "PlayerCharacter.h"
+#include "SingleUsableComponent.h"
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
 
@@ -18,10 +19,14 @@ namespace {
 class FArrayErrorCapture : public FOutputDevice {
 public:
     int32 ArrayErrors = 0;
+    int32 AccessedNoneWarnings = 0;
     virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override {
         if (Verbosity == ELogVerbosity::Error &&
             (Category == FName(TEXT("LogArray")) || FCString::Stristr(V, TEXT("Attempted to access index")))) {
             ++ArrayErrors;
+        }
+        if (Category == FName(TEXT("LogScript")) && FCString::Stristr(V, TEXT("Accessed None"))) {
+            ++AccessedNoneWarnings;
         }
     }
 };
@@ -785,6 +790,17 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 : nullptr;
             Check(PS_LP != nullptr && Char_LP != nullptr, TEXT("Spawn PS_LP and Char_LP for Iron Will LP test"));
             if (PS_LP && Char_LP) {
+                UClass* IntoxClass = LoadObject<UClass>(nullptr, TEXT("/Game/GameElements/Bar/BP_IntoxicationComponent.BP_IntoxicationComponent_C"));
+                Check(IntoxClass != nullptr, TEXT("Load BP_IntoxicationComponent_C for test 16"));
+                if (IntoxClass) {
+                    UActorComponent* IntoxComp = NewObject<UActorComponent>(Char_LP, IntoxClass);
+                    IntoxComp->RegisterComponent();
+                    SetObjProp<UObject*>(Char_LP, TEXT("IntoxicationComponent"), IntoxComp);
+                }
+                UActorComponent* UsableComp = NewObject<UActorComponent>(Char_LP, USingleUsableComponent::StaticClass());
+                UsableComp->RegisterComponent();
+                SetObjProp<UObject*>(Char_LP, TEXT("UsableComponent"), UsableComp);
+
                 PS_LP->SetPlayerName(TEXT("LPTest"));
                 Char_LP->SetPlayerState(PS_LP);
                 Check(PS_LP->GetPawn() == Char_LP,
@@ -808,6 +824,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 GetLP1.Execute();
                 const int32 LPBeforeSpend = GetLP1.GetParam<int32>(TEXT("CurrentLP"));
 
+                // Simulate another player currently seated at the counter with active alcohol = 7
+                SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("OtherSeatedPlayer"));
+                SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 7);
+
                 // Spend LP through real gameplay path: BustPlayerInGame -> Server_HandleActivateIronWill
                 FBPFuncCall BustLP(GM, TEXT("BustPlayerInGame"));
                 BustLP.SetParam<UObject*>(TEXT("TargetChar"), Char_LP);
@@ -823,9 +843,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 GetLPAfterIW.SetParam<FString>(TEXT("PlayerKey"), KeyLP);
                 GetLPAfterIW.Execute();
                 const int32 LPAfterIW = GetLPAfterIW.GetParam<int32>(TEXT("CurrentLP"));
+                const int32 OtherAlcAfterIW = GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), -1);
                 Check(LPBeforeSpend >= 1 && bIWActivated && LPAfterIW == LPBeforeSpend - 1,
                       FString::Printf(TEXT("IronWill consumes 1 LP via runtime path (before=%d, activated=%d, after=%d)"),
                                       LPBeforeSpend, bIWActivated ? 1 : 0, LPAfterIW));
+                Check(OtherAlcAfterIW == 7,
+                      FString::Printf(TEXT("IronWill by downed player does not wipe other active player's alcohol (got %d, expected 7)"),
+                                      OtherAlcAfterIW));
 
                 // Add +5 XP within the same LP tier -> CurrentLP MUST remain unchanged (no infinite Iron Will regeneration!)
                 FBPFuncCall AX2(GM, TEXT("AddPlayerLiverXP"));
@@ -955,10 +979,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     StartU.SetParam<UObject*>(TEXT("RequesterPS"), PS_Unreg);
                     StartU.SetBool(TEXT("bRequestedHardMode"), false);
                     StartU.Execute();
-                    FBPFuncCall CoinsU(GM, TEXT("GetPlayerCoins"));
-                    CoinsU.SetParam<FString>(TEXT("PlayerKey"), PS_Unreg->GetPlayerName());
-                    CoinsU.Execute();
-                    Check(CoinsU.GetParam<int32>(TEXT("Coins")) == 0 && !GetObjBool(GM, TEXT("bRoundActive")),
+                    bool bHasOrphanPaidKey17a = false;
+                    if (FMapProperty* PaidProp17a = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerHasPaidEntryByKey"))))) {
+                        FScriptMapHelper Helper17a(PaidProp17a, PaidProp17a->ContainerPtrToValuePtr<void>(GM));
+                        FString UnregName17a = PS_Unreg->GetPlayerName();
+                        bHasOrphanPaidKey17a = (Helper17a.FindValueFromHash(&UnregName17a) != nullptr);
+                    }
+                    Check(!bHasOrphanPaidKey17a && !GetObjBool(GM, TEXT("bRoundActive")),
                           TEXT("Unregistered RequesterPS blocked in ConfirmEntryPaid and StartOrContinue"));
                 }
 
@@ -1050,10 +1077,36 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     StandSafe.Execute();
                     Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == nullptr,
                           TEXT("Server_HandleStandUp unseats owner inside safe window (BattlePhase=1)"));
+
+                    // Unregistered seated player must be rejected by both HandleCounterUsableUsed and WireOwnerValidation
+                    Char_NoPS->SetPlayerState(PS_Unreg);
+                    SetObjBool(GM, TEXT("bRoundActive"), true);
+                    FBPFuncCall UseUnreg(GM, TEXT("HandleCounterUsableUsed"));
+                    UseUnreg.SetParam<UObject*>(TEXT("User"), Char_NoPS);
+                    UseUnreg.Execute();
+                    bool bHasOrphanPaidKey = false;
+                    if (FMapProperty* PaidProp = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerHasPaidEntryByKey"))))) {
+                        FScriptMapHelper Helper(PaidProp, PaidProp->ContainerPtrToValuePtr<void>(GM));
+                        FString UnregName = PS_Unreg->GetPlayerName();
+                        bHasOrphanPaidKey = (Helper.FindValueFromHash(&UnregName) != nullptr);
+                    }
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) != Char_NoPS && !bHasOrphanPaidKey,
+                          TEXT("HandleCounterUsableUsed blocks unregistered player without orphan SSOT entry"));
+
+                    SetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter"), Char_NoPS);
+                    SetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("SENTINEL"));
+                    FBPFuncCall PBUnreg(GM, TEXT("Server_HandlePlayBoard"));
+                    PBUnreg.SetParam<UObject*>(TEXT("RequesterPS"), PS_Unreg);
+                    PBUnreg.Execute();
+                    Check(GetObjProp<FString>(Core, TEXT("ActivePlayerKey")) == TEXT("SENTINEL"),
+                          TEXT("WireOwnerValidation rejects unregistered RequesterPS"));
                 }
             }
         }
     }
+
+    Check(ArrayCap.AccessedNoneWarnings == 0,
+          FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));
 
     World->DestroyWorld(false);
     GLog->RemoveOutputDevice(&ArrayCap);
