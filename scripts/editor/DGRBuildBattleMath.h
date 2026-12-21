@@ -122,11 +122,96 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         OutErr = TEXT("Failed to load DT_DGR_PlayerLevelStatus");
         return nullptr;
     }
+    UDataTable* GameLevelsDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_GameLevels.DT_DGR_GameLevels"), OutErr);
+    if (!GameLevelsDT || !GameLevelsDT->RowStruct) {
+        OutErr = TEXT("Failed to load DT_DGR_GameLevels");
+        return nullptr;
+    }
+    UDataTable* MainRuleDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_MainGameRule.DT_DGR_MainGameRule"), OutErr);
+    if (!MainRuleDT || !MainRuleDT->RowStruct) {
+        OutErr = TEXT("Failed to load DT_DGR_MainGameRule");
+        return nullptr;
+    }
+
+    // -----------------------------------------------------------------------
+    // 0. GetMainGameRuleConfig() -> live scalar config from DT_DGR_MainGameRule ("Default")
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetMainGameRuleConfig"), Entry);
+
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_HardMult"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.5"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_BaseL1Max"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("15"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_EntryCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("500"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_EntryGrant"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("100"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_MaxCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("999"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_IdleDelay"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("15.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_IdleRatePct"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("2.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_WipeSec"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("10.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_SurrSec"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("10.0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_RabChance"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.3"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_RabCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("50"));
+
+        UK2Node_GetDataTableRow* GetRow = DGRBP::AddGetDataTableRow(G, MainRuleDT, 220, 0);
+        GetRow->GetRowNamePin()->DefaultValue = TEXT("Default");
+        DGRBP::Exec(Entry, GetRow);
+
+        UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, MainRuleDT->RowStruct, 500, 180);
+        DGRBP::Connect(GetRow->GetResultPin(), Brk->FindPin(MainRuleDT->RowStruct->GetFName()));
+
+        struct FRuleBind { const TCHAR* Loc; const TCHAR* Field; };
+        const FRuleBind Binds[] = {
+            { TEXT("L_HardMult"), TEXT("HardFamAlcoholMaxMultiplier") },
+            { TEXT("L_BaseL1Max"), TEXT("BaseLevel1AlcoholMax") },
+            { TEXT("L_EntryCost"), TEXT("EntryCostCredits") },
+            { TEXT("L_EntryGrant"), TEXT("EntryGrantHellCoins") },
+            { TEXT("L_MaxCoins"), TEXT("MaxHellCoins") },
+            { TEXT("L_IdleDelay"), TEXT("FamIdleSoberDelaySec") },
+            { TEXT("L_IdleRatePct"), TEXT("FamIdleSoberRatePctPerSec") },
+            { TEXT("L_WipeSec"), TEXT("WipeCountdownSec") },
+            { TEXT("L_SurrSec"), TEXT("SurrenderDelaySec") },
+            { TEXT("L_RabChance"), TEXT("RabbitSpawnChance") },
+            { TEXT("L_RabCoins"), TEXT("RabbitRewardCoins") },
+        };
+        UEdGraphNode* Prev = GetRow;
+        FName PrevPin = GetRow->GetThenPin()->PinName;
+        for (int32 i = 0; i < UE_ARRAY_COUNT(Binds); ++i) {
+            UEdGraphPin* FP = DGRBP::FindStructPin(Brk, Binds[i].Field);
+            if (!FP) {
+                OutErr = FString::Printf(TEXT("Missing field %s on ST_DGR_MainGameRule"), Binds[i].Field);
+                return nullptr;
+            }
+            UK2Node_VariableSet* S = DGRBP::AddLocalVarSet(G, G, Binds[i].Loc, 800 + i * 200, 0);
+            DGRBP::Connect(FP, S->FindPin(Binds[i].Loc));
+            DGRBP::Exec(Prev, S, PrevPin);
+            Prev = S;
+            PrevPin = UEdGraphSchema_K2::PN_Then;
+        }
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 3200, 0);
+        auto WireOut = [&](const TCHAR* OutName, const TCHAR* LocName, FName Cat, int32 OY) {
+            UEdGraphPin* OP = Res->CreateUserDefinedPin(OutName, DGRBP::MakePinType(Cat), EGPD_Input);
+            DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, LocName, 2960, OY)->FindPin(LocName), OP);
+        };
+        WireOut(TEXT("HardFamAlcoholMaxMultiplier"), TEXT("L_HardMult"), UEdGraphSchema_K2::PC_Float, 100);
+        WireOut(TEXT("BaseLevel1AlcoholMax"), TEXT("L_BaseL1Max"), UEdGraphSchema_K2::PC_Int, 150);
+        WireOut(TEXT("EntryCostCredits"), TEXT("L_EntryCost"), UEdGraphSchema_K2::PC_Int, 200);
+        WireOut(TEXT("EntryGrantHellCoins"), TEXT("L_EntryGrant"), UEdGraphSchema_K2::PC_Int, 250);
+        WireOut(TEXT("MaxHellCoins"), TEXT("L_MaxCoins"), UEdGraphSchema_K2::PC_Int, 300);
+        WireOut(TEXT("FamIdleSoberDelaySec"), TEXT("L_IdleDelay"), UEdGraphSchema_K2::PC_Float, 350);
+        WireOut(TEXT("FamIdleSoberRatePctPerSec"), TEXT("L_IdleRatePct"), UEdGraphSchema_K2::PC_Float, 400);
+        WireOut(TEXT("WipeCountdownSec"), TEXT("L_WipeSec"), UEdGraphSchema_K2::PC_Float, 450);
+        WireOut(TEXT("SurrenderDelaySec"), TEXT("L_SurrSec"), UEdGraphSchema_K2::PC_Float, 500);
+        WireOut(TEXT("RabbitSpawnChance"), TEXT("L_RabChance"), UEdGraphSchema_K2::PC_Float, 550);
+        WireOut(TEXT("RabbitRewardCoins"), TEXT("L_RabCoins"), UEdGraphSchema_K2::PC_Int, 600);
+        DGRBP::Exec(Prev, Res, PrevPin);
+        DGRBP::Exec(GetRow, Res, GetRow->GetRowNotFoundPin()->PinName);
+    }
 
     // -----------------------------------------------------------------------
     // 1. GetFamAlcoholMax(Level: int, Round: int, bHardMode: bool) -> ReturnValue: int
-    //    L1: 6/12/18; L2: 36/42/48; L3: 66/72/78; L4: 108/138/168;
-    //    L5+: 186 + 30*(L-5) + 6*(r-1); Hard: Round(Base * 1.5)
+    //    L1..L4 read live RoundsJSON from DT_DGR_GameLevels (DA_GameLevel_01..04);
+    //    L5+: 186 + 30*(L-5) + 6*(r-1); Hard: Round(Base * DT_DGR_MainGameRule.HardFamAlcoholMaxMultiplier)
     // -----------------------------------------------------------------------
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -135,62 +220,159 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         UEdGraphPin* InRnd = Entry->CreateUserDefinedPin(TEXT("Round"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
 
-        UEdGraphPin* ClampedLvl = MakeIntBinOp(G, TEXT("Max"), InLvl, nullptr, TEXT("1"), 220, 120);
-        UEdGraphPin* ClampedRnd = MakeClampInt(G, InRnd, nullptr, TEXT("1"), nullptr, TEXT("3"), 220, 220);
-        UEdGraphPin* RndMinus1 = MakeIntBinOp(G, TEXT("Subtract_IntInt"), ClampedRnd, nullptr, TEXT("1"), 420, 220);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_BaseMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("6"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_HardMult"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.5"));
 
-        // L1: 6 + 6*(r-1)
-        UEdGraphPin* Step6 = MakeIntBinOp(G, TEXT("Multiply_IntInt"), RndMinus1, nullptr, TEXT("6"), 600, 100);
-        UEdGraphPin* L1Val = MakeIntBinOp(G, TEXT("Add_IntInt"), Step6, nullptr, TEXT("6"), 780, 100);
-        // L2: 36 + 6*(r-1)
-        UEdGraphPin* L2Val = MakeIntBinOp(G, TEXT("Add_IntInt"), Step6, nullptr, TEXT("36"), 780, 180);
-        // L3: 66 + 6*(r-1)
-        UEdGraphPin* L3Val = MakeIntBinOp(G, TEXT("Add_IntInt"), Step6, nullptr, TEXT("66"), 780, 260);
-        // L4: 108 + 30*(r-1)
-        UEdGraphPin* Step30 = MakeIntBinOp(G, TEXT("Multiply_IntInt"), RndMinus1, nullptr, TEXT("30"), 600, 340);
-        UEdGraphPin* L4Val = MakeIntBinOp(G, TEXT("Add_IntInt"), Step30, nullptr, TEXT("108"), 780, 340);
-        // L5+: 186 + 30*(L-5) + 6*(r-1)
-        UEdGraphPin* LMinus5 = MakeIntBinOp(G, TEXT("Subtract_IntInt"), ClampedLvl, nullptr, TEXT("5"), 420, 440);
-        UEdGraphPin* LStep30 = MakeIntBinOp(G, TEXT("Multiply_IntInt"), LMinus5, nullptr, TEXT("30"), 600, 440);
-        UEdGraphPin* L5Base = MakeIntBinOp(G, TEXT("Add_IntInt"), LStep30, nullptr, TEXT("186"), 780, 440);
-        UEdGraphPin* L5Val = MakeIntBinOp(G, TEXT("Add_IntInt"), L5Base, Step6, nullptr, 960, 440);
+        UEdGraphPin* ClampedLvl = MakeIntBinOp(G, TEXT("Max"), InLvl, nullptr, TEXT("1"), 200, 120);
+        UEdGraphPin* ClampedRnd = MakeClampInt(G, InRnd, nullptr, TEXT("1"), nullptr, TEXT("3"), 200, 220);
 
-        UEdGraphPin* IsL2 = MakeIntBinOp(G, TEXT("EqualEqual_IntInt"), ClampedLvl, nullptr, TEXT("2"), 980, 180);
-        UEdGraphPin* IsL3 = MakeIntBinOp(G, TEXT("EqualEqual_IntInt"), ClampedLvl, nullptr, TEXT("3"), 980, 260);
-        UEdGraphPin* IsL4 = MakeIntBinOp(G, TEXT("EqualEqual_IntInt"), ClampedLvl, nullptr, TEXT("4"), 980, 340);
-        UEdGraphPin* GeL5 = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), ClampedLvl, nullptr, TEXT("5"), 980, 420);
+        // Read HardFamAlcoholMaxMultiplier from DT_DGR_MainGameRule
+        UK2Node_GetDataTableRow* GetRule = DGRBP::AddGetDataTableRow(G, MainRuleDT, 240, 0);
+        GetRule->GetRowNamePin()->DefaultValue = TEXT("Default");
+        DGRBP::Exec(Entry, GetRule);
+        UK2Node_BreakStruct* BrkRule = DGRBP::AddBreakStruct(G, MainRuleDT->RowStruct, 460, 140);
+        DGRBP::Connect(GetRule->GetResultPin(), BrkRule->FindPin(MainRuleDT->RowStruct->GetFName()));
+        UEdGraphPin* PHardMult = DGRBP::FindStructPin(BrkRule, TEXT("HardFamAlcoholMaxMultiplier"));
+        if (!PHardMult) { OutErr = TEXT("Missing HardFamAlcoholMaxMultiplier on ST_DGR_MainGameRule"); return nullptr; }
+        UK2Node_VariableSet* SetHM = DGRBP::AddLocalVarSet(G, G, TEXT("L_HardMult"), 680, 0);
+        DGRBP::Connect(PHardMult, SetHM->FindPin(TEXT("L_HardMult")));
+        DGRBP::Exec(GetRule, SetHM, GetRule->GetThenPin()->PinName);
 
-        UEdGraphPin* S12 = MakeSelectInt(G, IsL2, L2Val, nullptr, L1Val, nullptr, 1180, 160);
-        UEdGraphPin* S123 = MakeSelectInt(G, IsL3, L3Val, nullptr, S12, nullptr, 1360, 220);
-        UEdGraphPin* S1234 = MakeSelectInt(G, IsL4, L4Val, nullptr, S123, nullptr, 1540, 280);
-        UEdGraphPin* BaseMax = MakeSelectInt(G, GeL5, L5Val, nullptr, S1234, nullptr, 1720, 340);
+        // Branch: ClampedLvl >= 5 ? formula : lookup DT_DGR_GameLevels DA_GameLevel_0{Level}
+        UEdGraphPin* GeL5 = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), ClampedLvl, nullptr, TEXT("5"), 740, 180);
+        UK2Node_IfThenElse* BrL5 = DGRBP::AddBranch(G, 920, 0);
+        DGRBP::Exec(SetHM, BrL5);
+        DGRBP::Exec(GetRule, BrL5, GetRule->GetRowNotFoundPin()->PinName);
+        DGRBP::Connect(GeL5, BrL5->GetConditionPin());
 
-        UEdGraphPin* BaseF = IntToFloat(G, BaseMax, 1900, 340);
-        UEdGraphPin* HardF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, nullptr, TEXT("1.5"), 2080, 340);
-        UK2Node_CallFunction* HardRound = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Round"), 2260, 340);
+        // True (L5+): 186 + 30*(L-5) + 6*(r-1)
+        UEdGraphPin* RndMinus1 = MakeIntBinOp(G, TEXT("Subtract_IntInt"), ClampedRnd, nullptr, TEXT("1"), 960, -240);
+        UEdGraphPin* Step6 = MakeIntBinOp(G, TEXT("Multiply_IntInt"), RndMinus1, nullptr, TEXT("6"), 1140, -240);
+        UEdGraphPin* LMinus5 = MakeIntBinOp(G, TEXT("Subtract_IntInt"), ClampedLvl, nullptr, TEXT("5"), 960, -140);
+        UEdGraphPin* LStep30 = MakeIntBinOp(G, TEXT("Multiply_IntInt"), LMinus5, nullptr, TEXT("30"), 1140, -140);
+        UEdGraphPin* L5Base = MakeIntBinOp(G, TEXT("Add_IntInt"), LStep30, nullptr, TEXT("186"), 1320, -140);
+        UEdGraphPin* L5Val = MakeIntBinOp(G, TEXT("Add_IntInt"), L5Base, Step6, nullptr, 1500, -180);
+        UK2Node_VariableSet* SetL5 = DGRBP::AddLocalVarSet(G, G, TEXT("L_BaseMax"), 1720, -120);
+        DGRBP::Connect(L5Val, SetL5->FindPin(TEXT("L_BaseMax")));
+        DGRBP::Exec(BrL5, SetL5, UEdGraphSchema_K2::PN_Then);
+
+        // False (L1..L4): RowName = "DA_GameLevel_0" + IntToString(ClampedLvl)
+        UK2Node_CallFunction* LvlStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 960, 260);
+        DGRBP::Connect(ClampedLvl, LvlStr->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* RowStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1140, 260);
+        RowStr->FindPin(TEXT("A"))->DefaultValue = TEXT("DA_GameLevel_0");
+        DGRBP::Connect(LvlStr->GetReturnValuePin(), RowStr->FindPin(TEXT("B")));
+        UK2Node_CallFunction* RowNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 1320, 260);
+        DGRBP::Connect(RowStr->GetReturnValuePin(), RowNm->FindPin(TEXT("InString")));
+
+        UK2Node_GetDataTableRow* GetLvl = DGRBP::AddGetDataTableRow(G, GameLevelsDT, 1180, 120);
+        DGRBP::Connect(RowNm->GetReturnValuePin(), GetLvl->GetRowNamePin());
+        DGRBP::Exec(BrL5, GetLvl, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_BreakStruct* BrkLvl = DGRBP::AddBreakStruct(G, GameLevelsDT->RowStruct, 1460, 260);
+        DGRBP::Connect(GetLvl->GetResultPin(), BrkLvl->FindPin(GameLevelsDT->RowStruct->GetFName()));
+        UEdGraphPin* PRounds = DGRBP::FindStructPin(BrkLvl, TEXT("RoundsJSON"));
+        if (!PRounds) { OutErr = TEXT("Missing RoundsJSON on ST_DGR_GameLevels"); return nullptr; }
+
+        // ParseIntoArray(RoundsJSON, "\"FamAlcoholMax\": ", false) -> element[ClampedRnd] -> Split(",") -> Conv_StringToInt
+        UK2Node_CallFunction* ParseR = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 1720, 260);
+        DGRBP::Connect(PRounds, ParseR->FindPin(TEXT("SourceString")));
+        ParseR->FindPin(TEXT("Delimiter"))->DefaultValue = TEXT("\"FamAlcoholMax\": ");
+        ParseR->FindPin(TEXT("CullEmptyStrings"))->DefaultValue = TEXT("false");
+
+        UK2Node_CallArrayFunction* GetElem = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1980, 260);
+        DGRBP::Connect(ParseR->GetReturnValuePin(), GetElem->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(ClampedRnd, GetElem->FindPin(TEXT("Index")));
+
+        UK2Node_CallFunction* SplitComma = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 2200, 260);
+        DGRBP::Connect(GetElem->FindPin(TEXT("Item")), SplitComma->FindPin(TEXT("InS")));
+        SplitComma->FindPin(TEXT("InStr"))->DefaultValue = TEXT(",");
+
+        UK2Node_CallFunction* ToInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 2440, 260);
+        DGRBP::Connect(SplitComma->FindPin(TEXT("LeftS")), ToInt->FindPin(TEXT("InString")));
+
+        UK2Node_VariableSet* SetL14 = DGRBP::AddLocalVarSet(G, G, TEXT("L_BaseMax"), 2640, 120);
+        DGRBP::Connect(ToInt->GetReturnValuePin(), SetL14->FindPin(TEXT("L_BaseMax")));
+        DGRBP::Exec(GetLvl, SetL14, GetLvl->GetThenPin()->PinName);
+
+        // Finalize: apply HardFamAlcoholMaxMultiplier if bHardMode
+        UEdGraphPin* GotBase = DGRBP::AddLocalVarGet(G, G, TEXT("L_BaseMax"), 2880, 140)->FindPin(TEXT("L_BaseMax"));
+        UEdGraphPin* GotHM = DGRBP::AddLocalVarGet(G, G, TEXT("L_HardMult"), 2880, 220)->FindPin(TEXT("L_HardMult"));
+        UEdGraphPin* BaseF = IntToFloat(G, GotBase, 3060, 140);
+        UEdGraphPin* HardF = MakeFloatBinOp(G, TEXT("Multiply_FloatFloat"), BaseF, GotHM, nullptr, 3240, 160);
+        UK2Node_CallFunction* HardRound = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Round"), 3420, 160);
         DGRBP::Connect(HardF, HardRound->FindPin(TEXT("A")));
+        UEdGraphPin* FinalMax = MakeSelectInt(G, InHard, HardRound->GetReturnValuePin(), nullptr, GotBase, nullptr, 3600, 120);
 
-        UEdGraphPin* FinalMax = MakeSelectInt(G, InHard, HardRound->GetReturnValuePin(), nullptr, BaseMax, nullptr, 2440, 260);
-
-        UK2Node_FunctionResult* Res = AddFuncResult(G, 2660, 0);
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 3820, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(FinalMax, OutPin);
-        DGRBP::Exec(Entry, Res);
+        DGRBP::Exec(SetL5, Res);
+        DGRBP::Exec(SetL14, Res);
+        DGRBP::Exec(GetLvl, Res, GetLvl->GetRowNotFoundPin()->PinName);
     }
 
     // -----------------------------------------------------------------------
-    // 2. GetRerollCostBase(Level: int) -> ReturnValue: int (L1=10..L5=50, L6+=60)
+    // 2. GetRerollCostBase(Level: int) -> ReturnValue: int
+    //    Reads live DT_DGR_GameLevels (L1..L5 -> RerollCostBase; L6+ -> DA_GameLevel_05 RerollCostBaseOverride = 60)
     // -----------------------------------------------------------------------
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetRerollCostBase"), Entry);
         UEdGraphPin* InLvl = Entry->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* Clamped = MakeClampInt(G, InLvl, nullptr, TEXT("1"), nullptr, TEXT("6"), 240, 100);
-        UEdGraphPin* Base = MakeIntBinOp(G, TEXT("Multiply_IntInt"), Clamped, nullptr, TEXT("10"), 440, 100);
-        UK2Node_FunctionResult* Res = AddFuncResult(G, 660, 0);
+
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Cost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
+        UEdGraphPin* Clamped = MakeClampInt(G, InLvl, nullptr, TEXT("1"), nullptr, TEXT("5"), 200, 120);
+
+        UK2Node_CallFunction* LvlStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 380, 120);
+        DGRBP::Connect(Clamped, LvlStr->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* RowStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 560, 120);
+        RowStr->FindPin(TEXT("A"))->DefaultValue = TEXT("DA_GameLevel_0");
+        DGRBP::Connect(LvlStr->GetReturnValuePin(), RowStr->FindPin(TEXT("B")));
+        UK2Node_CallFunction* RowNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 740, 120);
+        DGRBP::Connect(RowStr->GetReturnValuePin(), RowNm->FindPin(TEXT("InString")));
+
+        UK2Node_GetDataTableRow* GetLvl = DGRBP::AddGetDataTableRow(G, GameLevelsDT, 360, 0);
+        DGRBP::Connect(RowNm->GetReturnValuePin(), GetLvl->GetRowNamePin());
+        DGRBP::Exec(Entry, GetLvl);
+
+        UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, GameLevelsDT->RowStruct, 680, 220);
+        DGRBP::Connect(GetLvl->GetResultPin(), Brk->FindPin(GameLevelsDT->RowStruct->GetFName()));
+        UEdGraphPin* PBase = DGRBP::FindStructPin(Brk, TEXT("RerollCostBase"));
+        UEdGraphPin* PRounds = DGRBP::FindStructPin(Brk, TEXT("RoundsJSON"));
+        if (!PBase || !PRounds) { OutErr = TEXT("Missing RerollCostBase/RoundsJSON on ST_DGR_GameLevels"); return nullptr; }
+
+        // If Level >= 6 -> parse RerollCostBaseOverride from DA_GameLevel_05 RoundsJSON (entry 11 = 60)
+        UK2Node_CallFunction* ParseOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"), 980, 280);
+        DGRBP::Connect(PRounds, ParseOv->FindPin(TEXT("SourceString")));
+        ParseOv->FindPin(TEXT("Delimiter"))->DefaultValue = TEXT("\"RerollCostBaseOverride\": ");
+        ParseOv->FindPin(TEXT("CullEmptyStrings"))->DefaultValue = TEXT("false");
+
+        UK2Node_CallArrayFunction* GetOv11 = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 1240, 280);
+        DGRBP::Connect(ParseOv->GetReturnValuePin(), GetOv11->FindPin(TEXT("TargetArray")));
+        GetOv11->FindPin(TEXT("Index"))->DefaultValue = TEXT("11");
+
+        UK2Node_CallFunction* SplitOv = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Split"), 1440, 280);
+        DGRBP::Connect(GetOv11->FindPin(TEXT("Item")), SplitOv->FindPin(TEXT("InS")));
+        SplitOv->FindPin(TEXT("InStr"))->DefaultValue = TEXT("}");
+
+        UK2Node_CallFunction* OvInt = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), 1660, 280);
+        DGRBP::Connect(SplitOv->FindPin(TEXT("LeftS")), OvInt->FindPin(TEXT("InString")));
+
+        UEdGraphPin* IsL6Plus = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InLvl, nullptr, TEXT("6"), 1660, 140);
+        UEdGraphPin* OvGt0 = MakeIntBinOp(G, TEXT("Greater_IntInt"), OvInt->GetReturnValuePin(), nullptr, TEXT("0"), 1840, 220);
+        UEdGraphPin* UseOv = MakeIntBinOp(G, TEXT("BooleanAND"), IsL6Plus, OvGt0, nullptr, 2000, 180);
+        UEdGraphPin* FinalCost = MakeSelectInt(G, UseOv, OvInt->GetReturnValuePin(), nullptr, PBase, nullptr, 2180, 160);
+
+        UK2Node_VariableSet* SetC = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cost"), 2380, 0);
+        DGRBP::Connect(FinalCost, SetC->FindPin(TEXT("L_Cost")));
+        DGRBP::Exec(GetLvl, SetC, GetLvl->GetThenPin()->PinName);
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 2660, 0);
         UEdGraphPin* OutPin = Res->CreateUserDefinedPin(TEXT("ReturnValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        DGRBP::Connect(Base, OutPin);
-        DGRBP::Exec(Entry, Res);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cost"), 2460, 140)->FindPin(TEXT("L_Cost")), OutPin);
+        DGRBP::Exec(SetC, Res);
+        DGRBP::Exec(GetLvl, Res, GetLvl->GetRowNotFoundPin()->PinName);
     }
 
     // -----------------------------------------------------------------------
