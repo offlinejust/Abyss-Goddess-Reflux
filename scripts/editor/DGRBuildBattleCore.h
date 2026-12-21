@@ -1876,13 +1876,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Connect(GetCh3->FindPin(TEXT("ActiveDrinkerChar")), Call3rd->FindPin(TEXT("TargetChar")));
             DGRBP::Exec(BrGM3, Call3rd, UEdGraphSchema_K2::PN_Then);
 
+            // 3rd use: HandleThirdCoolOffSelfDestruct already calls BustPlayerInGame (100% bust preserving base DGRPlayerAlcoholMax)
             UK2Node_CallFunction* CallEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 3060, Y - 80);
             UEdGraphPin* OverMax = MathBin(G, TEXT("Add_IntInt"), CallEM->FindPin(TEXT("MaxAlc")), nullptr, 3260, Y - 20, TEXT("1"));
             UK2Node_VariableSet* SetPA = SetVarVal(G, TEXT("PlayerCurrentAlcohol"), OverMax, 3440, Y - 80);
-            UK2Node_CallFunction* Sync3 = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 3660, Y - 80);
-            DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 3520, Y + 20), Sync3->FindPin(TEXT("CurrentAlcohol")));
-            DGRBP::Connect(CallEM->FindPin(TEXT("MaxAlc")), Sync3->FindPin(TEXT("AlcoholMax")));
-            Sync3->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("true");
             UK2Node_VariableSet* SetOut = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 3900, Y - 80, TEXT("3"));
             UK2Node_VariableSet* SetPhE = SetVarVal(G, TEXT("BattlePhase"), nullptr, 4100, Y - 80, TEXT("12"));
             UK2Node_CallFunction* CleanIce = DGRBP::AddSelfCall(G, TEXT("CleanupRoundVisuals"), 4320, Y - 80);
@@ -1890,7 +1887,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(SetBlk, BrGM3);
             DGRBP::Exec(Call3rd, CallEM);
             DGRBP::Exec(BrGM3, CallEM, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(CallEM, SetPA); DGRBP::Exec(SetPA, Sync3); DGRBP::Exec(Sync3, SetOut); DGRBP::Exec(SetOut, SetPhE);
+            DGRBP::Exec(CallEM, SetPA); DGRBP::Exec(SetPA, SetOut); DGRBP::Exec(SetOut, SetPhE);
             DGRBP::Exec(SetPhE, CleanIce); DGRBP::Exec(CleanIce, Bump);
 
             // 1st/2nd use: Alc -= (R3 ? 10 : 8), RoundAlcoholMaxPenalty += (R0?3 : R1?2 : 1), check immediate bust

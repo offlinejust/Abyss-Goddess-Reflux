@@ -760,6 +760,48 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                   !GP1.GetBool(TEXT("bIronWillBlocked")),
                   TEXT("HandleBustBothDraw clears all players' round penalties & icepick flags"));
         }
+
+        // Verify AddPlayerLiverXP never regenerates spent Iron Will LP (adds only positive level-up delta)
+        {
+            FBPFuncCall EnsLP(GM, TEXT("EnsurePlayerProgressInitialized"));
+            EnsLP.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerLPTest"));
+            EnsLP.Execute();
+
+            // Level up from 0 -> 100 XP (reaches Lv3+ with MaxLP >= 1)
+            FBPFuncCall AX1(GM, TEXT("AddPlayerLiverXP"));
+            AX1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerLPTest"));
+            AX1.SetParam<int32>(TEXT("DeltaXP"), 100);
+            AX1.SetBool(TEXT("bInHardMode"), false);
+            AX1.Execute();
+
+            FBPFuncCall GetLP1(GM, TEXT("GetPlayerCurrentLP"));
+            GetLP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerLPTest"));
+            GetLP1.Execute();
+            const int32 LPBeforeSpend = GetLP1.GetParam<int32>(TEXT("CurrentLP"));
+
+            // Simulate spending all LP (set PlayerCurrentLPByKey["PlayerLPTest"] = 0 via reflection)
+            if (FMapProperty* LPMapProp = CastField<FMapProperty>(GMClass->FindPropertyByName(FName(TEXT("PlayerCurrentLPByKey"))))) {
+                FScriptMapHelper Helper(LPMapProp, LPMapProp->ContainerPtrToValuePtr<void>(GM));
+                FString K = TEXT("PlayerLPTest");
+                if (int32* ValPtr = reinterpret_cast<int32*>(Helper.FindValueFromHash(&K))) {
+                    *ValPtr = 0;
+                }
+            }
+            // Add +5 XP within the same LP tier -> CurrentLP MUST remain 0 (no infinite Iron Will regeneration!)
+            FBPFuncCall AX2(GM, TEXT("AddPlayerLiverXP"));
+            AX2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerLPTest"));
+            AX2.SetParam<int32>(TEXT("DeltaXP"), 5);
+            AX2.SetBool(TEXT("bInHardMode"), false);
+            AX2.Execute();
+
+            FBPFuncCall GetLP2(GM, TEXT("GetPlayerCurrentLP"));
+            GetLP2.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerLPTest"));
+            GetLP2.Execute();
+            const int32 LPAfterGain = GetLP2.GetParam<int32>(TEXT("CurrentLP"));
+            Check(LPBeforeSpend >= 1 && LPAfterGain == 0,
+                  FString::Printf(TEXT("AddPlayerLiverXP does not regenerate spent LP (before=%d, after +5XP=%d)"),
+                                  LPBeforeSpend, LPAfterGain));
+        }
     }
 
     // 17. All 9 combat RPCs + 3 Sandbox economy RPCs exist on BP_DGR_PlayerBridge_C and all Server_Handle* exist on BP_DGR_GameManager_C

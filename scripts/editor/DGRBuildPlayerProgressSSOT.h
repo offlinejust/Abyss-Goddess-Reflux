@@ -314,50 +314,68 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UEdGraphPin* InKey = Entry->CreateUserDefinedPin(TEXT("PlayerKey"), StrT, EGPD_Output);
         UEdGraphPin* InDelta = Entry->CreateUserDefinedPin(TEXT("DeltaXP"), IntT, EGPD_Output);
         UEdGraphPin* InHard = Entry->CreateUserDefinedPin(TEXT("bInHardMode"), BoolT, EGPD_Output);
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_OldXP"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_NewXP"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_OldMaxLP"), IntT, TEXT("0"));
 
         UK2Node_CallFunction* Ensure = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 220, 0);
         DGRBP::Connect(InKey, Ensure->FindPin(TEXT("PlayerKey")));
         UK2Node_CallFunction* FindX = WireMapFind(G, TEXT("PlayerLiverXPByKey"), InKey, 520, 160);
-        UK2Node_CallFunction* SafeD = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 520, 260);
+        UK2Node_VariableSet* SetOX = DGRBP::AddLocalVarSet(G, G, TEXT("L_OldXP"), 520, 0);
+        DGRBP::Connect(FindX->FindPin(TEXT("Value")), SetOX->FindPin(TEXT("L_OldXP")));
+
+        UK2Node_CallFunction* CalcOld = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 760, 0);
+        DGRBP::Connect(SetOX->FindPin(TEXT("Output_Get")), CalcOld->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(InHard, CalcOld->FindPin(TEXT("bHardMode")));
+        UK2Node_VariableSet* SetOLP = DGRBP::AddLocalVarSet(G, G, TEXT("L_OldMaxLP"), 1020, 0);
+        DGRBP::Connect(CalcOld->FindPin(TEXT("LP")), SetOLP->FindPin(TEXT("L_OldMaxLP")));
+
+        UK2Node_CallFunction* SafeD = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 960, 220);
         DGRBP::Connect(InDelta, SafeD->FindPin(TEXT("A")));
         SafeD->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* SumX = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 720, 180);
-        DGRBP::Connect(FindX->FindPin(TEXT("Value")), SumX->FindPin(TEXT("A")));
+        UK2Node_CallFunction* SumX = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1140, 180);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_OldXP"), 960, 140)->FindPin(TEXT("L_OldXP")), SumX->FindPin(TEXT("A")));
         DGRBP::Connect(SafeD->GetReturnValuePin(), SumX->FindPin(TEXT("B")));
-        UK2Node_VariableSet* SetNX = DGRBP::AddLocalVarSet(G, G, TEXT("L_NewXP"), 920, 0);
+        UK2Node_VariableSet* SetNX = DGRBP::AddLocalVarSet(G, G, TEXT("L_NewXP"), 1260, 0);
         DGRBP::Connect(SumX->GetReturnValuePin(), SetNX->FindPin(TEXT("L_NewXP")));
 
-        UK2Node_CallFunction* AddX = WireMapAdd(G, TEXT("PlayerLiverXPByKey"), InKey, SetNX->FindPin(TEXT("Output_Get")), nullptr, 1180, 0);
-        UK2Node_CallFunction* CalcL = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 1480, 0);
+        UK2Node_CallFunction* AddX = WireMapAdd(G, TEXT("PlayerLiverXPByKey"), InKey, SetNX->FindPin(TEXT("Output_Get")), nullptr, 1500, 0);
+        UK2Node_CallFunction* CalcL = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 1800, 0);
         DGRBP::Connect(SetNX->FindPin(TEXT("Output_Get")), CalcL->FindPin(TEXT("TotalXP")));
         DGRBP::Connect(InHard, CalcL->FindPin(TEXT("bHardMode")));
 
-        UK2Node_CallFunction* AddLv = WireMapAdd(G, TEXT("PlayerLiverLevelByKey"), InKey, CalcL->FindPin(TEXT("Level")), nullptr, 1820, 0);
-        UK2Node_CallFunction* AddAM = WireMapAdd(G, TEXT("PlayerAlcoholMaxByKey"), InKey, CalcL->FindPin(TEXT("AlcoholMax")), nullptr, 2100, 0);
-        UK2Node_CallFunction* AddTC = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, CalcL->FindPin(TEXT("TrickCount")), nullptr, 2380, 0);
-        UK2Node_CallFunction* AddHL = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, CalcL->FindPin(TEXT("HandLimit")), nullptr, 2660, 0);
+        UK2Node_CallFunction* AddLv = WireMapAdd(G, TEXT("PlayerLiverLevelByKey"), InKey, CalcL->FindPin(TEXT("Level")), nullptr, 2140, 0);
+        UK2Node_CallFunction* AddAM = WireMapAdd(G, TEXT("PlayerAlcoholMaxByKey"), InKey, CalcL->FindPin(TEXT("AlcoholMax")), nullptr, 2420, 0);
+        UK2Node_CallFunction* AddTC = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, CalcL->FindPin(TEXT("TrickCount")), nullptr, 2700, 0);
+        UK2Node_CallFunction* AddHL = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, CalcL->FindPin(TEXT("HandLimit")), nullptr, 2980, 0);
 
-        // Increase LP if new LP from level > current LP (never decrease LP on XP gain)
-        UK2Node_CallFunction* FindLP = WireMapFind(G, TEXT("PlayerCurrentLPByKey"), InKey, 2860, 180);
-        UK2Node_CallFunction* MaxLP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 3060, 180);
-        DGRBP::Connect(FindLP->FindPin(TEXT("Value")), MaxLP->FindPin(TEXT("A")));
-        DGRBP::Connect(CalcL->FindPin(TEXT("LP")), MaxLP->FindPin(TEXT("B")));
-        UK2Node_CallFunction* AddLP = WireMapAdd(G, TEXT("PlayerCurrentLPByKey"), InKey, MaxLP->GetReturnValuePin(), nullptr, 3260, 0);
+        // Add ONLY positive level-up LP delta Max(0, NewMaxLP - OldMaxLP) so spent Iron Will LP never regenerates on XP gain
+        UK2Node_CallFunction* FindLP = WireMapFind(G, TEXT("PlayerCurrentLPByKey"), InKey, 3160, 180);
+        UK2Node_CallFunction* SubLP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 3160, 280);
+        DGRBP::Connect(CalcL->FindPin(TEXT("LP")), SubLP->FindPin(TEXT("A")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_OldMaxLP"), 2980, 320)->FindPin(TEXT("L_OldMaxLP")), SubLP->FindPin(TEXT("B")));
+        UK2Node_CallFunction* DeltaLP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 3340, 280);
+        DGRBP::Connect(SubLP->GetReturnValuePin(), DeltaLP->FindPin(TEXT("A")));
+        DeltaLP->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* NewLP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3500, 220);
+        DGRBP::Connect(FindLP->FindPin(TEXT("Value")), NewLP->FindPin(TEXT("A")));
+        DGRBP::Connect(DeltaLP->GetReturnValuePin(), NewLP->FindPin(TEXT("B")));
+        UK2Node_CallFunction* AddLP = WireMapAdd(G, TEXT("PlayerCurrentLPByKey"), InKey, NewLP->GetReturnValuePin(), nullptr, 3660, 0);
 
-        UK2Node_FunctionResult* Res = MakeResultNode(G, 3600, 0);
+        UK2Node_FunctionResult* Res = MakeResultNode(G, 4000, 0);
         UEdGraphPin* OXP = Res->CreateUserDefinedPin(TEXT("NewTotalXP"), IntT, EGPD_Input);
         UEdGraphPin* OLv = Res->CreateUserDefinedPin(TEXT("NewLevel"), IntT, EGPD_Input);
         UEdGraphPin* OAM = Res->CreateUserDefinedPin(TEXT("NewAlcoholMax"), IntT, EGPD_Input);
         UEdGraphPin* OTC = Res->CreateUserDefinedPin(TEXT("NewTrickCount"), IntT, EGPD_Input);
         UEdGraphPin* OHL = Res->CreateUserDefinedPin(TEXT("NewHandLimit"), IntT, EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_NewXP"), 3400, 140)->FindPin(TEXT("L_NewXP")), OXP);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_NewXP"), 3800, 140)->FindPin(TEXT("L_NewXP")), OXP);
         DGRBP::Connect(CalcL->FindPin(TEXT("Level")), OLv);
         DGRBP::Connect(CalcL->FindPin(TEXT("AlcoholMax")), OAM);
         DGRBP::Connect(CalcL->FindPin(TEXT("TrickCount")), OTC);
         DGRBP::Connect(CalcL->FindPin(TEXT("HandLimit")), OHL);
 
-        DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetNX); DGRBP::Exec(SetNX, AddX);
+        DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetOX); DGRBP::Exec(SetOX, CalcOld);
+        DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, SetNX); DGRBP::Exec(SetNX, AddX);
         DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, AddAM);
         DGRBP::Exec(AddAM, AddTC); DGRBP::Exec(AddTC, AddHL); DGRBP::Exec(AddHL, AddLP);
         DGRBP::Exec(AddLP, Res);
@@ -900,12 +918,24 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* Clr2 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 540, 0);
         DGRBP::Connect(GM2->FindPin(TEXT("PlayerParticipatedWonByKey")), Clr2->FindPin(TEXT("TargetMap")));
 
-        UK2Node_VariableGet* GetBrM = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 760, 140);
-        UK2Node_CallFunction* GetVals = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Values"), 860, 0);
+        // Clear all players' hands so every paid player receives a fresh initial hand at the start of the new round (SPEC.md §8.2)
+        UK2Node_VariableGet* GMH1 = DGRBP::AddVarGet(G, TEXT("PlayerHandCardsByKey"), 660, 120);
+        UK2Node_CallFunction* ClrH1 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 700, 0);
+        DGRBP::Connect(GMH1->FindPin(TEXT("PlayerHandCardsByKey")), ClrH1->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableGet* GMH2 = DGRBP::AddVarGet(G, TEXT("PlayerHandSealedByKey"), 860, 120);
+        UK2Node_CallFunction* ClrH2 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 900, 0);
+        DGRBP::Connect(GMH2->FindPin(TEXT("PlayerHandSealedByKey")), ClrH2->FindPin(TEXT("TargetMap")));
+        UK2Node_VariableGet* GMH3 = DGRBP::AddVarGet(G, TEXT("PlayerHandRemainByKey"), 1060, 120);
+        UK2Node_CallFunction* ClrH3 = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1100, 0);
+        DGRBP::Connect(GMH3->FindPin(TEXT("PlayerHandRemainByKey")), ClrH3->FindPin(TEXT("TargetMap")));
+
+        UK2Node_VariableGet* GetBrM = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 1260, 140);
+        UK2Node_CallFunction* GetVals = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Values"), 1360, 0);
         DGRBP::Connect(GetBrM->FindPin(TEXT("PlayerBridges")), GetVals->FindPin(TEXT("TargetMap")));
-        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_BrArr"), 1120, 0);
+        UK2Node_VariableSet* SetArr = DGRBP::AddLocalVarSet(G, G, TEXT("L_BrArr"), 1620, 0);
         DGRBP::Connect(GetVals->FindPin(TEXT("Values")), SetArr->FindPin(TEXT("L_BrArr")));
-        DGRBP::Exec(Entry, Clr1); DGRBP::Exec(Clr1, Clr2); DGRBP::Exec(Clr2, GetVals); DGRBP::Exec(GetVals, SetArr);
+        DGRBP::Exec(Entry, Clr1); DGRBP::Exec(Clr1, Clr2); DGRBP::Exec(Clr2, ClrH1);
+        DGRBP::Exec(ClrH1, ClrH2); DGRBP::Exec(ClrH2, ClrH3); DGRBP::Exec(ClrH3, GetVals); DGRBP::Exec(GetVals, SetArr);
 
         UK2Node_VariableGet* GArr = DGRBP::AddLocalVarGet(G, G, TEXT("L_BrArr"), 1320, 160);
         UK2Node_CallArrayFunction* ALen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 1500, 160);
