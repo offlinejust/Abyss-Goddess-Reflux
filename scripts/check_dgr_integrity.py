@@ -201,6 +201,11 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
                             has_read = True
                         elif op == "Map_Add":
                             has_write = True
+        # Also recognize DGRPlayerProgressSSOT::WireMapAdd / WireMapFind inline wrappers
+        if re.search(rf'WireMapFind\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_read = True
+        if re.search(rf'WireMapAdd\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_write = True
         if has_read and not has_write:
             errors.append(f"[STAGE 2] Read-only *ByKey TMap without runtime Map_Add writer: {var}")
 

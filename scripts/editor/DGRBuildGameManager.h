@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildPlayerProgressSSOT.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -215,6 +216,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     DGRBP::AddVariable(GMBP, TEXT("PlayerActiveSoulsCountByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerPendingSoulsCountByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerCardRankByKey"), MakeStrIntMap());
+    DGRPlayerProgressSSOT::AddSSOTVariables(GMBP);
 
     // --- Telemetry counters ---
     DGRBP::AddVariable(GMBP, TEXT("IronWillActivationCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
@@ -367,6 +369,10 @@ inline UBlueprint* CreateGameManagerSkeleton(
         Entry->CreateUserDefinedPin(
             TEXT("TargetChar"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), EGPD_Output);
     }
+
+    // --- Single Source of Truth (*ByKey) per-player progress functions (callable by BattleCore) ---
+    DGRPlayerProgressSSOT::AddSSOTLeafFunctions(
+        GMBP, BattleMathBP->GeneratedClass, DeckRulesBP->GeneratedClass, BridgeClass);
 
     if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return nullptr;
     return GMBP;
@@ -801,8 +807,9 @@ inline bool AddIntoxAndPassedOutFunctions(
         UK2Node_VariableSet* SetPicked = DGRBP::AddLocalVarSet(G, G, TEXT("L_Slot"), 1920, -20);
         DGRBP::Connect(GetCand->FindPin(TEXT("L_Cand")), SetPicked->FindPin(TEXT("L_Slot")));
 
+        UK2Node_VariableGet* GetMapAdd = DGRBP::AddVarGet(G, TEXT("DownedFallSlotByKey"), 1980, 120);
         UK2Node_CallFunction* MapAdd = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 2160, -20);
-        DGRBP::Connect(GetMap->FindPin(TEXT("DownedFallSlotByKey")), MapAdd->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(GetMapAdd->FindPin(TEXT("DownedFallSlotByKey")), MapAdd->FindPin(TEXT("TargetMap")));
         DGRBP::Connect(InKey, MapAdd->FindPin(TEXT("Key")));
         UK2Node_VariableGet* GetLSlot2 = DGRBP::AddLocalVarGet(G, G, TEXT("L_Slot"), 1960, -100);
         DGRBP::Connect(GetLSlot2->FindPin(TEXT("L_Slot")), MapAdd->FindPin(TEXT("Value")));
@@ -2062,24 +2069,15 @@ inline bool AddSession7SystemFunctions(
         UK2Node_VariableSet* BC3 = SetBCVar(TEXT("FamRuleGauge"), TEXT("0"), 4380);
         UK2Node_VariableSet* BC4 = SetBCVar(TEXT("FamRuleGaugeOverflow"), TEXT("0"), 4600);
         UK2Node_VariableSet* BC5 = SetBCVar(TEXT("bAstarquilaUnlocked"), TEXT("false"), 4820);
-        UK2Node_VariableSet* BC6 = SetBCVar(TEXT("RoundAlcoholMaxPenalty"), TEXT("0"), 5040);
-        UK2Node_VariableSet* BC7 = SetBCVar(TEXT("IcepickUseCount"), TEXT("0"), 5260);
-        UK2Node_VariableSet* BC8 = SetBCVar(TEXT("bIronWillBlockedByIcepick"), TEXT("false"), 5480);
 
-        UK2Node_VariableGet* GetHC = DGRBP::AddVarGet(G, TEXT("HandCards"), 5680, 60, CoreClass);
-        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetHC->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallArrayFunction* ClrHC = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 5720, -80);
-        DGRBP::Connect(GetHC->FindPin(TEXT("HandCards")), ClrHC->FindPin(TEXT("TargetArray")));
-
-        UK2Node_CallFunction* CleanV = DGRBP::AddCall(G, CoreClass, TEXT("CleanupRoundVisuals"), 5980, -80);
+        UK2Node_CallFunction* CleanV = DGRBP::AddCall(G, CoreClass, TEXT("CleanupRoundVisuals"), 5160, -80);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CleanV->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* BumpV = DGRBP::AddCall(G, CoreClass, TEXT("BumpTableStateRevision"), 6240, -80);
+        UK2Node_CallFunction* BumpV = DGRBP::AddCall(G, CoreClass, TEXT("BumpTableStateRevision"), 5420, -80);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), BumpV->FindPin(UEdGraphSchema_K2::PN_Self));
 
         DGRBP::Exec(BrBC, BC1, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(BC1, BC2); DGRBP::Exec(BC2, BC3); DGRBP::Exec(BC3, BC4);
-        DGRBP::Exec(BC4, BC5); DGRBP::Exec(BC5, BC6); DGRBP::Exec(BC6, BC7);
-        DGRBP::Exec(BC7, BC8); DGRBP::Exec(BC8, ClrHC); DGRBP::Exec(ClrHC, CleanV); DGRBP::Exec(CleanV, BumpV);
+        DGRBP::Exec(BC4, BC5); DGRBP::Exec(BC5, CleanV); DGRBP::Exec(CleanV, BumpV);
 
         // 4. Clear run-only per-player maps (preserving LiverXP, LiverLevel, HellCoins, HasPaidEntry!)
         auto ClearMapNode = [&](const TCHAR* MapName, int32 X, int32 Y) {
@@ -2096,11 +2094,15 @@ inline bool AddSession7SystemFunctions(
         UK2Node_CallFunction* CM6 = ClearMapNode(TEXT("PlayerActiveSoulsCountByKey"), 5360, 420);
         UK2Node_CallFunction* CM7 = ClearMapNode(TEXT("PlayerPendingSoulsCountByKey"), 5640, 420);
         UK2Node_CallFunction* CM8 = ClearMapNode(TEXT("PlayerCardRankByKey"), 5920, 420);
+        UK2Node_CallFunction* CM9 = ClearMapNode(TEXT("PlayerHandCardsByKey"), 5920, 620);
+        UK2Node_CallFunction* CM10 = ClearMapNode(TEXT("PlayerHandSealedByKey"), 6200, 620);
+        UK2Node_CallFunction* CM11 = ClearMapNode(TEXT("PlayerHandRemainByKey"), 6480, 620);
 
         DGRBP::Exec(BumpV, CM1);
         DGRBP::Exec(BrBC, CM1, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(CM1, CM2); DGRBP::Exec(CM2, CM3); DGRBP::Exec(CM3, CM4);
         DGRBP::Exec(CM4, CM5); DGRBP::Exec(CM5, CM6); DGRBP::Exec(CM6, CM7); DGRBP::Exec(CM7, CM8);
+        DGRBP::Exec(CM8, CM9); DGRBP::Exec(CM9, CM10); DGRBP::Exec(CM10, CM11);
 
         // 5. Loop PlayerLiverXPByKey keys: restore CurrentLP & base AlcoholMax from DT_DGR_PlayerLevelStatus via CalcLiverLevelFromXP
         UK2Node_VariableGet* GetXPMap = DGRBP::AddVarGet(G, TEXT("PlayerLiverXPByKey"), 6160, 560);
@@ -2108,7 +2110,7 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(GetXPMap->FindPin(TEXT("PlayerLiverXPByKey")), MapKeys->FindPin(TEXT("TargetMap")));
         UK2Node_VariableSet* SetKeys = DGRBP::AddLocalVarSet(G, G, TEXT("L_Keys"), 6520, 420);
         DGRBP::Connect(MapKeys->FindPin(TEXT("Keys")), SetKeys->FindPin(TEXT("L_Keys")));
-        DGRBP::Exec(CM8, MapKeys);
+        DGRBP::Exec(CM11, MapKeys);
         DGRBP::Exec(MapKeys, SetKeys);
 
         UK2Node_VariableGet* GetKeys = DGRBP::AddLocalVarGet(G, G, TEXT("L_Keys"), 6760, 560);
@@ -2335,9 +2337,6 @@ inline bool AddSession7SystemFunctions(
             N->FindPin(Name)->DefaultValue = Def;
             return N;
         };
-        UK2Node_VariableSet* SB1 = SetBCVar(TEXT("RoundAlcoholMaxPenalty"), TEXT("0"), 2740);
-        UK2Node_VariableSet* SB2 = SetBCVar(TEXT("IcepickUseCount"), TEXT("0"), 2960);
-        UK2Node_VariableSet* SB3 = SetBCVar(TEXT("bIronWillBlockedByIcepick"), TEXT("false"), 3180);
         UK2Node_VariableSet* SB4 = SetBCVar(TEXT("ActiveFamTrickA"), TEXT("0"), 3400);
         UK2Node_VariableSet* SB5 = SetBCVar(TEXT("ActiveFamTrickB"), TEXT("0"), 3620);
         UK2Node_VariableSet* SB6 = SetBCVar(TEXT("FamRuleGauge"), TEXT("0"), 3840);
@@ -2368,8 +2367,7 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(CM1, CM2);
         DGRBP::Exec(CM2, CM3);
         DGRBP::Exec(CM3, BrBC);
-        DGRBP::Exec(BrBC, SB1, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SB1, SB2); DGRBP::Exec(SB2, SB3); DGRBP::Exec(SB3, SB4);
+        DGRBP::Exec(BrBC, SB4, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SB4, SB5); DGRBP::Exec(SB5, SB6); DGRBP::Exec(SB6, SB7);
         DGRBP::Exec(SB7, CleanBC);
         DGRBP::Exec(CleanBC, Wake99);
@@ -2576,7 +2574,7 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(CastReqChar, PrintStart, UEdGraphSchema_K2::PN_CastFailed);
         DGRBP::Exec(BrSeatC, PrintStart, UEdGraphSchema_K2::PN_Else);
 
-        // Start BattleCore round preserving PlayerTotalXP & PlayerCoins, set bInDGRGame = true, sync ActiveDrinkerChar
+        // Start BattleCore round using GM *ByKey SSOT (no duplicate personal scalars on BattleCore)
         UK2Node_VariableGet* GetBCStart = DGRBP::AddVarGet(G, TEXT("BattleCore"), 7020, 140);
         UK2Node_CallFunction* ValBCStart = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7200, 140);
         DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), ValBCStart->FindPin(TEXT("Object")));
@@ -2584,18 +2582,27 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(PrintStart, BrBCStart);
         DGRBP::Connect(ValBCStart->GetReturnValuePin(), BrBCStart->GetConditionPin());
 
-        UK2Node_VariableGet* GetXP = DGRBP::AddVarGet(G, TEXT("PlayerTotalXP"), 7520, 260, CoreClass);
-        DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), GetXP->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_VariableGet* GetCoins = DGRBP::AddVarGet(G, TEXT("PlayerCoins"), 7520, 340, CoreClass);
-        DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), GetCoins->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ResStartK = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 7440, 260);
+        DGRBP::Connect(InPS, ResStartK->FindPin(TEXT("TargetPS")));
+        UK2Node_CallFunction* EnsureStart = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 7520, -40);
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), EnsureStart->FindPin(TEXT("PlayerKey")));
+        UK2Node_VariableSet* SetStartAK = DGRBP::AddVarSet(G, TEXT("ActivePlayerKey"), 7740, -40, CoreClass);
+        DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), SetStartAK->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), SetStartAK->FindPin(TEXT("ActivePlayerKey")));
+        UK2Node_CallFunction* GetStartXP = DGRBP::AddSelfCall(G, TEXT("GetPlayerLiverXP"), 7960, -40);
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), GetStartXP->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* GetStartC = DGRBP::AddSelfCall(G, TEXT("GetPlayerCoins"), 8180, -40);
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), GetStartC->FindPin(TEXT("PlayerKey")));
         UK2Node_VariableGet* GetHardBC = DGRBP::AddVarGet(G, TEXT("bHardMode"), 7520, 420);
 
-        UK2Node_CallFunction* CallLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 7760, -40);
-        DGRBP::Connect(GetXP->FindPin(TEXT("PlayerTotalXP")), CallLv->FindPin(TEXT("TotalXP")));
+        UK2Node_CallFunction* CallLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 8400, -40);
+        DGRBP::Connect(GetStartXP->FindPin(TEXT("TotalXP")), CallLv->FindPin(TEXT("TotalXP")));
         DGRBP::Connect(GetHardBC->FindPin(TEXT("bHardMode")), CallLv->FindPin(TEXT("bHardMode")));
-        DGRBP::Exec(BrBCStart, CallLv, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrBCStart, EnsureStart, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(EnsureStart, SetStartAK); DGRBP::Exec(SetStartAK, GetStartXP);
+        DGRBP::Exec(GetStartXP, GetStartC); DGRBP::Exec(GetStartC, CallLv);
 
-        UK2Node_CallFunction* CallStartR = DGRBP::AddCall(G, CoreClass, TEXT("StartBattleRound"), 8120, -40);
+        UK2Node_CallFunction* CallStartR = DGRBP::AddCall(G, CoreClass, TEXT("StartBattleRound"), 8660, -40);
         DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), CallStartR->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("CurrentLevel"), 7880, 180)->FindPin(TEXT("CurrentLevel")), CallStartR->FindPin(TEXT("Level")));
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("CurrentRound"), 7880, 240)->FindPin(TEXT("CurrentRound")), CallStartR->FindPin(TEXT("Round")));
@@ -2603,9 +2610,36 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(CallLv->FindPin(TEXT("AlcoholMax")), CallStartR->FindPin(TEXT("InPlayerAlcMax")));
         DGRBP::Connect(CallLv->FindPin(TEXT("TrickCount")), CallStartR->FindPin(TEXT("InPlayerTrickCount")));
         DGRBP::Connect(CallLv->FindPin(TEXT("HandLimit")), CallStartR->FindPin(TEXT("InPlayerHandLimit")));
-        DGRBP::Connect(GetCoins->FindPin(TEXT("PlayerCoins")), CallStartR->FindPin(TEXT("InPlayerCoins")));
-        DGRBP::Connect(GetXP->FindPin(TEXT("PlayerTotalXP")), CallStartR->FindPin(TEXT("InPlayerTotalXP")));
+        DGRBP::Connect(GetStartC->FindPin(TEXT("Coins")), CallStartR->FindPin(TEXT("InPlayerCoins")));
+        DGRBP::Connect(GetStartXP->FindPin(TEXT("TotalXP")), CallStartR->FindPin(TEXT("InPlayerTotalXP")));
         DGRBP::Exec(CallLv, CallStartR);
+
+        // Request Sandbox entry payment (EntryCostCredits from DT_DGR_MainGameRule) if requester has not paid entry yet
+        UK2Node_VariableGet* GetPaidMap = DGRBP::AddVarGet(G, TEXT("PlayerHasPaidEntryByKey"), 8800, 140);
+        UK2Node_CallFunction* FindPaid = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 9000, 140);
+        DGRBP::Connect(GetPaidMap->FindPin(TEXT("PlayerHasPaidEntryByKey")), FindPaid->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), FindPaid->FindPin(TEXT("Key")));
+        UK2Node_CallFunction* IsPaid = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 9220, 140);
+        DGRBP::Connect(FindPaid->GetReturnValuePin(), IsPaid->FindPin(TEXT("A")));
+        DGRBP::Connect(FindPaid->FindPin(TEXT("Value")), IsPaid->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrPaid = DGRBP::AddBranch(G, 9380, -40);
+        DGRBP::Exec(CallStartR, BrPaid);
+        DGRBP::Connect(IsPaid->GetReturnValuePin(), BrPaid->GetConditionPin());
+
+        UK2Node_VariableGet* GetBrMapP = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 9460, 160);
+        UK2Node_CallFunction* FindBrP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 9660, 160);
+        DGRBP::Connect(GetBrMapP->FindPin(TEXT("PlayerBridges")), FindBrP->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(InPS, FindBrP->FindPin(TEXT("Key")));
+        UK2Node_IfThenElse* BrBrP = DGRBP::AddBranch(G, 9880, 40);
+        DGRBP::Exec(BrPaid, BrBrP, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(FindBrP->GetReturnValuePin(), BrBrP->GetConditionPin());
+
+        UK2Node_CallFunction* CfgEntry = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 10120, 40);
+        UK2Node_CallFunction* CallReqPay = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RequestEntryPayment"), 10440, 40);
+        DGRBP::Connect(FindBrP->FindPin(TEXT("Value")), CallReqPay->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CfgEntry->FindPin(TEXT("EntryCostCredits")), CallReqPay->FindPin(TEXT("EntryCost")));
+        DGRBP::Exec(BrBrP, CfgEntry, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CfgEntry, CallReqPay);
 
         UK2Node_VariableSet* SetInG = DGRBP::AddVarSet(G, TEXT("bInDGRGame"), 8380, -40);
         SetInG->FindPin(TEXT("bInDGRGame"))->DefaultValue = TEXT("true");
@@ -2823,19 +2857,32 @@ inline bool AddBarAndRoundFunctions(
         ClrPart->FindPin(TEXT("bParticipatedInWonRound"))->DefaultValue = TEXT("false");
         DGRBP::Exec(ClrPaid, ClrPart);
 
-        UK2Node_VariableGet* GetCC = DGRBP::AddVarGet(G, TEXT("CashOutRequestCount"), 3340, 120);
-        UK2Node_CallFunction* IncCC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3500, 120);
+        // Sync zeroed economy back to *ByKey SSOT & grant payout on client's Sandbox UFSDSaveGame
+        UK2Node_CallFunction* CashKey = DGRBP::AddSelfCall(G, TEXT("ResolvePlayerKeyForPS"), 3120, 340);
+        DGRBP::Connect(InPS, CashKey->FindPin(TEXT("TargetPS")));
+        UK2Node_CallFunction* ZKeyC = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHellCoinsByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("0"), 3260, 0);
+        UK2Node_CallFunction* ZKeyP = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerHasPaidEntryByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 3480, 0);
+        UK2Node_CallFunction* ZKeyW = DGRPlayerProgressSSOT::WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), CashKey->FindPin(TEXT("PlayerKey")), nullptr, TEXT("false"), 3700, 0);
+        DGRBP::Exec(ClrPart, ZKeyC); DGRBP::Exec(ZKeyC, ZKeyP); DGRBP::Exec(ZKeyP, ZKeyW);
+
+        UK2Node_VariableGet* GetCC = DGRBP::AddVarGet(G, TEXT("CashOutRequestCount"), 3860, 120);
+        UK2Node_CallFunction* IncCC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 4020, 120);
         DGRBP::Connect(GetCC->FindPin(TEXT("CashOutRequestCount")), IncCC->FindPin(TEXT("A")));
         IncCC->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_VariableSet* SetCC = DGRBP::AddVarSet(G, TEXT("CashOutRequestCount"), 3420, 0);
+        UK2Node_VariableSet* SetCC = DGRBP::AddVarSet(G, TEXT("CashOutRequestCount"), 3960, 0);
         DGRBP::Connect(IncCC->GetReturnValuePin(), SetCC->FindPin(TEXT("CashOutRequestCount")));
-        DGRBP::Exec(ClrPart, SetCC);
+        DGRBP::Exec(ZKeyW, SetCC);
 
-        UK2Node_CallFunction* CallRefClient = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RefreshBarMenuPanel"), 3740, 0);
+        UK2Node_CallFunction* CallGrant = DGRBP::AddCall(G, BridgeClass, TEXT("Client_GrantCreditsPayout"), 4240, 0);
+        DGRBP::Connect(MapFind->FindPin(TEXT("Value")), CallGrant->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FloorPay->GetReturnValuePin(), CallGrant->FindPin(TEXT("CreditsPayout")));
+        DGRBP::Exec(SetCC, CallGrant);
+
+        UK2Node_CallFunction* CallRefClient = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RefreshBarMenuPanel"), 4560, 0);
         DGRBP::Connect(MapFind->FindPin(TEXT("Value")), CallRefClient->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Exec(SetCC, CallRefClient);
+        DGRBP::Exec(CallGrant, CallRefClient);
 
-        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 4060, 0, false);
+        UK2Node_CallFunction* PrintCash = DGRBP::AddPrint(G, TEXT("[DGR_MOD] CashOut request processed"), 4880, 0, false);
         DGRBP::Exec(CallRefClient, PrintCash);
     }
 
@@ -3748,7 +3795,37 @@ inline bool AddCoreAndEventGraph(
         UK2Node_VariableSet* SetDrCU = DGRBP::AddVarSet(EG, TEXT("ActiveDrinkerChar"), 2020, 3900, CoreClass);
         DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetDrCU->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(UsedUserPin, SetDrCU->FindPin(TEXT("ActiveDrinkerChar")));
+        UK2Node_CallFunction* ResCUKey = DGRBP::AddSelfCall(EG, TEXT("ResolvePlayerKeyForChar"), 2220, 4040);
+        DGRBP::Connect(UsedUserPin, ResCUKey->FindPin(TEXT("TargetChar")));
+        UK2Node_CallFunction* EnsCU = DGRBP::AddSelfCall(EG, TEXT("EnsurePlayerProgressInitialized"), 2320, 3900);
+        DGRBP::Connect(ResCUKey->FindPin(TEXT("PlayerKey")), EnsCU->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* InitHCU = DGRBP::AddSelfCall(EG, TEXT("InitPlayerHandIfEmpty"), 2600, 3900);
+        DGRBP::Connect(ResCUKey->FindPin(TEXT("PlayerKey")), InitHCU->FindPin(TEXT("PlayerKey")));
+        UK2Node_VariableSet* SetAKCU = DGRBP::AddVarSet(EG, TEXT("ActivePlayerKey"), 2880, 3900, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetAKCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResCUKey->FindPin(TEXT("PlayerKey")), SetAKCU->FindPin(TEXT("ActivePlayerKey")));
+        UK2Node_CallFunction* GetXPCU = DGRBP::AddSelfCall(EG, TEXT("GetPlayerLiverXP"), 3160, 3900);
+        DGRBP::Connect(ResCUKey->FindPin(TEXT("PlayerKey")), GetXPCU->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* CalcLvCU = DGRBP::AddCall(EG, MathClass, TEXT("CalcLiverLevelFromXP"), 3440, 3900);
+        DGRBP::Connect(GetXPCU->FindPin(TEXT("TotalXP")), CalcLvCU->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bHardMode"), 3260, 4060)->FindPin(TEXT("bHardMode")), CalcLvCU->FindPin(TEXT("bHardMode")));
+        UK2Node_VariableSet* SetPMaxCU = DGRBP::AddVarSet(EG, TEXT("PlayerAlcoholMax"), 3740, 3900, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetPMaxCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcLvCU->FindPin(TEXT("AlcoholMax")), SetPMaxCU->FindPin(TEXT("PlayerAlcoholMax")));
+        UK2Node_VariableSet* SetHLimCU = DGRBP::AddVarSet(EG, TEXT("PlayerHandLimit"), 4000, 3900, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetHLimCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcLvCU->FindPin(TEXT("HandLimit")), SetHLimCU->FindPin(TEXT("PlayerHandLimit")));
+        UK2Node_VariableSet* SetTrkCU = DGRBP::AddVarSet(EG, TEXT("PlayerTrickCount"), 4260, 3900, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetTrkCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcLvCU->FindPin(TEXT("TrickCount")), SetTrkCU->FindPin(TEXT("PlayerTrickCount")));
+        UK2Node_VariableSet* SetLvCU = DGRBP::AddVarSet(EG, TEXT("PlayerLiverLevel"), 4520, 3900, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetLvCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcLvCU->FindPin(TEXT("Level")), SetLvCU->FindPin(TEXT("PlayerLiverLevel")));
         DGRBP::Exec(BrBCCU, SetDrCU, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetDrCU, EnsCU); DGRBP::Exec(EnsCU, InitHCU); DGRBP::Exec(InitHCU, SetAKCU);
+        DGRBP::Exec(SetAKCU, GetXPCU); DGRBP::Exec(GetXPCU, CalcLvCU);
+        DGRBP::Exec(CalcLvCU, SetPMaxCU); DGRBP::Exec(SetPMaxCU, SetHLimCU);
+        DGRBP::Exec(SetHLimCU, SetTrkCU); DGRBP::Exec(SetTrkCU, SetLvCU);
     }
 
     // Body of Multicast_CloseBarMenus: GetWindowManager -> GetCurrentWindow -> Cast<UBarMenuWidget> -> CloseWindow
@@ -3898,11 +3975,18 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(SetLWC0, SetR1);
         DGRBP::Exec(SetR1, SetLInc);
 
-        UK2Node_CallFunction* CallEnd = DGRBP::AddSelfCall(EG, TEXT("EndRoundToSideA"), 3000, 4900);
+        UK2Node_CallFunction* CallEnd = DGRBP::AddSelfCall(EG, TEXT("EndRoundToSideA"), 3280, 4900);
         UK2Node_CallFunction* Wake99Vic = DGRBP::AddSelfCall(EG, TEXT("WakeAllDownedInPlaceAt99"), 2760, 4760);
+        UK2Node_VariableGet* GetBCVic = DGRBP::AddVarGet(EG, TEXT("BattleCore"), 2860, 4960);
+        UK2Node_VariableGet* GetRewVic = DGRBP::AddVarGet(EG, TEXT("LastVictoryReward"), 3020, 4960, CoreClass);
+        DGRBP::Connect(GetBCVic->FindPin(TEXT("BattleCore")), GetRewVic->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* AwardVic = DGRBP::AddSelfCall(EG, TEXT("AwardVictoryToParticipants"), 3020, 4760);
+        DGRBP::Connect(GetRewVic->FindPin(TEXT("LastVictoryReward")), AwardVic->FindPin(TEXT("RewardCoins")));
+        DGRBP::Connect(WonPin, AwardVic->FindPin(TEXT("WonLevel")));
         DGRBP::Exec(SetRInc, Wake99Vic);
         DGRBP::Exec(SetLInc, Wake99Vic);
-        DGRBP::Exec(Wake99Vic, CallEnd);
+        DGRBP::Exec(Wake99Vic, AwardVic);
+        DGRBP::Exec(AwardVic, CallEnd);
     }
     UK2Node_CustomEvent* EvEnf = nullptr;
     UK2Node_CustomEvent* EvTeam = nullptr;
@@ -4264,6 +4348,7 @@ inline bool FinalizeGameManager(
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, BarFemmeLocDT, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass);
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);
