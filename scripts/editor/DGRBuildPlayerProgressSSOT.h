@@ -759,16 +759,27 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(Ensure, BrDo);
         DGRBP::Connect(DoInit->GetReturnValuePin(), BrDo->GetConditionPin());
 
-        UK2Node_CallFunction* FindTC = WireMapFind(G, TEXT("PlayerTrickCountByKey"), InKey, 1520, 180);
-        UK2Node_CallFunction* FindHL = WireMapFind(G, TEXT("PlayerHandLimitByKey"), InKey, 1520, 280);
-        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 1800, 0);
-        DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(FindTC->FindPin(TEXT("Value")), BuildH->FindPin(TEXT("TrickCount")));
-        BuildH->FindPin(TEXT("TrickCountBonus"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(FindHL->FindPin(TEXT("Value")), BuildH->FindPin(TEXT("HandLimit")));
-        DGRBP::Exec(BrDo, BuildH, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* GetXP = DGRBP::AddSelfCall(G, TEXT("GetPlayerLiverXP"), 1480, 0);
+        DGRBP::Connect(InKey, GetXP->FindPin(TEXT("PlayerKey")));
+        UK2Node_VariableGet* GetHard = DGRBP::AddVarGet(G, TEXT("bHardMode"), 1540, 180);
+        UK2Node_CallFunction* CalcLv = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverLevelFromXP"), 1720, 0);
+        DGRBP::Connect(GetXP->FindPin(TEXT("TotalXP")), CalcLv->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), CalcLv->FindPin(TEXT("bHardMode")));
+        UK2Node_CallFunction* UpdTC = WireMapAdd(G, TEXT("PlayerTrickCountByKey"), InKey, CalcLv->FindPin(TEXT("TrickCount")), nullptr, 1980, 0);
+        UK2Node_CallFunction* UpdHL = WireMapAdd(G, TEXT("PlayerHandLimitByKey"), InKey, CalcLv->FindPin(TEXT("HandLimit")), nullptr, 2240, 0);
 
-        UK2Node_VariableSet* SetIC = DGRBP::AddLocalVarSet(G, G, TEXT("L_InitC"), 2120, 0);
+        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 2520, 0);
+        DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcLv->FindPin(TEXT("TrickCount")), BuildH->FindPin(TEXT("TrickCount")));
+        BuildH->FindPin(TEXT("TrickCountBonus"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(CalcLv->FindPin(TEXT("HandLimit")), BuildH->FindPin(TEXT("HandLimit")));
+        DGRBP::Exec(BrDo, GetXP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(GetXP, CalcLv);
+        DGRBP::Exec(CalcLv, UpdTC);
+        DGRBP::Exec(UpdTC, UpdHL);
+        DGRBP::Exec(UpdHL, BuildH);
+
+        UK2Node_VariableSet* SetIC = DGRBP::AddLocalVarSet(G, G, TEXT("L_InitC"), 2820, 0);
         DGRBP::Connect(BuildH->FindPin(TEXT("InitialCards")), SetIC->FindPin(TEXT("L_InitC")));
         DGRBP::Exec(BuildH, SetIC);
 

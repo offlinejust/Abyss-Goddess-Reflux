@@ -2124,6 +2124,18 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(CurK, SetLv->FindPin(TEXT("Key")));
         DGRBP::Connect(CallLv->FindPin(TEXT("Level")), SetLv->FindPin(TEXT("Value")));
 
+        UK2Node_VariableGet* GetHLMap = DGRBP::AddVarGet(G, TEXT("PlayerHandLimitByKey"), 9000, 560);
+        UK2Node_CallFunction* SetHL = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 9040, 420);
+        DGRBP::Connect(GetHLMap->FindPin(TEXT("PlayerHandLimitByKey")), SetHL->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(CurK, SetHL->FindPin(TEXT("Key")));
+        DGRBP::Connect(CallLv->FindPin(TEXT("HandLimit")), SetHL->FindPin(TEXT("Value")));
+
+        UK2Node_VariableGet* GetTCMap = DGRBP::AddVarGet(G, TEXT("PlayerTrickCountByKey"), 9180, 560);
+        UK2Node_CallFunction* SetTC = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 9220, 420);
+        DGRBP::Connect(GetTCMap->FindPin(TEXT("PlayerTrickCountByKey")), SetTC->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(CurK, SetTC->FindPin(TEXT("Key")));
+        DGRBP::Connect(CallLv->FindPin(TEXT("TrickCount")), SetTC->FindPin(TEXT("Value")));
+
         // Reset composite card ranks CurK + ":1..10" -> 0 (0-based, matching DGRBuildPlayerProgressSSOT schema)
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_RkIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
         UK2Node_VariableSet* ResetRkI = DGRBP::AddLocalVarSet(G, G, TEXT("L_RkIdx"), 9120, 420);
@@ -2160,7 +2172,9 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(CallLv, SetLP);
         DGRBP::Exec(SetLP, SetAM);
         DGRBP::Exec(SetAM, SetLv);
-        DGRBP::Exec(SetLv, ResetRkI);
+        DGRBP::Exec(SetLv, SetHL);
+        DGRBP::Exec(SetHL, SetTC);
+        DGRBP::Exec(SetTC, ResetRkI);
         DGRBP::Exec(ResetRkI, BrRkL);
         DGRBP::Exec(BrRkL, SyncBrReset, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SyncBrReset, SetNextIdx);
