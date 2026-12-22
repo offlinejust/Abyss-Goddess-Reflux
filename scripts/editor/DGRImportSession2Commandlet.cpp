@@ -17,6 +17,11 @@
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Factories/MaterialFactoryNew.h"
+#include "Factories/TextureFactory.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialExpressionFresnel.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionTextureSample.h"
 #include "HAL/FileManager.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -112,6 +117,122 @@ UMaterial* CreateSimpleMaterial(
         Mat->EmissiveColor.Expression = EmExpr;
     }
 
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Mat);
+    SaveAssetPackage(Mat);
+    return Mat;
+}
+
+UTexture2D* ImportEyeTexturePNG(const FString& DiskPath, const FString& UEFolder, const FString& AssetName) {
+    TArray<uint8> Bytes;
+    if (!FFileHelper::LoadFileToArray(Bytes, *DiskPath)) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2: texture not found: %s"), *DiskPath);
+        return nullptr;
+    }
+    UPackage* Pkg = CreatePackage(*(UEFolder / AssetName));
+    if (!Pkg) return nullptr;
+    Pkg->FullyLoad();
+    UTextureFactory* Factory = NewObject<UTextureFactory>();
+    Factory->AddToRoot();
+    Factory->SuppressImportOverwriteDialog();
+    Factory->NoCompression = false;
+    Factory->MipGenSettings = TMGS_FromTextureGroup;
+    Factory->LODGroup = TEXTUREGROUP_World;
+    const uint8* Ptr = Bytes.GetData();
+    UTexture2D* Tex = Cast<UTexture2D>(Factory->FactoryCreateBinary(
+        UTexture2D::StaticClass(), Pkg, FName(*AssetName), RF_Public | RF_Standalone, nullptr, TEXT("png"),
+        Ptr, Ptr + Bytes.Num(), GWarn));
+    Factory->RemoveFromRoot();
+    if (!Tex) {
+        UE_LOG(LogTemp, Error, TEXT("DGR_S2: UTextureFactory failed for %s"), *DiskPath);
+        return nullptr;
+    }
+    Tex->CompressionSettings = TC_Default;   // DXT5: RGB albedo + A emissive mask
+    Tex->MipGenSettings = TMGS_FromTextureGroup;
+    Tex->LODGroup = TEXTUREGROUP_World;
+    Tex->SRGB = true;
+    Tex->AddressX = TA_Clamp;
+    Tex->AddressY = TA_Clamp;
+    Tex->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Tex);
+    SaveAssetPackage(Tex);
+    return Tex;
+}
+
+// Eyeball: BaseColor = T.rgb, Emissive = T.rgb * T.a * Boost (iris glows, sclera faintly self-lit), wet low roughness.
+UMaterial* CreateEyeBallMaterial(const FString& PackagePath, UTexture2D* Tex) {
+    const FString AssetName = TEXT("M_DGR_Eye_Ball");
+    UPackage* Pkg = CreatePackage(*(PackagePath / AssetName));
+    if (!Pkg || !Tex) return nullptr;
+    UMaterialFactoryNew* Factory = NewObject<UMaterialFactoryNew>();
+    UMaterial* Mat = Cast<UMaterial>(Factory->FactoryCreateNew(
+        UMaterial::StaticClass(), Pkg, FName(*AssetName), RF_Public | RF_Standalone, nullptr, GWarn));
+    if (!Mat) return nullptr;
+    Mat->BlendMode = BLEND_Opaque;
+    auto* TS = NewObject<UMaterialExpressionTextureSample>(Mat);
+    TS->Texture = Tex;
+    TS->SamplerType = SAMPLERTYPE_Color;
+    Mat->Expressions.Add(TS);
+    Mat->BaseColor.Connect(0, TS);
+    auto* EmA = NewObject<UMaterialExpressionMultiply>(Mat);
+    EmA->A.Connect(0, TS);   // RGB
+    EmA->B.Connect(4, TS);   // A
+    Mat->Expressions.Add(EmA);
+    auto* Boost = NewObject<UMaterialExpressionConstant>(Mat);
+    Boost->R = 2.2f;
+    Mat->Expressions.Add(Boost);
+    auto* Em = NewObject<UMaterialExpressionMultiply>(Mat);
+    Em->A.Expression = EmA;
+    Em->B.Expression = Boost;
+    Mat->Expressions.Add(Em);
+    Mat->EmissiveColor.Expression = Em;
+    auto* Rough = NewObject<UMaterialExpressionConstant>(Mat);
+    Rough->R = 0.12f;
+    Mat->Expressions.Add(Rough);
+    Mat->Roughness.Expression = Rough;
+    auto* Spec = NewObject<UMaterialExpressionConstant>(Mat);
+    Spec->R = 0.7f;
+    Mat->Expressions.Add(Spec);
+    Mat->Specular.Expression = Spec;
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Mat);
+    SaveAssetPackage(Mat);
+    return Mat;
+}
+
+// Eyelids: glossy black skin with a faint violet Fresnel rim so the closed (black) eye still reads in the dim bar.
+UMaterial* CreateEyeLidMaterial(const FString& PackagePath) {
+    const FString AssetName = TEXT("M_DGR_Eye_Lid");
+    UPackage* Pkg = CreatePackage(*(PackagePath / AssetName));
+    if (!Pkg) return nullptr;
+    UMaterialFactoryNew* Factory = NewObject<UMaterialFactoryNew>();
+    UMaterial* Mat = Cast<UMaterial>(Factory->FactoryCreateNew(
+        UMaterial::StaticClass(), Pkg, FName(*AssetName), RF_Public | RF_Standalone, nullptr, GWarn));
+    if (!Mat) return nullptr;
+    Mat->BlendMode = BLEND_Opaque;
+    Mat->TwoSided = true;
+    auto* BC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+    BC->Constant = FLinearColor(0.006f, 0.005f, 0.008f);
+    Mat->Expressions.Add(BC);
+    Mat->BaseColor.Expression = BC;
+    auto* Rough = NewObject<UMaterialExpressionConstant>(Mat);
+    Rough->R = 0.28f;
+    Mat->Expressions.Add(Rough);
+    Mat->Roughness.Expression = Rough;
+    auto* Fr = NewObject<UMaterialExpressionFresnel>(Mat);
+    Fr->Exponent = 4.0f;
+    Fr->BaseReflectFraction = 0.0f;
+    Mat->Expressions.Add(Fr);
+    auto* RimC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+    RimC->Constant = FLinearColor(0.10f, 0.03f, 0.16f);
+    Mat->Expressions.Add(RimC);
+    auto* Rim = NewObject<UMaterialExpressionMultiply>(Mat);
+    Rim->A.Expression = Fr;
+    Rim->B.Expression = RimC;
+    Mat->Expressions.Add(Rim);
+    Mat->EmissiveColor.Expression = Rim;
     Mat->PreEditChange(nullptr);
     Mat->PostEditChange();
     FAssetRegistryModule::AssetCreated(Mat);
@@ -418,6 +539,17 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     const FString UePrevDir = FPaths::Combine(RepoRoot, TEXT("assets_src/previews/ue4"));
     IFileManager::Get().MakeDirectory(*UePrevDir, true);
 
+    // Optional incremental import: -Assets=SM_A,SM_B re-imports only the listed static meshes (+ their materials/textures)
+    // and skips the skeletal shot glass and the dwarf rigs. Without -Assets the full Session 2 set is imported.
+    TArray<FString> OnlyAssets;
+    {
+        FString AssetsParam;
+        if (FParse::Value(*Params, TEXT("Assets="), AssetsParam, false)) {
+            AssetsParam.ParseIntoArray(OnlyAssets, TEXT(","), true);
+        }
+    }
+    const bool bFullImport = OnlyAssets.Num() == 0;
+
     TSharedPtr<FJsonObject> ReportRoot = MakeShared<FJsonObject>();
     TArray<TSharedPtr<FJsonValue>> MeshEntries;
     TArray<TSharedPtr<FJsonValue>> SkelEntries;
@@ -439,6 +571,16 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     UMaterial* MatScreenBody = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Body"), FLinearColor(0.18f, 0.20f, 0.22f), 0.72f, 0.42f);
     UMaterial* MatScreenAccent = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Accent"), FLinearColor(0.85f, 0.52f, 0.08f), 0.45f, 0.38f);
     UMaterial* MatScreenFace = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_ScreenFrame_Screen"), FLinearColor(0.03f, 0.06f, 0.08f), 0.10f, 0.12f, false, 1.0f, false, FLinearColor(0.02f, 0.08f, 0.10f));
+    // Femme trick-gauge eyes + candelabra (assets_src/blender/build_dgr_eye_candelabra.py)
+    UTexture2D* TexEye = ImportEyeTexturePNG(
+        FPaths::Combine(RepoRoot, TEXT("assets_src/textures/T_DGR_Eye_BaseColor.png")), TEXT("/Game/DGR_Mod/Art/Textures"), TEXT("T_DGR_Eye_BaseColor"));
+    if (!TexEye) ErrorCount++;
+    UMaterial* MatEyeBall = CreateEyeBallMaterial(MatPkg, TexEye);
+    UMaterial* MatEyeLid = CreateEyeLidMaterial(MatPkg);
+    UMaterial* MatCandIron = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Candelabra_Iron"), FLinearColor(0.05f, 0.045f, 0.042f), 0.90f, 0.42f);
+    UMaterial* MatCandGold = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Candelabra_Gold"), FLinearColor(0.70f, 0.48f, 0.17f), 1.0f, 0.30f, false, 1.0f, false, FLinearColor(0.035f, 0.022f, 0.006f));
+    UMaterial* MatCandGem = CreateSimpleMaterial(MatPkg, TEXT("M_DGR_Candelabra_Amethyst"), FLinearColor(0.32f, 0.04f, 0.60f), 0.0f, 0.08f, false, 1.0f, false, FLinearColor(0.55f, 0.12f, 1.0f) * 2.5f);
+    if (!MatEyeBall || !MatEyeLid) ErrorCount++;
 
     // Vanilla DRG bar counter material stubs (excluded from mod .pak so runtime resolves real DRG materials)
     const FString BarMatPkg = TEXT("/Game/LevelElements/Spacerig/Bar/DrinksDispenser/Materials");
@@ -460,10 +602,15 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         { TEXT("SM_DGR_BeerTaps_MugNozzles"),  { MatTapsMetal, MatTapsBrass } },
         { TEXT("SM_DGR_BeerTaps_ShotNozzles"), { MatTapsMetal, MatTapsViolet } },
         { TEXT("SM_DGR_ScreenFrame"),          { MatScreenBody, MatScreenAccent, MatScreenFace } },
+        { TEXT("SM_DGR_Eye_Ball"),             { MatEyeBall } },
+        { TEXT("SM_DGR_Eye_LidUpper"),         { MatEyeLid } },
+        { TEXT("SM_DGR_Eye_LidLower"),         { MatEyeLid } },
+        { TEXT("SM_DGR_Candelabra"),           { MatCandIron, MatCandGold, MatCandGem } },
     };
 
     const FString MeshPkg = TEXT("/Game/DGR_Mod/Art/Meshes");
     for (const FStaticSpec& Spec : StaticSpecs) {
+        if (!bFullImport && !OnlyAssets.Contains(Spec.Name)) continue;
         const FString FbxFile = FPaths::Combine(FbxMeshDir, Spec.Name + TEXT(".fbx"));
         UStaticMesh* SM = Cast<UStaticMesh>(ImportFbxAsset(FbxFile, MeshPkg, Spec.Name, FBXIT_StaticMesh));
         if (!SM) {
@@ -503,7 +650,7 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     }
 
     // 3. Import SK_DGR_ShotGlass + its Drink/Fill liquid animations
-    {
+    if (bFullImport) {
         const FString FbxFile = FPaths::Combine(FbxMeshDir, TEXT("SK_DGR_ShotGlass.fbx"));
         USkeletalMesh* SKShot = Cast<USkeletalMesh>(ImportFbxAsset(FbxFile, MeshPkg, TEXT("SK_DGR_ShotGlass"), FBXIT_SkeletalMesh));
         if (!SKShot || !SKShot->Skeleton) {
@@ -640,8 +787,10 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         }
     };
 
-    ImportRigAndGestures(TEXT("1P"), TEXT("FP"), FName(TEXT("DefaultSlot")));
-    ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
+    if (bFullImport) {
+        ImportRigAndGestures(TEXT("1P"), TEXT("FP"), FName(TEXT("DefaultSlot")));
+        ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
+    }
 
     ReportRoot->SetNumberField(TEXT("error_count"), ErrorCount);
     ReportRoot->SetBoolField(TEXT("shotglass_glass_skeletal_usage"), MatShotGlass ? MatShotGlass->bUsedWithSkeletalMesh : false);

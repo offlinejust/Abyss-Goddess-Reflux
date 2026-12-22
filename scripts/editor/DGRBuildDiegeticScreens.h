@@ -179,7 +179,7 @@ inline UEdGraphNode* WireSetImgFromPath(UEdGraph* G, const TCHAR* ImgVar, UEdGra
 //    - Huge Alcohol ("0 / 6") + thick magenta bar
 //    - Active trick (Collapsed when empty!)
 //    - Coin flip indicator (Collapsed when inactive!)
-//    (Rule gauge is now displayed diegetically via 3 physical RulePip crystals on the tray!)
+//    (Rule gauge is displayed diegetically by the 3 eyes of the candelabra on the counter)
 // ============================================================================
 inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildScreenLeftWidget"); return nullptr; }

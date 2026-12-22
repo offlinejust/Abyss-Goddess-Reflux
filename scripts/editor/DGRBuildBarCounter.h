@@ -875,51 +875,6 @@ inline UMaterialInterface* BuildShotRingMaterial(FString& OutErr) {
     return Mat;
 }
 
-inline UMaterialInterface* BuildRulePipMaterial(const TCHAR* AssetName, const FLinearColor& BaseCol, const FLinearColor& EmCol, float EmBoost, FString& OutErr) {
-    const FString FullPkg = FString::Printf(TEXT("/Game/DGR_Mod/Art/Materials/%s"), AssetName);
-    UPackage* Pkg = CreatePackage(*FullPkg);
-    if (!Pkg) { OutErr = FString::Printf(TEXT("Failed to create package %s"), AssetName); return nullptr; }
-    Pkg->FullyLoad();
-    if (UObject* Old = StaticFindObjectFast(UObject::StaticClass(), Pkg, AssetName)) {
-        Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
-        Old->ClearFlags(RF_Public | RF_Standalone);
-    }
-    UMaterial* Mat = NewObject<UMaterial>(Pkg, AssetName, RF_Public | RF_Standalone);
-    if (!Mat) { OutErr = FString::Printf(TEXT("Failed to create UMaterial %s"), AssetName); return nullptr; }
-    Mat->BlendMode = BLEND_Opaque;
-    Mat->SetShadingModel(MSM_DefaultLit);
-
-    auto* BC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
-    BC->Constant = BaseCol;
-    Mat->Expressions.Add(BC);
-    auto* Rough = NewObject<UMaterialExpressionConstant>(Mat);
-    Rough->R = 0.25f;
-    Mat->Expressions.Add(Rough);
-    auto* EC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
-    EC->Constant = EmCol;
-    Mat->Expressions.Add(EC);
-    auto* Boost = NewObject<UMaterialExpressionConstant>(Mat);
-    Boost->R = EmBoost;
-    Mat->Expressions.Add(Boost);
-    auto* EmMul = NewObject<UMaterialExpressionMultiply>(Mat);
-    EmMul->A.Expression = EC; EmMul->B.Expression = Boost;
-    Mat->Expressions.Add(EmMul);
-
-    Mat->BaseColor.Expression = BC;
-    Mat->Roughness.Expression = Rough;
-    Mat->EmissiveColor.Expression = EmMul;
-    Mat->PostEditChange();
-    Pkg->MarkPackageDirty();
-    FAssetRegistryModule::AssetCreated(Mat);
-    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
-    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
-        OutErr = FString::Printf(TEXT("Failed to save %s"), AssetName);
-        return nullptr;
-    }
-    return Mat;
-}
-
 inline UMaterialInterface* BuildShotGlassEmptyMaterial(FString& OutErr) {
     const TCHAR* AssetName = TEXT("M_DGR_ShotGlass_Empty");
     const FString FullPkg = FString::Printf(TEXT("/Game/DGR_Mod/Art/Materials/%s"), AssetName);
@@ -951,72 +906,6 @@ inline UMaterialInterface* BuildShotGlassEmptyMaterial(FString& OutErr) {
     return Mat;
 }
 
-inline UMaterialInterface* BuildEyeHemisphereMaterial(const TCHAR* AssetName, bool bUpper, FString& OutErr) {
-    const FString FullPkg = FString::Printf(TEXT("/Game/DGR_Mod/Art/Materials/%s"), AssetName);
-    UPackage* Pkg = CreatePackage(*FullPkg);
-    if (!Pkg) { OutErr = FString::Printf(TEXT("Failed to create package %s"), AssetName); return nullptr; }
-    Pkg->FullyLoad();
-    if (UObject* Old = StaticFindObjectFast(UObject::StaticClass(), Pkg, AssetName)) {
-        Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
-        Old->ClearFlags(RF_Public | RF_Standalone);
-    }
-    UMaterial* Mat = NewObject<UMaterial>(Pkg, AssetName, RF_Public | RF_Standalone);
-    if (!Mat) { OutErr = FString::Printf(TEXT("Failed to create UMaterial %s"), AssetName); return nullptr; }
-    Mat->BlendMode = BLEND_Masked;
-    Mat->TwoSided = true;
-    Mat->SetShadingModel(MSM_DefaultLit);
-    Mat->OpacityMaskClipValue = 0.5f;
-
-    auto* BC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
-    BC->Constant = FLinearColor(0.08f, 0.045f, 0.11f);
-    Mat->Expressions.Add(BC);
-    auto* Rough = NewObject<UMaterialExpressionConstant>(Mat);
-    Rough->R = 0.35f;
-    Mat->Expressions.Add(Rough);
-    auto* Em = NewObject<UMaterialExpressionConstant3Vector>(Mat);
-    Em->Constant = FLinearColor(0.11f, 0.03f, 0.15f);
-    Mat->Expressions.Add(Em);
-
-    auto* TC = NewObject<UMaterialExpressionTextureCoordinate>(Mat);
-    Mat->Expressions.Add(TC);
-    auto* MaskV = NewObject<UMaterialExpressionComponentMask>(Mat);
-    MaskV->R = 0; MaskV->G = 1; MaskV->B = 0; MaskV->A = 0;
-    MaskV->Input.Expression = TC;
-    Mat->Expressions.Add(MaskV);
-
-    auto* One = NewObject<UMaterialExpressionConstant>(Mat);
-    One->R = 1.0f;
-    Mat->Expressions.Add(One);
-    auto* Zero = NewObject<UMaterialExpressionConstant>(Mat);
-    Zero->R = 0.0f;
-    Mat->Expressions.Add(Zero);
-
-    // Sphere UV.V runs 0 (top pole) -> 0.5 (equator) -> 1.0 (bottom pole)
-    auto* IfNode = NewObject<UMaterialExpressionIf>(Mat);
-    IfNode->A.Expression = MaskV;
-    IfNode->ConstB = 0.5f;
-    IfNode->EqualsThreshold = 0.006f;
-    IfNode->AGreaterThanB.Expression = bUpper ? Zero : One;
-    IfNode->AEqualsB.Expression = One;
-    IfNode->ALessThanB.Expression = bUpper ? One : Zero;
-    Mat->Expressions.Add(IfNode);
-
-    Mat->BaseColor.Expression = BC;
-    Mat->Roughness.Expression = Rough;
-    Mat->EmissiveColor.Expression = Em;
-    Mat->OpacityMask.Expression = IfNode;
-    Mat->PostEditChange();
-    Pkg->MarkPackageDirty();
-    FAssetRegistryModule::AssetCreated(Mat);
-    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
-    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
-        OutErr = FString::Printf(TEXT("Failed to save %s"), AssetName);
-        return nullptr;
-    }
-    return Mat;
-}
-
 inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub,
                                     UWidgetBlueprint* ScreenLeftWBP, UWidgetBlueprint* ScreenRightWBP,
                                     UWidgetBlueprint* GlassBadgeWBP, UWidgetBlueprint* Card3DWBP, UBlueprint* LocBP,
@@ -1031,23 +920,22 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     UStaticMesh* ShotSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ShotGlass.SM_DGR_ShotGlass"), OutErr);
     UStaticMesh* ScreenSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ScreenFrame.SM_DGR_ScreenFrame"), OutErr);
     UStaticMesh* PlaneSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
-    UStaticMesh* SphereSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere.Sphere"), OutErr);
     UStaticMesh* CylinderSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), OutErr);
+    UStaticMesh* EyeBallSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_Ball.SM_DGR_Eye_Ball"), OutErr);
+    UStaticMesh* EyeLidUpperSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_LidUpper.SM_DGR_Eye_LidUpper"), OutErr);
+    UStaticMesh* EyeLidLowerSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_LidLower.SM_DGR_Eye_LidLower"), OutErr);
+    UStaticMesh* CandelabraSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Candelabra.SM_DGR_Candelabra"), OutErr);
     UMaterialInterface* ShotLiquidMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ShotGlass_Liquid.M_DGR_ShotGlass_Liquid"), OutErr);
 
-    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !SphereSM || !CylinderSM || !ShotLiquidMat) {
+    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !CylinderSM || !ShotLiquidMat ||
+        !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM) {
         OutErr = TEXT("Missing required BarCounter StaticMesh/Material assets");
         return nullptr;
     }
 
     UMaterialInterface* RingMat = BuildShotRingMaterial(OutErr);
     UMaterialInterface* EmptyGlassMat = BuildShotGlassEmptyMaterial(OutErr);
-    UMaterialInterface* EyeScleraMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Sclera"), FLinearColor(0.95f, 0.91f, 0.89f), FLinearColor(0.28f, 0.24f, 0.24f), 0.75f, OutErr);
-    UMaterialInterface* EyeIrisMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Iris"), FLinearColor(0.96f, 0.08f, 0.30f), FLinearColor(1.0f, 0.10f, 0.34f), 7.5f, OutErr);
-    UMaterialInterface* EyePupilMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Pupil"), FLinearColor(0.01f, 0.01f, 0.01f), FLinearColor(0.0f, 0.0f, 0.0f), 0.0f, OutErr);
-    UMaterialInterface* EyeUpperLidMat = BuildEyeHemisphereMaterial(TEXT("M_DGR_Eye_LidUpper"), true, OutErr);
-    UMaterialInterface* EyeLowerLidMat = BuildEyeHemisphereMaterial(TEXT("M_DGR_Eye_LidLower"), false, OutErr);
-    if (!RingMat || !EmptyGlassMat || !EyeScleraMat || !EyeIrisMat || !EyePupilMat || !EyeUpperLidMat || !EyeLowerLidMat) {
+    if (!RingMat || !EmptyGlassMat) {
         return nullptr;
     }
 
@@ -1076,19 +964,17 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     USCS_Node* Badge0Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge0"), TrayNode);
     USCS_Node* Badge1Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge1"), TrayNode);
     USCS_Node* Badge2Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge2"), TrayNode);
+    // Femme trick gauge: small 3-arm candelabra on the lid (player's left of the tray) holding 3 realistic eyeballs
+    USCS_Node* CandelabraNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("Candelabra"), TrayNode);
     USCS_Node* EyeSockNodes[3];
-    USCS_Node* EyeScleraNodes[3];
-    USCS_Node* EyeIrisNodes[3];
-    USCS_Node* EyePupilNodes[3];
+    USCS_Node* EyeBallNodes[3];
     USCS_Node* EyeUpperNodes[3];
     USCS_Node* EyeLowerNodes[3];
     for (int32 i = 0; i < 3; ++i) {
-        EyeSockNodes[i]   = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(),      *FString::Printf(TEXT("EyeSocket%d"), i), TrayNode);
-        EyeScleraNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeSclera%d"), i), EyeSockNodes[i]);
-        EyeIrisNodes[i]   = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeIris%d"), i),   EyeSockNodes[i]);
-        EyePupilNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyePupil%d"), i),  EyeSockNodes[i]);
-        EyeUpperNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeUpperLid%d"), i), EyeSockNodes[i]);
-        EyeLowerNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeLowerLid%d"), i), EyeSockNodes[i]);
+        EyeSockNodes[i]  = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(),      *FString::Printf(TEXT("EyeSocket%d"), i), CandelabraNode);
+        EyeBallNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeBall%d"), i), EyeSockNodes[i]);
+        EyeUpperNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeUpperLid%d"), i), EyeSockNodes[i]);
+        EyeLowerNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeLowerLid%d"), i), EyeSockNodes[i]);
     }
     USCS_Node* CardFanRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("CardFanRoot"), RootNode);
     USCS_Node* CardFanNodes[6];
@@ -1174,27 +1060,29 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             WC->SetRelativeScale3D(FVector(1.0f, 0.0625f, 0.0625f));
         }
     }
-    // 3 demonic eyeballs on front edge of tray (closed when inactive, lids open smoothly as FamRuleGauge reaches 1..3!)
-    const float EyeXs[3] = { 12.0f, 0.0f, -12.0f };
+    // Candelabra sits on the Side-B lid face at X=+58 (player's left, next to Femme's screen), on the lid hinge line
+    // (Y=0 keeps its 22 uu height inside the 34 uu flip clearance), yawed so the eyes watch the seated dwarf.
+    // Eye sockets match assets_src/data/dgr_eye_candelabra_spec.json (eye_sockets_ue_cm); eye i opens at FamRuleGauge >= i+1.
+    if (UStaticMeshComponent* CC = Cast<UStaticMeshComponent>(CandelabraNode->ComponentTemplate)) {
+        CC->SetStaticMesh(CandelabraSM);
+        CC->SetRelativeLocation(FVector(58.0f, 0.0f, 0.0f));
+        CC->SetRelativeRotation(FRotator(0.0f, -35.0f, 0.0f));
+        CC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    const FVector EyeSocketLocs[3] = { FVector(10.0f, 0.0f, 14.0f), FVector(0.0f, 0.0f, 18.5f), FVector(-10.0f, 0.0f, 14.0f) };
     for (int32 i = 0; i < 3; ++i) {
         if (USceneComponent* ES = Cast<USceneComponent>(EyeSockNodes[i]->ComponentTemplate)) {
-            ES->SetRelativeLocation(FVector(EyeXs[i], -14.2f, 3.8f));
+            ES->SetRelativeLocation(EyeSocketLocs[i]);
         }
-        auto SetupEyePart = [](USCS_Node* N, UStaticMesh* SM, UMaterialInterface* M, const FVector& Loc, const FVector& Scl) {
+        auto SetupEyePart = [](USCS_Node* N, UStaticMesh* SM) {
             if (UStaticMeshComponent* C = Cast<UStaticMeshComponent>(N->ComponentTemplate)) {
-                C->SetStaticMesh(SM);
-                C->SetMaterial(0, M);
-                C->SetRelativeLocation(Loc);
-                C->SetRelativeScale3D(Scl);
+                C->SetStaticMesh(SM);   // materials come from the mesh asset (M_DGR_Eye_Ball / M_DGR_Eye_Lid)
                 C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                C->SetCastShadow(false);
             }
         };
-        SetupEyePart(EyeScleraNodes[i], SphereSM, EyeScleraMat,   FVector::ZeroVector,        FVector(0.068f));
-        SetupEyePart(EyeIrisNodes[i],   SphereSM, EyeIrisMat,     FVector(0.0f, -2.55f, 0.0f), FVector(0.036f, 0.018f, 0.036f));
-        SetupEyePart(EyePupilNodes[i],  SphereSM, EyePupilMat,    FVector(0.0f, -3.25f, 0.0f), FVector(0.013f, 0.010f, 0.028f));
-        SetupEyePart(EyeUpperNodes[i],  SphereSM, EyeUpperLidMat, FVector::ZeroVector,        FVector(0.075f));
-        SetupEyePart(EyeLowerNodes[i],  SphereSM, EyeLowerLidMat, FVector::ZeroVector,        FVector(0.075f));
+        SetupEyePart(EyeBallNodes[i], EyeBallSM);
+        SetupEyePart(EyeUpperNodes[i], EyeLidUpperSM);
+        SetupEyePart(EyeLowerNodes[i], EyeLidLowerSM);
     }
     // In-world 3D curved card fan directly in front of the seated dwarf
     if (USceneComponent* CFR = Cast<USceneComponent>(CardFanRootNode->ComponentTemplate)) {
@@ -2297,7 +2185,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         }
     }
 
-    // --- Function: RefreshDiegeticScreens(...) (event-driven render update for 3D screens, badges & RulePips) ---
+    // --- Function: RefreshDiegeticScreens(...) (event-driven render update for 3D screens, badges & candelabra eyes) ---
     {
         UClass* LeftWCls = ScreenLeftWBP->GeneratedClass;
         UClass* RightWCls = ScreenRightWBP->GeneratedClass;
@@ -2884,7 +2772,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Connect(SeqF->GetReturnValuePin(), ShufSeed->FindPin(TEXT("A")));
         ShufSeed->FindPin(TEXT("B"))->DefaultValue = TEXT("1.73");
 
-        // --- Animate 3 Demonic Eyeballs (closed eyelids when inactive, open smoothly when FamRuleGauge >= i+1!) ---
+        // --- Animate the 3 candelabra eyes (black closed lids; lids part smoothly when FamRuleGauge >= i+1) ---
         UEdGraphNode* CurAnim = SetShTm;
         for (int32 i = 0; i < 3; ++i) {
             const int32 EX = 4920 + i * 560;
@@ -2905,15 +2793,15 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(DGRBP::AddVarGet(EG, *EAN, EX, 680)->FindPin(*EAN), EyeInt->FindPin(TEXT("Current")));
             DGRBP::Connect(EyeTgt->GetReturnValuePin(), EyeInt->FindPin(TEXT("Target")));
             DGRBP::Connect(DeltaPin, EyeInt->FindPin(TEXT("DeltaTime")));
-            EyeInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("8.0");
+            EyeInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("6.0");
             UK2Node_VariableSet* SetEA = DGRBP::AddVarSet(EG, *EAN, EX + 140, 360);
             DGRBP::Connect(EyeInt->GetReturnValuePin(), SetEA->FindPin(*EAN));
             DGRBP::Exec(CurAnim, SetEA);
 
-            // Upper lid opens with Roll = -EyeOpenAlpha * 62 deg; Lower lid opens with Roll = +EyeOpenAlpha * 56 deg
+            // Hinge = local X. UE +Roll moves the front (-Y) edge up: upper lid opens with +72 deg, lower lid with -46 deg
             UK2Node_CallFunction* UpRoll = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), EX + 260, 600);
             DGRBP::Connect(EyeInt->GetReturnValuePin(), UpRoll->FindPin(TEXT("A")));
-            UpRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("-62.0");
+            UpRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("72.0");
             UK2Node_CallFunction* MkUpR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), EX + 380, 600);
             DGRBP::Connect(UpRoll->GetReturnValuePin(), MkUpR->FindPin(TEXT("Roll")));
             UK2Node_CallFunction* SetUpR = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), EX + 300, 360);
@@ -2923,7 +2811,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
 
             UK2Node_CallFunction* LwRoll = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), EX + 260, 540);
             DGRBP::Connect(EyeInt->GetReturnValuePin(), LwRoll->FindPin(TEXT("A")));
-            LwRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("56.0");
+            LwRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("-46.0");
             UK2Node_CallFunction* MkLwR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), EX + 380, 540);
             DGRBP::Connect(LwRoll->GetReturnValuePin(), MkLwR->FindPin(TEXT("Roll")));
             UK2Node_CallFunction* SetLwR = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), EX + 460, 360);
