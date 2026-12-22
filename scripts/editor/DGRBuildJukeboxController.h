@@ -268,21 +268,37 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Exec(SetSC, CallLock);
 
         // Respect SetupDisableJukeboxMusic / Music volume (UFSDGameUserSettings::GetVolume(Music) > 0.001)
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_HasVol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+        UK2Node_VariableSet* InitHasVol = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasVol"), 760, 0);
+        InitHasVol->FindPin(TEXT("L_HasVol"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(CallLock, InitHasVol);
+
         UK2Node_CallFunction* GetSettings = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"), 840, 220);
-        UK2Node_CallFunction* GetMusVol = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"), 1100, 220);
+        UK2Node_CallFunction* ValSettings = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1040, 220);
+        DGRBP::Connect(GetSettings->GetReturnValuePin(), ValSettings->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSet = DGRBP::AddBranch(G, 1140, 0);
+        DGRBP::Exec(InitHasVol, BrSet);
+        DGRBP::Connect(ValSettings->GetReturnValuePin(), BrSet->GetConditionPin());
+
+        UK2Node_CallFunction* GetMusVol = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"), 1160, 220);
         DGRBP::Connect(GetSettings->GetReturnValuePin(), GetMusVol->FindPin(UEdGraphSchema_K2::PN_Self));
         GetMusVol->FindPin(TEXT("volumeType"))->DefaultValue = TEXT("Music");
 
-        UK2Node_CallFunction* HasVol = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 1340, 220);
+        UK2Node_CallFunction* HasVol = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 1360, 220);
         DGRBP::Connect(GetMusVol->GetReturnValuePin(), HasVol->FindPin(TEXT("A")));
         HasVol->FindPin(TEXT("B"))->DefaultValue = TEXT("0.001");
 
+        UK2Node_VariableSet* SetHasVol = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasVol"), 1360, -100);
+        DGRBP::Connect(HasVol->GetReturnValuePin(), SetHasVol->FindPin(TEXT("L_HasVol")));
+        DGRBP::Exec(BrSet, SetHasVol, UEdGraphSchema_K2::PN_Then);
+
         UK2Node_CallFunction* ShouldPlay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 160);
         DGRBP::Connect(IsAct->GetReturnValuePin(), ShouldPlay->FindPin(TEXT("A")));
-        DGRBP::Connect(HasVol->GetReturnValuePin(), ShouldPlay->FindPin(TEXT("B")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_HasVol"), 1420, 140)->FindPin(TEXT("L_HasVol")), ShouldPlay->FindPin(TEXT("B")));
 
         UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(G, 1740, 0);
-        DGRBP::Exec(CallLock, BrPlay);
+        DGRBP::Exec(SetHasVol, BrPlay);
+        DGRBP::Exec(BrSet, BrPlay, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ShouldPlay->GetReturnValuePin(), BrPlay->GetConditionPin());
 
         // FALSE: FadeOut both channels and clear CurrentTrackPath

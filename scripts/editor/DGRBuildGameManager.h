@@ -2,6 +2,7 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlayerProgressSSOT.h"
+#include "DGRBuildCombatAV.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -235,6 +236,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     UK2Node_CustomEvent* EvEnded = DGRBP::AddCustomEvent(EG, TEXT("HandleBattleRoundEnded"), 0, 0, 4900);
     DGRBP::AddCustomEventParam(EvEnded, TEXT("Outcome"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRBP::AddCustomEventParam(EvEnded, TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRCombatAV::AddCombatAVSkeletonOnGameManager(GMBP, EG);
 
     // --- Leaf callbacks implemented immediately (no circular deps) ---
     // 1. SyncPlayerIntoxication(TargetChar, CurrentAlcohol, AlcoholMax, bIsBust) -> int32 AppliedTargetPct
@@ -913,8 +915,10 @@ inline bool AddIntoxAndPassedOutFunctions(
         DGRBP::Exec(SetLoc, ChgPO);
         DGRBP::Exec(ChgPO, BrUsable);
         DGRBP::Exec(BrUsable, SetCan, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SetCan, Res);
-        DGRBP::Exec(BrUsable, Res, UEdGraphSchema_K2::PN_Else);
+        UK2Node_CallFunction* SyncBustHUD = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 4020, 0);
+        DGRBP::Exec(SetCan, SyncBustHUD);
+        DGRBP::Exec(BrUsable, SyncBustHUD, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SyncBustHUD, Res);
     }
 
     // 9. Function: TriggerRunDefeat(bUseMedBay: bool)
@@ -1232,6 +1236,8 @@ inline bool AddIntoxAndPassedOutFunctions(
         DGRBP::Exec(SetMaxSeat, GetEffMS);
         DGRBP::Exec(GetEffMS, PullAlcS);
         DGRBP::Exec(PullAlcS, SetPAlcS);
+        UK2Node_CallFunction* SyncSeatHUD = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 3400, 0);
+        DGRBP::Exec(SetPAlcS, SyncSeatHUD);
     }
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
@@ -1241,7 +1247,7 @@ inline bool AddIntoxAndPassedOutFunctions(
 
 inline bool AddSession7SystemFunctions(
     UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass, UClass* CoreClass,
-    UClass* SeatCtrlClass, UClass* IntoxClass, UClass* PassedOutClass, FString& OutErr) {
+    UClass* SeatCtrlClass, UClass* JukeboxCtrlClass, UClass* IntoxClass, UClass* PassedOutClass, FString& OutErr) {
     UClass* SeatClass = SeatCtrlClass; (void)SeatClass; (void)PassedOutClass;
     // --- Session 7 Systems functions ---
     // 4b. TickFemmeIdleSobering(DeltaSeconds: float) — SPEC.md §6.3
@@ -1382,6 +1388,10 @@ inline bool AddSession7SystemFunctions(
         UK2Node_CallFunction* Bump = DGRBP::AddCall(G, CoreClass, TEXT("BumpTableStateRevision"), 7600, 0);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), Bump->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(SetFAlc, Bump);
+
+        // Update Jukebox BGM alcohol phase if Fam sobered below a threshold during idle
+        DGRCombatAV::Detail::WireUpdateJukeboxAlcoholPhase(
+            G, JukeboxCtrlClass, Clamp0->GetReturnValuePin(), GetFMax->FindPin(TEXT("FamAlcoholMax")), 7820, 0, Bump);
     }
 
     // 4c. TrySpawnOrQueueCursedSoul() -> int32 AssignedSpot (-1 if queued)
@@ -2623,11 +2633,17 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(FindBrP->GetReturnValuePin(), BrBrP->GetConditionPin());
 
         UK2Node_CallFunction* CfgEntry = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 1380, -340);
+        UK2Node_VariableSet* SetPendPS = DGRBP::AddVarSet(G, TEXT("PendingStartRequesterPS"), 1380, -480);
+        DGRBP::Connect(InPS, SetPendPS->FindPin(TEXT("PendingStartRequesterPS")));
+        UK2Node_VariableSet* SetPendHard = DGRBP::AddVarSet(G, TEXT("bPendingStartHardMode"), 1540, -480);
+        DGRBP::Connect(InHard, SetPendHard->FindPin(TEXT("bPendingStartHardMode")));
         UK2Node_CallFunction* CallReqPay = DGRBP::AddCall(G, BridgeClass, TEXT("Client_RequestEntryPayment"), 1680, -340);
         DGRBP::Connect(FindBrP->FindPin(TEXT("Value")), CallReqPay->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CfgEntry->FindPin(TEXT("EntryCostCredits")), CallReqPay->FindPin(TEXT("EntryCost")));
         UK2Node_CallFunction* PrintNoBr = DGRBP::AddPrint(G, TEXT("[DGR WARNING] StartOrContinue blocked: unpaid player has no PlayerBridge"), 1380, -160, false);
-        DGRBP::Exec(BrBrP, CfgEntry, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrBrP, SetPendPS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetPendPS, SetPendHard);
+        DGRBP::Exec(SetPendHard, CfgEntry);
         DGRBP::Exec(CfgEntry, CallReqPay);
         DGRBP::Exec(BrBrP, PrintNoBr, UEdGraphSchema_K2::PN_Else);
 
@@ -2913,6 +2929,9 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(GetFemE->FindPin(TEXT("FemmeBillboard")), SetFemStand->FindPin(UEdGraphSchema_K2::PN_Self));
         SetFemStand->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrFemE, SetFemStand, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* SyncEndHUD = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 5120, 0);
+        DGRBP::Exec(SetFemStand, SyncEndHUD);
+        DGRBP::Exec(BrFemE, SyncEndHUD, UEdGraphSchema_K2::PN_Else);
     }
     // --- Function: Server_HandleCashOutRequest(RequesterPS: APlayerState*) ---
     {
@@ -3116,7 +3135,7 @@ inline bool AddCoreAndEventGraph(
     UBlueprint* GMBP, UClass* BridgeClass, UClass* FemmeClass, UClass* SubtitlesClass,
     UClass* CounterClass, UClass* JukeboxCtrlClass, UClass* SeatCtrlClass,
     UClass* MathClass, UClass* DeckClass, UClass* VFXClass, UClass* CoinClass, UClass* CoreClass,
-    UDataTable* BarFemmeLocDT, UK2Node_CustomEvent* EvMcSpeak, UK2Node_CustomEvent* EvCloseMenus,
+    UClass* LocClass, UK2Node_CustomEvent* EvMcSpeak, UK2Node_CustomEvent* EvCloseMenus,
     UK2Node_CustomEvent* EvInitS5, UK2Node_CustomEvent* EvInitS6, FString& OutErr) {
     (void)SubtitlesClass;
     // --- Session 4 core functions + EventGraph (BeginPlay, Lloyd hide, TipJar, Greet, PollPlayerArray) ---
@@ -3607,25 +3626,32 @@ inline bool AddCoreAndEventGraph(
 
     // Body: Multicast_FemmeSpeak
     {
+        UK2Node_VariableSet* SetSpoken = DGRBP::AddVarSet(EG, TEXT("LastSpokenLocRow"), 160, 1600);
+        DGRBP::Connect(McLocRowPin, SetSpoken->FindPin(TEXT("LastSpokenLocRow")));
         UK2Node_VariableGet* GetFB = DGRBP::AddVarGet(EG, TEXT("FemmeBillboard"), 240, 1740);
         UK2Node_CallFunction* ValidFB = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 1740);
         DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), ValidFB->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrFB = DGRBP::AddBranch(EG, 600, 1600);
-        DGRBP::Exec(EvMcSpeak, BrFB);
+        DGRBP::Exec(EvMcSpeak, SetSpoken);
+        DGRBP::Exec(SetSpoken, BrFB);
         DGRBP::Connect(ValidFB->GetReturnValuePin(), BrFB->GetConditionPin());
 
-        // Build AudioPath = "/Game/DGR_Mod/Audio/Voice/SW_DGR_" + LocRow + ".SW_DGR_" + LocRow
-        UK2Node_CallFunction* NameToStr = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), 820, 1760);
+        // Build AudioPath = "/Game/DGR_Mod/Audio/Voice/SW_DGR_" + Sanitized(LocRow, "-"->"_") + ".SW_DGR_" + Sanitized
+        UK2Node_CallFunction* NameToStr = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), 760, 1760);
         DGRBP::Connect(McLocRowPin, NameToStr->FindPin(TEXT("InName")));
-        UK2Node_CallFunction* P1 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1020, 1760);
+        UK2Node_CallFunction* SanStr = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Replace"), 900, 1760);
+        DGRBP::Connect(NameToStr->GetReturnValuePin(), SanStr->FindPin(TEXT("SourceString")));
+        SanStr->FindPin(TEXT("From"))->DefaultValue = TEXT("-");
+        SanStr->FindPin(TEXT("To"))->DefaultValue = TEXT("_");
+        UK2Node_CallFunction* P1 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1060, 1760);
         P1->FindPin(TEXT("A"))->DefaultValue = TEXT("/Game/DGR_Mod/Audio/Voice/SW_DGR_");
-        DGRBP::Connect(NameToStr->GetReturnValuePin(), P1->FindPin(TEXT("B")));
-        UK2Node_CallFunction* P2 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1220, 1760);
+        DGRBP::Connect(SanStr->GetReturnValuePin(), P1->FindPin(TEXT("B")));
+        UK2Node_CallFunction* P2 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1240, 1760);
         DGRBP::Connect(P1->GetReturnValuePin(), P2->FindPin(TEXT("A")));
         P2->FindPin(TEXT("B"))->DefaultValue = TEXT(".SW_DGR_");
         UK2Node_CallFunction* P3 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1420, 1760);
         DGRBP::Connect(P2->GetReturnValuePin(), P3->FindPin(TEXT("A")));
-        DGRBP::Connect(NameToStr->GetReturnValuePin(), P3->FindPin(TEXT("B")));
+        DGRBP::Connect(SanStr->GetReturnValuePin(), P3->FindPin(TEXT("B")));
 
         UK2Node_CallFunction* CallPlayVoice = DGRBP::AddCall(EG, FemmeClass, TEXT("PlayVoiceByPath"), 1660, 1600);
         DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), CallPlayVoice->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -3701,10 +3727,9 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(BrValidPawn, BrRange, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(InRange->GetReturnValuePin(), BrRange->GetConditionPin());
 
-        // GetLocalizedBarFemmeText -> AddSubtitleLine("Femme", Text, Duration)
+        // BPFL_DGR_Localization::GetBattleOrBarText -> AddSubtitleLine("Femme", Text, Duration)
         UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5880, 1760);
-        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, SubtitlesClass, TEXT("GetLocalizedBarFemmeText"), 5940, 1600);
-        DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), GetLocTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, LocClass, TEXT("GetBattleOrBarText"), 5940, 1600);
         DGRBP::Connect(McLocRowPin, GetLocTxt->FindPin(TEXT("RowName")));
         GetLocTxt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrRange, GetLocTxt, UEdGraphSchema_K2::PN_Then);
@@ -4562,13 +4587,13 @@ inline bool AddCoreAndEventGraph(
 
 inline bool FinalizeGameManager(
     UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
-    UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP, UBlueprint* SeatCtrlBP,
+    UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP, UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP,
-    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, FString& OutErr) {
-    if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !JukeboxCtrlBP ||
-        !SeatCtrlBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
-        !BattleCoreBP || !IntoxBP || !PassedOutBP) {
+    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP, FString& OutErr) {
+    if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
+        !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
+        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP) {
         OutErr = TEXT("Null Blueprint passed to FinalizeGameManager");
         return false;
     }
@@ -4588,10 +4613,6 @@ inline bool FinalizeGameManager(
     UClass* IntoxClass = IntoxBP->GeneratedClass;
     UClass* PassedOutClass = PassedOutBP->GeneratedClass;
     (void)SubtitlesClass;
-
-    UDataTable* BarFemmeLocDT = DGRBP::RequireAsset<UDataTable>(
-        TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Femme.DT_DGR_Loc_Bar_Femme"), OutErr);
-    if (!BarFemmeLocDT) return false;
 
     // Add typed SeatController and BattleCore variables now that their classes exist
     DGRBP::AddVariable(GMBP, TEXT("SeatController"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SeatCtrlClass), TEXT(""), true, false);
@@ -4618,9 +4639,10 @@ inline bool FinalizeGameManager(
 
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, OutErr)) return false;
-    if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
-    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, BarFemmeLocDT, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
+    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
     DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass);
+    if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);

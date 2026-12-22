@@ -54,6 +54,31 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("bRepCanSurrender"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
+    // Combat HUD replicated state (plain replicated fields + single RepNotify revision bumped once per SyncActivePlayerHUDState)
+    DGRBP::AddVariable(BP, TEXT("RepIsSeatedAtCounter"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepCanStandUp"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepPlayerCurrentAlcohol"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepPlayerAlcoholMax"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("15"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepRerollCost"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepSuggestedChangeCost"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandCards"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandSealed"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandRemainTurns"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandCardRanks"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandCanUse"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepCombatHudRevision"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
 
     UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
     if (!EG) return nullptr;
@@ -75,6 +100,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         DGRBP::AddFunctionGraph(BP, TEXT("RefreshLocalSession7HUDs"), Entry);
+        UK2Node_FunctionEntry* CEntry = nullptr;
+        DGRBP::AddFunctionGraph(BP, TEXT("RefreshLocalCombatHUD"), CEntry);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
@@ -91,9 +118,9 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 
 inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
                                  UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
-                                 UWidgetBlueprint* SurrenderHUD, UBlueprint* BarOrderMenuStub,
-                                 FString& OutErr) {
-    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !BarOrderMenuStub) {
+                                 UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
+                                 UBlueprint* BarOrderMenuStub, FString& OutErr) {
+    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !BarOrderMenuStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
@@ -107,9 +134,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     // 1. Session 7 HUD variables + RefreshLocalSession7HUDs + OnRep handlers
     UClass* IWClass = IronWillHUD->GeneratedClass;
     UClass* SurClass = SurrenderHUD->GeneratedClass;
+    UClass* PHUDClass = PlayerHUDWBP->GeneratedClass;
 
     DGRBP::AddVariable(BridgeBP, TEXT("IronWillHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, IWClass));
     DGRBP::AddVariable(BridgeBP, TEXT("SurrenderHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SurClass));
+    DGRBP::AddVariable(BridgeBP, TEXT("PlayerHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, PHUDClass));
     DGRBP::AddVariable(BridgeBP, TEXT("bWasSession7HudCursorActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
 
@@ -124,6 +153,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_DynamicCast* CastPC = DGRBP::AddCast(G, APlayerController::StaticClass(), 380, 0);
         DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
         DGRBP::Exec(Entry, CastPC);
+        UK2Node_CallFunction* LogNoPC7 = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalSession7HUDs: Owner is not APlayerController"), 380, -180, false);
+        DGRBP::Exec(CastPC, LogNoPC7, UEdGraphSchema_K2::PN_CastFailed);
 
         UK2Node_CallFunction* IsLoc = DGRBP::AddCall(G, AController::StaticClass(), TEXT("IsLocalController"), 640, 140);
         DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -169,9 +200,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_CallFunction* ValSur = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3100, 160);
         DGRBP::Connect(GetSur->FindPin(TEXT("SurrenderHUDWidget")), ValSur->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrSur = DGRBP::AddBranch(G, 3280, 0);
+        UK2Node_CallFunction* LogNoIW = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalSession7HUDs: failed to cast W_DGR_IronWillHUD"), 1980, -320, false);
         DGRBP::Exec(BrIW, BrSur, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddIW, BrSur);
-        DGRBP::Exec(CastIW, BrSur, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(CastIW, LogNoIW, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(LogNoIW, BrSur);
         DGRBP::Connect(ValSur->GetReturnValuePin(), BrSur->GetConditionPin());
 
         UK2Node_CallFunction* CreateSur = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 3520, -140);
@@ -201,10 +234,14 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
         UK2Node_DynamicCast* CastGM = DGRBP::AddCast(G, GMClass, 5240, 0);
         DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_CallFunction* LogNoSur = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalSession7HUDs: failed to cast W_DGR_SurrenderHUD"), 3820, -320, false);
+        UK2Node_CallFunction* LogNoGM7 = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalSession7HUDs: BP_DGR_GameManager not found"), 5240, -180, false);
         DGRBP::Exec(BrSur, GetGM, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(AddSur, GetGM);
-        DGRBP::Exec(CastSur, GetGM, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(CastSur, LogNoSur, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(LogNoSur, GetGM);
         DGRBP::Exec(GetGM, CastGM);
+        DGRBP::Exec(CastGM, LogNoGM7, UEdGraphSchema_K2::PN_CastFailed);
 
         UK2Node_VariableGet* GetRepCanIW = DGRBP::AddVarGet(G, TEXT("bRepCanActivateIronWill"), 5520, 140);
         UK2Node_VariableGet* GetRepLP = DGRBP::AddVarGet(G, TEXT("RepCurrentLP"), 5520, 200);
@@ -229,13 +266,15 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
 
         DGRBP::Exec(CastGM, RefIW);
         DGRBP::Exec(RefIW, RefSur);
+        UK2Node_CallFunction* CallRefCombat = DGRBP::AddSelfCall(G, TEXT("RefreshLocalCombatHUD"), 6440, 0);
+        DGRBP::Exec(RefSur, CallRefCombat);
 
         // Manage mouse cursor & GameAndUI input mode strictly while IronWill or Surrender button is interactive
         UK2Node_CallFunction* AnyInt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 6600, 140);
         DGRBP::Connect(GetRepCanIW->FindPin(TEXT("bRepCanActivateIronWill")), AnyInt->FindPin(TEXT("A")));
         DGRBP::Connect(GetRepCanSur->FindPin(TEXT("bRepCanSurrender")), AnyInt->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrAny = DGRBP::AddBranch(G, 6780, 0);
-        DGRBP::Exec(RefSur, BrAny);
+        DGRBP::Exec(CallRefCombat, BrAny);
         DGRBP::Connect(AnyInt->GetReturnValuePin(), BrAny->GetConditionPin());
 
         // Interactive == true: if !bWasSession7HudCursorActive -> bWas=true, PC->bShowMouseCursor=true, SetInputMode_GameAndUIEx(PC)
@@ -257,11 +296,17 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(SetWasT, SetCurT);
         DGRBP::Exec(SetCurT, SetModeUI);
 
-        // Interactive == false: if bWasSession7HudCursorActive -> bWas=false, PC->bShowMouseCursor=false, SetInputMode_GameOnly(PC)
+        // Interactive == false: only drop mouse cursor if NOT seated at the DGR counter (protect W_DGR_PlayerHUD cursor!)
         UK2Node_VariableGet* GetWas2 = DGRBP::AddVarGet(G, TEXT("bWasSession7HudCursorActive"), 6960, 160);
-        UK2Node_IfThenElse* BrWasOff = DGRBP::AddBranch(G, 7180, 140);
+        UK2Node_VariableGet* GetSeatGuard = DGRBP::AddVarGet(G, TEXT("RepIsSeatedAtCounter"), 6960, 220);
+        UK2Node_CallFunction* NotSeated = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 7080, 220);
+        DGRBP::Connect(GetSeatGuard->FindPin(TEXT("RepIsSeatedAtCounter")), NotSeated->FindPin(TEXT("A")));
+        UK2Node_CallFunction* CanDropCur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 7120, 180);
+        DGRBP::Connect(GetWas2->FindPin(TEXT("bWasSession7HudCursorActive")), CanDropCur->FindPin(TEXT("A")));
+        DGRBP::Connect(NotSeated->GetReturnValuePin(), CanDropCur->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrWasOff = DGRBP::AddBranch(G, 7220, 140);
         DGRBP::Exec(BrAny, BrWasOff, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Connect(GetWas2->FindPin(TEXT("bWasSession7HudCursorActive")), BrWasOff->GetConditionPin());
+        DGRBP::Connect(CanDropCur->GetReturnValuePin(), BrWasOff->GetConditionPin());
 
         UK2Node_VariableSet* SetWasF = DGRBP::AddVarSet(G, TEXT("bWasSession7HudCursorActive"), 7420, 140);
         SetWasF->FindPin(TEXT("bWasSession7HudCursorActive"))->DefaultValue = TEXT("false");
@@ -274,6 +319,134 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(BrWasOff, SetWasF, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetWasF, SetCurF);
         DGRBP::Exec(SetCurF, SetModeG);
+    }
+
+    // 6a-1b. RefreshLocalCombatHUD(): lazily creates W_DGR_PlayerHUD (ZOrder 40) on local client and calls RefreshFromBattleState
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::RequireEmptyFunctionGraph(BridgeBP, TEXT("RefreshLocalCombatHUD"), Entry, OutErr);
+        if (!G) return false;
+
+        UK2Node_CallFunction* GetOwn = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetOwner"), 180, 140);
+        UK2Node_DynamicCast* CastPC = DGRBP::AddCast(G, APlayerController::StaticClass(), 380, 0);
+        DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
+        DGRBP::Exec(Entry, CastPC);
+        UK2Node_CallFunction* LogNoPC = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalCombatHUD: Owner is not APlayerController"), 380, -180, false);
+        DGRBP::Exec(CastPC, LogNoPC, UEdGraphSchema_K2::PN_CastFailed);
+
+        UK2Node_CallFunction* IsLoc = DGRBP::AddCall(G, AController::StaticClass(), TEXT("IsLocalController"), 620, 140);
+        DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrLoc = DGRBP::AddBranch(G, 820, 0);
+        DGRBP::Exec(CastPC, BrLoc);
+        DGRBP::Connect(IsLoc->GetReturnValuePin(), BrLoc->GetConditionPin());
+
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 1020, 140);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        DGRBP::Exec(BrLoc, GetGM, UEdGraphSchema_K2::PN_Then);
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(G, GMClass, 1280, 0);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        DGRBP::Exec(GetGM, CastGM);
+        UK2Node_CallFunction* LogNoGM = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalCombatHUD: BP_DGR_GameManager not found"), 1280, -180, false);
+        DGRBP::Exec(CastGM, LogNoGM, UEdGraphSchema_K2::PN_CastFailed);
+
+        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 1500, 140, GMClass);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetBC->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1660, 140);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 1820, 0);
+        DGRBP::Exec(CastGM, BrBC);
+        DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
+
+        // ShouldShow = RepIsSeatedAtCounter && CastGM->bRoundActive (avoid creating/refreshing HUD in polling loop when unseated)
+        UK2Node_VariableGet* GetSeat = DGRBP::AddVarGet(G, TEXT("RepIsSeatedAtCounter"), 1900, 140);
+        UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 1900, 200, GMClass);
+        DGRBP::Connect(CastGM->GetCastResultPin(), GetRA->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ShouldShow = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2060, 160);
+        DGRBP::Connect(GetSeat->FindPin(TEXT("RepIsSeatedAtCounter")), ShouldShow->FindPin(TEXT("A")));
+        DGRBP::Connect(GetRA->FindPin(TEXT("bRoundActive")), ShouldShow->FindPin(TEXT("B")));
+
+        UK2Node_VariableGet* GetW1 = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 2000, 300);
+        UK2Node_CallFunction* ValW1 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2160, 300);
+        DGRBP::Connect(GetW1->FindPin(TEXT("PlayerHUDWidget")), ValW1->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrHasW = DGRBP::AddBranch(G, 2320, 0);
+        DGRBP::Exec(BrBC, BrHasW, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValW1->GetReturnValuePin(), BrHasW->GetConditionPin());
+
+        // If widget doesn't exist yet -> only create when ShouldShow == true
+        UK2Node_IfThenElse* BrCreate = DGRBP::AddBranch(G, 2400, -160);
+        DGRBP::Exec(BrHasW, BrCreate, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), BrCreate->GetConditionPin());
+
+        // Create W_DGR_PlayerHUD lazily if not created yet
+        UK2Node_CallFunction* CreateW = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 2640, -160);
+        CreateW->FindPin(TEXT("WidgetType"))->DefaultObject = PHUDClass;
+        DGRBP::Connect(CastPC->GetCastResultPin(), CreateW->FindPin(TEXT("OwningPlayer")));
+        UK2Node_DynamicCast* CastW = DGRBP::AddCast(G, PHUDClass, 2920, -160);
+        DGRBP::Connect(CreateW->GetReturnValuePin(), CastW->GetCastSourcePin());
+        UK2Node_VariableSet* SetW = DGRBP::AddVarSet(G, TEXT("PlayerHUDWidget"), 3180, -160);
+        DGRBP::Connect(CastW->GetCastResultPin(), SetW->FindPin(TEXT("PlayerHUDWidget")));
+        UK2Node_VariableSet* SetOw = DGRBP::AddVarSet(G, TEXT("OwningBridge"), 3420, -160, PHUDClass);
+        DGRBP::Connect(CastW->GetCastResultPin(), SetOw->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_Self* SelfN1 = DGRBP::SpawnNode<UK2Node_Self>(G, 3260, -280);
+        SelfN1->AllocateDefaultPins();
+        DGRBP::Connect(SelfN1->FindPin(UEdGraphSchema_K2::PN_Self), SetOw->FindPin(TEXT("OwningBridge")));
+        UK2Node_CallFunction* AddVP = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 3660, -160);
+        DGRBP::Connect(CastW->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
+        AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("40");
+        DGRBP::Exec(BrCreate, CreateW, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CreateW, CastW); DGRBP::Exec(CastW, SetW); DGRBP::Exec(SetW, SetOw); DGRBP::Exec(SetOw, AddVP);
+        UK2Node_CallFunction* LogNoW = DGRBP::AddPrint(G, TEXT("[DGR ERROR] RefreshLocalCombatHUD: failed to cast W_DGR_PlayerHUD"), 2920, -340, false);
+        DGRBP::Exec(CastW, LogNoW, UEdGraphSchema_K2::PN_CastFailed);
+
+        // If widget already exists -> only refresh when ShouldShow || bLastVisible (no redundant refreshes while hidden)
+        UK2Node_VariableGet* GetLV = DGRBP::AddVarGet(G, TEXT("bLastVisible"), 2560, 140, PHUDClass);
+        DGRBP::Connect(GetW1->FindPin(TEXT("PlayerHUDWidget")), GetLV->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* NeedRef = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 2760, 140);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), NeedRef->FindPin(TEXT("A")));
+        DGRBP::Connect(GetLV->FindPin(TEXT("bLastVisible")), NeedRef->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrNeedRef = DGRBP::AddBranch(G, 2940, 80);
+        DGRBP::Exec(BrHasW, BrNeedRef, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(NeedRef->GetReturnValuePin(), BrNeedRef->GetConditionPin());
+
+        UK2Node_VariableGet* GetW2 = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 3840, 140);
+        UK2Node_CallFunction* RefHUD = DGRBP::AddCall(G, PHUDClass, TEXT("RefreshFromBattleState"), 3920, 0);
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), RefHUD->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_Self* SelfN2 = DGRBP::SpawnNode<UK2Node_Self>(G, 3740, 220);
+        SelfN2->AllocateDefaultPins();
+        DGRBP::Connect(SelfN2->FindPin(UEdGraphSchema_K2::PN_Self), RefHUD->FindPin(TEXT("InBridge")));
+        DGRBP::Connect(CastGM->GetCastResultPin(), RefHUD->FindPin(TEXT("InGM")));
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), RefHUD->FindPin(TEXT("InCore")));
+        DGRBP::Exec(BrNeedRef, RefHUD, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AddVP, RefHUD);
+
+        // Keep GameAndUIEx focused on W_DGR_PlayerHUD when visible and unfocused (avoids redundant focus churn)
+        UK2Node_CallFunction* HasKBF = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("HasKeyboardFocus"), 4060, 180);
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), HasKBF->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* NotKBF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 4160, 180);
+        DGRBP::Connect(HasKBF->GetReturnValuePin(), NotKBF->FindPin(TEXT("A")));
+        UK2Node_CallFunction* NeedFocus = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 4240, 140);
+        DGRBP::Connect(ShouldShow->GetReturnValuePin(), NeedFocus->FindPin(TEXT("A")));
+        DGRBP::Connect(NotKBF->GetReturnValuePin(), NeedFocus->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrFocus = DGRBP::AddBranch(G, 4320, 0);
+        DGRBP::Exec(RefHUD, BrFocus);
+        DGRBP::Connect(NeedFocus->GetReturnValuePin(), BrFocus->GetConditionPin());
+        UK2Node_CallFunction* SetModeHUD = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), 4560, -60);
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetModeHUD->FindPin(TEXT("PlayerController")));
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), SetModeHUD->FindPin(TEXT("InWidgetToFocus")));
+        SetModeHUD->FindPin(TEXT("bHideCursorDuringCapture"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* FocusHUD = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetKeyboardFocus"), 4860, -60);
+        DGRBP::Connect(GetW2->FindPin(TEXT("PlayerHUDWidget")), FocusHUD->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrFocus, SetModeHUD, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetModeHUD, FocusHUD);
+    }
+
+    // Single atomic RepNotify for combat HUD state (fires once per SyncActivePlayerHUDState on both host and remote clients)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BridgeBP, TEXT("OnRep_RepCombatHudRevision"), Entry, OutErr);
+        if (!G) return false;
+        UK2Node_CallFunction* CallRef = DGRBP::AddSelfCall(G, TEXT("RefreshLocalCombatHUD"), 280, 0);
+        DGRBP::Exec(Entry, CallRef);
     }
 
     // 6a-2. Wire OnRep_bRepCanActivateIronWill, OnRep_RepCurrentLP, OnRep_bRepCanSurrender -> RefreshLocalSession7HUDs()
@@ -812,6 +985,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallHandle->FindPin(TEXT("RequesterPS")));
     DGRBP::Connect(PhasePin, CallHandle->FindPin(TEXT("ClientStopPhase")));
     DGRBP::Exec(CastGM, CallHandle);
+    UK2Node_CallFunction* LogStopErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_StopCoinFlip: BP_DGR_GameManager not found"), 920, 3360, false);
+    DGRBP::Exec(CastGM, LogStopErr, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     // 6. PassedOut / IronWill / Surrender / StopGame RPCs
@@ -834,9 +1009,12 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
 
+        UK2Node_CallFunction* LogRpcErr = DGRBP::AddPrint(
+            EG, FString::Printf(TEXT("[DGR ERROR] %s: BP_DGR_GameManager not found"), RpcName), 900, BaseY + 180, false);
         DGRBP::Exec(EvRpc, GetGM);
         DGRBP::Exec(GetGM, CastGM);
         DGRBP::Exec(CastGM, CallGM);
+        DGRBP::Exec(CastGM, LogRpcErr, UEdGraphSchema_K2::PN_CastFailed);
     };
 
     AddBridgeRpc(TEXT("Server_ActivateIronWill"), TEXT("Server_HandleActivateIronWill"), 2200);
@@ -888,6 +1066,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(PHand, CallGM->FindPin(TEXT("HandIndex")));
         DGRBP::Connect(PGlass, CallGM->FindPin(TEXT("TargetGlassIdx")));
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+        UK2Node_CallFunction* LogUseErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_UseTrickCard: BP_DGR_GameManager not found"), 900, BaseY + 180, false);
+        DGRBP::Exec(CastGM, LogUseErr, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     // Server_SelectGlass(GlassIdx0, GlassIdx1)
@@ -908,6 +1088,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(PG0, CallGM->FindPin(TEXT("GlassIdx0")));
         DGRBP::Connect(PG1, CallGM->FindPin(TEXT("GlassIdx1")));
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+        UK2Node_CallFunction* LogSelErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_SelectGlass: BP_DGR_GameManager not found"), 900, BaseY + 180, false);
+        DGRBP::Exec(CastGM, LogSelErr, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BridgeBP);

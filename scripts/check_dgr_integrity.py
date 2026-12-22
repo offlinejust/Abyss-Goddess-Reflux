@@ -6,12 +6,15 @@ Fails with exit code 1 on any violation within the scope of stage N.
 """
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EDITOR_DIR = REPO_ROOT / "scripts" / "editor"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
+REPAK_EXE = REPO_ROOT / "tools" / "repak" / "repak.exe"
+MAX_PAK_SIZE_MB = 460.0
 
 LEGACY_FILES = [
     "DGRBuildSession4Commandlet.h",
@@ -56,7 +59,7 @@ STAGE2_COMBAT_RPCS = [
     "Server_StopCoinFlip",
 ]
 
-STAGE3_LOC_TABLES = [
+STAGE2_LOC_TABLES = [
     "DT_DGR_Loc_Battle",
     "DT_DGR_Loc_Drink",
     "DT_DGR_Loc_Trick",
@@ -66,7 +69,7 @@ STAGE3_LOC_TABLES = [
     "DT_DGR_Loc_Help",
 ]
 
-STAGE4_TABLES = [
+STAGE3_TABLES = [
     "DT_DGR_Souls",
     "DT_DGR_Loc_Bar_Souls",
     "DT_DGR_Loc_SoulsSkill",
@@ -171,11 +174,26 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
     for dt in STAGE2_TABLES:
         if dt not in loaded_dts:
             errors.append(f"[STAGE 2] Required combat DataTable not loaded: {dt}")
+    for dt in STAGE2_LOC_TABLES:
+        if dt not in loaded_dts:
+            errors.append(f"[STAGE 2] Required combat localization DataTable not loaded: {dt}")
 
-    bridge_text = sources.get(EDITOR_DIR / "DGRBuildPlayerBridge.h", "")
+    bridge_path = EDITOR_DIR / "DGRBuildPlayerBridge.h"
+    bridge_text = sources.get(bridge_path, "")
     for rpc in STAGE2_COMBAT_RPCS:
         if f'TEXT("{rpc}")' not in bridge_text:
             errors.append(f"[STAGE 2] Combat RPC missing on BP_DGR_PlayerBridge: {rpc}")
+
+    # Every declared Server_* RPC on BP_DGR_PlayerBridge must have a real UI/gameplay caller
+    declared_rpcs = set(re.findall(r'(?:AddCustomEvent\([^,]+,\s*|AddBridgeRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
+    other_text = "\n".join(txt for p, txt in sources.items() if p != bridge_path)
+    for rpc in sorted(declared_rpcs):
+        if rpc in ("Server_RegisterClientId", "Server_ConfirmEntryPaid"):
+            if not re.search(rf'AddSelfCall\([^,]+,\s*TEXT\("{re.escape(rpc)}"\)', bridge_text) and f'TEXT("{rpc}")' not in other_text:
+                errors.append(f"[STAGE 2] Internal Bridge RPC has no caller: {rpc}")
+            continue
+        if f'TEXT("{rpc}")' not in other_text:
+            errors.append(f"[STAGE 2] Declared Server RPC on BP_DGR_PlayerBridge has no UI/gameplay caller: {rpc}")
 
     # Every *ByKey TMap that is read (Map_Find / Map_Keys) must have at least one runtime writer (Map_Add)
     raw_text = "\n".join(sources.values())
@@ -185,17 +203,12 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
     for var in sorted(bykey_vars):
         has_read = False
         has_write = False
-        # Track every C++ variable holding AddVarGet(..., TEXT("<var>")) and check connected Map_* calls within its scope block
         for m in re.finditer(rf'AddVarGet\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
-            # Look ahead up to 1200 chars (multiple C++ statements separated by ';') within the same function block
             window = all_text[m.start() : m.start() + 1200]
-            # Limit to before the next AddFunctionGraph to avoid crossing into an unrelated function
             next_fn = window.find("AddFunctionGraph(")
             if next_fn != -1:
                 window = window[:next_fn]
-            # Check if this map variable's pin is actually passed into TargetMap of a Map_Find/Map_Keys/Map_Add call
             if re.search(rf'FindPin\(TEXT\("{re.escape(var)}"\)\)[^;\n]*?TargetMap', window):
-                # Inspect the Map_* calls in this window that wire TargetMap
                 for cm in re.finditer(r'UK2Node_CallFunction\*\s+(\w+)\s*=\s*DGRBP::AddCall\([^;]+TEXT\("(Map_(?:Find|Keys|Add))"\)', window):
                     call_ptr, op = cm.group(1), cm.group(2)
                     if re.search(rf'FindPin\(TEXT\("{re.escape(var)}"\)\)\s*,\s*{re.escape(call_ptr)}->FindPin\(TEXT\("TargetMap"\)\)', window):
@@ -203,7 +216,6 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
                             has_read = True
                         elif op == "Map_Add":
                             has_write = True
-        # Also recognize DGRPlayerProgressSSOT::WireMapAdd / WireMapFind inline wrappers
         if re.search(rf'WireMapFind\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
             has_read = True
         if re.search(rf'WireMapAdd\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
@@ -213,33 +225,111 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
 
 
 def check_stage3(sources: dict[Path, str], loaded_dts: set[str], errors: list[str]) -> None:
-    for dt in STAGE3_LOC_TABLES:
+    for dt in STAGE3_TABLES:
         if dt not in loaded_dts:
-            errors.append(f"[STAGE 3] Required combat localization DataTable not loaded: {dt}")
-
-    bridge_path = EDITOR_DIR / "DGRBuildPlayerBridge.h"
-    bridge_text = sources.get(bridge_path, "")
-    declared_rpcs = set(re.findall(r'(?:AddCustomEvent\([^,]+,\s*|AddBridgeRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
-    other_text = "\n".join(txt for p, txt in sources.items() if p != bridge_path)
-    for rpc in sorted(declared_rpcs):
-        if rpc == "Server_RegisterClientId":
-            continue  # called internally by PlayerBridge::TryInitLocalClient
-        if f'TEXT("{rpc}")' not in other_text:
-            errors.append(f"[STAGE 3] Declared Server RPC on BP_DGR_PlayerBridge has no UI/gameplay caller: {rpc}")
+            errors.append(f"[STAGE 3] Required intermission/soul DataTable not loaded: {dt}")
+    if len(loaded_dts) < 24:
+        errors.append(f"[STAGE 3] Expected all 24 DT_DGR_* DataTables loaded, found {len(loaded_dts)}")
 
 
 def check_stage4(sources: dict[Path, str], loaded_dts: set[str], errors: list[str]) -> None:
-    for dt in STAGE4_TABLES:
-        if dt not in loaded_dts:
-            errors.append(f"[STAGE 4] Required intermission/soul DataTable not loaded: {dt}")
     if len(loaded_dts) < 24:
         errors.append(f"[STAGE 4] Expected all 24 DT_DGR_* DataTables loaded, found {len(loaded_dts)}")
 
 
+def check_pak_contents(pak_path: Path, stage: int, errors: list[str]) -> None:
+    if not pak_path.exists():
+        errors.append(f"[PAK] File not found: {pak_path}")
+        return
+    if not REPAK_EXE.exists():
+        errors.append(f"[PAK] repak.exe not found: {REPAK_EXE}")
+        return
+
+    size_mb = pak_path.stat().st_size / (1024.0 * 1024.0)
+    if size_mb > MAX_PAK_SIZE_MB:
+        errors.append(f"[PAK] Size {size_mb:.2f} MB exceeds budget <= {MAX_PAK_SIZE_MB:.0f} MB")
+
+    list_res = subprocess.run([str(REPAK_EXE), "list", str(pak_path)], capture_output=True, text=True)
+    if list_res.returncode != 0:
+        errors.append(f"[PAK] repak list failed: {list_res.stderr.strip()}")
+        return
+    entries = {ln.strip().replace("\\", "/") for ln in list_res.stdout.splitlines() if ln.strip()}
+
+    # Core required entries
+    for req in (
+        "FSD/Content/DGR_Mod/InitSpacerig.uasset",
+        "FSD/Content/DGR_Mod/InitSpacerig.uexp",
+        "FSD/AssetRegistry.bin",
+        "FSD/Content/GameElements/Bar/BP_IntoxicationComponent.uasset",
+        "FSD/Content/Character/States/BP_PassedOut.uasset",
+    ):
+        if req not in entries:
+            errors.append(f"[PAK] Missing required entry: {req}")
+
+    # Verify InitSpacerig_C inside packed AssetRegistry.bin
+    if "FSD/AssetRegistry.bin" in entries:
+        get_res = subprocess.run([str(REPAK_EXE), "get", str(pak_path), "FSD/AssetRegistry.bin"], capture_output=True)
+        if get_res.returncode != 0 or b"InitSpacerig_C" not in get_res.stdout:
+            errors.append("[PAK] FSD/AssetRegistry.bin does not contain InitSpacerig_C registration")
+
+    # Forbid leaked vanilla editor stubs
+    for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "BP_JukeBox", "BP_PlayerController_SpaceRig"):
+        leaked = [e for e in entries if e.endswith(f"/{stub}.uasset") and "DGR_Mod" not in e]
+        if leaked:
+            errors.append(f"[PAK] Leaked vanilla stub in pak: {leaked[0]}")
+
+    # Check Lloyd data-only overrides count (>= 25 files under Content/Character/Shouts or Content/Audio/...)
+    override_count = sum(
+        1 for e in entries
+        if e.endswith(".uasset")
+        and not e.startswith("FSD/Content/DGR_Mod/")
+        and e not in (
+            "FSD/Content/GameElements/Bar/BP_IntoxicationComponent.uasset",
+            "FSD/Content/Character/States/BP_PassedOut.uasset",
+        )
+    )
+    if override_count < 25:
+        errors.append(f"[PAK] Expected >= 25 Lloyd data-only override assets, found {override_count}")
+
+    if stage >= 2:
+        for req in (
+            "FSD/Content/DGR_Mod/UI/W_DGR_PlayerHUD.uasset",
+            "FSD/Content/DGR_Mod/Core/BPFL_DGR_Localization.uasset",
+            "FSD/Content/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.uasset",
+            "FSD/Content/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND2_I_TYPEA.uasset",
+        ):
+            if req not in entries:
+                errors.append(f"[PAK STAGE 2] Missing required asset: {req}")
+        for prefix in (
+            "FSD/Content/DGR_Mod/Media/Sprites/Icons/",
+            "FSD/Content/DGR_Mod/Media/SubUV/FamPF/",
+            "FSD/Content/DGR_Mod/Media/SubUV/VfxPF/",
+            "FSD/Content/DGR_Mod/Audio/ME/",
+            "FSD/Content/DGR_Mod/Audio/SE/",
+            "FSD/Content/DGR_Mod/Audio/Voice/",
+        ):
+            if not any(e.startswith(prefix) and e.endswith(".uasset") for e in entries):
+                errors.append(f"[PAK STAGE 2] Missing media directory contents (rebuild with -IncludeMedia): {prefix}")
+
+    if stage >= 3:
+        if not any(e.startswith("FSD/Content/DGR_Mod/Media/Sprites/Rabbit/") and e.endswith(".uasset") for e in entries):
+            errors.append("[PAK STAGE 3] Missing Rabbit sprites under Media/Sprites/Rabbit/")
+
+    if stage >= 4:
+        dt_in_pak = sum(1 for e in entries if e.startswith("FSD/Content/DGR_Mod/Data/Tables/DT_DGR_") and e.endswith(".uasset"))
+        if dt_in_pak < 24:
+            errors.append(f"[PAK STAGE 4] Expected 24 DT_DGR_* tables in pak, found {dt_in_pak}")
+        fam_mp4 = sum(1 for e in entries if e.startswith("FSD/Content/DGR_Mod/Media/SubUV/FamMP4/") and e.endswith(".uasset"))
+        if fam_mp4 < 54:
+            errors.append(f"[PAK STAGE 4] Expected >= 54 FamMP4 SubUV atlases in pak, found {fam_mp4}")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="DRG-DGR-Mod static integrity checker")
-    parser.add_argument("--stage", type=int, required=True, choices=[1, 2, 3, 4, 5],
-                        help="Target implementation stage profile (1..5)")
+    parser = argparse.ArgumentParser(description="DRG-DGR-Mod static and post-pack integrity checker")
+    parser.add_argument("--stage", type=int, required=True, choices=[1, 2, 3, 4],
+                        help="Target implementation stage profile (1..4)")
+    parser.add_argument("--pak", type=str, default="",
+                        help="Optional path to packaged .pak for post-pack validation")
     args = parser.parse_args()
 
     sources = read_editor_sources()
@@ -255,6 +345,8 @@ def main() -> int:
         check_stage3(sources, loaded_dts, errors)
     if args.stage >= 4:
         check_stage4(sources, loaded_dts, errors)
+    if args.pak:
+        check_pak_contents(Path(args.pak), args.stage, errors)
 
     if errors:
         print(f"CHECK_DGR_INTEGRITY_FAIL (stage={args.stage}, errors={len(errors)}):", file=sys.stderr)

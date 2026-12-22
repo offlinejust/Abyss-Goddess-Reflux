@@ -120,10 +120,27 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         return nullptr;
     }
 
-    // SCS Components: Root -> BillboardMesh (Plane) + VoiceAudio (3D AudioComponent)
+    // SCS Components: Root -> BillboardMesh (Plane) + VfxOverlayPlane (SubUV VFX/Banners) + VoiceAudio (3D AudioComponent)
     USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
     USCS_Node* MeshNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("BillboardMesh"), RootNode);
+    USCS_Node* VfxNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), RootNode);
     USCS_Node* AudioNode = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("VoiceAudio"), RootNode);
+
+    if (UStaticMeshComponent* VfxTpl = Cast<UStaticMeshComponent>(VfxNode->ComponentTemplate)) {
+        VfxTpl->SetStaticMesh(PlaneMesh);
+        VfxTpl->SetMaterial(0, SubUVMat);
+        const FMatrix VfxOrientMat(
+            FVector(0.0f, -1.0f, 0.0f),
+            FVector(0.0f, 0.0f, -1.0f),
+            FVector(1.0f, 0.0f, 0.0f),
+            FVector::ZeroVector);
+        VfxTpl->SetRelativeLocation(FVector(4.0f, 0.0f, 134.0f));
+        VfxTpl->SetRelativeRotation(VfxOrientMat.Rotator());
+        VfxTpl->SetRelativeScale3D(FVector(1.6f, 1.6f, 1.0f));
+        VfxTpl->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        VfxTpl->SetCastShadow(false);
+        VfxTpl->SetVisibility(false);
+    }
 
     if (UStaticMeshComponent* MeshTpl = Cast<UStaticMeshComponent>(MeshNode->ComponentTemplate)) {
         MeshTpl->SetStaticMesh(PlaneMesh);
@@ -211,6 +228,18 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("CurrentMouthState"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("bIsSpeaking"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
 
+    // VFX SubUV overlay state (9 PF_FAM_TRICK_TYPE_* banners, 5 PF_TRICKEFFECT_*)
+    DGRBP::AddVariable(BP, TEXT("VfxOverlayMID"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInstanceDynamic::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("VfxCols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+    DGRBP::AddVariable(BP, TEXT("VfxRows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+    DGRBP::AddVariable(BP, TEXT("VfxTotalFrames"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+    DGRBP::AddVariable(BP, TEXT("VfxFPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("15.0"));
+    DGRBP::AddVariable(BP, TEXT("VfxElapsed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("bVfxPlaying"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("LastVfxFlipbookRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
+    DGRBP::AddVariable(BP, TEXT("bApplyingClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+
     // --- Function: ApplyClipByRowName(InRowName: FName) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -267,10 +296,22 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         ResetFr->FindPin(TEXT("CurrentFrameIdx"))->DefaultValue = TEXT("0");
         DGRBP::Exec(ResetEl, ResetFr);
 
+        UK2Node_VariableSet* LockClip = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 3120, 0);
+        LockClip->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(ResetFr, LockClip);
+
+        UK2Node_VariableSet* SetCurRow = DGRBP::AddVarSet(G, TEXT("CurrentClipRowName"), 3240, 0);
+        DGRBP::Connect(InRowPin, SetCurRow->FindPin(TEXT("CurrentClipRowName")));
+        DGRBP::Exec(LockClip, SetCurRow);
+
+        UK2Node_VariableSet* UnlockClip = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 3360, 0);
+        UnlockClip->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(SetCurRow, UnlockClip);
+
         // Load AtlasPage0 & AtlasPage1
         UEdGraphNode* AfterA0 = nullptr;
-        WireLoadTextureFromString(G, ResetFr, DGRBP::FindStructPin(BreakAnim, TEXT("AtlasPage0")),
-                                  TEXT("CurrentAtlas0"), 3300, 0, AfterA0);
+        WireLoadTextureFromString(G, UnlockClip, DGRBP::FindStructPin(BreakAnim, TEXT("AtlasPage0")),
+                                  TEXT("CurrentAtlas0"), 3480, 0, AfterA0);
         UEdGraphNode* AfterA1 = nullptr;
         WireLoadTextureFromString(G, AfterA0, DGRBP::FindStructPin(BreakAnim, TEXT("AtlasPage1")),
                                   TEXT("CurrentAtlas1"), 5200, 0, AfterA1);
@@ -494,10 +535,14 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_CurrentClipRowName"), Entry, OutErr);
         if (!G) return nullptr;
-        UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 180, 120);
-        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 380, 0);
+        UK2Node_VariableGet* GetLock = DGRBP::AddVarGet(G, TEXT("bApplyingClip"), 120, 120);
+        UK2Node_IfThenElse* BrLock = DGRBP::AddBranch(G, 240, 0);
+        DGRBP::Exec(Entry, BrLock);
+        DGRBP::Connect(GetLock->FindPin(TEXT("bApplyingClip")), BrLock->GetConditionPin());
+        UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 380, 120);
+        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 520, 0);
         DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
-        DGRBP::Exec(Entry, CallApply);
+        DGRBP::Exec(BrLock, CallApply, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- Function: PlayVoiceLine(InSound: USoundWave*, OptionalClipRow: FName) ---
@@ -768,11 +813,31 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Exec(BindEnv, BindFin);
 
         // Sync initial pose: standing T_FAM_STAND outside combat, SubUV clip if already in combat (Late Join)
-        UK2Node_CallFunction* CallInitMode = DGRBP::AddSelfCall(EG, TEXT("OnRep_bCombatMode"), 3120, 0);
-        DGRBP::Exec(BindFin, CallInitMode);
+        UK2Node_VariableGet* GetVfxPlane = DGRBP::AddVarGet(EG, TEXT("VfxOverlayPlane"), 2860, 120);
+        UK2Node_CallFunction* CreateVfxMID = DGRBP::AddCall(EG, UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), 2900, 0);
+        DGRBP::Connect(GetVfxPlane->FindPin(TEXT("VfxOverlayPlane")), CreateVfxMID->FindPin(UEdGraphSchema_K2::PN_Self));
+        CreateVfxMID->FindPin(TEXT("ElementIndex"))->DefaultValue = TEXT("0");
+        CreateVfxMID->FindPin(TEXT("SourceMaterial"))->DefaultObject = SubUVMat;
+        DGRBP::Exec(BindFin, CreateVfxMID);
+        UK2Node_VariableSet* SetVfxMID = DGRBP::AddVarSet(EG, TEXT("VfxOverlayMID"), 3040, 0);
+        DGRBP::Connect(CreateVfxMID->GetReturnValuePin(), SetVfxMID->FindPin(TEXT("VfxOverlayMID")));
+        DGRBP::Exec(CreateVfxMID, SetVfxMID);
+        UK2Node_CallFunction* SetVfxBr = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 3160, 0);
+        DGRBP::Connect(CreateVfxMID->GetReturnValuePin(), SetVfxBr->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetVfxBr->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Brightness");
+        SetVfxBr->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.95");
+        DGRBP::Exec(SetVfxMID, SetVfxBr);
+        UK2Node_CallFunction* SetVfxM0 = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 3280, 0);
+        DGRBP::Connect(CreateVfxMID->GetReturnValuePin(), SetVfxM0->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetVfxM0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("MouthEnable");
+        SetVfxM0->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetVfxBr, SetVfxM0);
+
+        UK2Node_CallFunction* CallInitMode = DGRBP::AddSelfCall(EG, TEXT("OnRep_bCombatMode"), 3420, 0);
+        DGRBP::Exec(SetVfxM0, CallInitMode);
 
         UK2Node_CallFunction* PrintInit = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] BP_DGR_FemmeBillboard initialized"), 3420, 0, false);
+            EG, TEXT("[DGR_MOD] BP_DGR_FemmeBillboard initialized"), 3680, 0, false);
         DGRBP::Exec(CallInitMode, PrintInit);
     }
 
@@ -781,7 +846,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_Event* Tick = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveTick"), 0, -520);
         UEdGraphPin* DeltaPin = Tick->FindPin(TEXT("DeltaSeconds"));
 
-        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 3, 240, -520);
+        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 4, 240, -520);
         DGRBP::Exec(Tick, Seq);
 
         // --- Branch 0: Local Yaw toward GetPlayerCameraManager(0) ---
@@ -1110,6 +1175,65 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             WireApplyMouthParams(true, BrIsLarge, UEdGraphSchema_K2::PN_Then, -260);
             WireApplyMouthParams(false, BrIsLarge, UEdGraphSchema_K2::PN_Else, 80);
         }
+
+        // --- Branch 3: Advance VFX SubUV overlay flipbook ---
+        {
+            const int32 VY = 480;
+            UK2Node_VariableGet* GetPlay = DGRBP::AddVarGet(EG, TEXT("bVfxPlaying"), 480, VY + 100);
+            UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(EG, 660, VY);
+            DGRBP::Exec(Seq, BrPlay, TEXT("then_3"));
+            DGRBP::Connect(GetPlay->FindPin(TEXT("bVfxPlaying")), BrPlay->GetConditionPin());
+
+            UK2Node_VariableGet* GetVEl = DGRBP::AddVarGet(EG, TEXT("VfxElapsed"), 840, VY + 100);
+            UK2Node_CallFunction* AddEl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 1020, VY + 100);
+            DGRBP::Connect(GetVEl->FindPin(TEXT("VfxElapsed")), AddEl->FindPin(TEXT("A")));
+            DGRBP::Connect(DeltaPin, AddEl->FindPin(TEXT("B")));
+            UK2Node_VariableSet* SetVEl = DGRBP::AddVarSet(EG, TEXT("VfxElapsed"), 1200, VY - 20);
+            DGRBP::Connect(AddEl->GetReturnValuePin(), SetVEl->FindPin(TEXT("VfxElapsed")));
+            DGRBP::Exec(BrPlay, SetVEl, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableGet* GetVFPS = DGRBP::AddVarGet(EG, TEXT("VfxFPS"), 1380, VY + 100);
+            UK2Node_CallFunction* MulV = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1540, VY + 100);
+            DGRBP::Connect(AddEl->GetReturnValuePin(), MulV->FindPin(TEXT("A")));
+            DGRBP::Connect(GetVFPS->FindPin(TEXT("VfxFPS")), MulV->FindPin(TEXT("B")));
+            UK2Node_CallFunction* FlV = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1720, VY + 100);
+            DGRBP::Connect(MulV->GetReturnValuePin(), FlV->FindPin(TEXT("A")));
+
+            UK2Node_VariableGet* GetVTot = DGRBP::AddVarGet(EG, TEXT("VfxTotalFrames"), 1720, VY + 180);
+            UK2Node_CallFunction* GeEnd = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 1900, VY + 120);
+            DGRBP::Connect(FlV->GetReturnValuePin(), GeEnd->FindPin(TEXT("A")));
+            DGRBP::Connect(GetVTot->FindPin(TEXT("VfxTotalFrames")), GeEnd->FindPin(TEXT("B")));
+
+            UK2Node_IfThenElse* BrEnd = DGRBP::AddBranch(EG, 2080, VY);
+            DGRBP::Exec(SetVEl, BrEnd);
+            DGRBP::Connect(GeEnd->GetReturnValuePin(), BrEnd->GetConditionPin());
+
+            // Finished -> bVfxPlaying = false, VfxOverlayPlane->SetVisibility(false)
+            UK2Node_VariableSet* StopV = DGRBP::AddVarSet(EG, TEXT("bVfxPlaying"), 2320, VY - 120);
+            StopV->FindPin(TEXT("bVfxPlaying"))->DefaultValue = TEXT("false");
+            UK2Node_VariableGet* GetVP = DGRBP::AddVarGet(EG, TEXT("VfxOverlayPlane"), 2460, VY - 20);
+            UK2Node_CallFunction* HideVP = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), 2560, VY - 120);
+            DGRBP::Connect(GetVP->FindPin(TEXT("VfxOverlayPlane")), HideVP->FindPin(UEdGraphSchema_K2::PN_Self));
+            HideVP->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(BrEnd, StopV, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(StopV, HideVP);
+
+            // Still playing -> update FrameIndex on VfxOverlayMID
+            UK2Node_VariableGet* GetVMID = DGRBP::AddVarGet(EG, TEXT("VfxOverlayMID"), 2320, VY + 160);
+            UK2Node_CallFunction* ValVMID = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2500, VY + 160);
+            DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), ValVMID->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrVMID = DGRBP::AddBranch(EG, 2680, VY + 80);
+            DGRBP::Exec(BrEnd, BrVMID, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Connect(ValVMID->GetReturnValuePin(), BrVMID->GetConditionPin());
+
+            UK2Node_CallFunction* FrF = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 2860, VY + 180);
+            DGRBP::Connect(FlV->GetReturnValuePin(), FrF->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* SetFr = DGRBP::AddCall(EG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 3040, VY + 80);
+            DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetFr->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetFr->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
+            DGRBP::Connect(FrF->GetReturnValuePin(), SetFr->FindPin(TEXT("Value")));
+            DGRBP::Exec(BrVMID, SetFr, UEdGraphSchema_K2::PN_Then);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1192,6 +1316,110 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
         DGRBP::Exec(SetFPS, Res);
         DGRBP::ExecRowNotFoundWithLog(FG, GetFB, Res, 1500, 340);
+    }
+
+    // -------------------------------------------------------------------------
+    // Function: PlayVfxFlipbook(FlipbookRowName: FName)
+    //   Plays one of the 28 SubUV flipbooks (9 PF_FAM_TRICK_TYPE_*, 5 PF_TRICKEFFECT_*) on VfxOverlayPlane
+    // -------------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* FG = DGRBP::AddFunctionGraph(BP, TEXT("PlayVfxFlipbook"), Entry);
+        UEdGraphPin* InRow = Entry->CreateUserDefinedPin(TEXT("FlipbookRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        UK2Node_CallFunction* GetInfo = DGRBP::AddSelfCall(FG, TEXT("GetVfxFlipbookInfo"), 220, 0);
+        DGRBP::Connect(InRow, GetInfo->FindPin(TEXT("FlipbookRowName")));
+        DGRBP::Exec(Entry, GetInfo);
+
+        UK2Node_IfThenElse* BrFound = DGRBP::AddBranch(FG, 520, 0);
+        DGRBP::Exec(GetInfo, BrFound);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("bFound")), BrFound->GetConditionPin());
+
+        // Record metadata first (so headless tests / non-rendered clients reflect live state too)
+        UK2Node_VariableSet* SetLast = DGRBP::AddVarSet(FG, TEXT("LastVfxFlipbookRow"), 740, 0);
+        DGRBP::Connect(InRow, SetLast->FindPin(TEXT("LastVfxFlipbookRow")));
+        UK2Node_VariableSet* SetC = DGRBP::AddVarSet(FG, TEXT("VfxCols"), 940, 0);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("Cols")), SetC->FindPin(TEXT("VfxCols")));
+        UK2Node_VariableSet* SetR = DGRBP::AddVarSet(FG, TEXT("VfxRows"), 1140, 0);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("Rows")), SetR->FindPin(TEXT("VfxRows")));
+        UK2Node_VariableSet* SetTot = DGRBP::AddVarSet(FG, TEXT("VfxTotalFrames"), 1340, 0);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("FrameCount")), SetTot->FindPin(TEXT("VfxTotalFrames")));
+        UK2Node_VariableSet* SetFps = DGRBP::AddVarSet(FG, TEXT("VfxFPS"), 1540, 0);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("FPS")), SetFps->FindPin(TEXT("VfxFPS")));
+        UK2Node_VariableSet* SetEl = DGRBP::AddVarSet(FG, TEXT("VfxElapsed"), 1740, 0);
+        SetEl->FindPin(TEXT("VfxElapsed"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* SetPl = DGRBP::AddVarSet(FG, TEXT("bVfxPlaying"), 1940, 0);
+        SetPl->FindPin(TEXT("bVfxPlaying"))->DefaultValue = TEXT("true");
+
+        DGRBP::Exec(BrFound, SetLast, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetLast, SetC); DGRBP::Exec(SetC, SetR); DGRBP::Exec(SetR, SetTot);
+        DGRBP::Exec(SetTot, SetFps); DGRBP::Exec(SetFps, SetEl); DGRBP::Exec(SetEl, SetPl);
+
+        // Load AtlasTexture and configure VfxOverlayMID + show VfxOverlayPlane
+        UK2Node_DynamicCast* CastTex = DGRBP::AddSoftLoadObject(FG, GetInfo->FindPin(TEXT("AtlasTexture")), UTexture2D::StaticClass(), 2180, 0, SetPl);
+
+        UK2Node_VariableGet* GetVMID = DGRBP::AddVarGet(FG, TEXT("VfxOverlayMID"), 3120, 140);
+        UK2Node_CallFunction* ValVMID = DGRBP::AddCall(FG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3300, 140);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), ValVMID->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrVMID = DGRBP::AddBranch(FG, 3480, 0);
+        DGRBP::Exec(CastTex, BrVMID);
+        DGRBP::Connect(ValVMID->GetReturnValuePin(), BrVMID->GetConditionPin());
+
+        UK2Node_CallFunction* SetTex = DGRBP::AddCall(FG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), 3720, -40);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetTex->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetTex->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("SubUVTex");
+        DGRBP::Connect(CastTex->GetCastResultPin(), SetTex->FindPin(TEXT("Value")));
+        DGRBP::Exec(BrVMID, SetTex, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* CF = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 3860, 140);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("Cols")), CF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* SetColP = DGRBP::AddCall(FG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 3960, -40);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetColP->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetColP->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Cols");
+        DGRBP::Connect(CF->GetReturnValuePin(), SetColP->FindPin(TEXT("Value")));
+        DGRBP::Exec(SetTex, SetColP);
+
+        UK2Node_CallFunction* RF = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4100, 140);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("Rows")), RF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* SetRowP = DGRBP::AddCall(FG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4200, -40);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetRowP->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetRowP->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("Rows");
+        DGRBP::Connect(RF->GetReturnValuePin(), SetRowP->FindPin(TEXT("Value")));
+        DGRBP::Exec(SetColP, SetRowP);
+
+        UK2Node_CallFunction* SetFr0 = DGRBP::AddCall(FG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4440, -40);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetFr0->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetFr0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
+        SetFr0->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetRowP, SetFr0);
+
+        UK2Node_CallFunction* SetM0 = DGRBP::AddCall(FG, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 4680, -40);
+        DGRBP::Connect(GetVMID->FindPin(TEXT("VfxOverlayMID")), SetM0->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetM0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("MouthEnable");
+        SetM0->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetFr0, SetM0);
+
+        UK2Node_VariableGet* GetVP = DGRBP::AddVarGet(FG, TEXT("VfxOverlayPlane"), 4840, 120);
+        UK2Node_CallFunction* ShowVP = DGRBP::AddCall(FG, USceneComponent::StaticClass(), TEXT("SetVisibility"), 4920, -40);
+        DGRBP::Connect(GetVP->FindPin(TEXT("VfxOverlayPlane")), ShowVP->FindPin(UEdGraphSchema_K2::PN_Self));
+        ShowVP->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(SetM0, ShowVP);
+
+        UK2Node_CallFunction* PrTexFail = DGRBP::AddPrint(FG, TEXT("[DGR_MOD] ERROR: PlayVfxFlipbook texture load failed"), 3480, 260, false);
+        DGRBP::Exec(CastTex, PrTexFail, UEdGraphSchema_K2::PN_CastFailed);
+    }
+
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+    // Multicast_PlayVfxFlipbook(FlipbookRowName: FName)
+    {
+        UK2Node_CustomEvent* EvMcVfx = DGRBP::AddCustomEvent(
+            EG, TEXT("Multicast_PlayVfxFlipbook"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 1480);
+        UEdGraphPin* McVfxPin = DGRBP::AddCustomEventParam(
+            EvMcVfx, TEXT("FlipbookRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UK2Node_CallFunction* CallVfx = DGRBP::AddSelfCall(EG, TEXT("PlayVfxFlipbook"), 340, 1480);
+        DGRBP::Connect(McVfxPin, CallVfx->FindPin(TEXT("FlipbookRowName")));
+        DGRBP::Exec(EvMcVfx, CallVfx);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
