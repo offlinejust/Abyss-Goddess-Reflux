@@ -2926,10 +2926,21 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* SetNO = SetVarVal(G, TEXT("FamRuleGaugeOverflow"), CallAddG->FindPin(TEXT("NewOverflow")), 7420, YC - 40);
         DGRBP::Exec(HasDbl, CallAddG); DGRBP::Exec(CallAddG, SetNG); DGRBP::Exec(SetNG, SetNO);
 
+        // Immediately sync diegetic screens/eyeballs so the eye opens on the exact Cheer turn
+        UK2Node_CallFunction* ValGMG = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7580, YC + 120);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 7440, YC + 120), ValGMG->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrGMG = DGRBP::AddBranch(G, 7660, YC - 40);
+        DGRBP::Exec(SetNO, BrGMG);
+        DGRBP::Connect(ValGMG->GetReturnValuePin(), BrGMG->GetConditionPin());
+        UK2Node_CallFunction* SyncEye = DGRBP::AddCall(G, GMClass, TEXT("SyncDiegeticScreenState"), 7880, YC - 80);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 7720, YC + 80), SyncEye->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrGMG, SyncEye, UEdGraphSchema_K2::PN_Then);
+
         // --- BustCheck(8) (Strict SPEC.md §5.2 order: 0014 Final Verdict -> BustBoth -> BustBartender -> BustPlayer -> Both Alive) ---
         const int32 YB = 3600;
         UK2Node_VariableSet* SetPh8 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 200, YB, TEXT("8"));
-        DGRBP::Exec(SetNO, SetPh8);
+        DGRBP::Exec(SyncEye, SetPh8);
+        DGRBP::Exec(BrGMG, SetPh8, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrFG, SetPh8, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* CallEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 440, YB);

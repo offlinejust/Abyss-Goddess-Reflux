@@ -150,8 +150,11 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* GlassBadgeWBP = DGRScreens::BuildGlassBadgeWidget(LocBP, Err);
     if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
 
+    UWidgetBlueprint* Card3DWBP = DGRScreens::BuildCard3DWidget(LocBP, Err);
+    if (!Card3DWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCard3DWidget failed: %s"), *Err); return 1; }
+
     UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(
-        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
+        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, Card3DWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);

@@ -493,21 +493,36 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     AlcSB->SetContent(BarPl);
     AddV(AlcSB, 16.0f);
 
-    // Compact icon + numbers row: [CoinIcon] 100    ЖВ 0
+    // Compact icon + numbers row: [CoinIcon 72x72] 100   [IronWillIcon 72x72] 0
     UHorizontalBox* MetaRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RowMetaStats"));
+    USizeBox* CoinSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinIcon"));
+    CoinSB->SetWidthOverride(72.0f);
+    CoinSB->SetHeightOverride(72.0f);
     UImage* ImgCoinIcon = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinIcon"));
-    ImgCoinIcon->SetBrushSize(FVector2D(44.0f, 44.0f));
+    ImgCoinIcon->SetBrushSize(FVector2D(72.0f, 72.0f));
     if (CoinTex) ImgCoinIcon->SetBrushFromTexture(CoinTex, false);
-    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(ImgCoinIcon)) {
+    CoinSB->SetContent(ImgCoinIcon);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(CoinSB)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* TxtCoins = Detail::MakeText(T, TEXT("TxtHellCoins"), TEXT("0"), 54, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtCoins)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 28.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    USizeBox* IwSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxIronWillIcon"));
+    IwSB->SetWidthOverride(72.0f);
+    IwSB->SetHeightOverride(72.0f);
+    UImage* ImgIW = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgIronWillIcon"));
+    ImgIW->SetBrushSize(FVector2D(72.0f, 72.0f));
+    ImgIW->SetColorAndOpacity(FLinearColor(1.0f, 0.68f, 0.22f, 1.0f));
+    IwSB->SetContent(ImgIW);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(IwSB)) {
         HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtCoins = Detail::MakeText(T, TEXT("TxtHellCoins"), TEXT("0"), 52, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
-    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtCoins)) {
-        HS->SetPadding(FMargin(0.0f, 0.0f, 34.0f, 0.0f));
-        HS->SetVerticalAlignment(VAlign_Center);
-    }
-    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("ЖВ 0"), 48, FLinearColor(1.0f, 0.56f, 0.18f, 1.0f), NativeFont);
+    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("0"), 54, FLinearColor(1.0f, 0.62f, 0.18f, 1.0f), NativeFont);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtLP)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -545,11 +560,11 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
     if (!EG) return nullptr;
     UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
-    Detail::WireLoadNativeFontAndApply(EG, {
+    UEdGraphNode* AfterFonts = Detail::WireLoadNativeFontAndApply(EG, {
         { TEXT("TxtPlayerHeader"),  TEXT("44") },
         { TEXT("TxtPlayerAlcohol"), TEXT("84") },
-        { TEXT("TxtHellCoins"),     TEXT("52") },
-        { TEXT("TxtCurrentLP"),     TEXT("48") },
+        { TEXT("TxtHellCoins"),     TEXT("54") },
+        { TEXT("TxtCurrentLP"),     TEXT("54") },
         { TEXT("TxtCardRank0"),     TEXT("26") },
         { TEXT("TxtCardRank1"),     TEXT("26") },
         { TEXT("TxtCardRank2"),     TEXT("26") },
@@ -557,6 +572,23 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         { TEXT("TxtCardRank4"),     TEXT("26") },
         { TEXT("TxtCardRank5"),     TEXT("26") }
     }, 240, 0, ConstructEv);
+
+    // Load Hell Coin & vanilla DRG Iron Will icons at runtime (no stub dependency in shipping pak)
+    auto LoadConstIcon = [&](const TCHAR* ImgVar, const TCHAR* AssetPath, int32 IX, UEdGraphNode* Prev, FName PPin) -> UEdGraphNode* {
+        UK2Node_CallFunction* Lit = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), IX, 160);
+        Lit->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
+        Lit->FindPin(TEXT("A"))->DefaultValue = AssetPath;
+        Lit->FindPin(TEXT("B"))->DefaultValue = AssetPath;
+        return Detail::WireSetImgFromPath(EG, ImgVar, Lit->GetReturnValuePin(), IX + 180, 0, Prev, PPin);
+    };
+    UEdGraphNode* AftCoin = LoadConstIcon(
+        TEXT("ImgCoinIcon"),
+        TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"),
+        4100, AfterFonts, UEdGraphSchema_K2::PN_Then);
+    LoadConstIcon(
+        TEXT("ImgIronWillIcon"),
+        TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks/Icon_Iron_Will.Icon_Iron_Will"),
+        6100, AftCoin, TEXT("then_0"));
 
     UClass* LocClass = LocBP->GeneratedClass;
     {
@@ -588,9 +620,7 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         UEdGraphNode* SetPAB = Detail::WireSetPct(G, TEXT("BarPlayerAlcohol"), PPA, PPM, 1220, 0, SetPAT);
 
         UEdGraphNode* SetC = Detail::WireSetTextStr(G, TEXT("TxtHellCoins"), Detail::IntStr(G, PCoins, 1840, 220), 1900, 0, SetPAB);
-        UEdGraphNode* SetLP = Detail::WireSetTextStr(G, TEXT("TxtCurrentLP"),
-            Detail::Concat2(G, Strs->FindPin(TEXT("IWShortLabel")), nullptr, Detail::IntStr(G, PLP, 2240, 220), nullptr, 2400, 220),
-            2300, 0, SetC);
+        UEdGraphNode* SetLP = Detail::WireSetTextStr(G, TEXT("TxtCurrentLP"), Detail::IntStr(G, PLP, 2240, 220), 2300, 0, SetC);
 
         // 6 card slots (clean empty space when hand is empty!)
         UK2Node_CallArrayFunction* CardLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 2760, 200);
@@ -773,6 +803,172 @@ inline UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutEr
 
         UEdGraphNode* SetAlcT = Detail::WireSetTextStr(G, TEXT("TxtAlcohol"), AlcFinal->GetReturnValuePin(), 1500, -60, SetID);
         Detail::WireSetImgFromPath(G, TEXT("ImgDrink"), Info->FindPin(TEXT("IconPath")), 2020, -60, SetAlcT);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    return WBP;
+}
+
+// ============================================================================
+// 2c. W_DGR_Card3D (240x340): In-world gothic card for the 3D curved hand fan
+//     Directly in front of the seated dwarf's eyes (no flat 2D menu box!).
+// ============================================================================
+inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
+    if (!LocBP) { OutErr = TEXT("Null LocBP in BuildCard3DWidget"); return nullptr; }
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_Card3D"),
+        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+    if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_Card3D"); return nullptr; }
+
+    UWidgetTree* T = WBP->WidgetTree;
+    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+
+    UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    T->RootWidget = Root;
+
+    UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderOuterFrame"));
+    Outer->SetBrushColor(FLinearColor(0.24f, 0.16f, 0.36f, 0.96f));
+    Outer->SetPadding(FMargin(10.0f));
+    if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
+        S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+        S->SetOffsets(FMargin(4.0f));
+    }
+
+    UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderInner"));
+    Inner->SetBrushColor(FLinearColor(0.045f, 0.03f, 0.085f, 0.98f));
+    Inner->SetPadding(FMargin(12.0f, 10.0f));
+    Outer->SetContent(Inner);
+
+    UVerticalBox* VB = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardVBox"));
+    Inner->SetContent(VB);
+
+    UTextBlock* TxtRank = Detail::MakeText(T, TEXT("TxtCardRank"), TEXT("R1"), 26, FLinearColor(1.0f, 0.84f, 0.32f, 1.0f), NativeFont);
+    TxtRank->SetJustification(ETextJustify::Right);
+    if (UVerticalBoxSlot* RS = VB->AddChildToVerticalBox(TxtRank)) {
+        RS->SetHorizontalAlignment(HAlign_Right);
+        RS->SetPadding(FMargin(0.0f, 0.0f, 2.0f, 4.0f));
+    }
+
+    USizeBox* ArtSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ArtSizeBox"));
+    ArtSB->SetWidthOverride(190.0f);
+    ArtSB->SetHeightOverride(190.0f);
+    UImage* ImgArt = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCardArt"));
+    ImgArt->SetBrushSize(FVector2D(190.0f, 190.0f));
+    ArtSB->SetContent(ImgArt);
+    if (UVerticalBoxSlot* AS = VB->AddChildToVerticalBox(ArtSB)) {
+        AS->SetHorizontalAlignment(HAlign_Center);
+        AS->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 8.0f));
+    }
+
+    UTextBlock* TxtName = Detail::MakeText(T, TEXT("TxtCardName"), TEXT(""), 22, FLinearColor(0.98f, 0.95f, 1.0f, 1.0f), NativeFont);
+    TxtName->SetAutoWrapText(true);
+    TxtName->SetJustification(ETextJustify::Center);
+    if (UVerticalBoxSlot* NS = VB->AddChildToVerticalBox(TxtName)) {
+        NS->SetHorizontalAlignment(HAlign_Fill);
+        NS->SetVerticalAlignment(VAlign_Center);
+        NS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    }
+
+    UBorder* Veil = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderLockedVeil"));
+    Veil->SetBrushColor(FLinearColor(0.02f, 0.01f, 0.04f, 0.62f));
+    Veil->SetVisibility(ESlateVisibility::Collapsed);
+    if (UCanvasPanelSlot* VS = Root->AddChildToCanvas(Veil)) {
+        VS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+        VS->SetOffsets(FMargin(4.0f));
+    }
+
+    TArray<UWidget*> All;
+    T->GetAllWidgets(All);
+    for (UWidget* W : All) { if (W) W->bIsVariable = true; }
+
+    DGRBP::AddVariable(WBP, TEXT("RefreshCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
+    if (!EG) return nullptr;
+    UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
+    Detail::WireLoadNativeFontAndApply(EG, {
+        { TEXT("TxtCardRank"), TEXT("26") },
+        { TEXT("TxtCardName"), TEXT("22") }
+    }, 240, 0, ConstructEv);
+
+    // Function: SetCardHighlight(bEnabled, bHovered, bSelected) — instant border glow update
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardHighlight"), Entry);
+        UEdGraphPin* PEn = Entry->CreateUserDefinedPin(TEXT("bEnabled"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PHov = Entry->CreateUserDefinedPin(TEXT("bHovered"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PSel = Entry->CreateUserDefinedPin(TEXT("bSelected"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        UK2Node_CallFunction* NotEn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 180, 140);
+        DGRBP::Connect(PEn, NotEn->FindPin(TEXT("A")));
+        UK2Node_IfThenElse* BrVeil = DGRBP::AddBranch(G, 340, 0);
+        DGRBP::Exec(Entry, BrVeil);
+        DGRBP::Connect(NotEn->GetReturnValuePin(), BrVeil->GetConditionPin());
+
+        UK2Node_VariableGet* GetV = DGRBP::AddVarGet(G, TEXT("BorderLockedVeil"), 520, 160);
+        UK2Node_CallFunction* ShowV = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 620, -60);
+        DGRBP::Connect(GetV->FindPin(TEXT("BorderLockedVeil")), ShowV->FindPin(UEdGraphSchema_K2::PN_Self));
+        ShowV->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("HitTestInvisible");
+        DGRBP::Exec(BrVeil, ShowV, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* HideV = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 620, 80);
+        DGRBP::Connect(GetV->FindPin(TEXT("BorderLockedVeil")), HideV->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideV->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+        DGRBP::Exec(BrVeil, HideV, UEdGraphSchema_K2::PN_Else);
+
+        auto MakeCol = [&](float R, float Gc, float B, float A, int32 CX, int32 CY) -> UEdGraphPin* {
+            UK2Node_MakeStruct* M = DGRBP::SpawnNode<UK2Node_MakeStruct>(G, CX, CY);
+            M->StructType = TBaseStructure<FLinearColor>::Get();
+            M->AllocateDefaultPins();
+            if (UEdGraphPin* PR = M->FindPin(TEXT("R"))) PR->DefaultValue = FString::SanitizeFloat(R);
+            if (UEdGraphPin* PG = M->FindPin(TEXT("G"))) PG->DefaultValue = FString::SanitizeFloat(Gc);
+            if (UEdGraphPin* PB = M->FindPin(TEXT("B"))) PB->DefaultValue = FString::SanitizeFloat(B);
+            if (UEdGraphPin* PA = M->FindPin(TEXT("A"))) PA->DefaultValue = FString::SanitizeFloat(A);
+            return M->FindPin(TBaseStructure<FLinearColor>::Get()->GetFName());
+        };
+
+        UEdGraphPin* ColIdle = MakeCol(0.26f, 0.17f, 0.42f, 0.96f, 840, 220);
+        UEdGraphPin* ColHov  = MakeCol(1.00f, 0.82f, 0.20f, 1.00f, 840, 320);
+        UEdGraphPin* ColSel  = MakeCol(1.00f, 0.42f, 0.06f, 1.00f, 840, 420);
+
+        UK2Node_CallFunction* SelH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), 1080, 240);
+        DGRBP::Connect(PHov, SelH->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(ColHov, SelH->FindPin(TEXT("A")));
+        DGRBP::Connect(ColIdle, SelH->FindPin(TEXT("B")));
+        UK2Node_CallFunction* SelS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), 1260, 240);
+        DGRBP::Connect(PSel, SelS->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(ColSel, SelS->FindPin(TEXT("A")));
+        DGRBP::Connect(SelH->GetReturnValuePin(), SelS->FindPin(TEXT("B")));
+
+        UK2Node_VariableGet* GetOuter = DGRBP::AddVarGet(G, TEXT("BorderOuterFrame"), 1240, -80);
+        UK2Node_CallFunction* SetCol = DGRBP::AddCall(G, UBorder::StaticClass(), TEXT("SetBrushColor"), 1480, 0);
+        DGRBP::Connect(GetOuter->FindPin(TEXT("BorderOuterFrame")), SetCol->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelS->GetReturnValuePin(), SetCol->FindPin(TEXT("InBrushColor")));
+        DGRBP::Exec(ShowV, SetCol);
+        DGRBP::Exec(HideV, SetCol);
+    }
+
+    // Function: SetCardVisualData(InName, InRank, InIconPath, bInEnabled, bInHovered, bInSelected)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardVisualData"), Entry);
+        UEdGraphPin* PName = Entry->CreateUserDefinedPin(TEXT("InName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        UEdGraphPin* PRank = Entry->CreateUserDefinedPin(TEXT("InRank"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PIcon = Entry->CreateUserDefinedPin(TEXT("InIconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        UEdGraphPin* PEn = Entry->CreateUserDefinedPin(TEXT("bInEnabled"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PHov = Entry->CreateUserDefinedPin(TEXT("bInHovered"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PSel = Entry->CreateUserDefinedPin(TEXT("bInSelected"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        UEdGraphNode* SetNm = Detail::WireSetTextStr(G, TEXT("TxtCardName"), PName, 220, 0, Entry);
+        UEdGraphPin* RkStr = Detail::Concat2(G, nullptr, TEXT("R"), Detail::IntStr(G, PRank, 520, 180), nullptr, 680, 180);
+        UEdGraphNode* SetRk = Detail::WireSetTextStr(G, TEXT("TxtCardRank"), RkStr, 620, 0, SetNm);
+        UEdGraphNode* SetHl = DGRBP::AddSelfCall(G, TEXT("SetCardHighlight"), 1020, 0);
+        DGRBP::Connect(PEn, SetHl->FindPin(TEXT("bEnabled")));
+        DGRBP::Connect(PHov, SetHl->FindPin(TEXT("bHovered")));
+        DGRBP::Connect(PSel, SetHl->FindPin(TEXT("bSelected")));
+        DGRBP::Exec(SetRk, SetHl);
+        Detail::WireSetImgFromPath(G, TEXT("ImgCardArt"), PIcon, 1340, 0, SetHl);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;

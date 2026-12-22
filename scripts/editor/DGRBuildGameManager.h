@@ -1270,6 +1270,7 @@ inline bool AddSession7SystemFunctions(
         UEdGraphPin* InDt = Entry->CreateUserDefinedPin(TEXT("DeltaSeconds"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
 
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_ShouldSober"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_HasSeat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Drop"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
 
         // Guard: bInDGRGame && IsValid(BattleCore) && BattleCore->FamCurrentAlcohol > 0
@@ -1301,22 +1302,78 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(FamGt0->GetReturnValuePin(), BrGt0->GetConditionPin());
         DGRBP::Exec(BrGt0, SetOff, UEdGraphSchema_K2::PN_Else);
 
-        // T_idle = FamIdleSoberDelaySec (15.0s from DT_DGR_MainGameRule) applies BOTH when counter is empty AND when seated player is idle (SPEC.md §6.3)
+        // Check if a player is currently seated at the counter:
+        //  - Empty counter: strict 15.0s anti-exploit delay (FamIdleSoberDelaySec).
+        //  - Seated player: PAUSE timer during automated/animation/modal phases (only tick during Phase 1, 3, 5)
+        //    and use 4x delay (60.0s) so reading/thinking mid-game never drops Femme's alcohol!
         UK2Node_CallFunction* CallRuleCfg = DGRBP::AddCall(G, MathClass, TEXT("GetMainGameRuleConfig"), 1540, 0);
         DGRBP::Exec(BrGt0, CallRuleCfg, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableGet* GetIdle = DGRBP::AddVarGet(G, TEXT("IdleElapsedSeconds"), 1840, -140);
-        UK2Node_CallFunction* AddIdle = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 2040, -140);
+        // Guard SeatController before reading bIsSeated (zero Accessed None!)
+        UK2Node_VariableSet* ClrHasSeat = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasSeat"), 1660, 0);
+        ClrHasSeat->FindPin(TEXT("L_HasSeat"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(CallRuleCfg, ClrHasSeat);
+
+        UK2Node_VariableGet* GetSCSob = DGRBP::AddVarGet(G, TEXT("SeatController"), 1540, 220);
+        UK2Node_CallFunction* ValSCSob = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1680, 220);
+        DGRBP::Connect(GetSCSob->FindPin(TEXT("SeatController")), ValSCSob->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSCSob = DGRBP::AddBranch(G, 1820, 0);
+        DGRBP::Exec(ClrHasSeat, BrSCSob);
+        DGRBP::Connect(ValSCSob->GetReturnValuePin(), BrSCSob->GetConditionPin());
+
+        UK2Node_VariableGet* GetIsSeatSob = DGRBP::AddVarGet(G, TEXT("bIsSeated"), 1840, 260, SeatCtrlClass);
+        DGRBP::Connect(GetSCSob->FindPin(TEXT("SeatController")), GetIsSeatSob->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableSet* SetHasSeat = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasSeat"), 1980, -60);
+        DGRBP::Connect(GetIsSeatSob->FindPin(TEXT("bIsSeated")), SetHasSeat->FindPin(TEXT("L_HasSeat")));
+        DGRBP::Exec(BrSCSob, SetHasSeat, UEdGraphSchema_K2::PN_Then);
+
+        UEdGraphPin* HasSeatPin = DGRBP::AddLocalVarGet(G, G, TEXT("L_HasSeat"), 1980, 220)->FindPin(TEXT("L_HasSeat"));
+
+        UK2Node_VariableGet* GetPhSob = DGRBP::AddVarGet(G, TEXT("BattlePhase"), 1680, 380, CoreClass);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), GetPhSob->FindPin(UEdGraphSchema_K2::PN_Self));
+        auto EqPhSob = [&](int32 V, int32 OX, int32 OY) {
+            UK2Node_CallFunction* E = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), OX, OY);
+            DGRBP::Connect(GetPhSob->FindPin(TEXT("BattlePhase")), E->FindPin(TEXT("A")));
+            E->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(V);
+            return E->GetReturnValuePin();
+        };
+        UK2Node_CallFunction* P1or3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 1840, 380);
+        DGRBP::Connect(EqPhSob(1, 1700, 440), P1or3->FindPin(TEXT("A")));
+        DGRBP::Connect(EqPhSob(3, 1700, 500), P1or3->FindPin(TEXT("B")));
+        UK2Node_CallFunction* IsInputPh = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 1980, 380);
+        DGRBP::Connect(P1or3->GetReturnValuePin(), IsInputPh->FindPin(TEXT("A")));
+        DGRBP::Connect(EqPhSob(5, 1840, 460), IsInputPh->FindPin(TEXT("B")));
+        UK2Node_CallFunction* NotInputPh = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2120, 380);
+        DGRBP::Connect(IsInputPh->GetReturnValuePin(), NotInputPh->FindPin(TEXT("A")));
+        UK2Node_CallFunction* PauseSeatedAnim = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2120, 280);
+        DGRBP::Connect(HasSeatPin, PauseSeatedAnim->FindPin(TEXT("A")));
+        DGRBP::Connect(NotInputPh->GetReturnValuePin(), PauseSeatedAnim->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrPause = DGRBP::AddBranch(G, 2180, 0);
+        DGRBP::Exec(SetHasSeat, BrPause);
+        DGRBP::Exec(BrSCSob, BrPause, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(PauseSeatedAnim->GetReturnValuePin(), BrPause->GetConditionPin());
+        DGRBP::Exec(BrPause, SetOff, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetIdle = DGRBP::AddVarGet(G, TEXT("IdleElapsedSeconds"), 2260, -140);
+        UK2Node_CallFunction* AddIdle = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 2400, -140);
         DGRBP::Connect(GetIdle->FindPin(TEXT("IdleElapsedSeconds")), AddIdle->FindPin(TEXT("A")));
         DGRBP::Connect(InDt, AddIdle->FindPin(TEXT("B")));
-        UK2Node_VariableSet* SetIdle = DGRBP::AddVarSet(G, TEXT("IdleElapsedSeconds"), 2260, 0);
+        UK2Node_VariableSet* SetIdle = DGRBP::AddVarSet(G, TEXT("IdleElapsedSeconds"), 2440, 0);
         DGRBP::Connect(AddIdle->GetReturnValuePin(), SetIdle->FindPin(TEXT("IdleElapsedSeconds")));
-        DGRBP::Exec(CallRuleCfg, SetIdle);
+        DGRBP::Exec(BrPause, SetIdle, UEdGraphSchema_K2::PN_Else);
 
-        // EffectiveSoberDt = Min(DeltaSeconds, IdleElapsedSeconds - FamIdleSoberDelaySec); sober strictly when EffectiveSoberDt > 0.0 (SPEC.md §6.3)
+        UK2Node_CallFunction* SeatedDelayMul = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 2260, 220);
+        DGRBP::Connect(CallRuleCfg->FindPin(TEXT("FamIdleSoberDelaySec")), SeatedDelayMul->FindPin(TEXT("A")));
+        SeatedDelayMul->FindPin(TEXT("B"))->DefaultValue = TEXT("4.0");
+        UK2Node_CallFunction* EffDelay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 2380, 140);
+        DGRBP::Connect(HasSeatPin, EffDelay->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(SeatedDelayMul->GetReturnValuePin(), EffDelay->FindPin(TEXT("A")));
+        DGRBP::Connect(CallRuleCfg->FindPin(TEXT("FamIdleSoberDelaySec")), EffDelay->FindPin(TEXT("B")));
+
+        // EffectiveSoberDt = Min(DeltaSeconds, IdleElapsedSeconds - EffectiveDelay); sober strictly when EffectiveSoberDt > 0.0 (SPEC.md §6.3)
         UK2Node_CallFunction* OverDelay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 2460, -140);
         DGRBP::Connect(SetIdle->FindPin(TEXT("Output_Get")), OverDelay->FindPin(TEXT("A")));
-        DGRBP::Connect(CallRuleCfg->FindPin(TEXT("FamIdleSoberDelaySec")), OverDelay->FindPin(TEXT("B")));
+        DGRBP::Connect(EffDelay->GetReturnValuePin(), OverDelay->FindPin(TEXT("B")));
         UK2Node_CallFunction* EffDt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FMin"), 2640, -140);
         DGRBP::Connect(InDt, EffDt->FindPin(TEXT("A")));
         DGRBP::Connect(OverDelay->GetReturnValuePin(), EffDt->FindPin(TEXT("B")));
@@ -4170,6 +4227,11 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(SetHLimCU, SetTrkCU); DGRBP::Exec(SetTrkCU, SetLvCU);
         DGRBP::Exec(SetLvCU, BrResumeCU);
         DGRBP::Exec(BrResumeCU, CallResumeCU, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* SyncHudCU = DGRBP::AddSelfCall(EG, TEXT("SyncActivePlayerHUDState"), 6420, 3900);
+        UK2Node_CallFunction* SyncScrCU = DGRBP::AddSelfCall(EG, TEXT("SyncDiegeticScreenState"), 6720, 3900);
+        DGRBP::Exec(CallResumeCU, SyncHudCU);
+        DGRBP::Exec(BrResumeCU, SyncHudCU, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SyncHudCU, SyncScrCU);
     }
 
     // Body of Multicast_CloseBarMenus: GetWindowManager -> GetCurrentWindow -> Cast<UBarMenuWidget> -> CloseWindow

@@ -464,9 +464,17 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             DGRBP::Connect(GetTaps->FindPin(TEXT("BeerTaps")), Pour->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Exec(BrT, Pour, UEdGraphSchema_K2::PN_Then);
 
-            UK2Node_ExecutionSequence* AfterPour = DGRBP::AddSequence(G, 1, 2460, Y);
-            DGRBP::Exec(Pour, AfterPour);
-            DGRBP::Exec(BrT, AfterPour, UEdGraphSchema_K2::PN_Else);
+            UK2Node_CallFunction* RefillG = DGRBP::AddCall(G, CounterClass, TEXT("TriggerGlassRefill"), 2340, Y - 80);
+            DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), RefillG->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(Pour, RefillG);
+
+            UK2Node_CallFunction* RefillG2 = DGRBP::AddCall(G, CounterClass, TEXT("TriggerGlassRefill"), 2340, Y + 40);
+            DGRBP::Connect(GetBC->FindPin(TEXT("BarCounter")), RefillG2->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(BrT, RefillG2, UEdGraphSchema_K2::PN_Else);
+
+            UK2Node_ExecutionSequence* AfterPour = DGRBP::AddSequence(G, 1, 2560, Y);
+            DGRBP::Exec(RefillG, AfterPour);
+            DGRBP::Exec(RefillG2, AfterPour);
             DGRBP::Exec(BrBC, AfterPour, UEdGraphSchema_K2::PN_Else);
 
             UEdGraphNode* AfterTray = Detail::WireSyncTrayFromCore(G, CoreClass, true, 2660, Y, AfterPour, TEXT("then_0"));
@@ -514,8 +522,20 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         {
             const int32 Y = 520;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("Shuffle"), Y);
-            UEdGraphNode* Sfx = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_TrickCardServe.SW_DGR_TrickCardServe"), false, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* Spk = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_B-CONFIRM_PHASE000_000"), 3.0f, 1520, Y, Sfx);
+            UK2Node_VariableGet* GetBCSh = DGRBP::AddVarGet(G, TEXT("BarCounter"), 1160, Y + 140);
+            UK2Node_CallFunction* ValBCSh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1300, Y + 140);
+            DGRBP::Connect(GetBCSh->FindPin(TEXT("BarCounter")), ValBCSh->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrBCSh = DGRBP::AddBranch(G, 1440, Y);
+            DGRBP::Exec(Br, BrBCSh, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(ValBCSh->GetReturnValuePin(), BrBCSh->GetConditionPin());
+            UK2Node_CallFunction* TrigSh = DGRBP::AddCall(G, CounterClass, TEXT("TriggerChaosShuffle"), 1660, Y - 60);
+            DGRBP::Connect(GetBCSh->FindPin(TEXT("BarCounter")), TrigSh->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(BrBCSh, TrigSh, UEdGraphSchema_K2::PN_Then);
+            UK2Node_ExecutionSequence* AftSh = DGRBP::AddSequence(G, 1, 1920, Y);
+            DGRBP::Exec(TrigSh, AftSh);
+            DGRBP::Exec(BrBCSh, AftSh, UEdGraphSchema_K2::PN_Else);
+            UEdGraphNode* Sfx = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_TrickCardServe.SW_DGR_TrickCardServe"), false, 2080, Y, AftSh, TEXT("then_0"));
+            UEdGraphNode* Spk = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_B-CONFIRM_PHASE000_000"), 3.0f, 2400, Y, Sfx);
             DGRBP::Exec(Spk, Epilogue);
         }
 
@@ -587,12 +607,59 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         {
             const int32 Y = 4520;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("Cheer"), Y);
-            UEdGraphNode* N1 = Detail::WireSeatGesture(G, SeatClass, TEXT("Cheers"), true, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* N2 = Detail::WireFemmeLevelChooserClip(G, CoreClass, FemmeClass, TEXT("Cheers_00"), TEXT("Cheers_02"), TEXT("Cheers_04"), TEXT("Cheers_05"), 2100, Y, N1, TEXT("then_0"));
-            UEdGraphNode* N3 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction"), false, 2960, Y, N2, TEXT("then_0"));
-            UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_CHEERS_PHASE000_000"), 3.0f, 3260, Y, N3);
+            // Hide picked shot glasses (player & Femme) on the tray with smooth disappear animation
+            UK2Node_VariableGet* GetBCC = DGRBP::AddVarGet(G, TEXT("BarCounter"), 1160, Y + 140);
+            UK2Node_VariableGet* GetCrC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 1160, Y + 200);
+            UK2Node_CallFunction* ValBCC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1300, Y + 140);
+            DGRBP::Connect(GetBCC->FindPin(TEXT("BarCounter")), ValBCC->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* ValCrC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1300, Y + 200);
+            DGRBP::Connect(GetCrC->FindPin(TEXT("BattleCore")), ValCrC->FindPin(TEXT("Object")));
+            UK2Node_CallFunction* BothC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1440, Y + 170);
+            DGRBP::Connect(ValBCC->GetReturnValuePin(), BothC->FindPin(TEXT("A")));
+            DGRBP::Connect(ValCrC->GetReturnValuePin(), BothC->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrTk = DGRBP::AddBranch(G, 1580, Y);
+            DGRBP::Exec(Br, BrTk, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(BothC->GetReturnValuePin(), BrTk->GetConditionPin());
+
+            auto GetPick = [&](const TCHAR* Name, int32 OX, int32 OY) {
+                UK2Node_VariableGet* V = DGRBP::AddVarGet(G, Name, OX, OY, CoreClass);
+                DGRBP::Connect(GetCrC->FindPin(TEXT("BattleCore")), V->FindPin(UEdGraphSchema_K2::PN_Self));
+                return V->FindPin(Name);
+            };
+            UEdGraphPin* PP0 = GetPick(TEXT("PlayerPickedGlass0"), 1580, Y + 260);
+            UEdGraphPin* PP1 = GetPick(TEXT("PlayerPickedGlass1"), 1580, Y + 320);
+            UEdGraphPin* FP0 = GetPick(TEXT("FamPickedGlass0"), 1580, Y + 380);
+            UEdGraphPin* FP1 = GetPick(TEXT("FamPickedGlass1"), 1580, Y + 440);
+            auto IsTaken = [&](int32 Idx, int32 OX) -> UEdGraphPin* {
+                auto EqI = [&](UEdGraphPin* P, int32 EY) {
+                    UK2Node_CallFunction* E = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), OX, EY);
+                    DGRBP::Connect(P, E->FindPin(TEXT("A"))); E->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(Idx);
+                    return E->GetReturnValuePin();
+                };
+                auto OrB = [&](UEdGraphPin* A, UEdGraphPin* B, int32 OY2) {
+                    UK2Node_CallFunction* O = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), OX + 120, OY2);
+                    DGRBP::Connect(A, O->FindPin(TEXT("A"))); DGRBP::Connect(B, O->FindPin(TEXT("B")));
+                    return O->GetReturnValuePin();
+                };
+                return OrB(OrB(EqI(PP0, Y + 240), EqI(PP1, Y + 300), Y + 270), OrB(EqI(FP0, Y + 360), EqI(FP1, Y + 420), Y + 390), Y + 330);
+            };
+            UK2Node_CallFunction* SetTk = DGRBP::AddCall(G, CounterClass, TEXT("SetGlassesTaken"), 1840, Y - 60);
+            DGRBP::Connect(GetBCC->FindPin(TEXT("BarCounter")), SetTk->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(IsTaken(0, 1740), SetTk->FindPin(TEXT("bTaken0")));
+            DGRBP::Connect(IsTaken(1, 2000), SetTk->FindPin(TEXT("bTaken1")));
+            DGRBP::Connect(IsTaken(2, 2260), SetTk->FindPin(TEXT("bTaken2")));
+            DGRBP::Exec(BrTk, SetTk, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_ExecutionSequence* AftTk = DGRBP::AddSequence(G, 1, 2120, Y);
+            DGRBP::Exec(SetTk, AftTk);
+            DGRBP::Exec(BrTk, AftTk, UEdGraphSchema_K2::PN_Else);
+
+            UEdGraphNode* N1 = Detail::WireSeatGesture(G, SeatClass, TEXT("Cheers"), true, 2280, Y, AftTk, TEXT("then_0"));
+            UEdGraphNode* N2 = Detail::WireFemmeLevelChooserClip(G, CoreClass, FemmeClass, TEXT("Cheers_00"), TEXT("Cheers_02"), TEXT("Cheers_04"), TEXT("Cheers_05"), 3180, Y, N1, TEXT("then_0"));
+            UEdGraphNode* N3 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction"), false, 4040, Y, N2, TEXT("then_0"));
+            UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_CHEERS_PHASE000_000"), 3.0f, 4340, Y, N3);
             // Update Jukebox BGM alcohol phase (0-33 / 34-66 / 67%+)
-            UEdGraphNode* AftJB = Detail::WireUpdateJukeboxAlcoholPhase(G, JBClass, PAPin, PBPin, 3560, Y, N4);
+            UEdGraphNode* AftJB = Detail::WireUpdateJukeboxAlcoholPhase(G, JBClass, PAPin, PBPin, 4640, Y, N4);
             DGRBP::Exec(AftJB, Epilogue, TEXT("then_0"));
         }
 
@@ -1013,12 +1080,15 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushSU->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CanSU, PushSU->FindPin(TEXT("RepCanStandUp")));
 
-        // Compute RerollCost & SuggestedChangeCost via live BPFL_DGR_BattleMath
+        // Compute RerollCost (cost of NEXT reroll = CurrentTurnRerolls + 1) & SuggestedChangeCost via live BPFL_DGR_BattleMath
         UK2Node_CallFunction* CallCM = DGRBP::AddCall(G, CoreClass, TEXT("GetActiveCoinAndCostMult"), 9720, -100);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallCM->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* NextRoll = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 9840, 80);
+        DGRBP::Connect(GetCBool(TEXT("CurrentTurnRerolls"), 9680, 80), NextRoll->FindPin(TEXT("A")));
+        NextRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
         UK2Node_CallFunction* CallRC = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCost"), 9980, -100);
         DGRBP::Connect(GetCBool(TEXT("CurrentLevel"), 9820, 20), CallRC->FindPin(TEXT("GameLevel")));
-        DGRBP::Connect(GetCBool(TEXT("CurrentTurnRerolls"), 9820, 80), CallRC->FindPin(TEXT("TurnRolls")));
+        DGRBP::Connect(NextRoll->GetReturnValuePin(), CallRC->FindPin(TEXT("TurnRolls")));
         DGRBP::Connect(GetCBool(TEXT("PlayerFreeChangeCount"), 9820, 140), CallRC->FindPin(TEXT("FreeChangeCount")));
         DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallRC->FindPin(TEXT("CostCoinMultiplier")));
         UK2Node_VariableSet* PushRC = DGRBP::AddVarSet(G, TEXT("RepRerollCost"), 10260, -100, BridgeClass);

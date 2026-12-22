@@ -1719,9 +1719,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                      TEXT("RefreshFromBattleState"), TEXT("HandlePlayBoardClicked"),
                      TEXT("HandleCardClicked"), TEXT("HandleGlassClicked"),
                      TEXT("HandleGlassHovered"), TEXT("HandleGlassUnhovered"),
+                     TEXT("HandleWorldPickClicked"), TEXT("UpdateCardTooltip"),
                      TEXT("HandleStopCoinClicked"), TEXT("OnKeyDown"),
                      TEXT("OnClick_PlayBoard"), TEXT("OnClick_StandUp"),
-                     TEXT("OnClick_StopGame"), TEXT("OnHover_Glass0"),
+                     TEXT("OnClick_StopGame"), TEXT("OnClick_WorldPick"),
+                     TEXT("ExecuteDeferredStandUp"), TEXT("ReceiveCanCloseWindow"),
                      TEXT("ReceiveCloseCommand") }) {
                 Check(PHUDCls->FindFunctionByName(FName(Fn)) != nullptr,
                       FString::Printf(TEXT("W_DGR_PlayerHUD has function %s"), Fn));
@@ -1733,20 +1735,27 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                   TEXT("W_DGR_PlayerHUD CDO has bHandleCloseCommand=true"));
             UWidgetBlueprintGeneratedClass* WBGC = Cast<UWidgetBlueprintGeneratedClass>(PHUDCls);
             int32 FocusableButtons = 0;
-            bool HasRedundantTopBar = false;
+            bool HasRedundantUI = false;
+            bool HasPickCatcher = false;
+            bool HasCardTooltip = false;
             if (WBGC && WBGC->GetWidgetTreeArchetype()) {
                 TArray<UWidget*> Ws;
                 WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws);
                 for (UWidget* W : Ws) {
-                    if (W && (W->GetName() == TEXT("TopBar") || W->GetName() == TEXT("RowPlayerStatus"))) {
-                        HasRedundantTopBar = true;
+                    if (!W) continue;
+                    const FString WN = W->GetName();
+                    if (WN == TEXT("TopBar") || WN == TEXT("RowPlayerStatus") || WN == TEXT("BtnGlass0") || WN == TEXT("RowCards")) {
+                        HasRedundantUI = true;
                     }
+                    if (WN == TEXT("BtnWorldPickCatcher")) HasPickCatcher = true;
+                    if (WN == TEXT("CardTooltipBox")) HasCardTooltip = true;
                     if (UButton* B = Cast<UButton>(W)) {
                         if (B->IsFocusable) FocusableButtons++;
                     }
                 }
             }
-            Check(!HasRedundantTopBar, TEXT("W_DGR_PlayerHUD has NO redundant TopBar or RowPlayerStatus"));
+            Check(!HasRedundantUI, TEXT("W_DGR_PlayerHUD has NO TopBar/RowPlayerStatus/BtnGlass0/RowCards"));
+            Check(HasPickCatcher && HasCardTooltip, TEXT("W_DGR_PlayerHUD has BtnWorldPickCatcher and CardTooltipBox"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
         }
@@ -1755,10 +1764,28 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         {
             UClass* ScrLCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenLeft.W_DGR_ScreenLeft_C"));
             UClass* ScrRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenRight.W_DGR_ScreenRight_C"));
+            UClass* Card3DCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_Card3D.W_DGR_Card3D_C"));
             Check(ScrLCls != nullptr && ScrLCls->FindFunctionByName(TEXT("RefreshLeftScreen")) != nullptr,
                   TEXT("Loaded W_DGR_ScreenLeft_C with RefreshLeftScreen"));
             Check(ScrRCls != nullptr && ScrRCls->FindFunctionByName(TEXT("RefreshRightScreen")) != nullptr,
                   TEXT("Loaded W_DGR_ScreenRight_C with RefreshRightScreen"));
+            Check(Card3DCls != nullptr && Card3DCls->FindFunctionByName(TEXT("SetCardVisualData")) != nullptr &&
+                  Card3DCls->FindFunctionByName(TEXT("SetCardHighlight")) != nullptr,
+                  TEXT("Loaded W_DGR_Card3D_C with SetCardVisualData/SetCardHighlight"));
+            if (UWidgetBlueprintGeneratedClass* RWGC = Cast<UWidgetBlueprintGeneratedClass>(ScrRCls)) {
+                bool HasCoinBox = false, HasIWBox = false, HasIWIcon = false;
+                if (RWGC->GetWidgetTreeArchetype()) {
+                    TArray<UWidget*> RWs;
+                    RWGC->GetWidgetTreeArchetype()->GetAllWidgets(RWs);
+                    for (UWidget* W : RWs) {
+                        if (!W) continue;
+                        if (W->GetName() == TEXT("BoxCoinIcon")) HasCoinBox = true;
+                        if (W->GetName() == TEXT("BoxIronWillIcon")) HasIWBox = true;
+                        if (W->GetName() == TEXT("ImgIronWillIcon")) HasIWIcon = true;
+                    }
+                }
+                Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
+            }
 
             // BarMenu localization check (ru vs en)
             UClass* LocCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
@@ -1809,10 +1836,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
 
-                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges)
+                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges + 6 3D CardFans)
                 TArray<UWidgetComponent*> WComps;
                 if (BC23) BC23->GetComponents<UWidgetComponent>(WComps);
-                Check(WComps.Num() == 5, FString::Printf(TEXT("BP_DGR_BarCounter has 5 UWidgetComponents (got %d)"), WComps.Num()));
+                Check(WComps.Num() == 11, FString::Printf(TEXT("BP_DGR_BarCounter has 11 UWidgetComponents (got %d)"), WComps.Num()));
                 for (UWidgetComponent* WC : WComps) {
                     const FString WName = WC->GetName();
                     if (WName.StartsWith(TEXT("GlassBadge"))) {
@@ -1823,6 +1850,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                               FString::Printf(TEXT("%s config World/256x256/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetRelativeRotation().Yaw));
+                    } else if (WName.StartsWith(TEXT("CardFan"))) {
+                        Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
+                              WC->GetDrawSize().Equals(FVector2D(240.0f, 340.0f), 0.1f) &&
+                              WC->GetManuallyRedraw(),
+                              FString::Printf(TEXT("%s config World/240x340/manualRedraw"), *WName));
                     } else {
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
                               WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
@@ -1832,6 +1864,32 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
                     }
+                }
+                // Verify snap.7 BarCounter functions: eyeballs, chaos shuffle, empty refill, taken glasses, card fan
+                for (const TCHAR* BCFn : { TEXT("TriggerChaosShuffle"), TEXT("TriggerGlassRefill"),
+                                           TEXT("SetGlassesTaken"), TEXT("RefreshCardFanData"),
+                                           TEXT("UpdateCardFanVisuals") }) {
+                    Check(BCCls23->FindFunctionByName(FName(BCFn)) != nullptr,
+                          FString::Printf(TEXT("BP_DGR_BarCounter has function %s"), BCFn));
+                }
+                {
+                    FBPFuncCall SetTk(BC23, TEXT("SetGlassesTaken"));
+                    SetTk.SetParam<bool>(TEXT("bTaken0"), true);
+                    SetTk.SetParam<bool>(TEXT("bTaken1"), false);
+                    SetTk.SetParam<bool>(TEXT("bTaken2"), true);
+                    SetTk.Execute();
+                    Check(GetObjProp<bool>(BC23, TEXT("GlassTaken0")) && !GetObjProp<bool>(BC23, TEXT("GlassTaken1")) &&
+                          GetObjProp<bool>(BC23, TEXT("GlassTaken2")),
+                          TEXT("SetGlassesTaken marks picked glasses hidden"));
+                    FBPFuncCall RefG(BC23, TEXT("TriggerGlassRefill"));
+                    RefG.Execute();
+                    Check(!GetObjProp<bool>(BC23, TEXT("GlassTaken0")) && !GetObjProp<bool>(BC23, TEXT("GlassTaken2")) &&
+                          GetObjProp<float>(BC23, TEXT("RefillElapsed")) < 0.05f,
+                          TEXT("TriggerGlassRefill clears GlassTaken and resets RefillElapsed=0"));
+                    FBPFuncCall ShG(BC23, TEXT("TriggerChaosShuffle"));
+                    ShG.Execute();
+                    Check(GetObjProp<float>(BC23, TEXT("ShuffleTimer")) > 0.9f,
+                          TEXT("TriggerChaosShuffle starts ShuffleTimer > 0.9s"));
                 }
                 // Check SetHoveredGlass updates replicated hover/selection indices
                 {
@@ -1862,7 +1920,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(Rev1 == Rev0 + 1 && Ref1 == Ref0 + 1,
                       FString::Printf(TEXT("SyncDiegeticScreenState bumps rev %d->%d and BarCounter refresh %d->%d"), Rev0, Rev1, Ref0, Ref1));
 
-                // Sobering updates diegetic screen revision when FamCurrentAlcohol drops
+                // Sobering updates diegetic screen revision when FamCurrentAlcohol drops (empty counter)
                 SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 20.0f);
                 SetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), 0.99f);
                 FBPFuncCall Sob(GM23, TEXT("TickFemmeIdleSobering"));
@@ -1876,6 +1934,26 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(SeatCls23 != nullptr, TEXT("Loaded BP_DGR_SeatController_C for seated diegetic screen test"));
                 if (SeatCls23) {
                     AActor* Seat23 = World->SpawnActor<AActor>(SeatCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+                    // Seated-player sobering guard: paused in Phase 7, 60s threshold in Phase 1
+                    SetObjProp<bool>(Seat23, TEXT("bIsSeated"), true);
+                    SetObjProp<UObject*>(GM23, TEXT("SeatController"), Seat23);
+                    SetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol"), 5);
+                    SetObjProp<int32>(Cr23, TEXT("BattlePhase"), 7);
+                    SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 55.0f);
+                    SetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), 0.99f);
+                    FBPFuncCall SobP7(GM23, TEXT("TickFemmeIdleSobering"));
+                    SobP7.SetParam<float>(TEXT("DeltaSeconds"), 1.0f);
+                    SobP7.Execute();
+                    Check(GetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol")) == 5,
+                          TEXT("TickFemmeIdleSobering pauses while seated in non-input Phase 7"));
+                    SetObjProp<int32>(Cr23, TEXT("BattlePhase"), 1);
+                    SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 30.0f);
+                    FBPFuncCall SobP1(GM23, TEXT("TickFemmeIdleSobering"));
+                    SobP1.SetParam<float>(TEXT("DeltaSeconds"), 1.0f);
+                    SobP1.Execute();
+                    Check(GetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol")) == 5,
+                          TEXT("TickFemmeIdleSobering keeps FamAlc unchanged at 31s (<60s) when seated in Phase 1"));
+                    SetObjProp<bool>(Seat23, TEXT("bIsSeated"), false);
                     APlayerState* PS23 = World->SpawnActor<APlayerState>(APlayerState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                     PS23->SetPlayerName(TEXT("ScoutTest"));
                     FBPFuncCall Reg23(GM23, TEXT("RegisterPlayerClientId"));

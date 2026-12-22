@@ -139,10 +139,10 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         AttTP->FindPin(TEXT("bWeldSimulatedBodies"))->DefaultValue = TEXT("false");
         DGRBP::Exec(AttFP, AttTP);
 
-        // Flip Roll=180 deg so open rim faces UP, seat base down into fist (Z=-3.5 uu), scale 0.8.
+        // Flip Roll=180 deg so open rim faces UP, seat base deep into palm/fist (Z=-6.2 uu), scale 0.8.
         UK2Node_CallFunction* SetFPXform = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), 1820, -60);
         DGRBP::Connect(GetFP->FindPin(TEXT("FPShotMesh")), SetFPXform->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetFPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-3.5");
+        SetFPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-6.2");
         SetFPXform->FindPin(TEXT("NewRotation"))->DefaultValue = TEXT("0.0,0.0,180.0");
         SetFPXform->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
         SetFPXform->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
@@ -155,7 +155,7 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
         UK2Node_CallFunction* SetTPXform = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), 2460, -60);
         DGRBP::Connect(GetTP->FindPin(TEXT("TPShotMesh")), SetTPXform->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetTPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-3.5");
+        SetTPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-6.2");
         SetTPXform->FindPin(TEXT("NewRotation"))->DefaultValue = TEXT("0.0,0.0,180.0");
         SetTPXform->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
         SetTPXform->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");

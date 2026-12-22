@@ -1330,6 +1330,18 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Connect(InH, SetHov->FindPin(TEXT("HoveredIdx")));
         DGRBP::Connect(InS, SetHov->FindPin(TEXT("Selected0Idx")));
         DGRBP::Exec(BrBar, SetHov, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* HGe0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 2880, 140);
+        DGRBP::Connect(InH, HGe0->FindPin(TEXT("A"))); HGe0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* SGe0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 2880, 200);
+        DGRBP::Connect(InS, SGe0->FindPin(TEXT("A"))); SGe0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* AnyH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 3020, 160);
+        DGRBP::Connect(HGe0->GetReturnValuePin(), AnyH->FindPin(TEXT("A")));
+        DGRBP::Connect(SGe0->GetReturnValuePin(), AnyH->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrActH = DGRBP::AddBranch(G, 3040, 0);
+        DGRBP::Exec(SetHov, BrActH);
+        DGRBP::Connect(AnyH->GetReturnValuePin(), BrActH->GetConditionPin());
+        UK2Node_CallFunction* ResetIdleH = DGRBP::AddSelfCall(G, TEXT("NotifyCounterAction"), 3280, -40);
+        DGRBP::Exec(BrActH, ResetIdleH, UEdGraphSchema_K2::PN_Then);
     }
 
     // 9. Server_HandleStandUp(RequesterPS) — SPEC.md §6.2 safe-window contract:

@@ -34,8 +34,11 @@
 #include "Materials/MaterialExpressionSmoothStep.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionAbs.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/PrimitiveComponent.h"
 #include "Misc/PackageName.h"
 #include "PlayerCharacter.h"
 #include "Sound/SoundAttenuation.h"
@@ -917,12 +920,109 @@ inline UMaterialInterface* BuildRulePipMaterial(const TCHAR* AssetName, const FL
     return Mat;
 }
 
+inline UMaterialInterface* BuildShotGlassEmptyMaterial(FString& OutErr) {
+    const TCHAR* AssetName = TEXT("M_DGR_ShotGlass_Empty");
+    const FString FullPkg = FString::Printf(TEXT("/Game/DGR_Mod/Art/Materials/%s"), AssetName);
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) { OutErr = TEXT("Failed to create package M_DGR_ShotGlass_Empty"); return nullptr; }
+    Pkg->FullyLoad();
+    if (UObject* Old = StaticFindObjectFast(UObject::StaticClass(), Pkg, AssetName)) {
+        Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+        Old->ClearFlags(RF_Public | RF_Standalone);
+    }
+    UMaterial* Mat = NewObject<UMaterial>(Pkg, AssetName, RF_Public | RF_Standalone);
+    if (!Mat) { OutErr = TEXT("Failed to create M_DGR_ShotGlass_Empty"); return nullptr; }
+    Mat->BlendMode = BLEND_Masked;
+    Mat->SetShadingModel(MSM_Unlit);
+    auto* Zero = NewObject<UMaterialExpressionConstant>(Mat);
+    Zero->R = 0.0f;
+    Mat->Expressions.Add(Zero);
+    Mat->OpacityMask.Expression = Zero;
+    Mat->OpacityMaskClipValue = 0.5f;
+    Mat->PostEditChange();
+    Pkg->MarkPackageDirty();
+    FAssetRegistryModule::AssetCreated(Mat);
+    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
+        OutErr = TEXT("Failed to save M_DGR_ShotGlass_Empty");
+        return nullptr;
+    }
+    return Mat;
+}
+
+inline UMaterialInterface* BuildEyeHemisphereMaterial(const TCHAR* AssetName, bool bUpper, FString& OutErr) {
+    const FString FullPkg = FString::Printf(TEXT("/Game/DGR_Mod/Art/Materials/%s"), AssetName);
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) { OutErr = FString::Printf(TEXT("Failed to create package %s"), AssetName); return nullptr; }
+    Pkg->FullyLoad();
+    if (UObject* Old = StaticFindObjectFast(UObject::StaticClass(), Pkg, AssetName)) {
+        Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+        Old->ClearFlags(RF_Public | RF_Standalone);
+    }
+    UMaterial* Mat = NewObject<UMaterial>(Pkg, AssetName, RF_Public | RF_Standalone);
+    if (!Mat) { OutErr = FString::Printf(TEXT("Failed to create UMaterial %s"), AssetName); return nullptr; }
+    Mat->BlendMode = BLEND_Masked;
+    Mat->TwoSided = true;
+    Mat->SetShadingModel(MSM_DefaultLit);
+    Mat->OpacityMaskClipValue = 0.5f;
+
+    auto* BC = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+    BC->Constant = FLinearColor(0.08f, 0.045f, 0.11f);
+    Mat->Expressions.Add(BC);
+    auto* Rough = NewObject<UMaterialExpressionConstant>(Mat);
+    Rough->R = 0.35f;
+    Mat->Expressions.Add(Rough);
+    auto* Em = NewObject<UMaterialExpressionConstant3Vector>(Mat);
+    Em->Constant = FLinearColor(0.11f, 0.03f, 0.15f);
+    Mat->Expressions.Add(Em);
+
+    auto* TC = NewObject<UMaterialExpressionTextureCoordinate>(Mat);
+    Mat->Expressions.Add(TC);
+    auto* MaskV = NewObject<UMaterialExpressionComponentMask>(Mat);
+    MaskV->R = 0; MaskV->G = 1; MaskV->B = 0; MaskV->A = 0;
+    MaskV->Input.Expression = TC;
+    Mat->Expressions.Add(MaskV);
+
+    auto* One = NewObject<UMaterialExpressionConstant>(Mat);
+    One->R = 1.0f;
+    Mat->Expressions.Add(One);
+    auto* Zero = NewObject<UMaterialExpressionConstant>(Mat);
+    Zero->R = 0.0f;
+    Mat->Expressions.Add(Zero);
+
+    // Sphere UV.V runs 0 (top pole) -> 0.5 (equator) -> 1.0 (bottom pole)
+    auto* IfNode = NewObject<UMaterialExpressionIf>(Mat);
+    IfNode->A.Expression = MaskV;
+    IfNode->ConstB = 0.5f;
+    IfNode->EqualsThreshold = 0.006f;
+    IfNode->AGreaterThanB.Expression = bUpper ? Zero : One;
+    IfNode->AEqualsB.Expression = One;
+    IfNode->ALessThanB.Expression = bUpper ? One : Zero;
+    Mat->Expressions.Add(IfNode);
+
+    Mat->BaseColor.Expression = BC;
+    Mat->Roughness.Expression = Rough;
+    Mat->EmissiveColor.Expression = Em;
+    Mat->OpacityMask.Expression = IfNode;
+    Mat->PostEditChange();
+    Pkg->MarkPackageDirty();
+    FAssetRegistryModule::AssetCreated(Mat);
+    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
+        OutErr = FString::Printf(TEXT("Failed to save %s"), AssetName);
+        return nullptr;
+    }
+    return Mat;
+}
+
 inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub,
                                     UWidgetBlueprint* ScreenLeftWBP, UWidgetBlueprint* ScreenRightWBP,
-                                    UWidgetBlueprint* GlassBadgeWBP, UBlueprint* LocBP,
+                                    UWidgetBlueprint* GlassBadgeWBP, UWidgetBlueprint* Card3DWBP, UBlueprint* LocBP,
                                     FString& OutErr) {
-    if (!ScreenLeftWBP || !ScreenRightWBP || !GlassBadgeWBP || !LocBP) {
-        OutErr = TEXT("Null ScreenLeftWBP/ScreenRightWBP/GlassBadgeWBP/LocBP passed to BuildBarCounter");
+    if (!ScreenLeftWBP || !ScreenRightWBP || !GlassBadgeWBP || !Card3DWBP || !LocBP) {
+        OutErr = TEXT("Null ScreenLeftWBP/ScreenRightWBP/GlassBadgeWBP/Card3DWBP/LocBP passed to BuildBarCounter");
         return nullptr;
     }
     UStaticMesh* BaseSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"), OutErr);
@@ -932,16 +1032,22 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     UStaticMesh* ScreenSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_ScreenFrame.SM_DGR_ScreenFrame"), OutErr);
     UStaticMesh* PlaneSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
     UStaticMesh* SphereSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere.Sphere"), OutErr);
+    UStaticMesh* CylinderSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), OutErr);
+    UMaterialInterface* ShotLiquidMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ShotGlass_Liquid.M_DGR_ShotGlass_Liquid"), OutErr);
 
-    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !SphereSM) {
-        OutErr = TEXT("Missing required BarCounter StaticMesh assets");
+    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !SphereSM || !CylinderSM || !ShotLiquidMat) {
+        OutErr = TEXT("Missing required BarCounter StaticMesh/Material assets");
         return nullptr;
     }
 
     UMaterialInterface* RingMat = BuildShotRingMaterial(OutErr);
-    UMaterialInterface* PipOffMat = BuildRulePipMaterial(TEXT("M_DGR_RulePip_Off"), FLinearColor(0.05f, 0.04f, 0.07f), FLinearColor(0.08f, 0.04f, 0.12f), 0.15f, OutErr);
-    UMaterialInterface* PipOnMat = BuildRulePipMaterial(TEXT("M_DGR_RulePip_On"), FLinearColor(1.0f, 0.45f, 0.08f), FLinearColor(1.0f, 0.38f, 0.08f), 8.0f, OutErr);
-    if (!RingMat || !PipOffMat || !PipOnMat) {
+    UMaterialInterface* EmptyGlassMat = BuildShotGlassEmptyMaterial(OutErr);
+    UMaterialInterface* EyeScleraMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Sclera"), FLinearColor(0.95f, 0.91f, 0.89f), FLinearColor(0.28f, 0.24f, 0.24f), 0.75f, OutErr);
+    UMaterialInterface* EyeIrisMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Iris"), FLinearColor(0.96f, 0.08f, 0.30f), FLinearColor(1.0f, 0.10f, 0.34f), 7.5f, OutErr);
+    UMaterialInterface* EyePupilMat = BuildRulePipMaterial(TEXT("M_DGR_Eye_Pupil"), FLinearColor(0.01f, 0.01f, 0.01f), FLinearColor(0.0f, 0.0f, 0.0f), 0.0f, OutErr);
+    UMaterialInterface* EyeUpperLidMat = BuildEyeHemisphereMaterial(TEXT("M_DGR_Eye_LidUpper"), true, OutErr);
+    UMaterialInterface* EyeLowerLidMat = BuildEyeHemisphereMaterial(TEXT("M_DGR_Eye_LidLower"), false, OutErr);
+    if (!RingMat || !EmptyGlassMat || !EyeScleraMat || !EyeIrisMat || !EyePupilMat || !EyeUpperLidMat || !EyeLowerLidMat) {
         return nullptr;
     }
 
@@ -961,15 +1067,34 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     USCS_Node* Shot0Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotGlass0"), TrayNode);
     USCS_Node* Shot1Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotGlass1"), TrayNode);
     USCS_Node* Shot2Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotGlass2"), TrayNode);
+    USCS_Node* Liq0Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotLiquid0"), Shot0Node);
+    USCS_Node* Liq1Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotLiquid1"), Shot1Node);
+    USCS_Node* Liq2Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotLiquid2"), Shot2Node);
     USCS_Node* Ring0Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotRing0"), TrayNode);
     USCS_Node* Ring1Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotRing1"), TrayNode);
     USCS_Node* Ring2Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("ShotRing2"), TrayNode);
     USCS_Node* Badge0Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge0"), TrayNode);
     USCS_Node* Badge1Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge1"), TrayNode);
     USCS_Node* Badge2Node = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("GlassBadge2"), TrayNode);
-    USCS_Node* Pip0Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RulePip0"), TrayNode);
-    USCS_Node* Pip1Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RulePip1"), TrayNode);
-    USCS_Node* Pip2Node = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RulePip2"), TrayNode);
+    USCS_Node* EyeSockNodes[3];
+    USCS_Node* EyeScleraNodes[3];
+    USCS_Node* EyeIrisNodes[3];
+    USCS_Node* EyePupilNodes[3];
+    USCS_Node* EyeUpperNodes[3];
+    USCS_Node* EyeLowerNodes[3];
+    for (int32 i = 0; i < 3; ++i) {
+        EyeSockNodes[i]   = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(),      *FString::Printf(TEXT("EyeSocket%d"), i), TrayNode);
+        EyeScleraNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeSclera%d"), i), EyeSockNodes[i]);
+        EyeIrisNodes[i]   = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeIris%d"), i),   EyeSockNodes[i]);
+        EyePupilNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyePupil%d"), i),  EyeSockNodes[i]);
+        EyeUpperNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeUpperLid%d"), i), EyeSockNodes[i]);
+        EyeLowerNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeLowerLid%d"), i), EyeSockNodes[i]);
+    }
+    USCS_Node* CardFanRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("CardFanRoot"), RootNode);
+    USCS_Node* CardFanNodes[6];
+    for (int32 i = 0; i < 6; ++i) {
+        CardFanNodes[i] = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), *FString::Printf(TEXT("CardFan%d"), i), CardFanRootNode);
+    }
 
     // LeftScreenPivot is on player's left (+X_local = World -X), RightScreenPivot on player's right (-X_local = World +X)
     USCS_Node* LeftScreenPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("LeftScreenPivot"), RootNode);
@@ -1004,14 +1129,24 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     // ShotGlass0..2 ordered LEFT -> CENTER -> RIGHT from seated player's view (+X_local = World -X = player's left!)
     const float ShotXs[3] = { 24.0f, 0.0f, -24.0f };
     USCS_Node* ShotNodes[3] = { Shot0Node, Shot1Node, Shot2Node };
+    USCS_Node* LiqNodes[3] = { Liq0Node, Liq1Node, Liq2Node };
     USCS_Node* RingNodes[3] = { Ring0Node, Ring1Node, Ring2Node };
     USCS_Node* BadgeNodes[3] = { Badge0Node, Badge1Node, Badge2Node };
     for (int32 i = 0; i < 3; ++i) {
         if (UStaticMeshComponent* SC = Cast<UStaticMeshComponent>(ShotNodes[i]->ComponentTemplate)) {
             SC->SetStaticMesh(ShotSM);
+            SC->SetMaterial(1, EmptyGlassMat); // Hide baked static liquid; ShotLiquid{i} animates empty->full!
             SC->SetRelativeLocation(FVector(ShotXs[i], 0.0f, 1.2f));
             SC->SetSimulatePhysics(false);
             SC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        }
+        if (UStaticMeshComponent* LC = Cast<UStaticMeshComponent>(LiqNodes[i]->ComponentTemplate)) {
+            LC->SetStaticMesh(CylinderSM);
+            LC->SetMaterial(0, ShotLiquidMat);
+            LC->SetRelativeLocation(FVector(0.0f, 0.0f, 4.25f));
+            LC->SetRelativeScale3D(FVector(0.044f, 0.044f, 0.052f));
+            LC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            LC->SetCastShadow(false);
         }
         if (UStaticMeshComponent* RC = Cast<UStaticMeshComponent>(RingNodes[i]->ComponentTemplate)) {
             RC->SetStaticMesh(PlaneSM);
@@ -1039,17 +1174,47 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             WC->SetRelativeScale3D(FVector(1.0f, 0.0625f, 0.0625f));
         }
     }
-    // Diegetic 3-pip Femme trick gauge directly on the front edge of the tray facing players (analog of DGR skull!)
-    const float PipXs[3] = { 10.0f, 0.0f, -10.0f };
-    USCS_Node* PipNodes[3] = { Pip0Node, Pip1Node, Pip2Node };
+    // 3 demonic eyeballs on front edge of tray (closed when inactive, lids open smoothly as FamRuleGauge reaches 1..3!)
+    const float EyeXs[3] = { 12.0f, 0.0f, -12.0f };
     for (int32 i = 0; i < 3; ++i) {
-        if (UStaticMeshComponent* PC = Cast<UStaticMeshComponent>(PipNodes[i]->ComponentTemplate)) {
-            PC->SetStaticMesh(SphereSM);
-            PC->SetMaterial(0, PipOffMat);
-            PC->SetRelativeLocation(FVector(PipXs[i], -14.5f, 2.2f));
-            PC->SetRelativeScale3D(FVector(0.048f, 0.048f, 0.048f));
-            PC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            PC->SetCastShadow(false);
+        if (USceneComponent* ES = Cast<USceneComponent>(EyeSockNodes[i]->ComponentTemplate)) {
+            ES->SetRelativeLocation(FVector(EyeXs[i], -14.2f, 3.8f));
+        }
+        auto SetupEyePart = [](USCS_Node* N, UStaticMesh* SM, UMaterialInterface* M, const FVector& Loc, const FVector& Scl) {
+            if (UStaticMeshComponent* C = Cast<UStaticMeshComponent>(N->ComponentTemplate)) {
+                C->SetStaticMesh(SM);
+                C->SetMaterial(0, M);
+                C->SetRelativeLocation(Loc);
+                C->SetRelativeScale3D(Scl);
+                C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                C->SetCastShadow(false);
+            }
+        };
+        SetupEyePart(EyeScleraNodes[i], SphereSM, EyeScleraMat,   FVector::ZeroVector,        FVector(0.068f));
+        SetupEyePart(EyeIrisNodes[i],   SphereSM, EyeIrisMat,     FVector(0.0f, -2.55f, 0.0f), FVector(0.036f, 0.018f, 0.036f));
+        SetupEyePart(EyePupilNodes[i],  SphereSM, EyePupilMat,    FVector(0.0f, -3.25f, 0.0f), FVector(0.013f, 0.010f, 0.028f));
+        SetupEyePart(EyeUpperNodes[i],  SphereSM, EyeUpperLidMat, FVector::ZeroVector,        FVector(0.075f));
+        SetupEyePart(EyeLowerNodes[i],  SphereSM, EyeLowerLidMat, FVector::ZeroVector,        FVector(0.075f));
+    }
+    // In-world 3D curved card fan directly in front of the seated dwarf
+    if (USceneComponent* CFR = Cast<USceneComponent>(CardFanRootNode->ComponentTemplate)) {
+        CFR->SetRelativeLocation(FVector(0.0f, -76.0f, 99.0f));
+    }
+    for (int32 i = 0; i < 6; ++i) {
+        if (UWidgetComponent* WC = Cast<UWidgetComponent>(CardFanNodes[i]->ComponentTemplate)) {
+            WC->SetWidgetSpace(EWidgetSpace::World);
+            WC->SetWidgetClass(TSubclassOf<UUserWidget>(Card3DWBP->GeneratedClass.Get()));
+            WC->SetDrawSize(FVector2D(240.0f, 340.0f));
+            WC->SetPivot(FVector2D(0.5f, 0.5f));
+            WC->SetDrawAtDesiredSize(false);
+            WC->SetManuallyRedraw(true);
+            WC->SetTwoSided(true);
+            WC->SetBlendMode(EWidgetBlendMode::Transparent);
+            WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            WC->SetCastShadow(false);
+            WC->SetVisibility(false);
+            WC->SetRelativeRotation(FRotator(22.0f, -90.0f, 0.0f));
+            WC->SetRelativeScale3D(FVector(0.042f));
         }
     }
     if (USceneComponent* LSP = Cast<USceneComponent>(LeftScreenPivotNode->ComponentTemplate)) {
@@ -1089,14 +1254,19 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     ConfigureScreenWidget(LeftWidgetNode, ScreenLeftWBP->GeneratedClass);
     ConfigureScreenWidget(RightWidgetNode, ScreenRightWBP->GeneratedClass);
     if (UBoxComponent* BoxC = Cast<UBoxComponent>(UsableBoxNode->ComponentTemplate)) {
-        BoxC->SetBoxExtent(FVector(95.0f, 50.0f, 50.0f));
-        BoxC->SetRelativeLocation(FVector(0.0f, 0.0f, 95.0f));
+        BoxC->SetBoxExtent(FVector(105.0f, 65.0f, 65.0f));
+        BoxC->SetRelativeLocation(FVector(0.0f, -45.0f, 95.0f));
         BoxC->SetCollisionProfileName(TEXT("Useable"));
         BoxC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
     if (UInstantUsable* UC = Cast<UInstantUsable>(UsableNode->ComponentTemplate)) {
         UC->SetCanUse(false);
-        UC->SetUseText(FText::FromString(TEXT("Сесть за стойку / Продолжить игру")));
+        if (FTextProperty* PText = FindFProperty<FTextProperty>(UUsableComponent::StaticClass(), TEXT("UseText"))) {
+            PText->SetPropertyValue_InContainer(UC, FText::FromString(TEXT("Сесть за стойку")));
+        }
+        if (FIntProperty* PPrio = FindFProperty<FIntProperty>(UUsableComponentBase::StaticClass(), TEXT("Priority"))) {
+            PPrio->SetPropertyValue_InContainer(UC, 10);
+        }
     }
 
     UClass* TapsClass = BeerTapsBP->GeneratedClass;
@@ -1121,8 +1291,37 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     DGRBP::AddVariable(BP, TEXT("HoverLiftAlpha0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
     DGRBP::AddVariable(BP, TEXT("HoverLiftAlpha1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
     DGRBP::AddVariable(BP, TEXT("HoverLiftAlpha2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
-    DGRBP::AddVariable(BP, TEXT("RulePipOffMat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInterface::StaticClass()));
-    DGRBP::AddVariable(BP, TEXT("RulePipOnMat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInterface::StaticClass()));
+    // Eyeball trick gauge (0..3)
+    DGRBP::AddVariable(BP, TEXT("RepFamRuleGauge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("EyeOpenAlpha0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("EyeOpenAlpha1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("EyeOpenAlpha2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    // Glass lifecycle: taken/disappear, empty appear + fill, chaotic untrackable shuffle
+    DGRBP::AddVariable(BP, TEXT("GlassTaken0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("GlassTaken1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("GlassTaken2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("GlassScaleAlpha0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("GlassScaleAlpha1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("GlassScaleAlpha2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("GlassFillAlpha0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("GlassFillAlpha1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("GlassFillAlpha2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.0"));
+    DGRBP::AddVariable(BP, TEXT("RefillSeqCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RefillElapsed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("99.0"));
+    DGRBP::AddVariable(BP, TEXT("ShuffleSeqCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("ShuffleTimer"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    // 3D curved card fan state
+    DGRBP::AddVariable(BP, TEXT("FanHandCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("FanBattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("FanHasSeated"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("LocalHoveredCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
+    DGRBP::AddVariable(BP, TEXT("LocalSelectedCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
+    DGRBP::AddVariable(BP, TEXT("CardFanRevealAlpha"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    for (int32 i = 0; i < 6; ++i) {
+        DGRBP::AddVariable(BP, *FString::Printf(TEXT("CardPopAlpha%d"), i), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    }
+    DGRBP::AddVariable(BP, TEXT("FanCardCanUse"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""));
+    DGRBP::AddVariable(BP, TEXT("FanCardSealed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""));
 
     // --- Function: HideVanillaBarMesh() ---
     {
@@ -1687,16 +1886,22 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), SetCU->FindPin(TEXT("CanUse")));
             DGRBP::Exec(VisTray, SetCU);
 
-            // Toggle CounterUsableCollider collision (QueryOnly in Side B, NoCollision in Side A so BarUsable raycast is never blocked)
+            // Toggle CounterUsableCollider collision (re-bind native "Useable" profile at runtime in Side B, NoCollision in Side A)
             UK2Node_VariableGet* GetCCol = DGRBP::AddVarGet(G, TEXT("CounterUsableCollider"), 1660, 160);
             UK2Node_IfThenElse* BrCCol = DGRBP::AddBranch(G, 1720, 0);
             DGRBP::Exec(SetCU, BrCCol);
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), BrCCol->GetConditionPin());
 
-            UK2Node_CallFunction* ColOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 1980, -80);
+            UK2Node_CallFunction* SetProf = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionProfileName"), 1920, -80);
+            DGRBP::Connect(GetCCol->FindPin(TEXT("CounterUsableCollider")), SetProf->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetProf->FindPin(TEXT("InCollisionProfileName"))->DefaultValue = TEXT("Useable");
+            SetProf->FindPin(TEXT("bUpdateOverlaps"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(BrCCol, SetProf, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallFunction* ColOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 2160, -80);
             DGRBP::Connect(GetCCol->FindPin(TEXT("CounterUsableCollider")), ColOn->FindPin(UEdGraphSchema_K2::PN_Self));
             ColOn->FindPin(TEXT("NewType"))->DefaultValue = TEXT("QueryOnly");
-            DGRBP::Exec(BrCCol, ColOn, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SetProf, ColOn);
 
             UK2Node_CallFunction* ColOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 1980, 100);
             DGRBP::Connect(GetCCol->FindPin(TEXT("CounterUsableCollider")), ColOff->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -1729,7 +1934,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Exec(BrRedraw, UpdL, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(UpdL, UpdR);
 
-            // When returning to Side A, hide ShotRing0..2 & GlassBadge0..2 immediately
+            // When returning to Side A, hide ShotRing0..2, GlassBadge0..2 & CardFan0..5 immediately
             UEdGraphNode* HideTail = BrRedraw;
             FName HidePin = UEdGraphSchema_K2::PN_Else;
             for (int32 i = 0; i < 3; ++i) {
@@ -1746,31 +1951,60 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
                 HideTail = HB;
                 HidePin = UEdGraphSchema_K2::PN_Then;
             }
+            for (int32 i = 0; i < 6; ++i) {
+                const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
+                UK2Node_CallFunction* HCF = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 3700 + i * 160, 120);
+                DGRBP::Connect(DGRBP::AddVarGet(G, *CFN, 3620 + i * 160, 220)->FindPin(*CFN), HCF->FindPin(UEdGraphSchema_K2::PN_Self));
+                HCF->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
+                DGRBP::Exec(HideTail, HCF, HidePin);
+                HideTail = HCF;
+                HidePin = UEdGraphSchema_K2::PN_Then;
+            }
 
-            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 3850, 0);
+            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 4800, 0);
             FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = ASpaceRigBar::StaticClass();
             DGRBP::Exec(UpdR, FindBar);
             DGRBP::Exec(HideTail, FindBar, HidePin);
 
-            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 3720, 0);
+            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 5020, 0);
             DGRBP::Connect(FindBar->GetReturnValuePin(), CastBar->GetCastSourcePin());
             DGRBP::Exec(FindBar, CastBar);
 
-            UK2Node_CallFunction* GetBU = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 3940, 140);
+            UK2Node_CallFunction* GetBU = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 5240, 140);
             DGRBP::Connect(CastBar->GetCastResultPin(), GetBU->FindPin(UEdGraphSchema_K2::PN_Self));
             GetBU->FindPin(TEXT("ComponentClass"))->DefaultObject = UInstantUsable::StaticClass();
 
-            UK2Node_DynamicCast* CastBU = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 4180, 0);
+            UK2Node_DynamicCast* CastBU = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 5480, 0);
             DGRBP::Connect(GetBU->GetReturnValuePin(), CastBU->GetCastSourcePin());
             DGRBP::Exec(CastBar, CastBU);
 
-            UK2Node_CallFunction* NotSide = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 4180, 220);
+            UK2Node_CallFunction* NotSide = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 5480, 220);
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), NotSide->FindPin(TEXT("A")));
 
-            UK2Node_CallFunction* SetBU = DGRBP::AddCall(G, UInstantUsable::StaticClass(), TEXT("SetCanUse"), 4480, 0);
+            UK2Node_CallFunction* SetBU = DGRBP::AddCall(G, UInstantUsable::StaticClass(), TEXT("SetCanUse"), 5780, 0);
             DGRBP::Connect(CastBU->GetCastResultPin(), SetBU->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(NotSide->GetReturnValuePin(), SetBU->FindPin(TEXT("CanUse")));
             DGRBP::Exec(CastBU, SetBU);
+
+            // Also disable/enable vanilla ASpaceRigBar's UBoxComponent so it NEVER steals the Use raycast during Side B!
+            UK2Node_CallFunction* GetBBox = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 5960, 140);
+            DGRBP::Connect(CastBar->GetCastResultPin(), GetBBox->FindPin(UEdGraphSchema_K2::PN_Self));
+            GetBBox->FindPin(TEXT("ComponentClass"))->DefaultObject = UBoxComponent::StaticClass();
+            UK2Node_DynamicCast* CastBBox = DGRBP::AddCast(G, UBoxComponent::StaticClass(), 6200, 0);
+            DGRBP::Connect(GetBBox->GetReturnValuePin(), CastBBox->GetCastSourcePin());
+            DGRBP::Exec(SetBU, CastBBox);
+            DGRBP::Exec(CastBU, CastBBox, UEdGraphSchema_K2::PN_CastFailed);
+            UK2Node_IfThenElse* BrBBox = DGRBP::AddBranch(G, 6440, 0);
+            DGRBP::Exec(CastBBox, BrBBox);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), BrBBox->GetConditionPin());
+            UK2Node_CallFunction* BBoxOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 6680, -80);
+            DGRBP::Connect(CastBBox->GetCastResultPin(), BBoxOff->FindPin(UEdGraphSchema_K2::PN_Self));
+            BBoxOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
+            DGRBP::Exec(BrBBox, BBoxOff, UEdGraphSchema_K2::PN_Then);
+            UK2Node_CallFunction* BBoxOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 6680, 100);
+            DGRBP::Connect(CastBBox->GetCastResultPin(), BBoxOn->FindPin(UEdGraphSchema_K2::PN_Self));
+            BBoxOn->FindPin(TEXT("NewType"))->DefaultValue = TEXT("QueryOnly");
+            DGRBP::Exec(BrBBox, BBoxOn, UEdGraphSchema_K2::PN_Else);
         }
     }
 
@@ -1787,6 +2021,280 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Connect(InS, SetS->FindPin(TEXT("RepSelectedGlass0")));
         DGRBP::Exec(Entry, SetH);
         DGRBP::Exec(SetH, SetS);
+    }
+
+    // --- Functions: OnRep_RefillSeqCount / TriggerGlassRefill / OnRep_ShuffleSeqCount / TriggerChaosShuffle / SetGlassesTaken ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_RefillSeqCount"), Entry, OutErr);
+        if (!G) return nullptr;
+        UK2Node_VariableSet* SetEl = DGRBP::AddVarSet(G, TEXT("RefillElapsed"), 200, 0);
+        SetEl->FindPin(TEXT("RefillElapsed"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(Entry, SetEl);
+        UEdGraphNode* Prev = SetEl;
+        for (int32 i = 0; i < 3; ++i) {
+            const FString SN = FString::Printf(TEXT("GlassScaleAlpha%d"), i);
+            const FString FN = FString::Printf(TEXT("GlassFillAlpha%d"), i);
+            UK2Node_VariableSet* SetS = DGRBP::AddVarSet(G, *SN, 420 + i * 360, 0);
+            SetS->FindPin(*SN)->DefaultValue = TEXT("0.0");
+            UK2Node_VariableSet* SetF = DGRBP::AddVarSet(G, *FN, 600 + i * 360, 0);
+            SetF->FindPin(*FN)->DefaultValue = TEXT("0.0");
+            DGRBP::Exec(Prev, SetS);
+            DGRBP::Exec(SetS, SetF);
+            Prev = SetF;
+        }
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("TriggerGlassRefill"), Entry);
+        UEdGraphNode* Prev = Entry;
+        for (int32 i = 0; i < 3; ++i) {
+            const FString TN = FString::Printf(TEXT("GlassTaken%d"), i);
+            UK2Node_VariableSet* ClrT = DGRBP::AddVarSet(G, *TN, 180 + i * 180, 0);
+            ClrT->FindPin(*TN)->DefaultValue = TEXT("false");
+            DGRBP::Exec(Prev, ClrT);
+            Prev = ClrT;
+        }
+        UK2Node_VariableGet* GetSeq = DGRBP::AddVarGet(G, TEXT("RefillSeqCount"), 740, 120);
+        UK2Node_CallFunction* IncSeq = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 880, 120);
+        DGRBP::Connect(GetSeq->FindPin(TEXT("RefillSeqCount")), IncSeq->FindPin(TEXT("A")));
+        IncSeq->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetSeq = DGRBP::AddVarSet(G, TEXT("RefillSeqCount"), 880, 0);
+        DGRBP::Connect(IncSeq->GetReturnValuePin(), SetSeq->FindPin(TEXT("RefillSeqCount")));
+        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_RefillSeqCount"), 1140, 0);
+        DGRBP::Exec(Prev, SetSeq);
+        DGRBP::Exec(SetSeq, CallRep);
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::RequireFunctionGraph(BP, TEXT("OnRep_ShuffleSeqCount"), Entry, OutErr);
+        if (!G) return nullptr;
+        UK2Node_VariableSet* SetTm = DGRBP::AddVarSet(G, TEXT("ShuffleTimer"), 200, 0);
+        SetTm->FindPin(TEXT("ShuffleTimer"))->DefaultValue = TEXT("1.05");
+        DGRBP::Exec(Entry, SetTm);
+        UEdGraphNode* Prev = SetTm;
+        for (int32 i = 0; i < 3; ++i) {
+            const FString BN = FString::Printf(TEXT("GlassBadge%d"), i);
+            UK2Node_CallFunction* HideB = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 420 + i * 240, 0);
+            DGRBP::Connect(DGRBP::AddVarGet(G, *BN, 360 + i * 240, 120)->FindPin(*BN), HideB->FindPin(UEdGraphSchema_K2::PN_Self));
+            HideB->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(Prev, HideB);
+            Prev = HideB;
+        }
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("TriggerChaosShuffle"), Entry);
+        UK2Node_VariableGet* GetSeq = DGRBP::AddVarGet(G, TEXT("ShuffleSeqCount"), 140, 120);
+        UK2Node_CallFunction* IncSeq = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 280, 120);
+        DGRBP::Connect(GetSeq->FindPin(TEXT("ShuffleSeqCount")), IncSeq->FindPin(TEXT("A")));
+        IncSeq->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetSeq = DGRBP::AddVarSet(G, TEXT("ShuffleSeqCount"), 320, 0);
+        DGRBP::Connect(IncSeq->GetReturnValuePin(), SetSeq->FindPin(TEXT("ShuffleSeqCount")));
+        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_ShuffleSeqCount"), 580, 0);
+        DGRBP::Exec(Entry, SetSeq);
+        DGRBP::Exec(SetSeq, CallRep);
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetGlassesTaken"), Entry);
+        UEdGraphPin* PT[3] = {
+            Entry->CreateUserDefinedPin(TEXT("bTaken0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+            Entry->CreateUserDefinedPin(TEXT("bTaken1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+            Entry->CreateUserDefinedPin(TEXT("bTaken2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output),
+        };
+        UEdGraphNode* Prev = Entry;
+        for (int32 i = 0; i < 3; ++i) {
+            const FString TN = FString::Printf(TEXT("GlassTaken%d"), i);
+            UK2Node_VariableSet* SetT = DGRBP::AddVarSet(G, *TN, 220 + i * 220, 0);
+            DGRBP::Connect(PT[i], SetT->FindPin(*TN));
+            DGRBP::Exec(Prev, SetT);
+            Prev = SetT;
+        }
+    }
+
+    // --- Functions: UpdateCardFanVisuals(HoveredIdx, SelectedIdx) & RefreshCardFanData(...) ---
+    {
+        UClass* CardWCls = Card3DWBP->GeneratedClass;
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("UpdateCardFanVisuals"), Entry);
+        UEdGraphPin* PHov = Entry->CreateUserDefinedPin(TEXT("HoveredIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PSel = Entry->CreateUserDefinedPin(TEXT("SelectedIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+
+        UK2Node_VariableSet* SetH = DGRBP::AddVarSet(G, TEXT("LocalHoveredCardIdx"), 200, 0);
+        DGRBP::Connect(PHov, SetH->FindPin(TEXT("LocalHoveredCardIdx")));
+        UK2Node_VariableSet* SetS = DGRBP::AddVarSet(G, TEXT("LocalSelectedCardIdx"), 420, 0);
+        DGRBP::Connect(PSel, SetS->FindPin(TEXT("LocalSelectedCardIdx")));
+        DGRBP::Exec(Entry, SetH);
+        DGRBP::Exec(SetH, SetS);
+
+        UEdGraphNode* Prev = SetS;
+        FName PPin = UEdGraphSchema_K2::PN_Then;
+        for (int32 i = 0; i < 6; ++i) {
+            const int32 CX = 640 + i * 680;
+            const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
+            UK2Node_CallFunction* Less = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), CX - 80, 140);
+            Less->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanHandCount"), CX - 220, 140)->FindPin(TEXT("FanHandCount")), Less->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, CX, 0);
+            DGRBP::Exec(Prev, BrVis, PPin);
+            DGRBP::Connect(Less->GetReturnValuePin(), BrVis->GetConditionPin());
+
+            UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(G, *CFN, CX + 120, 120);
+            UK2Node_CallFunction* GetUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), CX + 220, 120);
+            DGRBP::Connect(GetCF->FindPin(*CFN), GetUO->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_DynamicCast* CastC = DGRBP::AddCast(G, CardWCls, CX + 240, -60);
+            DGRBP::Connect(GetUO->GetReturnValuePin(), CastC->GetCastSourcePin());
+            DGRBP::Exec(BrVis, CastC, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallArrayFunction* GetCU = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CX + 160, 220);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCardCanUse"), CX + 40, 220)->FindPin(TEXT("FanCardCanUse")), GetCU->FindPin(TEXT("TargetArray")));
+            GetCU->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallArrayFunction* GetSd = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CX + 160, 280);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCardSealed"), CX + 40, 280)->FindPin(TEXT("FanCardSealed")), GetSd->FindPin(TEXT("TargetArray")));
+            GetSd->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallFunction* NotSd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), CX + 300, 280);
+            DGRBP::Connect(GetSd->FindPin(TEXT("Item")), NotSd->FindPin(TEXT("A")));
+            UK2Node_CallFunction* CanEn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), CX + 420, 240);
+            DGRBP::Connect(GetCU->FindPin(TEXT("Item")), CanEn->FindPin(TEXT("A")));
+            DGRBP::Connect(NotSd->GetReturnValuePin(), CanEn->FindPin(TEXT("B")));
+
+            UK2Node_CallFunction* IsH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX + 320, 360);
+            DGRBP::Connect(PHov, IsH->FindPin(TEXT("A"))); IsH->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallFunction* IsS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX + 320, 420);
+            DGRBP::Connect(PSel, IsS->FindPin(TEXT("A"))); IsS->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+
+            UK2Node_CallFunction* SetHl = DGRBP::AddCall(G, CardWCls, TEXT("SetCardHighlight"), CX + 440, -60);
+            DGRBP::Connect(CastC->GetCastResultPin(), SetHl->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(CanEn->GetReturnValuePin(), SetHl->FindPin(TEXT("bEnabled")));
+            DGRBP::Connect(IsH->GetReturnValuePin(), SetHl->FindPin(TEXT("bHovered")));
+            DGRBP::Connect(IsS->GetReturnValuePin(), SetHl->FindPin(TEXT("bSelected")));
+            DGRBP::Exec(CastC, SetHl);
+
+            UK2Node_CallFunction* Redr = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), CX + 580, -60);
+            DGRBP::Connect(GetCF->FindPin(*CFN), Redr->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(SetHl, Redr);
+
+            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, CX + 640, 0);
+            DGRBP::Exec(Redr, Merge);
+            DGRBP::Exec(CastC, Merge, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(BrVis, Merge, UEdGraphSchema_K2::PN_Else);
+            Prev = Merge;
+            PPin = TEXT("then_0");
+        }
+    }
+    {
+        UClass* CardWCls = Card3DWBP->GeneratedClass;
+        UClass* LocCls = LocBP->GeneratedClass;
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("RefreshCardFanData"), Entry);
+        UEdGraphPin* PCards = Entry->CreateUserDefinedPin(TEXT("Cards"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
+        UEdGraphPin* PRanks = Entry->CreateUserDefinedPin(TEXT("Ranks"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
+        UEdGraphPin* PCanU = Entry->CreateUserDefinedPin(TEXT("CanUse"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), EGPD_Output);
+        UEdGraphPin* PSeal = Entry->CreateUserDefinedPin(TEXT("Sealed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), EGPD_Output);
+        UEdGraphPin* PPhase = Entry->CreateUserDefinedPin(TEXT("BattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PSeat = Entry->CreateUserDefinedPin(TEXT("bHasSeated"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        auto ArrLenP = [&](UEdGraphPin* Arr, int32 OX, int32 OY) {
+            UK2Node_CallArrayFunction* L = DGRBP::AddArrayCall(G, TEXT("Array_Length"), OX, OY);
+            DGRBP::Connect(Arr, L->FindPin(TEXT("TargetArray")));
+            return L->GetReturnValuePin();
+        };
+        auto MinI = [&](UEdGraphPin* A, UEdGraphPin* B, int32 OX, int32 OY) {
+            UK2Node_CallFunction* M = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Min"), OX, OY);
+            DGRBP::Connect(A, M->FindPin(TEXT("A"))); DGRBP::Connect(B, M->FindPin(TEXT("B")));
+            return M->GetReturnValuePin();
+        };
+        UEdGraphPin* CntPin = MinI(
+            ArrLenP(PCards, 160, 180),
+            MinI(ArrLenP(PRanks, 160, 230), MinI(ArrLenP(PCanU, 160, 280), ArrLenP(PSeal, 160, 330), 290, 300), 410, 250),
+            530, 200);
+        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("FanHandCount"), 240, 0);
+        DGRBP::Connect(CntPin, SetCnt->FindPin(TEXT("FanHandCount")));
+        UK2Node_VariableSet* SetPh = DGRBP::AddVarSet(G, TEXT("FanBattlePhase"), 440, 0);
+        DGRBP::Connect(PPhase, SetPh->FindPin(TEXT("FanBattlePhase")));
+        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("FanHasSeated"), 640, 0);
+        DGRBP::Connect(PSeat, SetSt->FindPin(TEXT("FanHasSeated")));
+        UK2Node_VariableSet* SetCU = DGRBP::AddVarSet(G, TEXT("FanCardCanUse"), 840, 0);
+        DGRBP::Connect(PCanU, SetCU->FindPin(TEXT("FanCardCanUse")));
+        UK2Node_VariableSet* SetSd = DGRBP::AddVarSet(G, TEXT("FanCardSealed"), 1040, 0);
+        DGRBP::Connect(PSeal, SetSd->FindPin(TEXT("FanCardSealed")));
+        DGRBP::Exec(Entry, SetCnt); DGRBP::Exec(SetCnt, SetPh); DGRBP::Exec(SetPh, SetSt);
+        DGRBP::Exec(SetSt, SetCU); DGRBP::Exec(SetCU, SetSd);
+
+        UEdGraphNode* Prev = SetSd;
+        FName PPin = UEdGraphSchema_K2::PN_Then;
+        for (int32 i = 0; i < 6; ++i) {
+            const int32 CY = 460 + i * 360;
+            const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
+            UK2Node_CallFunction* Less = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 200, CY + 120);
+            Less->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
+            DGRBP::Connect(CntPin, Less->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 360, CY);
+            DGRBP::Exec(Prev, Br, PPin);
+            DGRBP::Connect(Less->GetReturnValuePin(), Br->GetConditionPin());
+
+            UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(G, *CFN, 480, CY + 180);
+            UK2Node_CallFunction* HideC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 600, CY + 120);
+            DGRBP::Connect(GetCF->FindPin(*CFN), HideC->FindPin(UEdGraphSchema_K2::PN_Self));
+            HideC->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(Br, HideC, UEdGraphSchema_K2::PN_Else);
+
+            UK2Node_CallArrayFunction* GC = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY - 120);
+            DGRBP::Connect(PCards, GC->FindPin(TEXT("TargetArray"))); GC->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallArrayFunction* GR = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY - 60);
+            DGRBP::Connect(PRanks, GR->FindPin(TEXT("TargetArray"))); GR->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallArrayFunction* GU = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY);
+            DGRBP::Connect(PCanU, GU->FindPin(TEXT("TargetArray"))); GU->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallArrayFunction* GS = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY + 60);
+            DGRBP::Connect(PSeal, GS->FindPin(TEXT("TargetArray"))); GS->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
+
+            UK2Node_CallFunction* NotS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 760, CY + 60);
+            DGRBP::Connect(GS->FindPin(TEXT("Item")), NotS->FindPin(TEXT("A")));
+            UK2Node_CallFunction* EnC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 890, CY + 30);
+            DGRBP::Connect(GU->FindPin(TEXT("Item")), EnC->FindPin(TEXT("A")));
+            DGRBP::Connect(NotS->GetReturnValuePin(), EnC->FindPin(TEXT("B")));
+
+            UK2Node_CallFunction* Info = DGRBP::AddCall(G, LocCls, TEXT("GetSkillCardDisplayInfo"), 900, CY - 100);
+            DGRBP::Connect(GC->FindPin(TEXT("Item")), Info->FindPin(TEXT("SkillID")));
+            DGRBP::Connect(GR->FindPin(TEXT("Item")), Info->FindPin(TEXT("Rank")));
+            Info->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+            DGRBP::Exec(Br, Info, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallFunction* GetUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), 1180, CY + 120);
+            DGRBP::Connect(GetCF->FindPin(*CFN), GetUO->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_DynamicCast* CastC = DGRBP::AddCast(G, CardWCls, 1200, CY - 80);
+            DGRBP::Connect(GetUO->GetReturnValuePin(), CastC->GetCastSourcePin());
+            DGRBP::Exec(Info, CastC);
+
+            UK2Node_CallFunction* IsH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1360, CY + 120);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("LocalHoveredCardIdx"), 1220, CY + 120)->FindPin(TEXT("LocalHoveredCardIdx")), IsH->FindPin(TEXT("A")));
+            IsH->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+            UK2Node_CallFunction* IsS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1360, CY + 180);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("LocalSelectedCardIdx"), 1220, CY + 180)->FindPin(TEXT("LocalSelectedCardIdx")), IsS->FindPin(TEXT("A")));
+            IsS->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+
+            UK2Node_CallFunction* SetDat = DGRBP::AddCall(G, CardWCls, TEXT("SetCardVisualData"), 1480, CY - 80);
+            DGRBP::Connect(CastC->GetCastResultPin(), SetDat->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(Info->FindPin(TEXT("Name")), SetDat->FindPin(TEXT("InName")));
+            DGRBP::Connect(GR->FindPin(TEXT("Item")), SetDat->FindPin(TEXT("InRank")));
+            DGRBP::Connect(Info->FindPin(TEXT("IconPath")), SetDat->FindPin(TEXT("InIconPath")));
+            DGRBP::Connect(EnC->GetReturnValuePin(), SetDat->FindPin(TEXT("bInEnabled")));
+            DGRBP::Connect(IsH->GetReturnValuePin(), SetDat->FindPin(TEXT("bInHovered")));
+            DGRBP::Connect(IsS->GetReturnValuePin(), SetDat->FindPin(TEXT("bInSelected")));
+            DGRBP::Exec(CastC, SetDat);
+
+            UK2Node_CallFunction* Redr = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 1760, CY - 80);
+            DGRBP::Connect(GetCF->FindPin(*CFN), Redr->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(SetDat, Redr);
+
+            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, 2000, CY);
+            DGRBP::Exec(Redr, Merge);
+            DGRBP::Exec(CastC, Merge, UEdGraphSchema_K2::PN_CastFailed);
+            DGRBP::Exec(HideC, Merge);
+            Prev = Merge;
+            PPin = TEXT("then_0");
+        }
     }
 
     // --- Function: RefreshDiegeticScreens(...) (event-driven render update for 3D screens, badges & RulePips) ---
@@ -1828,26 +2336,12 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Connect(IncCnt->GetReturnValuePin(), SetCnt->FindPin(TEXT("DiegeticScreenRefreshCount")));
         DGRBP::Exec(Entry, SetCnt);
 
-        // Update 3 diegetic RulePip crystals on tray edge (FamRuleGauge >= i+1)
-        UEdGraphNode* Tail = SetCnt;
+        // Store replicated FamRuleGauge (3 demonic eyeballs animate open/close in ReceiveTick!)
+        UK2Node_VariableSet* SetGaugeRep = DGRBP::AddVarSet(G, TEXT("RepFamRuleGauge"), 720, 0);
+        DGRBP::Connect(PGauge, SetGaugeRep->FindPin(TEXT("RepFamRuleGauge")));
+        DGRBP::Exec(SetCnt, SetGaugeRep);
+        UEdGraphNode* Tail = SetGaugeRep;
         FName TailPin = UEdGraphSchema_K2::PN_Then;
-        for (int32 i = 0; i < 3; ++i) {
-            const FString PipName = FString::Printf(TEXT("RulePip%d"), i);
-            UK2Node_CallFunction* GePip = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 620 + i * 320, 260);
-            DGRBP::Connect(PGauge, GePip->FindPin(TEXT("A")));
-            GePip->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i + 1);
-            UK2Node_CallFunction* SelMat = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectObject"), 780 + i * 320, 260);
-            DGRBP::Connect(GePip->GetReturnValuePin(), SelMat->FindPin(TEXT("bPickA")));
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RulePipOnMat"), 620 + i * 320, 340)->FindPin(TEXT("RulePipOnMat")), SelMat->FindPin(TEXT("A")));
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RulePipOffMat"), 620 + i * 320, 400)->FindPin(TEXT("RulePipOffMat")), SelMat->FindPin(TEXT("B")));
-            UK2Node_CallFunction* SetM = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetMaterial"), 760 + i * 320, 0);
-            DGRBP::Connect(DGRBP::AddVarGet(G, *PipName, 660 + i * 320, 140)->FindPin(*PipName), SetM->FindPin(UEdGraphSchema_K2::PN_Self));
-            SetM->FindPin(TEXT("ElementIndex"))->DefaultValue = TEXT("0");
-            DGRBP::Connect(SelMat->GetReturnValuePin(), SetM->FindPin(TEXT("Material")));
-            DGRBP::Exec(Tail, SetM, TailPin);
-            Tail = SetM;
-            TailPin = UEdGraphSchema_K2::PN_Then;
-        }
 
         // Left screen
         UK2Node_VariableGet* GetLW = DGRBP::AddVarGet(G, TEXT("LeftScreenWidget"), 1760, 140);
@@ -1948,9 +2442,21 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             UK2Node_CallFunction* And1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 860, BY);
             DGRBP::Connect(ShowFace->GetReturnValuePin(), And1->FindPin(TEXT("A")));
             DGRBP::Connect(NotBr->GetReturnValuePin(), And1->FindPin(TEXT("B")));
-            UK2Node_CallFunction* And2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, BY);
+            UK2Node_CallFunction* NotShuf = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 860, BY + 140);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("ShuffleTimer"), 700, BY + 140)->FindPin(TEXT("ShuffleTimer")), NotShuf->FindPin(TEXT("A")));
+            NotShuf->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* AndRef = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 860, BY + 200);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RefillElapsed"), 700, BY + 200)->FindPin(TEXT("RefillElapsed")), AndRef->FindPin(TEXT("A")));
+            AndRef->FindPin(TEXT("B"))->DefaultValue = TEXT("0.32");
+            UK2Node_CallFunction* AnimOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, BY + 160);
+            DGRBP::Connect(NotShuf->GetReturnValuePin(), AnimOk->FindPin(TEXT("A")));
+            DGRBP::Connect(AndRef->GetReturnValuePin(), AnimOk->FindPin(TEXT("B")));
+            UK2Node_CallFunction* And1b = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, BY + 60);
+            DGRBP::Connect(And1->GetReturnValuePin(), And1b->FindPin(TEXT("A")));
+            DGRBP::Connect(AnimOk->GetReturnValuePin(), And1b->FindPin(TEXT("B")));
+            UK2Node_CallFunction* And2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1160, BY);
             DGRBP::Connect(GetSideB->FindPin(TEXT("bIsSideB")), And2->FindPin(TEXT("A")));
-            DGRBP::Connect(And1->GetReturnValuePin(), And2->FindPin(TEXT("B")));
+            DGRBP::Connect(And1b->GetReturnValuePin(), And2->FindPin(TEXT("B")));
 
             UK2Node_VariableGet* GetBW = DGRBP::AddVarGet(G, *BName, 1180, BY + 120);
             UK2Node_CallFunction* SetBV = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 1280, BY);
@@ -2080,11 +2586,26 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         ClrHov->FindPin(TEXT("RepHoveredGlassIdx"))->DefaultValue = TEXT("-1");
         UK2Node_VariableSet* ClrSel = DGRBP::AddVarSet(G, TEXT("RepSelectedGlass0"), 260, 0);
         ClrSel->FindPin(TEXT("RepSelectedGlass0"))->DefaultValue = TEXT("-1");
+        UK2Node_VariableSet* ClrShuf = DGRBP::AddVarSet(G, TEXT("ShuffleTimer"), 260, 120);
+        ClrShuf->FindPin(TEXT("ShuffleTimer"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* ClrTk0 = DGRBP::AddVarSet(G, TEXT("GlassTaken0"), 260, 200);
+        ClrTk0->FindPin(TEXT("GlassTaken0"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrTk1 = DGRBP::AddVarSet(G, TEXT("GlassTaken1"), 260, 260);
+        ClrTk1->FindPin(TEXT("GlassTaken1"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrTk2 = DGRBP::AddVarSet(G, TEXT("GlassTaken2"), 260, 320);
+        ClrTk2->FindPin(TEXT("GlassTaken2"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrFan = DGRBP::AddVarSet(G, TEXT("FanHandCount"), 260, 380);
+        ClrFan->FindPin(TEXT("FanHandCount"))->DefaultValue = TEXT("0");
         UK2Node_VariableSet* SetSide = DGRBP::AddVarSet(G, TEXT("bIsSideB"), 400, 0);
         SetSide->FindPin(TEXT("bIsSideB"))->DefaultValue = TEXT("false");
         DGRBP::Exec(Entry, ClrHov);
         DGRBP::Exec(ClrHov, ClrSel);
-        DGRBP::Exec(ClrSel, SetSide);
+        DGRBP::Exec(ClrSel, ClrShuf);
+        DGRBP::Exec(ClrShuf, ClrTk0);
+        DGRBP::Exec(ClrTk0, ClrTk1);
+        DGRBP::Exec(ClrTk1, ClrTk2);
+        DGRBP::Exec(ClrTk2, ClrFan);
+        DGRBP::Exec(ClrFan, SetSide);
 
         UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bIsSideB"), 540, 0);
         DGRBP::Exec(SetSide, CallRep);
@@ -2300,16 +2821,151 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Exec(SetR, SetLScl);
         DGRBP::Exec(SetLScl, SetRScl);
 
-        // Animate 3D shot glass hover/selection lift (+7.5 uu) & glowing tray ring for ALL players!
-        const float TickShotXs[3] = { 24.0f, 0.0f, -24.0f };
-        UEdGraphNode* CurLift = SetRScl;
+        // Advance RefillElapsed (0..2.0) and decrement ShuffleTimer (1.05..0.0)
+        UK2Node_CallFunction* AddRef = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 4240, 260);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("RefillElapsed"), 4100, 260)->FindPin(TEXT("RefillElapsed")), AddRef->FindPin(TEXT("A")));
+        DGRBP::Connect(DeltaPin, AddRef->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ClampRef = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FMin"), 4380, 260);
+        DGRBP::Connect(AddRef->GetReturnValuePin(), ClampRef->FindPin(TEXT("A")));
+        ClampRef->FindPin(TEXT("B"))->DefaultValue = TEXT("2.0");
+        UK2Node_VariableSet* SetRefEl = DGRBP::AddVarSet(EG, TEXT("RefillElapsed"), 4320, 360);
+        DGRBP::Connect(ClampRef->GetReturnValuePin(), SetRefEl->FindPin(TEXT("RefillElapsed")));
+        DGRBP::Exec(SetRScl, SetRefEl);
+
+        UK2Node_CallFunction* SubSh = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 4560, 260);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("ShuffleTimer"), 4420, 260)->FindPin(TEXT("ShuffleTimer")), SubSh->FindPin(TEXT("A")));
+        DGRBP::Connect(DeltaPin, SubSh->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ClampSh = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FMax"), 4700, 260);
+        DGRBP::Connect(SubSh->GetReturnValuePin(), ClampSh->FindPin(TEXT("A")));
+        ClampSh->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* SetShTm = DGRBP::AddVarSet(EG, TEXT("ShuffleTimer"), 4640, 360);
+        DGRBP::Connect(ClampSh->GetReturnValuePin(), SetShTm->FindPin(TEXT("ShuffleTimer")));
+        DGRBP::Exec(SetRefEl, SetShTm);
+
+        // Compute appear scale (0->1 over 0.28s) and liquid fill (0->1 over 0.22s..0.90s matching BeerTaps pour!)
+        UK2Node_CallFunction* AppDiv = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), 4840, 260);
+        DGRBP::Connect(ClampRef->GetReturnValuePin(), AppDiv->FindPin(TEXT("A")));
+        AppDiv->FindPin(TEXT("B"))->DefaultValue = TEXT("0.28");
+        UK2Node_CallFunction* AppearScale = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 4980, 260);
+        DGRBP::Connect(AppDiv->GetReturnValuePin(), AppearScale->FindPin(TEXT("Value")));
+        AppearScale->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        AppearScale->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
+
+        UK2Node_CallFunction* FillSub = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 4840, 180);
+        DGRBP::Connect(ClampRef->GetReturnValuePin(), FillSub->FindPin(TEXT("A")));
+        FillSub->FindPin(TEXT("B"))->DefaultValue = TEXT("0.22");
+        UK2Node_CallFunction* FillDiv = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), 4980, 180);
+        DGRBP::Connect(FillSub->GetReturnValuePin(), FillDiv->FindPin(TEXT("A")));
+        FillDiv->FindPin(TEXT("B"))->DefaultValue = TEXT("0.68");
+        UK2Node_CallFunction* FillTarget = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 5120, 180);
+        DGRBP::Connect(FillDiv->GetReturnValuePin(), FillTarget->FindPin(TEXT("Value")));
+        FillTarget->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        FillTarget->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
+
+        // IsShuffling = (ShuffleTimer > 0.0)
+        UK2Node_CallFunction* IsShuf = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 5140, 260);
+        DGRBP::Connect(ClampSh->GetReturnValuePin(), IsShuf->FindPin(TEXT("A")));
+        IsShuf->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+        // Shuffle progress t = 1 - (ShuffleTimer / 1.05), envelope env = Sin(t * pi), seed s = ShuffleSeqCount * 1.73
+        UK2Node_CallFunction* ShufDiv = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), 5300, 260);
+        DGRBP::Connect(ClampSh->GetReturnValuePin(), ShufDiv->FindPin(TEXT("A")));
+        ShufDiv->FindPin(TEXT("B"))->DefaultValue = TEXT("1.05");
+        UK2Node_CallFunction* ShufT = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 5440, 260);
+        ShufT->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
+        DGRBP::Connect(ShufDiv->GetReturnValuePin(), ShufT->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ShufTPi = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 5580, 260);
+        DGRBP::Connect(ShufT->GetReturnValuePin(), ShufTPi->FindPin(TEXT("A")));
+        ShufTPi->FindPin(TEXT("B"))->DefaultValue = TEXT("3.14159265");
+        UK2Node_CallFunction* ShufEnv = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Sin"), 5720, 260);
+        DGRBP::Connect(ShufTPi->GetReturnValuePin(), ShufEnv->FindPin(TEXT("A")));
+        UK2Node_CallFunction* SeqF = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 5580, 180);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("ShuffleSeqCount"), 5440, 180)->FindPin(TEXT("ShuffleSeqCount")), SeqF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* ShufSeed = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 5720, 180);
+        DGRBP::Connect(SeqF->GetReturnValuePin(), ShufSeed->FindPin(TEXT("A")));
+        ShufSeed->FindPin(TEXT("B"))->DefaultValue = TEXT("1.73");
+
+        // --- Animate 3 Demonic Eyeballs (closed eyelids when inactive, open smoothly when FamRuleGauge >= i+1!) ---
+        UEdGraphNode* CurAnim = SetShTm;
         for (int32 i = 0; i < 3; ++i) {
-            const int32 LXBase = 4240 + i * 960;
+            const int32 EX = 4920 + i * 560;
+            const FString EAN = FString::Printf(TEXT("EyeOpenAlpha%d"), i);
+            const FString UPN = FString::Printf(TEXT("EyeUpperLid%d"), i);
+            const FString LWN = FString::Printf(TEXT("EyeLowerLid%d"), i);
+            UK2Node_CallFunction* GeG = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), EX, 760);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("RepFamRuleGauge"), EX - 140, 760)->FindPin(TEXT("RepFamRuleGauge")), GeG->FindPin(TEXT("A")));
+            GeG->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i + 1);
+            UK2Node_CallFunction* EyeWant = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), EX + 140, 760);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), EyeWant->FindPin(TEXT("A")));
+            DGRBP::Connect(GeG->GetReturnValuePin(), EyeWant->FindPin(TEXT("B")));
+            UK2Node_CallFunction* EyeTgt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), EX + 260, 760);
+            DGRBP::Connect(EyeWant->GetReturnValuePin(), EyeTgt->FindPin(TEXT("bPickA")));
+            EyeTgt->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
+            EyeTgt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* EyeInt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), EX + 140, 680);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *EAN, EX, 680)->FindPin(*EAN), EyeInt->FindPin(TEXT("Current")));
+            DGRBP::Connect(EyeTgt->GetReturnValuePin(), EyeInt->FindPin(TEXT("Target")));
+            DGRBP::Connect(DeltaPin, EyeInt->FindPin(TEXT("DeltaTime")));
+            EyeInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("8.0");
+            UK2Node_VariableSet* SetEA = DGRBP::AddVarSet(EG, *EAN, EX + 140, 360);
+            DGRBP::Connect(EyeInt->GetReturnValuePin(), SetEA->FindPin(*EAN));
+            DGRBP::Exec(CurAnim, SetEA);
+
+            // Upper lid opens with Roll = -EyeOpenAlpha * 62 deg; Lower lid opens with Roll = +EyeOpenAlpha * 56 deg
+            UK2Node_CallFunction* UpRoll = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), EX + 260, 600);
+            DGRBP::Connect(EyeInt->GetReturnValuePin(), UpRoll->FindPin(TEXT("A")));
+            UpRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("-62.0");
+            UK2Node_CallFunction* MkUpR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), EX + 380, 600);
+            DGRBP::Connect(UpRoll->GetReturnValuePin(), MkUpR->FindPin(TEXT("Roll")));
+            UK2Node_CallFunction* SetUpR = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), EX + 300, 360);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *UPN, EX + 240, 480)->FindPin(*UPN), SetUpR->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MkUpR->GetReturnValuePin(), SetUpR->FindPin(TEXT("NewRotation")));
+            DGRBP::Exec(SetEA, SetUpR);
+
+            UK2Node_CallFunction* LwRoll = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), EX + 260, 540);
+            DGRBP::Connect(EyeInt->GetReturnValuePin(), LwRoll->FindPin(TEXT("A")));
+            LwRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("56.0");
+            UK2Node_CallFunction* MkLwR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), EX + 380, 540);
+            DGRBP::Connect(LwRoll->GetReturnValuePin(), MkLwR->FindPin(TEXT("Roll")));
+            UK2Node_CallFunction* SetLwR = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), EX + 460, 360);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *LWN, EX + 400, 480)->FindPin(*LWN), SetLwR->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MkLwR->GetReturnValuePin(), SetLwR->FindPin(TEXT("NewRotation")));
+            DGRBP::Exec(SetUpR, SetLwR);
+            CurAnim = SetLwR;
+        }
+
+        // --- Animate 3 Shot Glasses: chaos shuffle + disappear/appear + rising liquid + hover/select lift & ring ---
+        const float TickShotXs[3] = { 24.0f, 0.0f, -24.0f };
+        for (int32 i = 0; i < 3; ++i) {
+            const int32 LXBase = 6700 + i * 1100;
             const FString GName = FString::Printf(TEXT("ShotGlass%d"), i);
+            const FString LName = FString::Printf(TEXT("ShotLiquid%d"), i);
             const FString RName = FString::Printf(TEXT("ShotRing%d"), i);
             const FString BName = FString::Printf(TEXT("GlassBroken%d"), i);
+            const FString TName = FString::Printf(TEXT("GlassTaken%d"), i);
             const FString AName = FString::Printf(TEXT("HoverLiftAlpha%d"), i);
+            const FString SclName = FString::Printf(TEXT("GlassScaleAlpha%d"), i);
+            const FString FlName = FString::Printf(TEXT("GlassFillAlpha%d"), i);
 
+            auto FltBin = [&](const TCHAR* Fn, UEdGraphPin* A, const TCHAR* DefA, UEdGraphPin* B, const TCHAR* DefB, int32 OX, int32 OY) {
+                UK2Node_CallFunction* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), Fn, OX, OY);
+                if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else N->FindPin(TEXT("A"))->DefaultValue = DefA;
+                if (B) DGRBP::Connect(B, N->FindPin(TEXT("B"))); else N->FindPin(TEXT("B"))->DefaultValue = DefB;
+                return N->GetReturnValuePin();
+            };
+
+            // Alive = bIsSideB && !Broken && !Taken
+            UK2Node_CallFunction* NotB = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), LXBase, 680);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *BName, LXBase - 120, 680)->FindPin(*BName), NotB->FindPin(TEXT("A")));
+            UK2Node_CallFunction* NotTk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), LXBase, 740);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *TName, LXBase - 120, 740)->FindPin(*TName), NotTk->FindPin(TEXT("A")));
+            UK2Node_CallFunction* Alive0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 120, 700);
+            DGRBP::Connect(NotB->GetReturnValuePin(), Alive0->FindPin(TEXT("A")));
+            DGRBP::Connect(NotTk->GetReturnValuePin(), Alive0->FindPin(TEXT("B")));
+            UK2Node_CallFunction* Alive = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 240, 700);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), Alive->FindPin(TEXT("A")));
+            DGRBP::Connect(Alive0->GetReturnValuePin(), Alive->FindPin(TEXT("B")));
+
+            // Hover/select lift + ring (suppressed while shuffling or freshly vanishing)
             UK2Node_CallFunction* EqH = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), LXBase, 520);
             DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("RepHoveredGlassIdx"), LXBase - 140, 520)->FindPin(TEXT("RepHoveredGlassIdx")), EqH->FindPin(TEXT("A")));
             EqH->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
@@ -2319,51 +2975,289 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             UK2Node_CallFunction* OrHS = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), LXBase + 140, 540);
             DGRBP::Connect(EqH->GetReturnValuePin(), OrHS->FindPin(TEXT("A")));
             DGRBP::Connect(EqS->GetReturnValuePin(), OrHS->FindPin(TEXT("B")));
-            UK2Node_CallFunction* NotB = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), LXBase + 140, 620);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, *BName, LXBase, 620)->FindPin(*BName), NotB->FindPin(TEXT("A")));
-            UK2Node_CallFunction* And1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 280, 560);
-            DGRBP::Connect(OrHS->GetReturnValuePin(), And1->FindPin(TEXT("A")));
-            DGRBP::Connect(NotB->GetReturnValuePin(), And1->FindPin(TEXT("B")));
-            UK2Node_CallFunction* WantLift = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 420, 560);
-            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), WantLift->FindPin(TEXT("A")));
-            DGRBP::Connect(And1->GetReturnValuePin(), WantLift->FindPin(TEXT("B")));
+            UK2Node_CallFunction* NotSh = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), LXBase + 140, 620);
+            DGRBP::Connect(IsShuf->GetReturnValuePin(), NotSh->FindPin(TEXT("A")));
+            UK2Node_CallFunction* W1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 260, 560);
+            DGRBP::Connect(OrHS->GetReturnValuePin(), W1->FindPin(TEXT("A")));
+            DGRBP::Connect(NotSh->GetReturnValuePin(), W1->FindPin(TEXT("B")));
+            UK2Node_CallFunction* WantLift = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 380, 560);
+            DGRBP::Connect(Alive->GetReturnValuePin(), WantLift->FindPin(TEXT("A")));
+            DGRBP::Connect(W1->GetReturnValuePin(), WantLift->FindPin(TEXT("B")));
 
-            UK2Node_CallFunction* TgtA = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 560, 560);
+            UK2Node_CallFunction* TgtA = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 500, 560);
             DGRBP::Connect(WantLift->GetReturnValuePin(), TgtA->FindPin(TEXT("bPickA")));
-            TgtA->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
-            TgtA->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-
+            TgtA->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0"); TgtA->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
             UK2Node_CallFunction* InterpL = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), LXBase + 280, 440);
             DGRBP::Connect(DGRBP::AddVarGet(EG, *AName, LXBase + 140, 440)->FindPin(*AName), InterpL->FindPin(TEXT("Current")));
             DGRBP::Connect(TgtA->GetReturnValuePin(), InterpL->FindPin(TEXT("Target")));
             DGRBP::Connect(DeltaPin, InterpL->FindPin(TEXT("DeltaTime")));
             InterpL->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("12.0");
-
-            UK2Node_VariableSet* SetA = DGRBP::AddVarSet(EG, *AName, LXBase + 440, 360);
+            UK2Node_VariableSet* SetA = DGRBP::AddVarSet(EG, *AName, LXBase + 140, 360);
             DGRBP::Connect(InterpL->GetReturnValuePin(), SetA->FindPin(*AName));
-            DGRBP::Exec(CurLift, SetA);
+            DGRBP::Exec(CurAnim, SetA);
 
-            UK2Node_CallFunction* LiftOff = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), LXBase + 520, 460);
-            DGRBP::Connect(InterpL->GetReturnValuePin(), LiftOff->FindPin(TEXT("A")));
-            LiftOff->FindPin(TEXT("B"))->DefaultValue = TEXT("7.5");
-            UK2Node_CallFunction* FinalZ = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), LXBase + 660, 460);
-            DGRBP::Connect(LiftOff->GetReturnValuePin(), FinalZ->FindPin(TEXT("A")));
-            FinalZ->FindPin(TEXT("B"))->DefaultValue = TEXT("1.2");
-            UK2Node_CallFunction* MakeGLoc = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), LXBase + 780, 460);
-            MakeGLoc->FindPin(TEXT("X"))->DefaultValue = FString::SanitizeFloat(TickShotXs[i]);
-            MakeGLoc->FindPin(TEXT("Y"))->DefaultValue = TEXT("0.0");
+            // Smooth appear/disappear scale
+            UK2Node_CallFunction* TgtScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 380, 700);
+            DGRBP::Connect(Alive->GetReturnValuePin(), TgtScl->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(AppearScale->GetReturnValuePin(), TgtScl->FindPin(TEXT("A")));
+            TgtScl->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* InterpScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), LXBase + 520, 700);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *SclName, LXBase + 400, 780)->FindPin(*SclName), InterpScl->FindPin(TEXT("Current")));
+            DGRBP::Connect(TgtScl->GetReturnValuePin(), InterpScl->FindPin(TEXT("Target")));
+            DGRBP::Connect(DeltaPin, InterpScl->FindPin(TEXT("DeltaTime")));
+            InterpScl->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("11.0");
+            UK2Node_VariableSet* SetSclA = DGRBP::AddVarSet(EG, *SclName, LXBase + 300, 360);
+            DGRBP::Connect(InterpScl->GetReturnValuePin(), SetSclA->FindPin(*SclName));
+            DGRBP::Exec(SetA, SetSclA);
+
+            UK2Node_VariableSet* SetFlA = DGRBP::AddVarSet(EG, *FlName, LXBase + 440, 360);
+            DGRBP::Connect(FillTarget->GetReturnValuePin(), SetFlA->FindPin(*FlName));
+            DGRBP::Exec(SetSclA, SetFlA);
+
+            // Chaos shuffle offsets (high-frequency overlapping figure-8s with per-shuffle phase seed)
+            const FString OffStr = FString::SanitizeFloat(float(i) * 2.0944f);
+            UEdGraphPin* PhX = FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), ShufT->GetReturnValuePin(), nullptr, nullptr, TEXT("29.0"), LXBase, 860), nullptr, nullptr, *OffStr, LXBase + 130, 860), nullptr, ShufSeed->GetReturnValuePin(), nullptr, LXBase + 260, 860);
+            UEdGraphPin* PhY = FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), ShufT->GetReturnValuePin(), nullptr, nullptr, TEXT("23.0"), LXBase, 920), nullptr, nullptr, *OffStr, LXBase + 130, 920), nullptr, FltBin(TEXT("Multiply_FloatFloat"), ShufSeed->GetReturnValuePin(), nullptr, nullptr, TEXT("1.41"), LXBase + 130, 970), nullptr, LXBase + 260, 920);
+            UEdGraphPin* PhM = FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), ShufT->GetReturnValuePin(), nullptr, nullptr, TEXT("11.7"), LXBase, 1020), nullptr, FltBin(TEXT("Add_FloatFloat"), nullptr, *FString::SanitizeFloat(float(i) * 1.3f), FltBin(TEXT("Multiply_FloatFloat"), ShufSeed->GetReturnValuePin(), nullptr, nullptr, TEXT("0.7"), LXBase + 130, 1060), nullptr, LXBase + 260, 1020), nullptr, LXBase + 380, 1020);
+            UEdGraphPin* PhZ = FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), ShufT->GetReturnValuePin(), nullptr, nullptr, TEXT("19.0"), LXBase, 1100), nullptr, nullptr, *FString::SanitizeFloat(float(i) * 1.57f), LXBase + 130, 1100);
+
+            UK2Node_CallFunction* SinX = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Sin"), LXBase + 400, 860); DGRBP::Connect(PhX, SinX->FindPin(TEXT("A")));
+            UK2Node_CallFunction* CosY = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Cos"), LXBase + 400, 920); DGRBP::Connect(PhY, CosY->FindPin(TEXT("A")));
+            UK2Node_CallFunction* CosM = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Cos"), LXBase + 520, 1020); DGRBP::Connect(PhM, CosM->FindPin(TEXT("A")));
+            UK2Node_CallFunction* SinZ = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Sin"), LXBase + 280, 1100); DGRBP::Connect(PhZ, SinZ->FindPin(TEXT("A")));
+            UK2Node_CallFunction* AbsZ = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Abs"), LXBase + 400, 1100); DGRBP::Connect(SinZ->GetReturnValuePin(), AbsZ->FindPin(TEXT("A")));
+
+            UEdGraphPin* ShufXRaw = FltBin(TEXT("Multiply_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), nullptr, TEXT("26.0"), SinX->GetReturnValuePin(), nullptr, LXBase + 540, 860), nullptr, FltBin(TEXT("Add_FloatFloat"), nullptr, TEXT("0.45"), FltBin(TEXT("Multiply_FloatFloat"), nullptr, TEXT("0.55"), CosM->GetReturnValuePin(), nullptr, LXBase + 660, 1020), nullptr, LXBase + 780, 1020), nullptr, LXBase + 720, 860);
+            UK2Node_CallFunction* ShufXLerp = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Lerp"), LXBase + 860, 860);
+            ShufXLerp->FindPin(TEXT("A"))->DefaultValue = FString::SanitizeFloat(TickShotXs[i]);
+            DGRBP::Connect(ShufXRaw, ShufXLerp->FindPin(TEXT("B")));
+            DGRBP::Connect(ShufEnv->GetReturnValuePin(), ShufXLerp->FindPin(TEXT("Alpha")));
+            UEdGraphPin* ShufY = FltBin(TEXT("Multiply_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), nullptr, TEXT("9.5"), CosY->GetReturnValuePin(), nullptr, LXBase + 540, 920), nullptr, ShufEnv->GetReturnValuePin(), nullptr, LXBase + 720, 920);
+            UEdGraphPin* ShufZ = FltBin(TEXT("Add_FloatFloat"), nullptr, TEXT("1.2"), FltBin(TEXT("Multiply_FloatFloat"), FltBin(TEXT("Multiply_FloatFloat"), nullptr, TEXT("2.8"), AbsZ->GetReturnValuePin(), nullptr, LXBase + 540, 1100), nullptr, ShufEnv->GetReturnValuePin(), nullptr, LXBase + 720, 1100), nullptr, LXBase + 860, 1100);
+
+            // Normal Z = 1.2 + HoverLift*7.5 + (1 - GlassScaleAlpha)*4.0 (smooth vanish lifts slightly off tray!)
+            UEdGraphPin* NormZ = FltBin(TEXT("Add_FloatFloat"), FltBin(TEXT("Add_FloatFloat"), nullptr, TEXT("1.2"), FltBin(TEXT("Multiply_FloatFloat"), InterpL->GetReturnValuePin(), nullptr, nullptr, TEXT("7.5"), LXBase + 520, 460), nullptr, LXBase + 660, 460), nullptr, FltBin(TEXT("Multiply_FloatFloat"), FltBin(TEXT("Subtract_FloatFloat"), nullptr, TEXT("1.0"), InterpScl->GetReturnValuePin(), nullptr, LXBase + 660, 560), nullptr, nullptr, TEXT("4.0"), LXBase + 780, 560), nullptr, LXBase + 800, 460);
+
+            UK2Node_CallFunction* FinalX = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 920, 420);
+            DGRBP::Connect(IsShuf->GetReturnValuePin(), FinalX->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(ShufXLerp->GetReturnValuePin(), FinalX->FindPin(TEXT("A")));
+            FinalX->FindPin(TEXT("B"))->DefaultValue = FString::SanitizeFloat(TickShotXs[i]);
+            UK2Node_CallFunction* FinalY = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 920, 480);
+            DGRBP::Connect(IsShuf->GetReturnValuePin(), FinalY->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(ShufY, FinalY->FindPin(TEXT("A")));
+            FinalY->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* FinalZ = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), LXBase + 920, 540);
+            DGRBP::Connect(IsShuf->GetReturnValuePin(), FinalZ->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(ShufZ, FinalZ->FindPin(TEXT("A")));
+            DGRBP::Connect(NormZ, FinalZ->FindPin(TEXT("B")));
+
+            UK2Node_CallFunction* MakeGLoc = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), LXBase + 1040, 460);
+            DGRBP::Connect(FinalX->GetReturnValuePin(), MakeGLoc->FindPin(TEXT("X")));
+            DGRBP::Connect(FinalY->GetReturnValuePin(), MakeGLoc->FindPin(TEXT("Y")));
             DGRBP::Connect(FinalZ->GetReturnValuePin(), MakeGLoc->FindPin(TEXT("Z")));
 
-            UK2Node_CallFunction* SetGL = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), LXBase + 640, 360);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, *GName, LXBase + 560, 260)->FindPin(*GName), SetGL->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(EG, *GName, LXBase + 540, 260);
+            UK2Node_CallFunction* SetGL = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), LXBase + 580, 360);
+            DGRBP::Connect(GetSG->FindPin(*GName), SetGL->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(MakeGLoc->GetReturnValuePin(), SetGL->FindPin(TEXT("NewLocation")));
-            DGRBP::Exec(SetA, SetGL);
+            DGRBP::Exec(SetFlA, SetGL);
 
-            UK2Node_CallFunction* SetRV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), LXBase + 820, 360);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, *RName, LXBase + 740, 260)->FindPin(*RName), SetRV->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* MkGScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), LXBase + 700, 260);
+            DGRBP::Connect(InterpScl->GetReturnValuePin(), MkGScl->FindPin(TEXT("X")));
+            DGRBP::Connect(InterpScl->GetReturnValuePin(), MkGScl->FindPin(TEXT("Y")));
+            DGRBP::Connect(InterpScl->GetReturnValuePin(), MkGScl->FindPin(TEXT("Z")));
+            UK2Node_CallFunction* SetGScl = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), LXBase + 720, 360);
+            DGRBP::Connect(GetSG->FindPin(*GName), SetGScl->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MkGScl->GetReturnValuePin(), SetGScl->FindPin(TEXT("NewScale3D")));
+            DGRBP::Exec(SetGL, SetGScl);
+
+            UK2Node_CallFunction* GVisOk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), LXBase + 820, 260);
+            DGRBP::Connect(InterpScl->GetReturnValuePin(), GVisOk->FindPin(TEXT("A")));
+            GVisOk->FindPin(TEXT("B"))->DefaultValue = TEXT("0.03");
+            UK2Node_CallFunction* SetGV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), LXBase + 840, 360);
+            DGRBP::Connect(GetSG->FindPin(*GName), SetGV->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GVisOk->GetReturnValuePin(), SetGV->FindPin(TEXT("bNewVisibility")));
+            SetGV->FindPin(TEXT("bPropagateToChildren"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(SetGScl, SetGV);
+
+            // Live rising liquid cylinder inside shot glass (0.0 empty -> 1.0 full!)
+            UK2Node_VariableGet* GetLQ = DGRBP::AddVarGet(EG, *LName, LXBase + 920, 220);
+            UK2Node_CallFunction* LqVis = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 960, 260);
+            DGRBP::Connect(GVisOk->GetReturnValuePin(), LqVis->FindPin(TEXT("A")));
+            UK2Node_CallFunction* FillGt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), LXBase + 900, 140);
+            DGRBP::Connect(FillTarget->GetReturnValuePin(), FillGt->FindPin(TEXT("A")));
+            FillGt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.02");
+            DGRBP::Connect(FillGt->GetReturnValuePin(), LqVis->FindPin(TEXT("B")));
+            UK2Node_CallFunction* SetLQVis = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), LXBase + 960, 360);
+            DGRBP::Connect(GetLQ->FindPin(*LName), SetLQVis->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(LqVis->GetReturnValuePin(), SetLQVis->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(SetGV, SetLQVis);
+
+            UEdGraphPin* LqZ = FltBin(TEXT("Add_FloatFloat"), nullptr, TEXT("1.65"), FltBin(TEXT("Multiply_FloatFloat"), FillTarget->GetReturnValuePin(), nullptr, nullptr, TEXT("2.60"), LXBase + 980, 140), nullptr, LXBase + 1060, 140);
+            UK2Node_CallFunction* MkLqLoc = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), LXBase + 1060, 220);
+            DGRBP::Connect(LqZ, MkLqLoc->FindPin(TEXT("Z")));
+            UK2Node_CallFunction* SetLQLoc = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), LXBase + 1060, 360);
+            DGRBP::Connect(GetLQ->FindPin(*LName), SetLQLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MkLqLoc->GetReturnValuePin(), SetLQLoc->FindPin(TEXT("NewLocation")));
+            DGRBP::Exec(SetLQVis, SetLQLoc);
+
+            UEdGraphPin* LqXY = FltBin(TEXT("Add_FloatFloat"), nullptr, TEXT("0.040"), FltBin(TEXT("Multiply_FloatFloat"), FillTarget->GetReturnValuePin(), nullptr, nullptr, TEXT("0.005"), LXBase + 1080, 80), nullptr, LXBase + 1160, 80);
+            UEdGraphPin* LqSZ = FltBin(TEXT("Multiply_FloatFloat"), FillTarget->GetReturnValuePin(), nullptr, nullptr, TEXT("0.052"), LXBase + 1160, 140);
+            UK2Node_CallFunction* MkLqScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), LXBase + 1160, 220);
+            DGRBP::Connect(LqXY, MkLqScl->FindPin(TEXT("X")));
+            DGRBP::Connect(LqXY, MkLqScl->FindPin(TEXT("Y")));
+            DGRBP::Connect(LqSZ, MkLqScl->FindPin(TEXT("Z")));
+            UK2Node_CallFunction* SetLQScl = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), LXBase + 1180, 360);
+            DGRBP::Connect(GetLQ->FindPin(*LName), SetLQScl->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(MkLqScl->GetReturnValuePin(), SetLQScl->FindPin(TEXT("NewScale3D")));
+            DGRBP::Exec(SetLQLoc, SetLQScl);
+
+            UK2Node_CallFunction* SetRV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), LXBase + 1300, 360);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *RName, LXBase + 1220, 260)->FindPin(*RName), SetRV->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(WantLift->GetReturnValuePin(), SetRV->FindPin(TEXT("bNewVisibility")));
-            DGRBP::Exec(SetGL, SetRV);
-            CurLift = SetRV;
+            DGRBP::Exec(SetLQScl, SetRV);
+            CurAnim = SetRV;
+        }
+
+        // --- Animate 3D Curved Card Fan in front of seated dwarf (Phase 3 only!) ---
+        {
+            const int32 FXB = 10200;
+            UK2Node_CallFunction* IsP3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), FXB, 560);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanBattlePhase"), FXB - 140, 560)->FindPin(TEXT("FanBattlePhase")), IsP3->FindPin(TEXT("A")));
+            IsP3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
+            UK2Node_CallFunction* HasCards = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), FXB, 620);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), FXB - 140, 620)->FindPin(TEXT("FanHandCount")), HasCards->FindPin(TEXT("A")));
+            HasCards->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* ShufDone = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), FXB, 680);
+            DGRBP::Connect(ClampSh->GetReturnValuePin(), ShufDone->FindPin(TEXT("A")));
+            ShufDone->FindPin(TEXT("B"))->DefaultValue = TEXT("0.22");
+            UK2Node_CallFunction* F1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 140, 580);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), F1->FindPin(TEXT("A")));
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHasSeated"), FXB, 500)->FindPin(TEXT("FanHasSeated")), F1->FindPin(TEXT("B")));
+            UK2Node_CallFunction* F2 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 140, 640);
+            DGRBP::Connect(IsP3->GetReturnValuePin(), F2->FindPin(TEXT("A")));
+            DGRBP::Connect(HasCards->GetReturnValuePin(), F2->FindPin(TEXT("B")));
+            UK2Node_CallFunction* F3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 260, 610);
+            DGRBP::Connect(F1->GetReturnValuePin(), F3->FindPin(TEXT("A")));
+            DGRBP::Connect(F2->GetReturnValuePin(), F3->FindPin(TEXT("B")));
+            UK2Node_CallFunction* ShowFan = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 380, 640);
+            DGRBP::Connect(F3->GetReturnValuePin(), ShowFan->FindPin(TEXT("A")));
+            DGRBP::Connect(ShufDone->GetReturnValuePin(), ShowFan->FindPin(TEXT("B")));
+
+            UK2Node_CallFunction* FanTgt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), FXB + 500, 640);
+            DGRBP::Connect(ShowFan->GetReturnValuePin(), FanTgt->FindPin(TEXT("bPickA")));
+            FanTgt->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0"); FanTgt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* FanInt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), FXB + 480, 480);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("CardFanRevealAlpha"), FXB + 340, 480)->FindPin(TEXT("CardFanRevealAlpha")), FanInt->FindPin(TEXT("Current")));
+            DGRBP::Connect(FanTgt->GetReturnValuePin(), FanInt->FindPin(TEXT("Target")));
+            DGRBP::Connect(DeltaPin, FanInt->FindPin(TEXT("DeltaTime")));
+            FanInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("10.0");
+            UK2Node_VariableSet* SetFanA = DGRBP::AddVarSet(EG, TEXT("CardFanRevealAlpha"), FXB + 480, 360);
+            DGRBP::Connect(FanInt->GetReturnValuePin(), SetFanA->FindPin(TEXT("CardFanRevealAlpha")));
+            DGRBP::Exec(CurAnim, SetFanA);
+            CurAnim = SetFanA;
+
+            UK2Node_CallFunction* NMinus1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), FXB + 640, 740);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), FXB + 500, 740)->FindPin(TEXT("FanHandCount")), NMinus1->FindPin(TEXT("A")));
+            NMinus1->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_CallFunction* NMinus1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), FXB + 760, 740);
+            DGRBP::Connect(NMinus1->GetReturnValuePin(), NMinus1F->FindPin(TEXT("InInt")));
+            UK2Node_CallFunction* HalfCnt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), FXB + 880, 740);
+            DGRBP::Connect(NMinus1F->GetReturnValuePin(), HalfCnt->FindPin(TEXT("A")));
+            HalfCnt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.5");
+
+            for (int32 i = 0; i < 6; ++i) {
+                const int32 CX = FXB + 720 + i * 840;
+                const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
+                const FString PopN = FString::Printf(TEXT("CardPopAlpha%d"), i);
+
+                UK2Node_CallFunction* InHand = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), CX, 560);
+                InHand->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
+                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), CX - 140, 560)->FindPin(TEXT("FanHandCount")), InHand->FindPin(TEXT("B")));
+                UK2Node_CallFunction* RevVis = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), CX, 620);
+                DGRBP::Connect(FanInt->GetReturnValuePin(), RevVis->FindPin(TEXT("A")));
+                RevVis->FindPin(TEXT("B"))->DefaultValue = TEXT("0.04");
+                UK2Node_CallFunction* CVis = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), CX + 130, 590);
+                DGRBP::Connect(InHand->GetReturnValuePin(), CVis->FindPin(TEXT("A")));
+                DGRBP::Connect(RevVis->GetReturnValuePin(), CVis->FindPin(TEXT("B")));
+
+                UK2Node_CallFunction* IsSel = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX, 680);
+                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("LocalSelectedCardIdx"), CX - 140, 680)->FindPin(TEXT("LocalSelectedCardIdx")), IsSel->FindPin(TEXT("A")));
+                IsSel->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+                UK2Node_CallFunction* IsHov = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX, 740);
+                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("LocalHoveredCardIdx"), CX - 140, 740)->FindPin(TEXT("LocalHoveredCardIdx")), IsHov->FindPin(TEXT("A")));
+                IsHov->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
+                UK2Node_CallFunction* PopH = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 140, 740);
+                DGRBP::Connect(IsHov->GetReturnValuePin(), PopH->FindPin(TEXT("bPickA")));
+                PopH->FindPin(TEXT("A"))->DefaultValue = TEXT("0.55"); PopH->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+                UK2Node_CallFunction* PopTgt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 260, 700);
+                DGRBP::Connect(IsSel->GetReturnValuePin(), PopTgt->FindPin(TEXT("bPickA")));
+                PopTgt->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
+                DGRBP::Connect(PopH->GetReturnValuePin(), PopTgt->FindPin(TEXT("B")));
+
+                UK2Node_CallFunction* PopInt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), CX + 160, 480);
+                DGRBP::Connect(DGRBP::AddVarGet(EG, *PopN, CX + 20, 480)->FindPin(*PopN), PopInt->FindPin(TEXT("Current")));
+                DGRBP::Connect(PopTgt->GetReturnValuePin(), PopInt->FindPin(TEXT("Target")));
+                DGRBP::Connect(DeltaPin, PopInt->FindPin(TEXT("DeltaTime")));
+                PopInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("14.0");
+                UK2Node_VariableSet* SetPop = DGRBP::AddVarSet(EG, *PopN, CX + 120, 360);
+                DGRBP::Connect(PopInt->GetReturnValuePin(), SetPop->FindPin(*PopN));
+                DGRBP::Exec(CurAnim, SetPop);
+
+                // Offset = i - (FanHandCount - 1) * 0.5
+                auto FBinC = [&](const TCHAR* Fn, UEdGraphPin* A, const TCHAR* DefA, UEdGraphPin* B, const TCHAR* DefB, int32 OX, int32 OY) {
+                    UK2Node_CallFunction* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), Fn, OX, OY);
+                    if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else N->FindPin(TEXT("A"))->DefaultValue = DefA;
+                    if (B) DGRBP::Connect(B, N->FindPin(TEXT("B"))); else N->FindPin(TEXT("B"))->DefaultValue = DefB;
+                    return N->GetReturnValuePin();
+                };
+                UEdGraphPin* Off = FBinC(TEXT("Subtract_FloatFloat"), nullptr, *FString::SanitizeFloat(float(i)), HalfCnt->GetReturnValuePin(), nullptr, CX + 340, 820);
+                // X = -Offset * 9.5 (card 0 on player's LEFT = +X_local!)
+                UEdGraphPin* CXLoc = FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, nullptr, TEXT("-9.5"), CX + 480, 820);
+                // Y = Abs(Offset)*0.7 - Pop*5.5 (gentle convex fan + slide forward toward dwarf!)
+                UK2Node_CallFunction* AbsOff = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Abs"), CX + 340, 880);
+                DGRBP::Connect(Off, AbsOff->FindPin(TEXT("A")));
+                UEdGraphPin* CYLoc = FBinC(TEXT("Subtract_FloatFloat"), FBinC(TEXT("Multiply_FloatFloat"), AbsOff->GetReturnValuePin(), nullptr, nullptr, TEXT("0.7"), CX + 460, 880), nullptr, FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("5.5"), CX + 460, 930), nullptr, CX + 580, 880);
+                // Z = -Offset*Offset*0.65 + Pop*6.0 - (1-Reveal)*14.0
+                UEdGraphPin* ZArc = FBinC(TEXT("Multiply_FloatFloat"), FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, Off, nullptr, CX + 340, 960), nullptr, nullptr, TEXT("-0.65"), CX + 460, 960);
+                UEdGraphPin* ZHide = FBinC(TEXT("Multiply_FloatFloat"), FBinC(TEXT("Subtract_FloatFloat"), nullptr, TEXT("1.0"), FanInt->GetReturnValuePin(), nullptr, CX + 340, 1020), nullptr, nullptr, TEXT("-14.0"), CX + 460, 1020);
+                UEdGraphPin* CZLoc = FBinC(TEXT("Add_FloatFloat"), FBinC(TEXT("Add_FloatFloat"), ZArc, nullptr, FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("6.0"), CX + 580, 960), nullptr, CX + 640, 960), nullptr, ZHide, nullptr, CX + 720, 990);
+                // Roll = Offset * 6.5 * (1 - Pop * 0.85)
+                UEdGraphPin* CRoll = FBinC(TEXT("Multiply_FloatFloat"), FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, nullptr, TEXT("6.5"), CX + 460, 1080), nullptr, FBinC(TEXT("Subtract_FloatFloat"), nullptr, TEXT("1.0"), FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("0.85"), CX + 460, 1130), nullptr, CX + 580, 1130), nullptr, CX + 680, 1080);
+                // Scale = 0.042 * (1 + Pop * 0.20)
+                UEdGraphPin* CScl = FBinC(TEXT("Multiply_FloatFloat"), nullptr, TEXT("0.042"), FBinC(TEXT("Add_FloatFloat"), nullptr, TEXT("1.0"), FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("0.20"), CX + 580, 1190), nullptr, CX + 680, 1190), nullptr, CX + 760, 1190);
+
+                UK2Node_CallFunction* MkCLoc = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), CX + 620, 480);
+                DGRBP::Connect(CXLoc, MkCLoc->FindPin(TEXT("X")));
+                DGRBP::Connect(CYLoc, MkCLoc->FindPin(TEXT("Y")));
+                DGRBP::Connect(CZLoc, MkCLoc->FindPin(TEXT("Z")));
+                UK2Node_CallFunction* MkCRot = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), CX + 620, 560);
+                DGRBP::Connect(CRoll, MkCRot->FindPin(TEXT("Roll")));
+                MkCRot->FindPin(TEXT("Pitch"))->DefaultValue = TEXT("22.0");
+                MkCRot->FindPin(TEXT("Yaw"))->DefaultValue = TEXT("-90.0");
+                UK2Node_CallFunction* MkCScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), CX + 620, 640);
+                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("X")));
+                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("Y")));
+                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("Z")));
+
+                UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(EG, *CFN, CX + 280, 260);
+                UK2Node_CallFunction* SetCV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), CX + 300, 360);
+                DGRBP::Connect(GetCF->FindPin(*CFN), SetCV->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(CVis->GetReturnValuePin(), SetCV->FindPin(TEXT("bNewVisibility")));
+                DGRBP::Exec(SetPop, SetCV);
+
+                UK2Node_CallFunction* SetCX = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), CX + 480, 360);
+                DGRBP::Connect(GetCF->FindPin(*CFN), SetCX->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(MkCLoc->GetReturnValuePin(), SetCX->FindPin(TEXT("NewLocation")));
+                DGRBP::Connect(MkCRot->GetReturnValuePin(), SetCX->FindPin(TEXT("NewRotation")));
+                DGRBP::Exec(SetCV, SetCX);
+
+                UK2Node_CallFunction* SetCS = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), CX + 680, 360);
+                DGRBP::Connect(GetCF->FindPin(*CFN), SetCS->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(MkCScl->GetReturnValuePin(), SetCS->FindPin(TEXT("NewScale3D")));
+                DGRBP::Exec(SetCX, SetCS);
+                CurAnim = SetCS;
+            }
         }
     }
 
@@ -2373,12 +3267,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         CDO->bAlwaysRelevant = true;
         CDO->PrimaryActorTick.bCanEverTick = true;
         CDO->PrimaryActorTick.bStartWithTickEnabled = true;
-        if (FObjectPropertyBase* POff = FindFProperty<FObjectPropertyBase>(BP->GeneratedClass, TEXT("RulePipOffMat"))) {
-            POff->SetObjectPropertyValue_InContainer(CDO, PipOffMat);
-        }
-        if (FObjectPropertyBase* POn = FindFProperty<FObjectPropertyBase>(BP->GeneratedClass, TEXT("RulePipOnMat"))) {
-            POn->SetObjectPropertyValue_InContainer(CDO, PipOnMat);
-        }
     }
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
     return BP;
