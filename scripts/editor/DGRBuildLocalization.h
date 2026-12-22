@@ -905,6 +905,23 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("HellLabel"),         TEXT("АД"),                          TEXT("HELL"),                   1050);
         AddLocOut(TEXT("CounterUsePrompt"),  TEXT("Сесть за стойку / Продолжить игру"), TEXT("Sit at Counter / Continue Game"), 1120);
         AddLocOut(TEXT("FemmeLabel"),        TEXT("Фемм: "),                       TEXT("Femme: "),                   1190);
+        AddLocOut(TEXT("FemmeSpeakerName"),  TEXT("Фемм"),                         TEXT("Femme"),                     1260);
+        AddLocOut(TEXT("PlayBoardLabel"),    TEXT("Играть"),                       TEXT("Play"),                      1330);
+        AddLocOut(TEXT("RerollBoardLabel"),  TEXT("Замена"),                       TEXT("Reroll"),                    1400);
+        AddLocOut(TEXT("PickShotLabel"),     TEXT("К выбору стопки"),              TEXT("Pick a Shot"),               1470);
+        AddLocOut(TEXT("StandUpLabel"),      TEXT("Встать [ESC]"),                 TEXT("Stand Up [ESC]"),            1540);
+        AddLocOut(TEXT("StopGameLabel"),     TEXT("Завершить"),                    TEXT("Stop Game"),                 1610);
+        AddLocOut(TEXT("StopCoinLabel"),     TEXT("Остановить [Space]"),           TEXT("Stop [Space]"),              1680);
+        AddLocOut(TEXT("AcceptRuleLabel"),   TEXT("Принять"),                      TEXT("Accept"),                    1750);
+        AddLocOut(TEXT("RerollRuleLabel"),   TEXT("Заменить"),                     TEXT("Change"),                    1820);
+        AddLocOut(TEXT("HintPhase1"),        TEXT("Запомните стопки: Играть или Замена"), TEXT("Memorize shots: Play or Reroll"), 1890);
+        AddLocOut(TEXT("HintPhase3"),        TEXT("Сыграйте карту или перейдите к выбору стопки"), TEXT("Play a card or pick a shot"), 1960);
+        AddLocOut(TEXT("HintPhase3Target"),  TEXT("Кликните по стопке на стойке для карты"), TEXT("Click a shot on the counter for the card"), 2030);
+        AddLocOut(TEXT("HintPhase4"),        TEXT("Остановите монетку [Space]"),   TEXT("Stop the coin [Space]"),     2100);
+        AddLocOut(TEXT("HintPhase5"),        TEXT("Наведите на стопку и кликните"), TEXT("Hover and click a shot"),   2170);
+        AddLocOut(TEXT("HintPhase5TwoHands"),TEXT("Выберите две стопки на стойке"), TEXT("Pick two shots"),           2240);
+        AddLocOut(TEXT("HintPhase10"),       TEXT("Фемм предлагает трюк"),         TEXT("Femme proposes a trick"),    2310);
+        AddLocOut(TEXT("IWShortLabel"),      TEXT("ЖВ "),                          TEXT("IW "),                       2380);
         DGRBP::Exec(Entry, Res);
     }
 

@@ -22,6 +22,7 @@
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/KismetTextLibrary.h"
+#include "Styling/SlateTypes.h"
 #include "WidgetBlueprint.h"
 
 namespace DGRBarMenu {
@@ -121,16 +122,23 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& O
         S->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 8.0f));
     }
 
-    // 4. Cash Out Button
+    // 4. Cash Out Button (high contrast in both enabled & disabled states)
     UButton* BtnCash = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnCashOut"));
     BtnCash->bIsVariable = true;
     BtnCash->IsFocusable = true;
     BtnCash->SetIsEnabled(false);
     BtnCash->SetBackgroundColor(FLinearColor(0.75f, 0.52f, 0.12f, 1.0f));
+    FButtonStyle CashStyle = BtnCash->WidgetStyle;
+    CashStyle.Normal.TintColor = FSlateColor(FLinearColor(0.78f, 0.52f, 0.12f, 1.0f));
+    CashStyle.Hovered.TintColor = FSlateColor(FLinearColor(0.95f, 0.66f, 0.18f, 1.0f));
+    CashStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.58f, 0.38f, 0.08f, 1.0f));
+    CashStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.16f, 0.13f, 0.22f, 0.92f));
+    CashStyle.NormalPadding = FMargin(12.0f, 6.0f);
+    BtnCash->SetStyle(CashStyle);
     UTextBlock* CashTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CashOutText"));
     CashTxt->bIsVariable = true;
     CashTxt->SetText(FText::FromString(TEXT("Обналичить монеты ада")));
-    CashTxt->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.98f, 0.92f, 1.0f)));
+    CashTxt->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.88f, 0.82f, 1.0f)));
     ApplyFont(CashTxt, 16);
     BtnCash->SetContent(CashTxt);
     if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(BtnCash)) {

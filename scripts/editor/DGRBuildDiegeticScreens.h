@@ -44,6 +44,8 @@ inline UTextBlock* MakeText(UWidgetTree* T, FName Name, const TCHAR* Default, in
     FI.Size = Size;
     TB->SetFont(FI);
     TB->SetColorAndOpacity(FSlateColor(Color));
+    TB->SetShadowOffset(FVector2D(2.0f, 2.0f));
+    TB->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f));
     return TB;
 }
 
@@ -172,7 +174,12 @@ inline UEdGraphNode* WireSetImgFromPath(UEdGraph* G, const TCHAR* ImgVar, UEdGra
 } // namespace Detail
 
 // ============================================================================
-// 1. W_DGR_ScreenLeft (512x512): Femme status, level/round, rule gauge, tricks, coin
+// 1. W_DGR_ScreenLeft (512x512): minimal high-contrast Femme screen
+//    - Level - Round ("1 - 1" / "1 - 1 [H]")
+//    - Huge Alcohol ("0 / 6") + thick magenta bar
+//    - Active trick (Collapsed when empty!)
+//    - Coin flip indicator (Collapsed when inactive!)
+//    (Rule gauge is now displayed diegetically via 3 physical RulePip crystals on the tray!)
 // ============================================================================
 inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildScreenLeftWidget"); return nullptr; }
@@ -188,15 +195,15 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     T->RootWidget = Root;
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterFrame"));
-    Outer->SetBrushColor(FLinearColor(0.85f, 0.50f, 0.08f, 1.0f));
+    Outer->SetBrushColor(FLinearColor(0.92f, 0.24f, 0.72f, 1.0f));
     Outer->SetPadding(FMargin(8.0f));
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
         S->SetOffsets(FMargin(0.0f));
     }
     UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
-    Inner->SetBrushColor(FLinearColor(0.03f, 0.05f, 0.09f, 1.0f));
-    Inner->SetPadding(FMargin(22.0f, 20.0f));
+    Inner->SetBrushColor(FLinearColor(0.015f, 0.02f, 0.04f, 1.0f));
+    Inner->SetPadding(FMargin(16.0f, 18.0f));
     Outer->SetContent(Inner);
 
     UVerticalBox* VB = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
@@ -209,26 +216,21 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         }
     };
 
-    AddV(Detail::MakeText(T, TEXT("TxtLeftHeader"), TEXT("LV 1 · R1"), 34, FLinearColor(0.98f, 0.72f, 0.22f, 1.0f), NativeFont), 18.0f, HAlign_Center);
-    AddV(Detail::MakeText(T, TEXT("TxtFamAlcohol"), TEXT("Femme: 0 / 6"), 28, FLinearColor(1.0f, 0.88f, 0.98f, 1.0f), NativeFont), 8.0f);
+    AddV(Detail::MakeText(T, TEXT("TxtLeftHeader"), TEXT("1 - 1"), 52, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), NativeFont), 18.0f, HAlign_Center);
+    AddV(Detail::MakeText(T, TEXT("TxtFamAlcohol"), TEXT("0 / 6"), 84, FLinearColor(1.0f, 0.92f, 0.98f, 1.0f), NativeFont), 12.0f, HAlign_Center);
+
     USizeBox* AlcSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("FamAlcBarSize"));
-    AlcSB->SetHeightOverride(30.0f);
+    AlcSB->SetHeightOverride(48.0f);
     UProgressBar* BarFam = T->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarFamAlcohol"));
-    BarFam->SetFillColorAndOpacity(FLinearColor(0.86f, 0.20f, 0.72f, 1.0f));
+    BarFam->SetFillColorAndOpacity(FLinearColor(0.92f, 0.22f, 0.76f, 1.0f));
     AlcSB->SetContent(BarFam);
-    AddV(AlcSB, 20.0f);
+    AddV(AlcSB, 24.0f);
 
-    AddV(Detail::MakeText(T, TEXT("TxtFamRuleGauge"), TEXT("Rule Gauge: 0 / 3"), 26, FLinearColor(1.0f, 0.84f, 0.50f, 1.0f), NativeFont), 8.0f);
-    USizeBox* GaugeSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("GaugeBarSize"));
-    GaugeSB->SetHeightOverride(22.0f);
-    UProgressBar* BarGauge = T->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarFamRuleGauge"));
-    BarGauge->SetFillColorAndOpacity(FLinearColor(0.95f, 0.62f, 0.12f, 1.0f));
-    GaugeSB->SetContent(BarGauge);
-    AddV(GaugeSB, 22.0f);
-
-    UTextBlock* TxtTricks = Detail::MakeText(T, TEXT("TxtActiveTricks"), TEXT("Tricks: none"), 22, FLinearColor(0.92f, 0.85f, 0.98f, 1.0f), NativeFont);
+    UTextBlock* TxtTricks = Detail::MakeText(T, TEXT("TxtActiveTricks"), TEXT(""), 34, FLinearColor(1.0f, 0.84f, 0.50f, 1.0f), NativeFont);
     TxtTricks->SetAutoWrapText(true);
-    AddV(TxtTricks, 20.0f);
+    TxtTricks->SetJustification(ETextJustify::Center);
+    TxtTricks->SetVisibility(ESlateVisibility::Collapsed);
+    AddV(TxtTricks, 18.0f, HAlign_Fill);
 
     UBorder* CoinBox = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BoxCoinIndicator"));
     CoinBox->bIsVariable = true;
@@ -238,12 +240,12 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
     UHorizontalBox* CoinRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CoinRow"));
     UImage* ImgCoin = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinFace"));
     ImgCoin->bIsVariable = true;
-    ImgCoin->SetBrushSize(FVector2D(68.0f, 68.0f));
+    ImgCoin->SetBrushSize(FVector2D(104.0f, 104.0f));
     if (UHorizontalBoxSlot* HS = CoinRow->AddChildToHorizontalBox(ImgCoin)) {
         HS->SetPadding(FMargin(0.0f, 0.0f, 16.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtCoin = Detail::MakeText(T, TEXT("TxtCoinStatus"), TEXT("HEAVEN"), 28, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), NativeFont);
+    UTextBlock* TxtCoin = Detail::MakeText(T, TEXT("TxtCoinStatus"), TEXT("HEAVEN"), 52, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), NativeFont);
     if (UHorizontalBoxSlot* HS = CoinRow->AddChildToHorizontalBox(TxtCoin)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -258,19 +260,16 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
     DGRBP::AddVariable(WBP, TEXT("bLastCoinIsHell"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(WBP, TEXT("bCoinFaceInitialized"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
 
-    // Construct: load real native DRG font so Cyrillic renders in shipping client
     UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
     if (!EG) return nullptr;
     UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
     Detail::WireLoadNativeFontAndApply(EG, {
-        { TEXT("TxtLeftHeader"),   TEXT("34") },
-        { TEXT("TxtFamAlcohol"),   TEXT("28") },
-        { TEXT("TxtFamRuleGauge"), TEXT("26") },
-        { TEXT("TxtActiveTricks"), TEXT("22") },
-        { TEXT("TxtCoinStatus"),   TEXT("28") }
+        { TEXT("TxtLeftHeader"),   TEXT("52") },
+        { TEXT("TxtFamAlcohol"),   TEXT("84") },
+        { TEXT("TxtActiveTricks"), TEXT("34") },
+        { TEXT("TxtCoinStatus"),   TEXT("52") }
     }, 240, 0, ConstructEv);
 
-    // RefreshLeftScreen(...)
     UClass* LocClass = LocBP->GeneratedClass;
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -280,7 +279,7 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         UEdGraphPin* PHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* PFA = Entry->CreateUserDefinedPin(TEXT("FamAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PFM = Entry->CreateUserDefinedPin(TEXT("FamAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* PGauge = Entry->CreateUserDefinedPin(TEXT("FamRuleGauge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        (void)Entry->CreateUserDefinedPin(TEXT("FamRuleGauge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PTA = Entry->CreateUserDefinedPin(TEXT("TrickA"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PTB = Entry->CreateUserDefinedPin(TEXT("TrickB"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PPhase = Entry->CreateUserDefinedPin(TEXT("BattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
@@ -293,72 +292,85 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         Strs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(Entry, Strs);
 
+        // Header: "1 - 1" or "1 - 1 [H]"
         UK2Node_CallFunction* HardTag = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 420, 400);
         DGRBP::Connect(PHard, HardTag->FindPin(TEXT("bPickA")));
-        HardTag->FindPin(TEXT("A"))->DefaultValue = TEXT(" [HARD]");
+        HardTag->FindPin(TEXT("A"))->DefaultValue = TEXT(" [H]");
         HardTag->FindPin(TEXT("B"))->DefaultValue = TEXT("");
 
-        UEdGraphPin* H1 = Detail::Concat2(G, Strs->FindPin(TEXT("LevelShort")), nullptr, Detail::IntStr(G, PLvl, 200, 460), nullptr, 460, 480);
-        UEdGraphPin* H2 = Detail::Concat2(G, H1, nullptr, Strs->FindPin(TEXT("RoundShort")), nullptr, 640, 480);
-        UEdGraphPin* H3 = Detail::Concat2(G, H2, nullptr, Detail::IntStr(G, PRnd, 560, 560), nullptr, 820, 480);
-        UEdGraphPin* H4 = Detail::Concat2(G, H3, nullptr, HardTag->GetReturnValuePin(), nullptr, 1000, 480);
-        UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtLeftHeader"), H4, 480, 0, Strs);
+        UEdGraphPin* H1 = Detail::Concat2(G, Detail::IntStr(G, PLvl, 200, 460), nullptr, nullptr, TEXT(" - "), 420, 480);
+        UEdGraphPin* H2 = Detail::Concat2(G, H1, nullptr, Detail::IntStr(G, PRnd, 520, 560), nullptr, 680, 480);
+        UEdGraphPin* H3 = Detail::Concat2(G, H2, nullptr, HardTag->GetReturnValuePin(), nullptr, 880, 480);
+        UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtLeftHeader"), H3, 480, 0, Strs);
 
-        // Femme alcohol text + bar
-        UEdGraphPin* FA1 = Detail::Concat2(G, Strs->FindPin(TEXT("FemmeLabel")), nullptr, Detail::IntStr(G, PFA, 860, 240), nullptr, 1020, 240);
-        UEdGraphPin* FA2 = Detail::Concat2(G, FA1, nullptr, nullptr, TEXT(" / "), 1180, 240);
-        UEdGraphPin* FA3 = Detail::Concat2(G, FA2, nullptr, Detail::IntStr(G, PFM, 1180, 320), nullptr, 1340, 240);
-        UEdGraphNode* SetFAT = Detail::WireSetTextStr(G, TEXT("TxtFamAlcohol"), FA3, 860, 0, SetHdr);
+        // Alcohol: "0 / 6" (pink frame = Femme, no redundant label!)
+        UEdGraphPin* FA1 = Detail::Concat2(G, Detail::IntStr(G, PFA, 860, 240), nullptr, nullptr, TEXT(" / "), 1020, 240);
+        UEdGraphPin* FA2 = Detail::Concat2(G, FA1, nullptr, Detail::IntStr(G, PFM, 1020, 320), nullptr, 1200, 240);
+        UEdGraphNode* SetFAT = Detail::WireSetTextStr(G, TEXT("TxtFamAlcohol"), FA2, 860, 0, SetHdr);
         UEdGraphNode* SetFAB = Detail::WireSetPct(G, TEXT("BarFamAlcohol"), PFA, PFM, 1260, 0, SetFAT);
 
-        // Rule gauge text + bar (out of 3)
-        UK2Node_CallFunction* Max3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 1840, 360);
-        Max3->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
-        Max3->FindPin(TEXT("A"))->DefaultValue = TEXT("3");
-        Max3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
-        UEdGraphPin* RG1 = Detail::Concat2(G, nullptr, TEXT("T: "), Detail::IntStr(G, PGauge, 1840, 240), nullptr, 2000, 240);
-        UEdGraphPin* RG2 = Detail::Concat2(G, RG1, nullptr, nullptr, TEXT(" / 3"), 2160, 240);
-        UEdGraphNode* SetRGT = Detail::WireSetTextStr(G, TEXT("TxtFamRuleGauge"), RG2, 1940, 0, SetFAB);
-        UEdGraphNode* SetRGB = Detail::WireSetPct(G, TEXT("BarFamRuleGauge"), PGauge, Max3->GetReturnValuePin(), 2340, 0, SetRGT);
+        // Active tricks (Collapsed when empty — zero clutter!)
+        UK2Node_VariableSet* InitTr = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 2100, 0);
+        InitTr->FindPin(TEXT("L_Tricks"))->DefaultValue = TEXT("");
+        DGRBP::Exec(SetFAB, InitTr);
 
-        // Active tricks via GetFamTrickDisplayInfo
-        UK2Node_VariableSet* InitTr = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 3020, 0);
-        DGRBP::Connect(Strs->FindPin(TEXT("NoTricksLabel")), InitTr->FindPin(TEXT("L_Tricks")));
-        DGRBP::Exec(SetRGB, InitTr);
-
-        UK2Node_CallFunction* HasA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3200, 140);
+        UK2Node_CallFunction* HasA = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 2300, 140);
         DGRBP::Connect(PTA, HasA->FindPin(TEXT("A"))); HasA->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrA = DGRBP::AddBranch(G, 3360, 0);
+        UK2Node_IfThenElse* BrA = DGRBP::AddBranch(G, 2460, 0);
         DGRBP::Exec(InitTr, BrA); DGRBP::Connect(HasA->GetReturnValuePin(), BrA->GetConditionPin());
 
-        UK2Node_CallFunction* InfoA = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 3580, -100);
+        UK2Node_CallFunction* InfoA = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 2680, -100);
         DGRBP::Connect(PTA, InfoA->FindPin(TEXT("TrickID")));
         InfoA->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrA, InfoA, UEdGraphSchema_K2::PN_Then);
-        UK2Node_VariableSet* SetTrA = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 3860, -100);
+        UK2Node_VariableSet* SetTrA = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 2960, -100);
         DGRBP::Connect(InfoA->FindPin(TEXT("Name")), SetTrA->FindPin(TEXT("L_Tricks")));
         DGRBP::Exec(InfoA, SetTrA);
 
-        UK2Node_CallFunction* HasB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 4040, 140);
+        UK2Node_CallFunction* HasB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3140, 140);
         DGRBP::Connect(PTB, HasB->FindPin(TEXT("A"))); HasB->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrB = DGRBP::AddBranch(G, 4200, 0);
+        UK2Node_IfThenElse* BrB = DGRBP::AddBranch(G, 3300, 0);
         DGRBP::Exec(SetTrA, BrB); DGRBP::Exec(BrA, BrB, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(HasB->GetReturnValuePin(), BrB->GetConditionPin());
 
-        UK2Node_CallFunction* InfoB = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 4420, -100);
+        UK2Node_CallFunction* InfoB = DGRBP::AddCall(G, LocClass, TEXT("GetFamTrickDisplayInfo"), 3520, -100);
         DGRBP::Connect(PTB, InfoB->FindPin(TEXT("TrickID")));
         InfoB->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrB, InfoB, UEdGraphSchema_K2::PN_Then);
-        UEdGraphPin* CurTr = DGRBP::AddLocalVarGet(G, G, TEXT("L_Tricks"), 4660, 100)->FindPin(TEXT("L_Tricks"));
-        UEdGraphPin* TrBStr = Detail::Concat2(G, Detail::Concat2(G, CurTr, nullptr, nullptr, TEXT(" + "), 4700, 40), nullptr, InfoB->FindPin(TEXT("Name")), nullptr, 4880, 40);
-        UK2Node_VariableSet* SetTrB = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 4740, -100);
+        UEdGraphPin* CurTr = DGRBP::AddLocalVarGet(G, G, TEXT("L_Tricks"), 3760, 100)->FindPin(TEXT("L_Tricks"));
+        UEdGraphPin* TrBStr = Detail::Concat2(G, Detail::Concat2(G, CurTr, nullptr, nullptr, TEXT(" + "), 3800, 40), nullptr, InfoB->FindPin(TEXT("Name")), nullptr, 3980, 40);
+        UK2Node_VariableSet* SetTrB = DGRBP::AddLocalVarSet(G, G, TEXT("L_Tricks"), 3840, -100);
         DGRBP::Connect(TrBStr, SetTrB->FindPin(TEXT("L_Tricks")));
         DGRBP::Exec(InfoB, SetTrB);
 
-        UEdGraphNode* SetTrTxt = Detail::WireSetTextStr(G, TEXT("TxtActiveTricks"),
-            DGRBP::AddLocalVarGet(G, G, TEXT("L_Tricks"), 4980, 140)->FindPin(TEXT("L_Tricks")), 5040, 0, nullptr);
+        UEdGraphPin* LTrGet = DGRBP::AddLocalVarGet(G, G, TEXT("L_Tricks"), 4080, 140)->FindPin(TEXT("L_Tricks"));
+        UEdGraphNode* SetTrTxt = Detail::WireSetTextStr(G, TEXT("TxtActiveTricks"), LTrGet, 4140, 0, nullptr);
         DGRBP::Exec(SetTrB, SetTrTxt);
         DGRBP::Exec(BrB, SetTrTxt, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_CallFunction* TrLen = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Len"), 4420, 140);
+        DGRBP::Connect(LTrGet, TrLen->FindPin(TEXT("S")));
+        UK2Node_CallFunction* HasTr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 4560, 140);
+        DGRBP::Connect(TrLen->GetReturnValuePin(), HasTr->FindPin(TEXT("A")));
+        HasTr->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrShowTr = DGRBP::AddBranch(G, 4660, 0);
+        DGRBP::Exec(SetTrTxt, BrShowTr);
+        DGRBP::Connect(HasTr->GetReturnValuePin(), BrShowTr->GetConditionPin());
+
+        UK2Node_VariableGet* GetTrTB = DGRBP::AddVarGet(G, TEXT("TxtActiveTricks"), 4840, 220);
+        UK2Node_CallFunction* ShowTr = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 4900, -80);
+        DGRBP::Connect(GetTrTB->FindPin(TEXT("TxtActiveTricks")), ShowTr->FindPin(UEdGraphSchema_K2::PN_Self));
+        ShowTr->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("SelfHitTestInvisible");
+        DGRBP::Exec(BrShowTr, ShowTr, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* HideTr = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 4900, 100);
+        DGRBP::Connect(GetTrTB->FindPin(TEXT("TxtActiveTricks")), HideTr->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideTr->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+        DGRBP::Exec(BrShowTr, HideTr, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_ExecutionSequence* MergeTr = DGRBP::AddSequence(G, 1, 5140, 0);
+        DGRBP::Exec(ShowTr, MergeTr);
+        DGRBP::Exec(HideTr, MergeTr);
 
         // CoinFlip indicator visibility & texture cache (frames 6..14 = Hell, else Heaven)
         UK2Node_CallFunction* IsPh4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 5340, 140);
@@ -367,7 +379,7 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         DGRBP::Connect(PCoinAct, ShowCoin->FindPin(TEXT("A")));
         DGRBP::Connect(IsPh4->GetReturnValuePin(), ShowCoin->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrCoin = DGRBP::AddBranch(G, 5660, 0);
-        DGRBP::Exec(SetTrTxt, BrCoin);
+        DGRBP::Exec(MergeTr, BrCoin, TEXT("then_0"));
         DGRBP::Connect(ShowCoin->GetReturnValuePin(), BrCoin->GetConditionPin());
 
         UK2Node_VariableGet* GetCB = DGRBP::AddVarGet(G, TEXT("BoxCoinIndicator"), 5840, 260);
@@ -395,7 +407,6 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         DGRBP::Connect(Strs->FindPin(TEXT("HeavenLabel")), CoinLbl->FindPin(TEXT("B")));
         UEdGraphNode* SetCL = Detail::WireSetTextStr(G, TEXT("TxtCoinStatus"), CoinLbl->GetReturnValuePin(), 6280, -80, ShowCB);
 
-        // Texture cache guard to avoid redundant LoadAsset_Blocking
         UK2Node_CallFunction* NeLast = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_BoolBool"), 6680, 60);
         DGRBP::Connect(IsHell->GetReturnValuePin(), NeLast->FindPin(TEXT("A")));
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bLastCoinIsHell"), 6520, 60)->FindPin(TEXT("bLastCoinIsHell")), NeLast->FindPin(TEXT("B")));
@@ -431,7 +442,11 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
 }
 
 // ============================================================================
-// 2. W_DGR_ScreenRight (512x512): Active player alcohol, hand cards, coins, LP, souls
+// 2. W_DGR_ScreenRight (512x512): minimal high-contrast active player screen
+//    - Player name (or "—")
+//    - Huge Alcohol ("0 / 15") + thick cyan bar
+//    - Coin icon + number, compact IW/LP count (no "S:", no "No cards"!)
+//    - 2x3 large card icons (96x112) when player has cards
 // ============================================================================
 inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildScreenRightWidget"); return nullptr; }
@@ -443,66 +458,75 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     UWidgetTree* T = WBP->WidgetTree;
     UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+    UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
 
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     T->RootWidget = Root;
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterFrame"));
-    Outer->SetBrushColor(FLinearColor(0.20f, 0.72f, 0.92f, 1.0f));
+    Outer->SetBrushColor(FLinearColor(0.20f, 0.78f, 0.98f, 1.0f));
     Outer->SetPadding(FMargin(8.0f));
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
         S->SetOffsets(FMargin(0.0f));
     }
     UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
-    Inner->SetBrushColor(FLinearColor(0.03f, 0.05f, 0.09f, 1.0f));
-    Inner->SetPadding(FMargin(22.0f, 20.0f));
+    Inner->SetBrushColor(FLinearColor(0.015f, 0.02f, 0.04f, 1.0f));
+    Inner->SetPadding(FMargin(16.0f, 16.0f));
     Outer->SetContent(Inner);
 
     UVerticalBox* VB = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
     Inner->SetContent(VB);
-    auto AddV = [&](UWidget* W, float BotPad = 14.0f, EHorizontalAlignment H = HAlign_Fill) {
+    auto AddV = [&](UWidget* W, float BotPad = 12.0f, EHorizontalAlignment H = HAlign_Fill) {
         if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(W)) {
             S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, BotPad));
             S->SetHorizontalAlignment(H);
         }
     };
 
-    AddV(Detail::MakeText(T, TEXT("TxtPlayerHeader"), TEXT("Waiting..."), 30, FLinearColor(0.45f, 0.90f, 1.0f, 1.0f), NativeFont), 16.0f, HAlign_Center);
-    AddV(Detail::MakeText(T, TEXT("TxtPlayerAlcohol"), TEXT("0 / 15"), 28, FLinearColor(0.92f, 0.98f, 1.0f, 1.0f), NativeFont), 8.0f);
+    AddV(Detail::MakeText(T, TEXT("TxtPlayerHeader"), TEXT("—"), 44, FLinearColor(0.48f, 0.92f, 1.0f, 1.0f), NativeFont), 8.0f, HAlign_Center);
+    AddV(Detail::MakeText(T, TEXT("TxtPlayerAlcohol"), TEXT("0 / 15"), 84, FLinearColor(0.96f, 0.99f, 1.0f, 1.0f), NativeFont), 8.0f, HAlign_Center);
+
     USizeBox* AlcSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PlAlcBarSize"));
-    AlcSB->SetHeightOverride(30.0f);
+    AlcSB->SetHeightOverride(48.0f);
     UProgressBar* BarPl = T->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarPlayerAlcohol"));
-    BarPl->SetFillColorAndOpacity(FLinearColor(0.22f, 0.78f, 0.96f, 1.0f));
+    BarPl->SetFillColorAndOpacity(FLinearColor(0.22f, 0.82f, 0.98f, 1.0f));
     AlcSB->SetContent(BarPl);
-    AddV(AlcSB, 18.0f);
+    AddV(AlcSB, 16.0f);
 
+    // Compact icon + numbers row: [CoinIcon] 100    ЖВ 0
     UHorizontalBox* MetaRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RowMetaStats"));
-    auto AddMeta = [&](FName Name, const TCHAR* Def, const FLinearColor& Col) {
-        if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(Detail::MakeText(T, Name, Def, 24, Col, NativeFont))) {
-            HS->SetPadding(FMargin(0.0f, 0.0f, 20.0f, 0.0f));
-        }
-    };
-    AddMeta(TEXT("TxtHellCoins"), TEXT("C: 0"), FLinearColor(1.0f, 0.85f, 0.25f, 1.0f));
-    AddMeta(TEXT("TxtCurrentLP"), TEXT("LP: 0"), FLinearColor(1.0f, 0.56f, 0.18f, 1.0f));
-    AddMeta(TEXT("TxtSoulsCount"), TEXT("S: 0"), FLinearColor(0.84f, 0.52f, 1.0f, 1.0f));
-    AddV(MetaRow, 18.0f, HAlign_Center);
+    UImage* ImgCoinIcon = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinIcon"));
+    ImgCoinIcon->SetBrushSize(FVector2D(44.0f, 44.0f));
+    if (CoinTex) ImgCoinIcon->SetBrushFromTexture(CoinTex, false);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(ImgCoinIcon)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* TxtCoins = Detail::MakeText(T, TEXT("TxtHellCoins"), TEXT("0"), 52, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtCoins)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 34.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("ЖВ 0"), 48, FLinearColor(1.0f, 0.56f, 0.18f, 1.0f), NativeFont);
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtLP)) {
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    AddV(MetaRow, 10.0f, HAlign_Center);
 
-    AddV(Detail::MakeText(T, TEXT("TxtEmptyHand"), TEXT("No cards"), 22, FLinearColor(0.68f, 0.72f, 0.80f, 1.0f), NativeFont), 8.0f, HAlign_Center);
-
-    // 2 rows x 3 slots for up to 6 cards (large legible icons on 512x512 world quad)
+    // 2 rows x 3 slots for up to 6 cards (96x112 crisp icons on world quad)
     for (int32 r = 0; r < 2; ++r) {
         UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *FString::Printf(TEXT("RowCards%d"), r));
         for (int32 c = 0; c < 3; ++c) {
             const int32 idx = r * 3 + c;
             UBorder* SlotB = T->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("SlotCard%d"), idx));
-            SlotB->SetBrushColor(FLinearColor(0.10f, 0.08f, 0.16f, 1.0f));
+            SlotB->SetBrushColor(FLinearColor(0.08f, 0.06f, 0.14f, 1.0f));
             SlotB->SetPadding(FMargin(6.0f, 4.0f));
             SlotB->SetVisibility(ESlateVisibility::Collapsed);
             UVerticalBox* CV = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *FString::Printf(TEXT("CardV%d"), idx));
             UImage* Img = T->ConstructWidget<UImage>(UImage::StaticClass(), *FString::Printf(TEXT("ImgCard%d"), idx));
-            Img->SetBrushSize(FVector2D(64.0f, 76.0f));
+            Img->SetBrushSize(FVector2D(96.0f, 112.0f));
             CV->AddChildToVerticalBox(Img);
-            UTextBlock* Rk = Detail::MakeText(T, *FString::Printf(TEXT("TxtCardRank%d"), idx), TEXT("R1"), 18, FLinearColor(1.0f, 0.92f, 0.65f, 1.0f), NativeFont);
+            UTextBlock* Rk = Detail::MakeText(T, *FString::Printf(TEXT("TxtCardRank%d"), idx), TEXT("R1"), 26, FLinearColor(1.0f, 0.92f, 0.65f, 1.0f), NativeFont);
             if (UVerticalBoxSlot* RS = CV->AddChildToVerticalBox(Rk)) RS->SetHorizontalAlignment(HAlign_Center);
             SlotB->SetContent(CV);
             if (UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(SlotB)) {
@@ -522,18 +546,16 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     if (!EG) return nullptr;
     UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
     Detail::WireLoadNativeFontAndApply(EG, {
-        { TEXT("TxtPlayerHeader"),  TEXT("30") },
-        { TEXT("TxtPlayerAlcohol"), TEXT("28") },
-        { TEXT("TxtHellCoins"),     TEXT("24") },
-        { TEXT("TxtCurrentLP"),     TEXT("24") },
-        { TEXT("TxtSoulsCount"),    TEXT("24") },
-        { TEXT("TxtEmptyHand"),     TEXT("22") },
-        { TEXT("TxtCardRank0"),     TEXT("18") },
-        { TEXT("TxtCardRank1"),     TEXT("18") },
-        { TEXT("TxtCardRank2"),     TEXT("18") },
-        { TEXT("TxtCardRank3"),     TEXT("18") },
-        { TEXT("TxtCardRank4"),     TEXT("18") },
-        { TEXT("TxtCardRank5"),     TEXT("18") }
+        { TEXT("TxtPlayerHeader"),  TEXT("44") },
+        { TEXT("TxtPlayerAlcohol"), TEXT("84") },
+        { TEXT("TxtHellCoins"),     TEXT("52") },
+        { TEXT("TxtCurrentLP"),     TEXT("48") },
+        { TEXT("TxtCardRank0"),     TEXT("26") },
+        { TEXT("TxtCardRank1"),     TEXT("26") },
+        { TEXT("TxtCardRank2"),     TEXT("26") },
+        { TEXT("TxtCardRank3"),     TEXT("26") },
+        { TEXT("TxtCardRank4"),     TEXT("26") },
+        { TEXT("TxtCardRank5"),     TEXT("26") }
     }, 240, 0, ConstructEv);
 
     UClass* LocClass = LocBP->GeneratedClass;
@@ -546,7 +568,7 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         UEdGraphPin* PPM = Entry->CreateUserDefinedPin(TEXT("PlayerAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* PSouls = Entry->CreateUserDefinedPin(TEXT("ActiveSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        (void)Entry->CreateUserDefinedPin(TEXT("ActiveSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* PCards = Entry->CreateUserDefinedPin(TEXT("HandCards"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
         UEdGraphPin* PRanks = Entry->CreateUserDefinedPin(TEXT("HandRanks"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
 
@@ -557,7 +579,7 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         UK2Node_CallFunction* HeaderSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 420, 180);
         DGRBP::Connect(PHas, HeaderSel->FindPin(TEXT("bPickA")));
         DGRBP::Connect(PName, HeaderSel->FindPin(TEXT("A")));
-        DGRBP::Connect(Strs->FindPin(TEXT("WaitingDwarfLabel")), HeaderSel->FindPin(TEXT("B")));
+        HeaderSel->FindPin(TEXT("B"))->DefaultValue = TEXT("—");
         UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtPlayerHeader"), HeaderSel->GetReturnValuePin(), 460, 0, Strs);
 
         UEdGraphPin* PA1 = Detail::Concat2(G, Detail::IntStr(G, PPA, 820, 220), nullptr, nullptr, TEXT(" / "), 960, 220);
@@ -565,98 +587,75 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         UEdGraphNode* SetPAT = Detail::WireSetTextStr(G, TEXT("TxtPlayerAlcohol"), PA2, 840, 0, SetHdr);
         UEdGraphNode* SetPAB = Detail::WireSetPct(G, TEXT("BarPlayerAlcohol"), PPA, PPM, 1220, 0, SetPAT);
 
-        UEdGraphNode* SetC = Detail::WireSetTextStr(G, TEXT("TxtHellCoins"), Detail::Concat2(G, nullptr, TEXT("C: "), Detail::IntStr(G, PCoins, 1840, 220), nullptr, 2000, 220), 1900, 0, SetPAB);
-        UEdGraphNode* SetLP = Detail::WireSetTextStr(G, TEXT("TxtCurrentLP"), Detail::Concat2(G, nullptr, TEXT("LP: "), Detail::IntStr(G, PLP, 2240, 220), nullptr, 2400, 220), 2300, 0, SetC);
-        UEdGraphNode* SetSL = Detail::WireSetTextStr(G, TEXT("TxtSoulsCount"), Detail::Concat2(G, nullptr, TEXT("S: "), Detail::IntStr(G, PSouls, 2640, 220), nullptr, 2800, 220), 2700, 0, SetLP);
+        UEdGraphNode* SetC = Detail::WireSetTextStr(G, TEXT("TxtHellCoins"), Detail::IntStr(G, PCoins, 1840, 220), 1900, 0, SetPAB);
+        UEdGraphNode* SetLP = Detail::WireSetTextStr(G, TEXT("TxtCurrentLP"),
+            Detail::Concat2(G, Strs->FindPin(TEXT("IWShortLabel")), nullptr, Detail::IntStr(G, PLP, 2240, 220), nullptr, 2400, 220),
+            2300, 0, SetC);
 
-        // Empty hand text & visibility (collapse when cards present so 2x3 grid fits cleanly in 512x512)
-        UK2Node_CallArrayFunction* CardLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 3060, 200);
+        // 6 card slots (clean empty space when hand is empty!)
+        UK2Node_CallArrayFunction* CardLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 2760, 200);
         DGRBP::Connect(PCards, CardLen->FindPin(TEXT("TargetArray")));
-        UK2Node_CallFunction* IsEmpty = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 3220, 200);
-        DGRBP::Connect(CardLen->GetReturnValuePin(), IsEmpty->FindPin(TEXT("A")));
-        IsEmpty->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrEmp = DGRBP::AddBranch(G, 3040, 0);
-        DGRBP::Exec(SetSL, BrEmp);
-        DGRBP::Connect(IsEmpty->GetReturnValuePin(), BrEmp->GetConditionPin());
-
-        UEdGraphNode* SetEmpTxt = Detail::WireSetTextStr(G, TEXT("TxtEmptyHand"), Strs->FindPin(TEXT("EmptyHandLabel")), 3220, -100, BrEmp, UEdGraphSchema_K2::PN_Then);
-        UK2Node_VariableGet* GetEmpTB = DGRBP::AddVarGet(G, TEXT("TxtEmptyHand"), 3340, 260);
-        UK2Node_CallFunction* ShowEmp = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3460, -100);
-        DGRBP::Connect(GetEmpTB->FindPin(TEXT("TxtEmptyHand")), ShowEmp->FindPin(UEdGraphSchema_K2::PN_Self));
-        ShowEmp->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("SelfHitTestInvisible");
-        DGRBP::Exec(SetEmpTxt, ShowEmp);
-
-        UK2Node_CallFunction* HideEmp = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3460, 100);
-        DGRBP::Connect(GetEmpTB->FindPin(TEXT("TxtEmptyHand")), HideEmp->FindPin(UEdGraphSchema_K2::PN_Self));
-        HideEmp->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
-        DGRBP::Exec(BrEmp, HideEmp, UEdGraphSchema_K2::PN_Else);
-
-        UK2Node_ExecutionSequence* MergeEmp = DGRBP::AddSequence(G, 1, 3660, 0);
-        DGRBP::Exec(ShowEmp, MergeEmp);
-        DGRBP::Exec(HideEmp, MergeEmp);
-
-        // 6 card slots
-        UK2Node_CallArrayFunction* RankLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 3400, 360);
+        UK2Node_CallArrayFunction* RankLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 2760, 300);
         DGRBP::Connect(PRanks, RankLen->FindPin(TEXT("TargetArray")));
 
-        UEdGraphNode* Prev = MergeEmp;
+        UEdGraphNode* Prev = SetLP;
         for (int32 i = 0; i < 6; ++i) {
             const int32 SY = i * 380;
             const FString SlotVar = FString::Printf(TEXT("SlotCard%d"), i);
             const FString ImgVar  = FString::Printf(TEXT("ImgCard%d"), i);
             const FString RkVar   = FString::Printf(TEXT("TxtCardRank%d"), i);
 
-            UK2Node_CallFunction* HasSlot = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3580, SY + 140);
+            UK2Node_CallFunction* HasSlot = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 2980, SY + 140);
             DGRBP::Connect(CardLen->GetReturnValuePin(), HasSlot->FindPin(TEXT("A")));
             HasSlot->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-            UK2Node_IfThenElse* BrS = DGRBP::AddBranch(G, 3740, SY);
-            DGRBP::Exec(Prev, BrS);
+            UK2Node_IfThenElse* BrS = DGRBP::AddBranch(G, 3140, SY);
+            DGRBP::Exec(Prev, BrS, Prev == SetLP ? UEdGraphSchema_K2::PN_Then : TEXT("then_0"));
             DGRBP::Connect(HasSlot->GetReturnValuePin(), BrS->GetConditionPin());
 
-            UK2Node_VariableGet* GetSB = DGRBP::AddVarGet(G, *SlotVar, 3940, SY + 220);
-            UK2Node_CallFunction* HideS = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 4060, SY + 180);
+            UK2Node_VariableGet* GetSB = DGRBP::AddVarGet(G, *SlotVar, 3340, SY + 220);
+            UK2Node_CallFunction* HideS = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3460, SY + 180);
             DGRBP::Connect(GetSB->FindPin(*SlotVar), HideS->FindPin(UEdGraphSchema_K2::PN_Self));
             HideS->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
             DGRBP::Exec(BrS, HideS, UEdGraphSchema_K2::PN_Else);
 
-            UK2Node_CallFunction* ShowS = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 4060, SY - 40);
+            UK2Node_CallFunction* ShowS = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3460, SY - 40);
             DGRBP::Connect(GetSB->FindPin(*SlotVar), ShowS->FindPin(UEdGraphSchema_K2::PN_Self));
             ShowS->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("SelfHitTestInvisible");
             DGRBP::Exec(BrS, ShowS, UEdGraphSchema_K2::PN_Then);
 
-            UK2Node_CallArrayFunction* GetCID = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 4240, SY + 80);
+            UK2Node_CallArrayFunction* GetCID = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 3640, SY + 80);
             DGRBP::Connect(PCards, GetCID->FindPin(TEXT("TargetArray")));
             GetCID->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
 
-            UK2Node_CallFunction* HasRk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 4240, SY + 160);
+            UK2Node_CallFunction* HasRk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3640, SY + 160);
             DGRBP::Connect(RankLen->GetReturnValuePin(), HasRk->FindPin(TEXT("A")));
             HasRk->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallArrayFunction* GetRk = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 4240, SY + 220);
+            UK2Node_CallArrayFunction* GetRk = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 3640, SY + 220);
             DGRBP::Connect(PRanks, GetRk->FindPin(TEXT("TargetArray")));
             GetRk->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallFunction* SafeRk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 4420, SY + 180);
+            UK2Node_CallFunction* SafeRk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 3820, SY + 180);
             DGRBP::Connect(HasRk->GetReturnValuePin(), SafeRk->FindPin(TEXT("bPickA")));
             DGRBP::Connect(GetRk->FindPin(TEXT("Item")), SafeRk->FindPin(TEXT("A")));
             SafeRk->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
 
-            UK2Node_CallFunction* Info = DGRBP::AddCall(G, LocClass, TEXT("GetSkillCardDisplayInfo"), 4560, SY - 40);
+            UK2Node_CallFunction* Info = DGRBP::AddCall(G, LocClass, TEXT("GetSkillCardDisplayInfo"), 3960, SY - 40);
             DGRBP::Connect(GetCID->FindPin(TEXT("Item")), Info->FindPin(TEXT("SkillID")));
             DGRBP::Connect(SafeRk->GetReturnValuePin(), Info->FindPin(TEXT("Rank")));
             Info->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
             DGRBP::Exec(ShowS, Info);
 
             UEdGraphNode* SetRkT = Detail::WireSetTextStr(G, *RkVar,
-                Detail::Concat2(G, nullptr, TEXT("R"), Detail::IntStr(G, SafeRk->GetReturnValuePin(), 4740, SY + 140), nullptr, 4880, SY + 140),
-                4860, SY - 40, Info);
-            UEdGraphNode* AftImg = Detail::WireSetImgFromPath(G, *ImgVar, Info->FindPin(TEXT("IconPath")), 5260, SY - 40, SetRkT);
+                Detail::Concat2(G, nullptr, TEXT("R"), Detail::IntStr(G, SafeRk->GetReturnValuePin(), 4140, SY + 140), nullptr, 4280, SY + 140),
+                4260, SY - 40, Info);
+            UEdGraphNode* AftImg = Detail::WireSetImgFromPath(G, *ImgVar, Info->FindPin(TEXT("IconPath")), 4660, SY - 40, SetRkT);
 
-            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, 7060, SY);
+            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, 6460, SY);
             DGRBP::Exec(HideS, Merge);
             DGRBP::Exec(AftImg, Merge, TEXT("then_0"));
             Prev = Merge;
         }
 
-        Detail::WireBumpRefreshCount(G, 7280, 0, Prev, TEXT("then_0"));
+        Detail::WireBumpRefreshCount(G, 6680, 0, Prev, TEXT("then_0"));
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
@@ -664,7 +663,124 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
 }
 
 // ============================================================================
-// 3. Replicated diegetic screen state on BP_DGR_GameManager (< 200 bytes)
+// 2b. W_DGR_GlassBadge (256x256): Floating 3D beer emblem + bold alcohol delta
+//     above each shot glass when revealed (Phase 1 or opened glass).
+//     Visible to ALL players on the rig! Zero redundant text clutter.
+// ============================================================================
+inline UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
+    if (!LocBP) { OutErr = TEXT("Null LocBP in BuildGlassBadgeWidget"); return nullptr; }
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_GlassBadge"),
+        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+    if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_GlassBadge"); return nullptr; }
+
+    UWidgetTree* T = WBP->WidgetTree;
+    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+
+    UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    T->RootWidget = Root;
+
+    UBorder* Plate = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BadgePlate"));
+    Plate->SetBrushColor(FLinearColor(0.02f, 0.01f, 0.04f, 0.78f));
+    Plate->SetPadding(FMargin(12.0f, 8.0f));
+    if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Plate)) {
+        S->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
+        S->SetAlignment(FVector2D(0.5f, 0.5f));
+        S->SetAutoSize(true);
+    }
+
+    UVerticalBox* VB = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BadgeVBox"));
+    Plate->SetContent(VB);
+
+    UImage* Img = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgDrink"));
+    Img->SetBrushSize(FVector2D(148.0f, 148.0f));
+    if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(Img)) {
+        S->SetHorizontalAlignment(HAlign_Center);
+    }
+
+    UTextBlock* TxtAlc = Detail::MakeText(T, TEXT("TxtAlcohol"), TEXT("+1"), 62, FLinearColor(1.0f, 0.94f, 0.45f, 1.0f), NativeFont);
+    if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(TxtAlc)) {
+        S->SetHorizontalAlignment(HAlign_Center);
+    }
+
+    TArray<UWidget*> All;
+    T->GetAllWidgets(All);
+    for (UWidget* W : All) { if (W) W->bIsVariable = true; }
+
+    DGRBP::AddVariable(WBP, TEXT("LastDrinkName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
+    DGRBP::AddVariable(WBP, TEXT("LastDrinkID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+
+    UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
+    if (!EG) return nullptr;
+    UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
+    Detail::WireLoadNativeFontAndApply(EG, {
+        { TEXT("TxtAlcohol"), TEXT("62") }
+    }, 240, 0, ConstructEv);
+
+    UClass* LocClass = LocBP->GeneratedClass;
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("RefreshGlassBadge"), Entry);
+        UEdGraphPin* PVis = Entry->CreateUserDefinedPin(TEXT("bVisible"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PDID = Entry->CreateUserDefinedPin(TEXT("DrinkID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+
+        UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, 200, 0);
+        DGRBP::Exec(Entry, BrVis);
+        DGRBP::Connect(PVis, BrVis->GetConditionPin());
+
+        UK2Node_VariableGet* GetPlate = DGRBP::AddVarGet(G, TEXT("BadgePlate"), 380, 220);
+        UK2Node_CallFunction* HideP = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 460, 140);
+        DGRBP::Connect(GetPlate->FindPin(TEXT("BadgePlate")), HideP->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideP->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+        DGRBP::Exec(BrVis, HideP, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_CallFunction* ShowP = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 460, -60);
+        DGRBP::Connect(GetPlate->FindPin(TEXT("BadgePlate")), ShowP->FindPin(UEdGraphSchema_K2::PN_Self));
+        ShowP->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("HitTestInvisible");
+        DGRBP::Exec(BrVis, ShowP, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* Info = DGRBP::AddCall(G, LocClass, TEXT("GetDrinkDisplayInfo"), 720, -60);
+        DGRBP::Connect(PDID, Info->FindPin(TEXT("DrinkID")));
+        Info->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(ShowP, Info);
+
+        UK2Node_VariableSet* SetNm = DGRBP::AddVarSet(G, TEXT("LastDrinkName"), 1020, -60);
+        DGRBP::Connect(Info->FindPin(TEXT("Name")), SetNm->FindPin(TEXT("LastDrinkName")));
+        DGRBP::Exec(Info, SetNm);
+
+        UK2Node_VariableSet* SetID = DGRBP::AddVarSet(G, TEXT("LastDrinkID"), 1240, -60);
+        DGRBP::Connect(PDID, SetID->FindPin(TEXT("LastDrinkID")));
+        DGRBP::Exec(SetNm, SetID);
+
+        // Format alcohol string: "+N" if >= 0 else "-N" (Conv_IntToString already includes '-'); special "??" for dynamic Astaquila (120)
+        UEdGraphPin* AlcPin = Info->FindPin(TEXT("Alcohol"));
+        UK2Node_CallFunction* IsPos = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 1420, 120);
+        DGRBP::Connect(AlcPin, IsPos->FindPin(TEXT("A")));
+        IsPos->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* AlcSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1580, 120);
+        DGRBP::Connect(IsPos->GetReturnValuePin(), AlcSel->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(Detail::Concat2(G, nullptr, TEXT("+"), Detail::IntStr(G, AlcPin, 1420, 200), nullptr, 1580, 200), AlcSel->FindPin(TEXT("A")));
+        DGRBP::Connect(Detail::IntStr(G, AlcPin, 1420, 260), AlcSel->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* Is120 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1740, 220);
+        DGRBP::Connect(PDID, Is120->FindPin(TEXT("A")));
+        Is120->FindPin(TEXT("B"))->DefaultValue = TEXT("120");
+        UK2Node_CallFunction* AlcFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1900, 140);
+        DGRBP::Connect(Is120->GetReturnValuePin(), AlcFinal->FindPin(TEXT("bPickA")));
+        AlcFinal->FindPin(TEXT("A"))->DefaultValue = TEXT("X");
+        DGRBP::Connect(AlcSel->GetReturnValuePin(), AlcFinal->FindPin(TEXT("B")));
+
+        UEdGraphNode* SetAlcT = Detail::WireSetTextStr(G, TEXT("TxtAlcohol"), AlcFinal->GetReturnValuePin(), 1500, -60, SetID);
+        Detail::WireSetImgFromPath(G, TEXT("ImgDrink"), Info->FindPin(TEXT("IconPath")), 2020, -60, SetAlcT);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    return WBP;
+}
+
+// ============================================================================
+// 3. Replicated diegetic screen state on BP_DGR_GameManager (< 220 bytes)
 // ============================================================================
 inline void AddDiegeticSyncSkeletonOnGM(UBlueprint* GMBP) {
     DGRBP::AddVariable(GMBP, TEXT("RepActivePlayerName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""), true, false);
@@ -691,7 +807,7 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
     UClass* CoreClass = CoreBP->GeneratedClass;
     UClass* CoinClass = CoinBP->GeneratedClass;
 
-    // A. OnRep_RepDiegeticScreenRevision(): push replicated table + active player snapshot to BarCounter
+    // A. OnRep_RepDiegeticScreenRevision(): push replicated table + active player + board glasses snapshot to BarCounter
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::RequireFunctionGraph(GMBP, TEXT("OnRep_RepDiegeticScreenRevision"), Entry, OutErr);
@@ -738,6 +854,9 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RepActivePlayerSoulsCount"), 680, 1120)->FindPin(TEXT("RepActivePlayerSoulsCount")), CallRef->FindPin(TEXT("ActiveSoulsCount")));
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RepActiveHandCards"), 680, 1170)->FindPin(TEXT("RepActiveHandCards")), CallRef->FindPin(TEXT("HandCards")));
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RepActiveHandRanks"), 680, 1220)->FindPin(TEXT("RepActiveHandRanks")), CallRef->FindPin(TEXT("HandRanks")));
+        DGRBP::Connect(GetCrPin(TEXT("BoardDrinkIDs"), 680, 1270), CallRef->FindPin(TEXT("BoardDrinkIDs")));
+        DGRBP::Connect(GetCrPin(TEXT("BoardGlassOpened"), 680, 1320), CallRef->FindPin(TEXT("BoardGlassOpened")));
+        DGRBP::Connect(GetCrPin(TEXT("BoardGlassBroken"), 680, 1370), CallRef->FindPin(TEXT("BoardGlassBroken")));
         DGRBP::Exec(Br, CallRef, UEdGraphSchema_K2::PN_Then);
     }
 
@@ -757,7 +876,7 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Exec(Entry, BrAuth);
         DGRBP::Connect(HasAuth->GetReturnValuePin(), BrAuth->GetConditionPin());
 
-        // Tail: update coin state, bump revision, call OnRep locally for listen host
+        // Tail: update coin state, bump revision (SetWithNotify auto-fires OnRep_RepDiegeticScreenRevision on authority!)
         UK2Node_VariableGet* GetCoinA = DGRBP::AddVarGet(G, TEXT("CoinFlipActor"), 4400, 180);
         UK2Node_CallFunction* ValCoin = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4560, 180);
         DGRBP::Connect(GetCoinA->FindPin(TEXT("CoinFlipActor")), ValCoin->FindPin(TEXT("Object")));
@@ -789,7 +908,7 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Exec(SetCP, SetRev);
         DGRBP::Exec(SetCAOff, SetRev);
 
-        // Check round active + SeatController & BattleCore validity BEFORE dereferencing SeatController->SeatedPlayerState
+        // Sequential guards before dereferencing SeatController->SeatedPlayerState (no Accessed None!)
         UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 460, 140);
         UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 460, 220);
         UK2Node_CallFunction* ValSC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 620, 220);
@@ -808,7 +927,6 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Exec(BrAuth, BrSC, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(CanRun->GetReturnValuePin(), BrSC->GetConditionPin());
 
-        // Only after BrSC::PN_Then may SeatController->SeatedPlayerState be read (avoids Accessed None on pure eval)
         UK2Node_VariableGet* GetSPS = DGRBP::AddVarGet(G, TEXT("SeatedPlayerState"), 1020, 300, SeatClass);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), GetSPS->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_CallFunction* ValPS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1180, 300);
@@ -887,7 +1005,6 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Exec(GetEffM, SetPM); DGRBP::Exec(SetPM, GetH); DGRBP::Exec(GetH, SetLC);
         DGRBP::Exec(SetLC, ClrLR); DGRBP::Exec(ClrLR, InitI);
 
-        // Loop cards to gather 1-based ranks
         UK2Node_CallArrayFunction* CLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 4420, -400);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Cards"), 4260, -400)->FindPin(TEXT("L_Cards")), CLen->FindPin(TEXT("TargetArray")));
         UK2Node_VariableGet* GetI = DGRBP::AddLocalVarGet(G, G, TEXT("L_Idx"), 4420, -340);

@@ -1063,7 +1063,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
 
 // Phase 2 (called from FinalizeGameManager): economy entry confirmation + 8 validated combat RPC handlers
 inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatCtrlClass,
-                                              UClass* BridgeClass, UClass* MathClass) {
+                                              UClass* BridgeClass, UClass* MathClass, UClass* CounterClass) {
     const FEdGraphPinType IntT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int);
     const FEdGraphPinType PSType = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerState::StaticClass());
 
@@ -1245,6 +1245,20 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         UK2Node_CallFunction* CallC = DGRBP::AddCall(G, CoreClass, CoreFunc, 2080, 0);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallC->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(SetAK, CallC);
+        // Clear 3D glass hover/selection ring when locking in board
+        if (FString(GMFunc) == TEXT("Server_HandlePlayBoard")) {
+            UK2Node_VariableGet* GetBar = DGRBP::AddVarGet(G, TEXT("BarCounter"), 2320, 140);
+            UK2Node_CallFunction* ValBar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2460, 140);
+            DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), ValBar->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrBar = DGRBP::AddBranch(G, 2600, 0);
+            DGRBP::Exec(CallC, BrBar);
+            DGRBP::Connect(ValBar->GetReturnValuePin(), BrBar->GetConditionPin());
+            UK2Node_CallFunction* ClrHov = DGRBP::AddCall(G, CounterClass, TEXT("SetHoveredGlass"), 2840, 0);
+            DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), ClrHov->FindPin(UEdGraphSchema_K2::PN_Self));
+            ClrHov->FindPin(TEXT("HoveredIdx"))->DefaultValue = TEXT("-1");
+            ClrHov->FindPin(TEXT("Selected0Idx"))->DefaultValue = TEXT("-1");
+            DGRBP::Exec(BrBar, ClrHov, UEdGraphSchema_K2::PN_Then);
+        }
     };
     AddSimpleCombatHandler(TEXT("Server_HandlePlayBoard"), TEXT("PlayBoard"));
     AddSimpleCombatHandler(TEXT("Server_HandleProceedToSelectGlass"), TEXT("ProceedToSelectGlass"));
@@ -1282,6 +1296,40 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Connect(InG0, CallC->FindPin(TEXT("GlassIdx0")));
         DGRBP::Connect(InG1, CallC->FindPin(TEXT("GlassIdx1")));
         DGRBP::Exec(SetAK, CallC);
+
+        UK2Node_VariableGet* GetBar = DGRBP::AddVarGet(G, TEXT("BarCounter"), 2340, 140);
+        UK2Node_CallFunction* ValBar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2480, 140);
+        DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), ValBar->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrBar = DGRBP::AddBranch(G, 2620, 0);
+        DGRBP::Exec(CallC, BrBar);
+        DGRBP::Connect(ValBar->GetReturnValuePin(), BrBar->GetConditionPin());
+        UK2Node_CallFunction* ClrHov = DGRBP::AddCall(G, CounterClass, TEXT("SetHoveredGlass"), 2860, 0);
+        DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), ClrHov->FindPin(UEdGraphSchema_K2::PN_Self));
+        ClrHov->FindPin(TEXT("HoveredIdx"))->DefaultValue = TEXT("-1");
+        ClrHov->FindPin(TEXT("Selected0Idx"))->DefaultValue = TEXT("-1");
+        DGRBP::Exec(BrBar, ClrHov, UEdGraphSchema_K2::PN_Then);
+    }
+
+    // 8b. Server_HandleSetHoveredGlass(RequesterPS, HoveredIdx, Selected0Idx) — replicates hover ring & glass lift to ALL players
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("Server_HandleSetHoveredGlass"), Entry);
+        UEdGraphPin* InPS = Entry->CreateUserDefinedPin(TEXT("RequesterPS"), PSType, EGPD_Output);
+        UEdGraphPin* InH = Entry->CreateUserDefinedPin(TEXT("HoveredIdx"), IntT, EGPD_Output);
+        UEdGraphPin* InS = Entry->CreateUserDefinedPin(TEXT("Selected0Idx"), IntT, EGPD_Output);
+        UK2Node_VariableGet* GetBC = nullptr;
+        UK2Node_VariableSet* SetAK = WireOwnerValidation(G, Entry, InPS, GetBC);
+        UK2Node_VariableGet* GetBar = DGRBP::AddVarGet(G, TEXT("BarCounter"), 2220, 140);
+        UK2Node_CallFunction* ValBar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2360, 140);
+        DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), ValBar->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrBar = DGRBP::AddBranch(G, 2500, 0);
+        DGRBP::Exec(SetAK, BrBar);
+        DGRBP::Connect(ValBar->GetReturnValuePin(), BrBar->GetConditionPin());
+        UK2Node_CallFunction* SetHov = DGRBP::AddCall(G, CounterClass, TEXT("SetHoveredGlass"), 2740, 0);
+        DGRBP::Connect(GetBar->FindPin(TEXT("BarCounter")), SetHov->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InH, SetHov->FindPin(TEXT("HoveredIdx")));
+        DGRBP::Connect(InS, SetHov->FindPin(TEXT("Selected0Idx")));
+        DGRBP::Exec(BrBar, SetHov, UEdGraphSchema_K2::PN_Then);
     }
 
     // 9. Server_HandleStandUp(RequesterPS) — SPEC.md §6.2 safe-window contract:
@@ -1328,11 +1376,24 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Exec(SetAK, BrSafe);
         DGRBP::Connect(SafeWin, BrSafe->GetConditionPin());
 
-        UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 3000, 140);
-        UK2Node_CallFunction* Unseat = DGRBP::AddCall(G, SeatCtrlClass, TEXT("UnseatCurrentPlayer"), 3100, 0);
+        UK2Node_VariableGet* GetBarS = DGRBP::AddVarGet(G, TEXT("BarCounter"), 2900, 260);
+        UK2Node_CallFunction* ValBarS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3040, 260);
+        DGRBP::Connect(GetBarS->FindPin(TEXT("BarCounter")), ValBarS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrBarS = DGRBP::AddBranch(G, 3000, 0);
+        DGRBP::Exec(BrSafe, BrBarS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValBarS->GetReturnValuePin(), BrBarS->GetConditionPin());
+        UK2Node_CallFunction* ClrHovS = DGRBP::AddCall(G, CounterClass, TEXT("SetHoveredGlass"), 3200, -100);
+        DGRBP::Connect(GetBarS->FindPin(TEXT("BarCounter")), ClrHovS->FindPin(UEdGraphSchema_K2::PN_Self));
+        ClrHovS->FindPin(TEXT("HoveredIdx"))->DefaultValue = TEXT("-1");
+        ClrHovS->FindPin(TEXT("Selected0Idx"))->DefaultValue = TEXT("-1");
+        DGRBP::Exec(BrBarS, ClrHovS, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 3340, 140);
+        UK2Node_CallFunction* Unseat = DGRBP::AddCall(G, SeatCtrlClass, TEXT("UnseatCurrentPlayer"), 3440, 0);
         DGRBP::Connect(GetSC->FindPin(TEXT("SeatController")), Unseat->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Exec(BrSafe, Unseat, UEdGraphSchema_K2::PN_Then);
-        UK2Node_CallFunction* SyncStand = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 3400, 0);
+        DGRBP::Exec(ClrHovS, Unseat);
+        DGRBP::Exec(BrBarS, Unseat, UEdGraphSchema_K2::PN_Else);
+        UK2Node_CallFunction* SyncStand = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 3740, 0);
         DGRBP::Exec(Unseat, SyncStand);
     }
 }

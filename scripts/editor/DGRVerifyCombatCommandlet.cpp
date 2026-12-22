@@ -16,6 +16,7 @@
 #include "SingleUsableComponent.h"
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
+#include "WindowWidget.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyCombat, Log, All);
 
@@ -1708,33 +1709,44 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
         }
 
-        // 10c. W_DGR_PlayerHUD class, key functions, focus config & cache flags check
+        // 10c. W_DGR_PlayerHUD class (UWindowWidget), key functions, delegate wrappers & ESC handling
         UClass* PHUDCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
         Check(PHUDCls != nullptr, TEXT("Loaded W_DGR_PlayerHUD_C"));
         if (PHUDCls) {
+            Check(PHUDCls->IsChildOf(UWindowWidget::StaticClass()),
+                  TEXT("W_DGR_PlayerHUD inherits UWindowWidget"));
             for (const TCHAR* Fn : {
                      TEXT("RefreshFromBattleState"), TEXT("HandlePlayBoardClicked"),
                      TEXT("HandleCardClicked"), TEXT("HandleGlassClicked"),
-                     TEXT("HandleStopCoinClicked"), TEXT("OnKeyDown") }) {
+                     TEXT("HandleGlassHovered"), TEXT("HandleGlassUnhovered"),
+                     TEXT("HandleStopCoinClicked"), TEXT("OnKeyDown"),
+                     TEXT("OnClick_PlayBoard"), TEXT("OnClick_StandUp"),
+                     TEXT("OnClick_StopGame"), TEXT("OnHover_Glass0"),
+                     TEXT("ReceiveCloseCommand") }) {
                 Check(PHUDCls->FindFunctionByName(FName(Fn)) != nullptr,
                       FString::Printf(TEXT("W_DGR_PlayerHUD has function %s"), Fn));
             }
-            Check(PHUDCls->FindPropertyByName(TEXT("bLastCoinIsHell")) != nullptr &&
-                  PHUDCls->FindPropertyByName(TEXT("bCoinFaceInitialized")) != nullptr,
-                  TEXT("W_DGR_PlayerHUD has coin-flip texture cache flags"));
             UUserWidget* PHUDCDO = Cast<UUserWidget>(PHUDCls->GetDefaultObject());
             Check(PHUDCDO && PHUDCDO->bIsFocusable, TEXT("W_DGR_PlayerHUD CDO has bIsFocusable=true"));
+            FBoolProperty* PClose = FindFProperty<FBoolProperty>(PHUDCls, TEXT("bHandleCloseCommand"));
+            Check(PClose && PHUDCDO && PClose->GetPropertyValue_InContainer(PHUDCDO),
+                  TEXT("W_DGR_PlayerHUD CDO has bHandleCloseCommand=true"));
             UWidgetBlueprintGeneratedClass* WBGC = Cast<UWidgetBlueprintGeneratedClass>(PHUDCls);
             int32 FocusableButtons = 0;
+            bool HasRedundantTopBar = false;
             if (WBGC && WBGC->GetWidgetTreeArchetype()) {
                 TArray<UWidget*> Ws;
                 WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws);
                 for (UWidget* W : Ws) {
+                    if (W && (W->GetName() == TEXT("TopBar") || W->GetName() == TEXT("RowPlayerStatus"))) {
+                        HasRedundantTopBar = true;
+                    }
                     if (UButton* B = Cast<UButton>(W)) {
                         if (B->IsFocusable) FocusableButtons++;
                     }
                 }
             }
+            Check(!HasRedundantTopBar, TEXT("W_DGR_PlayerHUD has NO redundant TopBar or RowPlayerStatus"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
         }
@@ -1760,15 +1772,19 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 const FString StartEn = GetEn.GetParam<FString>(TEXT("StartGameLabel"));
                 const FString CashEn = GetEn.GetParam<FString>(TEXT("CashOutIdleLabel"));
                 const FString FemmeEn = GetEn.GetParam<FString>(TEXT("FemmeLabel"));
+                const FString SpkEn = GetEn.GetParam<FString>(TEXT("FemmeSpeakerName"));
                 FBPFuncCall GetRu(LocCDO, TEXT("GetBarMenuStrings"));
                 GetRu.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("ru")));
                 GetRu.Execute();
                 const FString StartRu = GetRu.GetParam<FString>(TEXT("StartGameLabel"));
                 const FString FemmeRu = GetRu.GetParam<FString>(TEXT("FemmeLabel"));
+                const FString SpkRu = GetRu.GetParam<FString>(TEXT("FemmeSpeakerName"));
                 Check(StartEn == TEXT("Start Game") && CashEn == TEXT("Cash Out Hell Coins") && StartRu != StartEn && StartRu.Len() > 0,
                       FString::Printf(TEXT("GetBarMenuStrings localized en='%s'/'%s' ru='%s'"), *StartEn, *CashEn, *StartRu));
                 Check(FemmeEn == TEXT("Femme: ") && FemmeRu != FemmeEn && FemmeRu.Contains(TEXT("Фемм")),
                       FString::Printf(TEXT("GetBarMenuStrings FemmeLabel en='%s' ru='%s'"), *FemmeEn, *FemmeRu));
+                Check(SpkEn == TEXT("Femme") && SpkRu.Contains(TEXT("Фемм")),
+                      FString::Printf(TEXT("GetBarMenuStrings FemmeSpeakerName en='%s' ru='%s'"), *SpkEn, *SpkRu));
 
                 FBPFuncCall GetUI(LocCDO, TEXT("GetLocalizedRowFromTable"));
                 GetUI.SetParam<FName>(TEXT("TableCode"), FName(TEXT("UI")));
@@ -1793,19 +1809,39 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
 
-                // Validate WidgetComponent templates on BarCounter
+                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges)
                 TArray<UWidgetComponent*> WComps;
                 if (BC23) BC23->GetComponents<UWidgetComponent>(WComps);
-                Check(WComps.Num() == 2, FString::Printf(TEXT("BP_DGR_BarCounter has 2 UWidgetComponents (got %d)"), WComps.Num()));
+                Check(WComps.Num() == 5, FString::Printf(TEXT("BP_DGR_BarCounter has 5 UWidgetComponents (got %d)"), WComps.Num()));
                 for (UWidgetComponent* WC : WComps) {
                     const FString WName = WC->GetName();
-                    Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
-                          WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
-                          WC->GetManuallyRedraw() &&
-                          FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, 90.0f, 1.0f),
-                          FString::Printf(TEXT("%s config World/512x512/manualRedraw/Yaw=90 (space=%d draw=%.0fx%.0f manual=%d yaw=%.1f)"),
-                                          *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
-                                          WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
+                    if (WName.StartsWith(TEXT("GlassBadge"))) {
+                        Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
+                              WC->GetDrawSize().Equals(FVector2D(256.0f, 256.0f), 0.1f) &&
+                              WC->GetManuallyRedraw() &&
+                              FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, -90.0f, 1.0f),
+                              FString::Printf(TEXT("%s config World/256x256/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
+                                              *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
+                                              WC->GetRelativeRotation().Yaw));
+                    } else {
+                        Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
+                              WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
+                              WC->GetManuallyRedraw() &&
+                              FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, 90.0f, 1.0f),
+                              FString::Printf(TEXT("%s config World/512x512/manualRedraw/Yaw=90 (space=%d draw=%.0fx%.0f manual=%d yaw=%.1f)"),
+                                              *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
+                                              WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
+                    }
+                }
+                // Check SetHoveredGlass updates replicated hover/selection indices
+                {
+                    FBPFuncCall SetHov(BC23, TEXT("SetHoveredGlass"));
+                    SetHov.SetParam<int32>(TEXT("HoveredIdx"), 1);
+                    SetHov.SetParam<int32>(TEXT("Selected0Idx"), 2);
+                    SetHov.Execute();
+                    Check(GetObjProp<int32>(BC23, TEXT("RepHoveredGlassIdx")) == 1 &&
+                          GetObjProp<int32>(BC23, TEXT("RepSelectedGlass0")) == 2,
+                          TEXT("BP_DGR_BarCounter SetHoveredGlass updates RepHoveredGlassIdx=1 RepSelectedGlass0=2"));
                 }
 
                 // Wire GM -> BarCounter/BattleCore/FemmeBillboard & verify SyncDiegeticScreenState

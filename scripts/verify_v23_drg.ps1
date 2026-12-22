@@ -212,87 +212,136 @@ local function runTest()
                 ExecuteInGameThread(function()
                     local hud = br.PlayerHUDWidget
                     local hValid = (hud and hud:IsValid()) and true or false
+                    local gfl = StaticFindObject("/Script/FSD.Default__GameFunctionLibrary")
+                    local wm = (gfl and gfl:IsValid()) and gfl:GetWindowManager(pc) or nil
+                    local wmOpen1 = (wm and wm:IsValid() and hValid) and safeStr(function() return wm:IsWindowOpen(hud) end, "ERR") or "NO_WM"
                     local lVis = safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false")
                     local rVis = safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false")
                     local lObj = safeStr(function() local u = bc.LeftScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
                     local rObj = safeStr(function() local u = bc.RightScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
-                    local gt0 = hValid and safeText(hud.TxtGlass0) or ""
-                    local gt1 = hValid and safeText(hud.TxtGlass1) or ""
-                    local gt2 = hValid and safeText(hud.TxtGlass2) or ""
-                    print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s ScrRef=%d ScrRev=%d HasSeat=%s PlCoins=%d LVis=%s RVis=%s LObj=%s RObj=%s TxtG='%s','%s','%s'\n",
+                    local b0 = bc.GlassBadge0:GetUserWidgetObject()
+                    local b1 = bc.GlassBadge1:GetUserWidgetObject()
+                    local b2 = bc.GlassBadge2:GetUserWidgetObject()
+                    local gt0 = (b0 and b0:IsValid()) and safeStr(function() return b0.LastDrinkName:ToString() end, "") or ""
+                    local gt1 = (b1 and b1:IsValid()) and safeStr(function() return b1.LastDrinkName:ToString() end, "") or ""
+                    local gt2 = (b2 and b2:IsValid()) and safeStr(function() return b2.LastDrinkName:ToString() end, "") or ""
+                    local bVis = string.format("%s,%s,%s",
+                        safeStr(function() return bc.GlassBadge0:IsVisible() end, "false"),
+                        safeStr(function() return bc.GlassBadge1:IsVisible() end, "false"),
+                        safeStr(function() return bc.GlassBadge2:IsVisible() end, "false"))
+                    print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s WMOpen=%s ScrRef=%d ScrRev=%d HasSeat=%s PlCoins=%d LVis=%s RVis=%s LObj=%s RObj=%s BVis=%s TxtG='%s','%s','%s'\n",
                         safeStr(function() return bc.bIsSideB end),
                         safeStr(function() return sc.bIsSeated end),
                         tostring(hValid),
+                        wmOpen1,
                         safeNum(function() return bc.DiegeticScreenRefreshCount end, 0),
                         safeNum(function() return gm.RepDiegeticScreenRevision end, 0),
                         safeStr(function() return gm.bRepHasSeatedPlayer end, "false"),
                         safeNum(function() return gm.RepActivePlayerCoins end, -1),
-                        lVis, rVis, lObj, rObj, gt0, gt1, gt2))
+                        lVis, rVis, lObj, rObj, bVis, gt0, gt1, gt2))
+                    -- Log any nearby unhidden actors with 'banner/yule/xmas/snow/garland' in name (diagnostics)
+                    pcall(function()
+                        local all = FindAllOf("Actor")
+                        if all then
+                            for _, a in ipairs(all) do
+                                if a and a:IsValid() then
+                                    local nm = a:GetFName():ToString()
+                                    local nl = nm:lower()
+                                    if (nl:find("yule") or nl:find("banner") or nl:find("xmas") or nl:find("holiday") or nl:find("garland")) then
+                                        print(string.format("[DGR_V23] SeaActor '%s' Hidden=%s\n", nm, tostring(a.bHidden)))
+                                    end
+                                end
+                            end
+                        end
+                    end)
                     print("[DGR_V23] CAPTURE_2\n")
                     if not hValid then print("[DGR_V23] DONE\n"); return end
 
-                    -- 3. Stand Up in safe window (Phase 1) -> spectator view with both 3D screens visible & unobstructed
+                    -- 3. Stand Up in safe window (Phase 1) via bound BtnStandUp.OnClicked delegate -> spectator view!
                     ExecuteWithDelay(1000, function()
                         ExecuteInGameThread(function()
-                            hud:HandleStandUpClicked()
+                            hud.BtnStandUp.OnClicked:Broadcast()
 
-                            ExecuteWithDelay(1000, function()
+                            ExecuteWithDelay(1200, function()
                                 ExecuteInGameThread(function()
-                                    print(string.format("[DGR_V23] Spectator IsSideB=%s Seated=%s HudVis=%s LVis=%s RVis=%s ScrRef=%d\n",
+                                    local wmOpen3 = (wm and wm:IsValid()) and safeStr(function() return wm:IsWindowOpen(hud) end, "ERR") or "NO_WM"
+                                    print(string.format("[DGR_V23] Spectator IsSideB=%s Seated=%s HudVis=%s WMOpen=%s LVis=%s RVis=%s ScrRef=%d\n",
                                         safeStr(function() return bc.bIsSideB end),
                                         safeStr(function() return sc.bIsSeated end),
                                         safeStr(function() return hud.bLastVisible end),
+                                        wmOpen3,
                                         safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
                                         safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
                                         safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)))
                                     print("[DGR_V23] CAPTURE_3\n")
 
-                                    -- 4. Re-seat via real CounterUsable:BeginUse -> Lock In -> Pick a Shot -> SelectGlass(0) -> Cheer
-                                    local p2 = pc:K2_GetPawn()
-                                    if p2 and p2:IsValid() and bc.CounterUsable and bc.CounterUsable:IsValid() then
-                                        bc.CounterUsable:BeginUse(p2, 0)
-                                    end
-
-                                    ExecuteWithDelay(1200, function()
+                                    -- Wait 900ms after CAPTURE_3 so screenshot finishes BEFORE re-seating!
+                                    ExecuteWithDelay(900, function()
                                         ExecuteInGameThread(function()
-                                            hud:HandlePlayBoardClicked()
+                                            -- 4. Re-seat via real CounterUsable:BeginUse -> BtnPlayBoard.OnClicked -> BtnProceedGlass.OnClicked -> Hover(1) -> Click(0)
+                                            local p2 = pc:K2_GetPawn()
+                                            if p2 and p2:IsValid() and bc.CounterUsable and bc.CounterUsable:IsValid() then
+                                                bc.CounterUsable:BeginUse(p2, 0)
+                                            end
 
-                                            ExecuteWithDelay(1000, function()
+                                            ExecuteWithDelay(1200, function()
                                                 ExecuteInGameThread(function()
-                                                    hud:HandleProceedGlassClicked()
+                                                    hud.BtnPlayBoard.OnClicked:Broadcast()
 
-                                                    ExecuteWithDelay(800, function()
+                                                    ExecuteWithDelay(1000, function()
                                                         ExecuteInGameThread(function()
-                                                            local refBefore = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
-                                                            hud:HandleGlassClicked(0)
+                                                            hud.BtnProceedGlass.OnClicked:Broadcast()
 
-                                                            ExecuteWithDelay(800, function()
+                                                            ExecuteWithDelay(900, function()
                                                                 ExecuteInGameThread(function()
-                                                                    local refAfter = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
-                                                                    print(string.format("[DGR_V23] Cheer Ph=%d RefBefore=%d RefAfter=%d FamAlc=%d ShotHeld=%s Clip='%s'\n",
-                                                                        safeNum(function() return cr.BattlePhase end),
-                                                                        refBefore, refAfter,
-                                                                        safeNum(function() return cr.FamCurrentAlcohol end),
-                                                                        safeStr(function() return sc.bShotGlassHeld end),
-                                                                        safeStr(function() return fm.CurrentClipRowName:ToString() end)))
-                                                                    print("[DGR_V23] CAPTURE_4\n")
+                                                                    -- Test real hover ring + 3D glass lift on middle shot (index 1)
+                                                                    hud:HandleGlassHovered(1)
 
-                                                                    -- 5. Stop Game -> Side A, screens hidden, standing pose
-                                                                    ExecuteWithDelay(1200, function()
+                                                                    ExecuteWithDelay(650, function()
                                                                         ExecuteInGameThread(function()
-                                                                            hud:HandleStopGameClicked()
+                                                                            local ring1 = safeStr(function() return bc.ShotRing1:IsVisible() end, "false")
+                                                                            local z1 = safeNum(function() return bc.ShotGlass1.RelativeLocation.Z end, -1)
+                                                                            local hovIdx = safeNum(function() return bc.RepHoveredGlassIdx end, -9)
+                                                                            print(string.format("[DGR_V23] Hover Ph=%d HovIdx=%d Ring1=%s Shot1Z=%.2f Sub='%s'\n",
+                                                                                safeNum(function() return cr.BattlePhase end),
+                                                                                hovIdx, ring1, z1,
+                                                                                safeStr(function() return gm.SubtitlesWidget.LastDisplayedText:ToString() end, "")))
+                                                                            print("[DGR_V23] CAPTURE_4\n")
 
-                                                                            ExecuteWithDelay(1400, function()
+                                                                            local refBefore = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
+                                                                            hud:HandleGlassUnhovered(1)
+                                                                            hud.BtnGlass0.OnClicked:Broadcast()
+
+                                                                            ExecuteWithDelay(900, function()
                                                                                 ExecuteInGameThread(function()
-                                                                                    print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d\n",
-                                                                                        safeStr(function() return gm.bRoundActive end),
-                                                                                        safeStr(function() return bc.bIsSideB end),
-                                                                                        safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
-                                                                                        safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
-                                                                                        safeStr(function() return fm.bCombatMode end),
-                                                                                        safeNum(function() return fm.BackroomState end, -1)))
-                                                                                    print("[DGR_V23] CAPTURE_5\n")
-                                                                                    print("[DGR_V23] DONE\n")
+                                                                                    local refAfter = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
+                                                                                    print(string.format("[DGR_V23] Cheer Ph=%d RefBefore=%d RefAfter=%d FamAlc=%d ShotHeld=%s Clip='%s'\n",
+                                                                                        safeNum(function() return cr.BattlePhase end),
+                                                                                        refBefore, refAfter,
+                                                                                        safeNum(function() return cr.FamCurrentAlcohol end),
+                                                                                        safeStr(function() return sc.bShotGlassHeld end),
+                                                                                        safeStr(function() return fm.CurrentClipRowName:ToString() end)))
+
+                                                                                    -- 5. Stop Game via bound BtnStopGame.OnClicked delegate -> Side A, screens hidden
+                                                                                    ExecuteWithDelay(900, function()
+                                                                                        ExecuteInGameThread(function()
+                                                                                            hud.BtnStopGame.OnClicked:Broadcast()
+
+                                                                                            ExecuteWithDelay(1400, function()
+                                                                                                ExecuteInGameThread(function()
+                                                                                                    print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d\n",
+                                                                                                        safeStr(function() return gm.bRoundActive end),
+                                                                                                        safeStr(function() return bc.bIsSideB end),
+                                                                                                        safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
+                                                                                                        safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
+                                                                                                        safeStr(function() return fm.bCombatMode end),
+                                                                                                        safeNum(function() return fm.BackroomState end, -1)))
+                                                                                                    print("[DGR_V23] CAPTURE_5\n")
+                                                                                                    print("[DGR_V23] DONE\n")
+                                                                                                end)
+                                                                                            end)
+                                                                                        end)
+                                                                                    end)
                                                                                 end)
                                                                             end)
                                                                         end)
@@ -412,6 +461,7 @@ end)
     $menuLine = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] BarMenu ' } | Select-Object -First 1)
     $ph1Line  = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] Phase1 ' } | Select-Object -First 1)
     $spcLine  = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] Spectator ' } | Select-Object -First 1)
+    $hovLine  = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] Hover ' } | Select-Object -First 1)
     $chrLine  = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] Cheer ' } | Select-Object -First 1)
     $stpLine  = [string]($lines | Where-Object { $_ -match '\[DGR_V23\] AfterStop ' } | Select-Object -First 1)
     $missingRows = @($lines | Where-Object { $_ -match 'Missing DataTable row' })
@@ -433,8 +483,11 @@ end)
             }
         }
     }
-    if (-not $spcLine -or $spcLine -notmatch 'IsSideB=true' -or $spcLine -notmatch 'Seated=false' -or $spcLine -notmatch 'HudVis=false' -or $spcLine -notmatch 'LVis=true' -or $spcLine -notmatch 'RVis=true') {
+    if (-not $spcLine -or $spcLine -notmatch 'IsSideB=true' -or $spcLine -notmatch 'Seated=false' -or $spcLine -notmatch 'HudVis=false' -or $spcLine -notmatch 'WMOpen=false' -or $spcLine -notmatch 'LVis=true' -or $spcLine -notmatch 'RVis=true') {
         $failures += "Spectator view mismatch: '$spcLine'"
+    }
+    if (-not $hovLine -or $hovLine -notmatch 'Ring1=true' -or $hovLine -notmatch 'HovIdx=1') {
+        $failures += "Hover ring/lift mismatch: '$hovLine'"
     }
     if (-not $chrLine -or $chrLine -notmatch 'Ph=7 ' -or $chrLine -notmatch 'ShotHeld=true') {
         $failures += "Cheer state mismatch: '$chrLine'"

@@ -3770,19 +3770,23 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(BrValidPawn, BrRange, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(InRange->GetReturnValuePin(), BrRange->GetConditionPin());
 
-        // BPFL_DGR_Localization::GetBattleOrBarText -> AddSubtitleLine("Femme", Text, Duration)
+        // BPFL_DGR_Localization::GetBattleOrBarText + FemmeSpeakerName -> AddSubtitleLine(Speaker, Text, Duration)
         UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5880, 1760);
         UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, LocClass, TEXT("GetBattleOrBarText"), 5940, 1600);
         DGRBP::Connect(McLocRowPin, GetLocTxt->FindPin(TEXT("RowName")));
         GetLocTxt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrRange, GetLocTxt, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6320, 1600);
+        UK2Node_CallFunction* GetSpkStrs = DGRBP::AddCall(EG, LocClass, TEXT("GetBarMenuStrings"), 6140, 1600);
+        GetSpkStrs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(GetLocTxt, GetSpkStrs);
+
+        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6380, 1600);
         DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), AddLine->FindPin(UEdGraphSchema_K2::PN_Self));
-        AddLine->FindPin(TEXT("InSpeaker"))->DefaultValue = TEXT("Femme");
+        DGRBP::Connect(GetSpkStrs->FindPin(TEXT("FemmeSpeakerName")), AddLine->FindPin(TEXT("InSpeaker")));
         DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), AddLine->FindPin(TEXT("InText")));
         DGRBP::Connect(McDurPin, AddLine->FindPin(TEXT("InDuration")));
-        DGRBP::Exec(GetLocTxt, AddLine);
+        DGRBP::Exec(GetSpkStrs, AddLine);
     }
 
     // Body: HandleTipJarUsed -> TipReactionCount++ -> Multicast_FemmeSpeak(BAR_F_NEXTBATTLE_PHASE000_040, None, 4.5)
@@ -4706,7 +4710,7 @@ inline bool FinalizeGameManager(
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
-    DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass);
+    DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass);
     if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
     if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
 

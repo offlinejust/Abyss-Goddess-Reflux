@@ -147,8 +147,11 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* ScreenRightWBP = DGRScreens::BuildScreenRightWidget(LocBP, Err);
     if (!ScreenRightWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenRightWidget failed: %s"), *Err); return 1; }
 
+    UWidgetBlueprint* GlassBadgeWBP = DGRScreens::BuildGlassBadgeWidget(LocBP, Err);
+    if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
+
     UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(
-        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, LocBP, Err);
+        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
@@ -210,7 +213,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, LocBP, Err)) {
+    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, LocBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
         return 1;
     }
