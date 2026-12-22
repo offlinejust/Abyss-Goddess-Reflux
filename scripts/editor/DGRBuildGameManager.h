@@ -2430,15 +2430,16 @@ inline bool AddSession7SystemFunctions(
 
         UK2Node_CallFunction* Wake99 = DGRBP::AddSelfCall(G, TEXT("WakeAllDownedInPlaceAt99"), 4600, 420);
         UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 4880, 420);
+        UK2Node_CallFunction* ClrSubs = DGRBP::AddSelfCall(G, TEXT("Multicast_ClearSubtitles"), 5160, 420);
 
-        UK2Node_VariableGet* GetCnt = DGRBP::AddVarGet(G, TEXT("StopGameTriggerCount"), 4880, 560);
-        UK2Node_CallFunction* IncCnt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 5080, 560);
+        UK2Node_VariableGet* GetCnt = DGRBP::AddVarGet(G, TEXT("StopGameTriggerCount"), 5160, 560);
+        UK2Node_CallFunction* IncCnt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 5360, 560);
         DGRBP::Connect(GetCnt->FindPin(TEXT("StopGameTriggerCount")), IncCnt->FindPin(TEXT("A")));
         IncCnt->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("StopGameTriggerCount"), 5160, 420);
+        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("StopGameTriggerCount"), 5440, 420);
         DGRBP::Connect(IncCnt->GetReturnValuePin(), SetCnt->FindPin(TEXT("StopGameTriggerCount")));
 
-        UK2Node_VariableSet* SetOk = DGRBP::AddLocalVarSet(G, G, TEXT("L_Ok"), 5420, 420);
+        UK2Node_VariableSet* SetOk = DGRBP::AddLocalVarSet(G, G, TEXT("L_Ok"), 5700, 420);
         SetOk->FindPin(TEXT("L_Ok"))->DefaultValue = TEXT("true");
 
         DGRBP::Exec(Br3, CancelW, UEdGraphSchema_K2::PN_Then);
@@ -2457,7 +2458,8 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(CleanBC, Wake99);
         DGRBP::Exec(BrBC, Wake99, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(Wake99, EndSideA);
-        DGRBP::Exec(EndSideA, SetCnt);
+        DGRBP::Exec(EndSideA, ClrSubs);
+        DGRBP::Exec(ClrSubs, SetCnt);
         DGRBP::Exec(SetCnt, SetOk);
         DGRBP::Exec(SetOk, Res);
     }
@@ -4698,6 +4700,8 @@ inline bool FinalizeGameManager(
     DGRBP::AddCustomEventParam(EvMcSpeak, TEXT("Duration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float));
     UK2Node_CustomEvent* EvCloseMenus = DGRBP::AddCustomEvent(
         EG, TEXT("Multicast_CloseBarMenus"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 3550);
+    UK2Node_CustomEvent* EvClearSubs = DGRBP::AddCustomEvent(
+        EG, TEXT("Multicast_ClearSubtitles"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 3900);
     UK2Node_CustomEvent* EvInitS5 = DGRBP::AddCustomEvent(EG, TEXT("InitSession5Systems"), 0, 0, 3200);
     UK2Node_CustomEvent* EvInitS6 = DGRBP::AddCustomEvent(EG, TEXT("InitSession6Systems"), 0, 0, 4400);
     {
@@ -4710,6 +4714,18 @@ inline bool FinalizeGameManager(
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    // Body of Multicast_ClearSubtitles: if IsValid(SubtitlesWidget) -> ClearSubtitles()
+    {
+        UK2Node_VariableGet* GetSubClr = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 260, 4020);
+        UK2Node_CallFunction* ValSubClr = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 460, 4020);
+        DGRBP::Connect(GetSubClr->FindPin(TEXT("SubtitlesWidget")), ValSubClr->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSubClr = DGRBP::AddBranch(EG, 640, 3900);
+        DGRBP::Exec(EvClearSubs, BrSubClr);
+        DGRBP::Connect(ValSubClr->GetReturnValuePin(), BrSubClr->GetConditionPin());
+        UK2Node_CallFunction* CallClrSub = DGRBP::AddCall(EG, SubtitlesClass, TEXT("ClearSubtitles"), 900, 3900);
+        DGRBP::Connect(GetSubClr->FindPin(TEXT("SubtitlesWidget")), CallClrSub->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrSubClr, CallClrSub, UEdGraphSchema_K2::PN_Then);
+    }
     DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass);
     if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
     if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;

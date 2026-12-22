@@ -258,6 +258,13 @@ local function runTest()
                                     if (nl:find("yule") or nl:find("banner") or nl:find("xmas") or nl:find("holiday") or nl:find("garland")) then
                                         print(string.format("[DGR_V23] SeaActor '%s' Hidden=%s\n", nm, tostring(a.bHidden)))
                                     end
+                                    if not a.bHidden and not nl:find("bp_dgr_") and not nl:find("bp_spacerig_bar") and not nl:find("sm_bar_2") then
+                                        local l = a:K2_GetActorLocation()
+                                        local dx, dy, dz = l.X - 2180.0, l.Y - (-690.0), l.Z - (-680.0)
+                                        if (dx*dx + dy*dy + dz*dz) <= (220.0 * 220.0) then
+                                            print(string.format("[DGR_V23] RightEdgeActor '%s' (%.0f,%.0f,%.0f)\n", nm, l.X, l.Y, l.Z))
+                                        end
+                                    end
                                 end
                             end
                         end
@@ -341,13 +348,15 @@ local function runTest()
 
                                                                                                     ExecuteWithDelay(1400, function()
                                                                                                         ExecuteInGameThread(function()
-                                                                                                            print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d\n",
+                                                                                                            local subVis = safeNum(function() return gm.SubtitlesWidget.SubtitleContainer:GetVisibility() end, -1)
+                                                                                                            print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d SubVis=%d\n",
                                                                                                                 safeStr(function() return gm.bRoundActive end),
                                                                                                                 safeStr(function() return bc.bIsSideB end),
                                                                                                                 safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
                                                                                                                 safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
                                                                                                                 safeStr(function() return fm.bCombatMode end),
-                                                                                                                safeNum(function() return fm.BackroomState end, -1)))
+                                                                                                                safeNum(function() return fm.BackroomState end, -1),
+                                                                                                                subVis))
                                                                                                             print("[DGR_V23] CAPTURE_5\n")
                                                                                                             print("[DGR_V23] DONE\n")
                                                                                                         end)
@@ -512,7 +521,7 @@ end)
     if ($chrLine -match 'RefBefore=(\d+)\s+RefAfter=(\d+)' -and [int]$Matches[2] -le [int]$Matches[1]) {
         $failures += "DiegeticScreenRefreshCount did not increment after Cheer: '$chrLine'"
     }
-    if (-not $stpLine -or $stpLine -notmatch 'RoundAct=false' -or $stpLine -notmatch 'IsSideB=false' -or $stpLine -notmatch 'LVis=false' -or $stpLine -notmatch 'RVis=false' -or $stpLine -notmatch 'Combat=false') {
+    if (-not $stpLine -or $stpLine -notmatch 'RoundAct=false' -or $stpLine -notmatch 'IsSideB=false' -or $stpLine -notmatch 'LVis=false' -or $stpLine -notmatch 'RVis=false' -or $stpLine -notmatch 'Combat=false' -or $stpLine -notmatch 'SubVis=1') {
         $failures += "AfterStop mismatch: '$stpLine'"
     }
     if ($missingRows.Count -gt 0) {

@@ -483,6 +483,34 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
         DGRBP::Exec(BrAny, HideCont, UEdGraphSchema_K2::PN_Else);
     }
 
+    // --- Function: ClearSubtitles() ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("ClearSubtitles"), Entry);
+
+        UK2Node_VariableSet* E0 = DGRBP::AddVarSet(G, TEXT("Line0ExpireTime"), 240, 0);
+        E0->FindPin(TEXT("Line0ExpireTime"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* E1 = DGRBP::AddVarSet(G, TEXT("Line1ExpireTime"), 500, 0);
+        E1->FindPin(TEXT("Line1ExpireTime"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* E2 = DGRBP::AddVarSet(G, TEXT("Line2ExpireTime"), 760, 0);
+        E2->FindPin(TEXT("Line2ExpireTime"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(Entry, E0);
+        DGRBP::Exec(E0, E1);
+        DGRBP::Exec(E1, E2);
+
+        UEdGraphNode* Cur = E2;
+        const TCHAR* HideVars[4] = { TEXT("Line0Text"), TEXT("Line1Text"), TEXT("Line2Text"), TEXT("SubtitleContainer") };
+        for (int32 i = 0; i < 4; ++i) {
+            const int32 X = 1040 + i * 280;
+            UK2Node_VariableGet* GetW = DGRBP::AddVarGet(G, HideVars[i], X, 120);
+            UK2Node_CallFunction* HideW = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), X + 80, 0);
+            DGRBP::Connect(GetW->FindPin(HideVars[i]), HideW->FindPin(UEdGraphSchema_K2::PN_Self));
+            HideW->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+            DGRBP::Exec(Cur, HideW);
+            Cur = HideW;
+        }
+    }
+
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     // EventGraph: Construct -> load native DRG font (/Game/Art/Fonts/Acumin_Pro_Condensed) & apply to Line0..Line2 + 0.1s timer RefreshExpiredLines
