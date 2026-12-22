@@ -6,6 +6,7 @@
 #include "DGRBuildBattleCore.h"
 #include "DGRBuildBattleMath.h"
 #include "DGRBuildDeckAndRules.h"
+#include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildGameManager.h"
 #include "DGRBuildIntoxicationComponent.h"
@@ -128,9 +129,6 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BeerTapsBP = DGRBarCounter::BuildBeerTaps(DrinksBoxStub, Err);
     if (!BeerTapsBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBeerTaps failed: %s"), *Err); return 1; }
 
-    UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(BeerTapsBP, DrinksBoxStub, BartenderStub, Err);
-    if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
-
     UBlueprint* JukeboxCtrlBP = DGRJukebox::BuildJukeboxController(JukeboxStub, Err);
     if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
 
@@ -142,6 +140,16 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
     if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* ScreenLeftWBP = DGRScreens::BuildScreenLeftWidget(LocBP, Err);
+    if (!ScreenLeftWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenLeftWidget failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* ScreenRightWBP = DGRScreens::BuildScreenRightWidget(LocBP, Err);
+    if (!ScreenRightWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenRightWidget failed: %s"), *Err); return 1; }
+
+    UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(
+        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, LocBP, Err);
+    if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
     if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
@@ -159,7 +167,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BridgeBP = DGRPlayerBridge::CreatePlayerBridgeSkeleton(Err);
     if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(Err);
+    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(LocBP, Err);
     if (!BarMenuWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* IronWillWBP = DGRPassedOutHUDs::BuildIronWillHUDSkeleton(Err);
@@ -207,7 +215,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!DGRBarMenu::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, Err)) {
+    if (!DGRBarMenu::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, LocBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeBarMenuPanel failed: %s"), *Err);
         return 1;
     }

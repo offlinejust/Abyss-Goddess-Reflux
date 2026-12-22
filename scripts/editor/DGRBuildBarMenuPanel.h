@@ -28,7 +28,12 @@ namespace DGRBarMenu {
 
 // Build W_DGR_BarMenuPanel (injected into UI_Bar_OrderMenu CanvasPanel at runtime)
 // Supports mouse and gamepad focus; invokes Bridge RPCs when buttons are clicked.
-inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
+inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& OutErr) {
+    if (!LocBP) {
+        OutErr = TEXT("Null LocBP passed to BuildBarMenuPanelSkeleton");
+        return nullptr;
+    }
+    UClass* LocClass = LocBP->GeneratedClass;
     UBlueprint* BaseBP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_BarMenuPanel"),
         UUserWidget::StaticClass(),
@@ -240,18 +245,34 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         UEdGraphPin* InCanCash = Entry->CreateUserDefinedPin(TEXT("bCanCashOut"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
-        // Build "Продолжить игру (Ур. X, Раунд Y)"
+        // Localized labels via BPFL_DGR_Localization::GetBarMenuStrings("")
+        UK2Node_CallFunction* LocStrs = DGRBP::AddCall(G, LocClass, TEXT("GetBarMenuStrings"), 180, 380);
+        LocStrs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(Entry, LocStrs);
+
+        UK2Node_CallFunction* LblHard = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 460, -140);
+        DGRBP::Connect(LocStrs->FindPin(TEXT("HardModeLabel")), LblHard->FindPin(TEXT("InString")));
+        UK2Node_VariableGet* GetHardLbl = DGRBP::AddVarGet(G, TEXT("HardModeLabel"), 520, -240);
+        UK2Node_CallFunction* SetHardLbl = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 700, -140);
+        DGRBP::Connect(GetHardLbl->FindPin(TEXT("HardModeLabel")), SetHardLbl->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(LblHard->GetReturnValuePin(), SetHardLbl->FindPin(TEXT("InText")));
+        DGRBP::Exec(LocStrs, SetHardLbl);
+
+        // Build localized Continue / Start button text
         UK2Node_CallFunction* LvlStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 240, 160);
         DGRBP::Connect(InLvl, LvlStr->FindPin(TEXT("InInt")));
         UK2Node_CallFunction* RndStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 240, 260);
         DGRBP::Connect(InRnd, RndStr->FindPin(TEXT("InInt")));
 
-        UK2Node_CallFunction* C1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 440, 160);
-        C1->FindPin(TEXT("A"))->DefaultValue = TEXT("Продолжить игру (Ур. ");
+        UK2Node_CallFunction* C0 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 360, 160);
+        DGRBP::Connect(LocStrs->FindPin(TEXT("ContinuePrefix")), C0->FindPin(TEXT("A")));
+        DGRBP::Connect(LocStrs->FindPin(TEXT("LevelShort")), C0->FindPin(TEXT("B")));
+        UK2Node_CallFunction* C1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 480, 160);
+        DGRBP::Connect(C0->GetReturnValuePin(), C1->FindPin(TEXT("A")));
         DGRBP::Connect(LvlStr->GetReturnValuePin(), C1->FindPin(TEXT("B")));
         UK2Node_CallFunction* C2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 640, 160);
         DGRBP::Connect(C1->GetReturnValuePin(), C2->FindPin(TEXT("A")));
-        C2->FindPin(TEXT("B"))->DefaultValue = TEXT(", Раунд ");
+        DGRBP::Connect(LocStrs->FindPin(TEXT("RoundShort")), C2->FindPin(TEXT("B")));
         UK2Node_CallFunction* C3 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 840, 160);
         DGRBP::Connect(C2->GetReturnValuePin(), C3->FindPin(TEXT("A")));
         DGRBP::Connect(RndStr->GetReturnValuePin(), C3->FindPin(TEXT("B")));
@@ -261,7 +282,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
 
         UK2Node_CallFunction* SelLbl = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1260, 160);
         DGRBP::Connect(C4->GetReturnValuePin(), SelLbl->FindPin(TEXT("A")));
-        SelLbl->FindPin(TEXT("B"))->DefaultValue = TEXT("Начать игру");
+        DGRBP::Connect(LocStrs->FindPin(TEXT("StartGameLabel")), SelLbl->FindPin(TEXT("B")));
         DGRBP::Connect(InRun, SelLbl->FindPin(TEXT("bPickA")));
 
         UK2Node_CallFunction* LblTxt = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 1480, 160);
@@ -271,7 +292,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         UK2Node_CallFunction* SetStartTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 1740, 0);
         DGRBP::Connect(GetStartTxt->FindPin(TEXT("StartContinueText")), SetStartTxt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(LblTxt->GetReturnValuePin(), SetStartTxt->FindPin(TEXT("InText")));
-        DGRBP::Exec(Entry, SetStartTxt);
+        DGRBP::Exec(SetHardLbl, SetStartTxt);
 
         // ChkHardMode enabled only before run starts (!bRunInProgress)
         UK2Node_CallFunction* NotRun = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 1980, 160);
@@ -333,11 +354,11 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         DGRBP::Connect(FloorPay->GetReturnValuePin(), PayS->FindPin(TEXT("InInt")));
 
         UK2Node_CallFunction* M1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4240, 220);
-        M1->FindPin(TEXT("A"))->DefaultValue = TEXT("Обналичить: ");
+        DGRBP::Connect(LocStrs->FindPin(TEXT("CashOutPrefix")), M1->FindPin(TEXT("A")));
         DGRBP::Connect(CoinsS->GetReturnValuePin(), M1->FindPin(TEXT("B")));
         UK2Node_CallFunction* M2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4440, 220);
         DGRBP::Connect(M1->GetReturnValuePin(), M2->FindPin(TEXT("A")));
-        M2->FindPin(TEXT("B"))->DefaultValue = TEXT(" мон. (x");
+        DGRBP::Connect(LocStrs->FindPin(TEXT("CoinsShort")), M2->FindPin(TEXT("B")));
         UK2Node_CallFunction* M3 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 4640, 220);
         DGRBP::Connect(M2->GetReturnValuePin(), M3->FindPin(TEXT("A")));
         DGRBP::Connect(RateS->GetReturnValuePin(), M3->FindPin(TEXT("B")));
@@ -349,10 +370,15 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
         DGRBP::Connect(PayS->GetReturnValuePin(), M5->FindPin(TEXT("B")));
         UK2Node_CallFunction* M6 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 5240, 220);
         DGRBP::Connect(M5->GetReturnValuePin(), M6->FindPin(TEXT("A")));
-        M6->FindPin(TEXT("B"))->DefaultValue = TEXT(" кр.");
+        DGRBP::Connect(LocStrs->FindPin(TEXT("CreditsSuffix")), M6->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* CashSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 5360, 220);
+        DGRBP::Connect(HasCoins->GetReturnValuePin(), CashSel->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(M6->GetReturnValuePin(), CashSel->FindPin(TEXT("A")));
+        DGRBP::Connect(LocStrs->FindPin(TEXT("CashOutIdleLabel")), CashSel->FindPin(TEXT("B")));
 
         UK2Node_CallFunction* CashTxtConv = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 5460, 220);
-        DGRBP::Connect(M6->GetReturnValuePin(), CashTxtConv->FindPin(TEXT("InString")));
+        DGRBP::Connect(CashSel->GetReturnValuePin(), CashTxtConv->FindPin(TEXT("InString")));
 
         UK2Node_VariableGet* GetCashTxt = DGRBP::AddVarGet(G, TEXT("CashOutText"), 5500, -100);
         UK2Node_CallFunction* SetCashTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 5720, 0);
@@ -371,13 +397,14 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(FString& OutErr) {
 }
 
 // Wire W_DGR_BarMenuPanel button OnClicked events -> BP_DGR_PlayerBridge RPCs
-inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, FString& OutErr) {
-    if (!PanelWBP || !BridgeBP) {
+inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlueprint* LocBP, FString& OutErr) {
+    if (!PanelWBP || !BridgeBP || !LocBP) {
         OutErr = TEXT("Null Blueprint passed to FinalizeBarMenuPanel");
         return false;
     }
 
     UClass* BridgeClass = BridgeBP->GeneratedClass;
+    UClass* LocClass = LocBP->GeneratedClass;
     UEdGraph* EG = DGRBP::RequireEventGraph(PanelWBP, OutErr);
     if (!EG) return false;
 
@@ -447,6 +474,23 @@ inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeB
             DGRBP::Exec(PrevF, SetFnt);
             PrevF = SetFnt;
         }
+        // Apply localized default labels immediately on Construct (before first server RefreshFromGameState)
+        UK2Node_CallFunction* CS = DGRBP::AddCall(EG, LocClass, TEXT("GetBarMenuStrings"), 3860, 140);
+        CS->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(PrevF, CS);
+        auto ApplyDefTxt = [&](const TCHAR* WidgetVar, const TCHAR* OutPinName, int32 AX, UEdGraphNode* PrevN) -> UEdGraphNode* {
+            UK2Node_CallFunction* ToT = DGRBP::AddCall(EG, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), AX, 140);
+            DGRBP::Connect(CS->FindPin(OutPinName), ToT->FindPin(TEXT("InString")));
+            UK2Node_VariableGet* GetW = DGRBP::AddVarGet(EG, WidgetVar, AX + 120, -120);
+            UK2Node_CallFunction* SetT = DGRBP::AddCall(EG, UTextBlock::StaticClass(), TEXT("SetText"), AX + 180, 0);
+            DGRBP::Connect(GetW->FindPin(WidgetVar), SetT->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(ToT->GetReturnValuePin(), SetT->FindPin(TEXT("InText")));
+            DGRBP::Exec(PrevN, SetT);
+            return SetT;
+        };
+        UEdGraphNode* L1 = ApplyDefTxt(TEXT("StartContinueText"), TEXT("StartGameLabel"), 4120, CS);
+        UEdGraphNode* L2 = ApplyDefTxt(TEXT("HardModeLabel"), TEXT("HardModeLabel"), 4460, L1);
+        ApplyDefTxt(TEXT("CashOutText"), TEXT("CashOutIdleLabel"), 4800, L2);
     }
 
     // HandleStartContinueClicked -> Cast<BP_DGR_PlayerBridge>(OwningBridge) -> Server_RequestStartOrContinueGame(ChkHardMode->IsChecked())

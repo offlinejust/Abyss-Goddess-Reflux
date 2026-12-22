@@ -802,6 +802,10 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Exec(InitI, BrLoop);
         DGRBP::Connect(HasMore->GetReturnValuePin(), BrLoop->GetConditionPin());
 
+        // Loop finished -> sync diegetic 3D screens on BarCounter for all observers & Late Join
+        UK2Node_CallFunction* SyncDiegetic = DGRBP::AddSelfCall(G, TEXT("SyncDiegeticScreenState"), 2160, -260);
+        DGRBP::Exec(BrLoop, SyncDiegetic, UEdGraphSchema_K2::PN_Else);
+
         // Increment step (loop tail)
         UK2Node_CallFunction* IncI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 5800, 420);
         DGRBP::Connect(GetI->FindPin(TEXT("L_Idx")), IncI->FindPin(TEXT("A")));

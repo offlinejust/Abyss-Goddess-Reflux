@@ -4,6 +4,7 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/World.h"
@@ -1736,6 +1737,152 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
+        }
+
+        // 11. v0.23.0: Diegetic 3D screens (W_DGR_ScreenLeft/Right + UWidgetComponent), BarMenu localization & Femme overkill/backroom
+        {
+            UClass* ScrLCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenLeft.W_DGR_ScreenLeft_C"));
+            UClass* ScrRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenRight.W_DGR_ScreenRight_C"));
+            Check(ScrLCls != nullptr && ScrLCls->FindFunctionByName(TEXT("RefreshLeftScreen")) != nullptr,
+                  TEXT("Loaded W_DGR_ScreenLeft_C with RefreshLeftScreen"));
+            Check(ScrRCls != nullptr && ScrRCls->FindFunctionByName(TEXT("RefreshRightScreen")) != nullptr,
+                  TEXT("Loaded W_DGR_ScreenRight_C with RefreshRightScreen"));
+
+            // BarMenu localization check (ru vs en)
+            UClass* LocCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
+            Check(LocCls23 != nullptr && LocCls23->FindFunctionByName(TEXT("GetBarMenuStrings")) != nullptr,
+                  TEXT("BPFL_DGR_Localization has GetBarMenuStrings"));
+            if (LocCls23) {
+                UObject* LocCDO = LocCls23->GetDefaultObject();
+                FBPFuncCall GetEn(LocCDO, TEXT("GetBarMenuStrings"));
+                GetEn.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("en")));
+                GetEn.Execute();
+                const FString StartEn = GetEn.GetParam<FString>(TEXT("StartGameLabel"));
+                const FString CashEn = GetEn.GetParam<FString>(TEXT("CashOutIdleLabel"));
+                FBPFuncCall GetRu(LocCDO, TEXT("GetBarMenuStrings"));
+                GetRu.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("ru")));
+                GetRu.Execute();
+                const FString StartRu = GetRu.GetParam<FString>(TEXT("StartGameLabel"));
+                Check(StartEn == TEXT("Start Game") && CashEn == TEXT("Cash Out Hell Coins") && StartRu != StartEn && StartRu.Len() > 0,
+                      FString::Printf(TEXT("GetBarMenuStrings localized en='%s'/'%s' ru='%s'"), *StartEn, *CashEn, *StartRu));
+            }
+
+            // Spawn BarCounter + GM + Core + FemmeBillboard for diegetic screen & backroom tests
+            UClass* BCCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BarCounter.BP_DGR_BarCounter_C"));
+            UClass* GMCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+            UClass* CoreCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+            UClass* FemCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+            Check(BCCls23 && GMCls23 && CoreCls23 && FemCls23, TEXT("Loaded v0.23.0 actor classes"));
+
+            if (BCCls23 && GMCls23 && CoreCls23 && FemCls23) {
+                AActor* BC23 = World->SpawnActor<AActor>(BCCls23, FVector(2312.6f, -693.6f, -687.6f), FRotator(0.0f, -180.0f, 0.0f), SpawnParams);
+                AActor* GM23 = World->SpawnActor<AActor>(GMCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+                AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+                AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
+
+                // Validate WidgetComponent templates on BarCounter
+                TArray<UWidgetComponent*> WComps;
+                if (BC23) BC23->GetComponents<UWidgetComponent>(WComps);
+                Check(WComps.Num() == 2, FString::Printf(TEXT("BP_DGR_BarCounter has 2 UWidgetComponents (got %d)"), WComps.Num()));
+                for (UWidgetComponent* WC : WComps) {
+                    const FString WName = WC->GetName();
+                    Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
+                          WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
+                          WC->GetManuallyRedraw() &&
+                          FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, 90.0f, 1.0f),
+                          FString::Printf(TEXT("%s config World/512x512/manualRedraw/Yaw=90 (space=%d draw=%.0fx%.0f manual=%d yaw=%.1f)"),
+                                          *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
+                                          WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
+                }
+
+                // Wire GM -> BarCounter/BattleCore/FemmeBillboard & verify SyncDiegeticScreenState
+                SetObjProp<AActor*>(GM23, TEXT("BarCounter"), BC23);
+                SetObjProp<AActor*>(GM23, TEXT("BattleCore"), Cr23);
+                SetObjProp<AActor*>(GM23, TEXT("FemmeBillboard"), Fm23);
+                SetObjProp<bool>(GM23, TEXT("bRoundActive"), true);
+                SetObjProp<bool>(GM23, TEXT("bInDGRGame"), true);
+                SetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol"), 4);
+                SetObjProp<int32>(Cr23, TEXT("FamAlcoholMax"), 6);
+
+                const int32 Rev0 = GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision"));
+                const int32 Ref0 = GetObjProp<int32>(BC23, TEXT("DiegeticScreenRefreshCount"));
+                FBPFuncCall SyncScr(GM23, TEXT("SyncDiegeticScreenState"));
+                SyncScr.Execute();
+                const int32 Rev1 = GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision"));
+                const int32 Ref1 = GetObjProp<int32>(BC23, TEXT("DiegeticScreenRefreshCount"));
+                Check(Rev1 == Rev0 + 1 && Ref1 == Ref0 + 1,
+                      FString::Printf(TEXT("SyncDiegeticScreenState bumps rev %d->%d and BarCounter refresh %d->%d"), Rev0, Rev1, Ref0, Ref1));
+
+                // Sobering updates diegetic screen revision when FamCurrentAlcohol drops
+                SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 20.0f);
+                SetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), 0.99f);
+                FBPFuncCall Sob(GM23, TEXT("TickFemmeIdleSobering"));
+                Sob.SetParam<float>(TEXT("DeltaSeconds"), 1.0f);
+                Sob.Execute();
+                Check(GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision")) > Rev1,
+                      TEXT("TickFemmeIdleSobering triggers SyncDiegeticScreenState on alcohol drop"));
+
+                // Overkill puke clip mapping (L1=Puke_00, L2=Puke_01, L3=Puke_02, L4/L5+=Puke_04) + bLustSoulUnlocked + EndRoundToSideA guard
+                struct FPukeCase { int32 Level; const TCHAR* ExpectedClip; };
+                const FPukeCase PukeCases[5] = {
+                    { 1, TEXT("DA_FamAnim_Puke_00") },
+                    { 2, TEXT("DA_FamAnim_Puke_01") },
+                    { 3, TEXT("DA_FamAnim_Puke_02") },
+                    { 4, TEXT("DA_FamAnim_Puke_04") },
+                    { 5, TEXT("DA_FamAnim_Puke_04") },
+                };
+                for (const FPukeCase& PC : PukeCases) {
+                    SetObjProp<int32>(Fm23, TEXT("BackroomState"), 0);
+                    SetObjProp<bool>(Fm23, TEXT("bCombatMode"), true);
+                    SetObjProp<bool>(GM23, TEXT("bLustSoulUnlocked"), false);
+                    SetObjProp<bool>(Cr23, TEXT("bLastIsOverkill"), true);
+                    FBPFuncCall WinEv(GM23, TEXT("HandleBattleRoundEnded"));
+                    WinEv.SetParam<int32>(TEXT("Outcome"), 2);
+                    WinEv.SetParam<int32>(TEXT("WonLevel"), PC.Level);
+                    WinEv.Execute();
+                    const int32 BkSt = GetObjProp<int32>(Fm23, TEXT("BackroomState"));
+                    const bool bCm = GetObjProp<bool>(Fm23, TEXT("bCombatMode"));
+                    const FName Clip = GetObjProp<FName>(Fm23, TEXT("CurrentClipRowName"));
+                    Check(GetObjProp<bool>(GM23, TEXT("bLustSoulUnlocked")) && BkSt == 1 && bCm && Clip == FName(PC.ExpectedClip),
+                          FString::Printf(TEXT("Overkill L%d -> Lust=1 BackroomState=%d bCombat=%d Clip='%s' (expected '%s')"),
+                                          PC.Level, BkSt, bCm ? 1 : 0, *Clip.ToString(), PC.ExpectedClip));
+                }
+
+                // Simulate non-looping Puke clip finishing -> walk segment 0 -> segment 1 -> InBackroom (2040, -860, -693)
+                FBPFuncCall AdvPuke(Fm23, TEXT("AdvanceAfterPukeFinished"));
+                AdvPuke.Execute();
+                Check(GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 2 && !GetObjProp<bool>(Fm23, TEXT("bCombatMode")),
+                      TEXT("After Puke ends -> BackroomState=2 (MovingToBackroom), standing pose"));
+                for (int32 Step = 0; Step < 25; ++Step) {
+                    FBPFuncCall TickM(Fm23, TEXT("TickBackroomMovement"));
+                    TickM.SetParam<float>(TEXT("DeltaSeconds"), 0.2f);
+                    TickM.Execute();
+                    if (GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 3) break;
+                }
+                const FVector BackLoc = Fm23->GetActorLocation();
+                Check(GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 3 &&
+                      FVector::Dist(BackLoc, FVector(2040.0f, -860.0f, -693.0f)) <= 5.0f,
+                      FString::Printf(TEXT("Backroom arrival state=%d loc=%s (expected 2040,-860,-693)"),
+                                      GetObjProp<int32>(Fm23, TEXT("BackroomState")), *BackLoc.ToString()));
+
+                // Return to counter with bEnterCombatOnArrival=true
+                FBPFuncCall RetBk(Fm23, TEXT("ReturnFromBackroom"));
+                RetBk.SetBool(TEXT("bEnterCombatOnArrival"), true);
+                RetBk.Execute();
+                for (int32 Step = 0; Step < 25; ++Step) {
+                    FBPFuncCall TickM(Fm23, TEXT("TickBackroomMovement"));
+                    TickM.SetParam<float>(TEXT("DeltaSeconds"), 0.2f);
+                    TickM.Execute();
+                    if (GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 0) break;
+                }
+                const FVector HomeLoc = Fm23->GetActorLocation();
+                Check(GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 0 &&
+                      GetObjProp<bool>(Fm23, TEXT("bCombatMode")) &&
+                      FVector::Dist(HomeLoc, FVector(2323.0f, -775.4f, -693.0f)) <= 5.0f,
+                      FString::Printf(TEXT("Return to counter state=%d combat=%d loc=%s (expected 2323,-775.4,-693)"),
+                                      GetObjProp<int32>(Fm23, TEXT("BackroomState")),
+                                      GetObjProp<bool>(Fm23, TEXT("bCombatMode")) ? 1 : 0, *HomeLoc.ToString()));
+            }
         }
     }
 

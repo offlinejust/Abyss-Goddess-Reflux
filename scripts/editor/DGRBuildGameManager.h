@@ -3,6 +3,7 @@
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlayerProgressSSOT.h"
 #include "DGRBuildCombatAV.h"
+#include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -237,6 +238,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     DGRBP::AddCustomEventParam(EvEnded, TEXT("Outcome"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRBP::AddCustomEventParam(EvEnded, TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRCombatAV::AddCombatAVSkeletonOnGameManager(GMBP, EG);
+    DGRScreens::AddDiegeticSyncSkeletonOnGM(GMBP);
 
     // --- Leaf callbacks implemented immediately (no circular deps) ---
     // 1. SyncPlayerIntoxication(TargetChar, CurrentAlcohol, AlcoholMax, bIsBust) -> int32 AppliedTargetPct
@@ -380,7 +382,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
 // Phase 2: Implement all GameManager functions and EventGraph in ONE clean pass (zero post-patching).
 inline bool AddIntoxAndPassedOutFunctions(
     UBlueprint* GMBP, UClass* SeatClass, UClass* CoreClass, UClass* IntoxClass, UClass* PassedOutClass,
-    UClass* MathClass, FString& OutErr) {
+    UClass* MathClass, UClass* FemmeClass, FString& OutErr) {
     // --- Intoxication helpers ---
     // 2. SetPlayerCounterIntoxicationMode(TargetChar, bAtCounter)
     {
@@ -1113,6 +1115,15 @@ inline bool AddIntoxAndPassedOutFunctions(
         UK2Node_VariableSet* ClrIntM = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 3540, 520);
         ClrIntM->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("false");
 
+        UK2Node_VariableGet* GetFemDef = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 3720, 660);
+        UK2Node_CallFunction* ValFemDef = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3880, 660);
+        DGRBP::Connect(GetFemDef->FindPin(TEXT("FemmeBillboard")), ValFemDef->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFemDef = DGRBP::AddBranch(G, 3800, 520);
+        DGRBP::Connect(ValFemDef->GetReturnValuePin(), BrFemDef->GetConditionPin());
+        UK2Node_CallFunction* RetDef = DGRBP::AddCall(G, FemmeClass, TEXT("ReturnFromBackroom"), 4040, 520);
+        DGRBP::Connect(GetFemDef->FindPin(TEXT("FemmeBillboard")), RetDef->FindPin(UEdGraphSchema_K2::PN_Self));
+        RetDef->FindPin(TEXT("bEnterCombatOnArrival"))->DefaultValue = TEXT("false");
+
         DGRBP::Exec(BrLoop, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrGS, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(ClrDown, ClrSlots);
@@ -1120,6 +1131,8 @@ inline bool AddIntoxAndPassedOutFunctions(
         DGRBP::Exec(ClrHolder, EndSideA);
         DGRBP::Exec(EndSideA, ClrRun);
         DGRBP::Exec(ClrRun, ClrIntM);
+        DGRBP::Exec(ClrIntM, BrFemDef);
+        DGRBP::Exec(BrFemDef, RetDef, UEdGraphSchema_K2::PN_Then);
     }
 
     // 10. Function: HandlePlayerDisconnectedDuringWipe(PlayerKey: FString)
@@ -1389,9 +1402,12 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), Bump->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(SetFAlc, Bump);
 
+        UK2Node_CallFunction* SyncScrSob = DGRBP::AddSelfCall(G, TEXT("SyncDiegeticScreenState"), 7720, -140);
+        DGRBP::Exec(Bump, SyncScrSob);
+
         // Update Jukebox BGM alcohol phase if Fam sobered below a threshold during idle
         DGRCombatAV::Detail::WireUpdateJukeboxAlcoholPhase(
-            G, JukeboxCtrlClass, Clamp0->GetReturnValuePin(), GetFMax->FindPin(TEXT("FamAlcoholMax")), 7820, 0, Bump);
+            G, JukeboxCtrlClass, Clamp0->GetReturnValuePin(), GetFMax->FindPin(TEXT("FamAlcoholMax")), 7820, 0, SyncScrSob);
     }
 
     // 4c. TrySpawnOrQueueCursedSoul() -> int32 AssignedSpot (-1 if queued)
@@ -2827,23 +2843,39 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(PullStartAlc, SetStartAlc);
         DGRBP::Exec(SetStartAlc, SetInG);
 
-        // Switch FemmeBillboard to combat SubUV mode (tabletop framing Z=-601)
+        // Switch FemmeBillboard to combat SubUV mode (or return from backroom first if away)
         UK2Node_VariableGet* GetFemS = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 8420, -240);
         UK2Node_CallFunction* ValFemS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 8600, -240);
         DGRBP::Connect(GetFemS->FindPin(TEXT("FemmeBillboard")), ValFemS->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrFemS = DGRBP::AddBranch(G, 8780, -240);
         DGRBP::Exec(SetInG, BrFemS);
         DGRBP::Connect(ValFemS->GetReturnValuePin(), BrFemS->GetConditionPin());
-        UK2Node_CallFunction* SetFemCombat = DGRBP::AddCall(G, FemmeClass, TEXT("SetCombatMode"), 9040, -280);
+
+        UK2Node_VariableGet* GetBkS = DGRBP::AddVarGet(G, TEXT("BackroomState"), 8860, -120, FemmeClass);
+        DGRBP::Connect(GetFemS->FindPin(TEXT("FemmeBillboard")), GetBkS->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* IsAtCtrS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 9020, -120);
+        DGRBP::Connect(GetBkS->FindPin(TEXT("BackroomState")), IsAtCtrS->FindPin(TEXT("A")));
+        IsAtCtrS->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrAtCtrS = DGRBP::AddBranch(G, 8980, -280);
+        DGRBP::Exec(BrFemS, BrAtCtrS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(IsAtCtrS->GetReturnValuePin(), BrAtCtrS->GetConditionPin());
+
+        UK2Node_CallFunction* SetFemCombat = DGRBP::AddCall(G, FemmeClass, TEXT("SetCombatMode"), 9220, -340);
         DGRBP::Connect(GetFemS->FindPin(TEXT("FemmeBillboard")), SetFemCombat->FindPin(UEdGraphSchema_K2::PN_Self));
         SetFemCombat->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(BrFemS, SetFemCombat, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrAtCtrS, SetFemCombat, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* RetFemBack = DGRBP::AddCall(G, FemmeClass, TEXT("ReturnFromBackroom"), 9220, -180);
+        DGRBP::Connect(GetFemS->FindPin(TEXT("FemmeBillboard")), RetFemBack->FindPin(UEdGraphSchema_K2::PN_Self));
+        RetFemBack->FindPin(TEXT("bEnterCombatOnArrival"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BrAtCtrS, RetFemBack, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GetPSOwn = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetOwner"), 8580, 180);
         DGRBP::Connect(InPS, GetPSOwn->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_DynamicCast* CastC = DGRBP::AddCast(G, AController::StaticClass(), 8740, -40);
         DGRBP::Connect(GetPSOwn->GetReturnValuePin(), CastC->GetCastSourcePin());
         DGRBP::Exec(SetFemCombat, CastC);
+        DGRBP::Exec(RetFemBack, CastC);
         DGRBP::Exec(BrFemS, CastC, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GetPwn = DGRBP::AddCall(G, AController::StaticClass(), TEXT("K2_GetPawn"), 8980, 180);
@@ -2917,7 +2949,7 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(GetBCEnd->FindPin(TEXT("BattleCore")), CallClean->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrBCEnd, CallClean, UEdGraphSchema_K2::PN_Then);
 
-        // Return FemmeBillboard to non-combat standing pose (T_FAM_STAND1_I_TYPEA)
+        // Return FemmeBillboard to non-combat standing pose ONLY if still at counter (do not interrupt overkill Puke/backroom walk!)
         UK2Node_VariableGet* GetFemE = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 4200, 140);
         UK2Node_CallFunction* ValFemE = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4380, 140);
         DGRBP::Connect(GetFemE->FindPin(TEXT("FemmeBillboard")), ValFemE->FindPin(TEXT("Object")));
@@ -2925,12 +2957,23 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Exec(CallClean, BrFemE);
         DGRBP::Exec(BrBCEnd, BrFemE, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValFemE->GetReturnValuePin(), BrFemE->GetConditionPin());
-        UK2Node_CallFunction* SetFemStand = DGRBP::AddCall(G, FemmeClass, TEXT("SetCombatMode"), 4820, -40);
+
+        UK2Node_VariableGet* GetBkE = DGRBP::AddVarGet(G, TEXT("BackroomState"), 4660, 140, FemmeClass);
+        DGRBP::Connect(GetFemE->FindPin(TEXT("FemmeBillboard")), GetBkE->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* IsAtCtrE = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 4800, 140);
+        DGRBP::Connect(GetBkE->FindPin(TEXT("BackroomState")), IsAtCtrE->FindPin(TEXT("A")));
+        IsAtCtrE->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrAtCtrE = DGRBP::AddBranch(G, 4740, -40);
+        DGRBP::Exec(BrFemE, BrAtCtrE, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(IsAtCtrE->GetReturnValuePin(), BrAtCtrE->GetConditionPin());
+
+        UK2Node_CallFunction* SetFemStand = DGRBP::AddCall(G, FemmeClass, TEXT("SetCombatMode"), 4940, -60);
         DGRBP::Connect(GetFemE->FindPin(TEXT("FemmeBillboard")), SetFemStand->FindPin(UEdGraphSchema_K2::PN_Self));
         SetFemStand->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(BrFemE, SetFemStand, UEdGraphSchema_K2::PN_Then);
-        UK2Node_CallFunction* SyncEndHUD = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 5120, 0);
+        DGRBP::Exec(BrAtCtrE, SetFemStand, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* SyncEndHUD = DGRBP::AddSelfCall(G, TEXT("SyncActivePlayerHUDState"), 5160, 0);
         DGRBP::Exec(SetFemStand, SyncEndHUD);
+        DGRBP::Exec(BrAtCtrE, SyncEndHUD, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrFemE, SyncEndHUD, UEdGraphSchema_K2::PN_Else);
     }
     // --- Function: Server_HandleCashOutRequest(RequesterPS: APlayerState*) ---
@@ -4283,7 +4326,29 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(SetLInc, ClrPenVic);
         DGRBP::Exec(ClrPenVic, Wake99Vic);
         DGRBP::Exec(Wake99Vic, AwardVic);
-        DGRBP::Exec(AwardVic, CallEnd);
+        // Overkill check (SPEC.md §2, §4.1, §5): unlock Lust souls and trigger Puke clip + backroom walk BEFORE EndRoundToSideA
+        UK2Node_VariableGet* GetOKVic = DGRBP::AddVarGet(EG, TEXT("bLastIsOverkill"), 3180, 5080, CoreClass);
+        DGRBP::Connect(GetBCVic->FindPin(TEXT("BattleCore")), GetOKVic->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrOKVic = DGRBP::AddBranch(EG, 3400, 4760);
+        DGRBP::Connect(GetOKVic->FindPin(TEXT("bLastIsOverkill")), BrOKVic->GetConditionPin());
+        UK2Node_VariableSet* SetLustUnl = DGRBP::AddVarSet(EG, TEXT("bLustSoulUnlocked"), 3580, 4640);
+        SetLustUnl->FindPin(TEXT("bLustSoulUnlocked"))->DefaultValue = TEXT("true");
+        UK2Node_VariableGet* GetFemOK = DGRBP::AddVarGet(EG, TEXT("FemmeBillboard"), 3600, 4520);
+        UK2Node_CallFunction* ValFemOK = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3760, 4520);
+        DGRBP::Connect(GetFemOK->FindPin(TEXT("FemmeBillboard")), ValFemOK->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFemOK = DGRBP::AddBranch(EG, 3780, 4640);
+        DGRBP::Connect(ValFemOK->GetReturnValuePin(), BrFemOK->GetConditionPin());
+        UK2Node_CallFunction* CallPukeOK = DGRBP::AddCall(EG, FemmeClass, TEXT("StartOverkillPukeAndDepart"), 3960, 4600);
+        DGRBP::Connect(GetFemOK->FindPin(TEXT("FemmeBillboard")), CallPukeOK->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(WonPin, CallPukeOK->FindPin(TEXT("WonLevel")));
+
+        DGRBP::Exec(AwardVic, BrOKVic);
+        DGRBP::Exec(BrOKVic, SetLustUnl, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetLustUnl, BrFemOK);
+        DGRBP::Exec(BrFemOK, CallPukeOK, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallPukeOK, CallEnd);
+        DGRBP::Exec(BrFemOK, CallEnd, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrOKVic, CallEnd, UEdGraphSchema_K2::PN_Else);
     }
     UK2Node_CustomEvent* EvEnf = nullptr;
     UK2Node_CustomEvent* EvTeam = nullptr;
@@ -4638,11 +4703,12 @@ inline bool FinalizeGameManager(
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, OutErr)) return false;
-    if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, OutErr)) return false;
+    if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
     DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass);
     if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
+    if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);

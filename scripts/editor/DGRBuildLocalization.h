@@ -866,6 +866,47 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         DGRBP::ExecRowNotFoundWithLog(G, GetFT, Res, 2400, 340);
     }
 
+    // 8. GetBarMenuStrings(CultureOverride: FString) -> localized labels for BarMenuPanel, BarCounter & diegetic 3D screens
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetBarMenuStrings"), Entry);
+        UEdGraphPin* InCult = Entry->CreateUserDefinedPin(TEXT("CultureOverride"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+
+        UK2Node_CallFunction* ResLoc = DGRBP::AddSelfCall(G, TEXT("ResolveDGRLocale"), 180, 120);
+        DGRBP::Connect(InCult, ResLoc->FindPin(TEXT("InCulture")));
+        UK2Node_CallFunction* IsRu = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StriStri"), 380, 120);
+        DGRBP::Connect(ResLoc->FindPin(TEXT("LocaleColumn")), IsRu->FindPin(TEXT("A")));
+        IsRu->FindPin(TEXT("B"))->DefaultValue = TEXT("ru");
+
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 1100, 0);
+        auto AddLocOut = [&](const TCHAR* PinName, const TCHAR* RuVal, const TCHAR* EnVal, int32 Y) {
+            UK2Node_CallFunction* Sel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 640, Y);
+            DGRBP::Connect(IsRu->GetReturnValuePin(), Sel->FindPin(TEXT("bPickA")));
+            Sel->FindPin(TEXT("A"))->DefaultValue = RuVal;
+            Sel->FindPin(TEXT("B"))->DefaultValue = EnVal;
+            UEdGraphPin* OP = Res->CreateUserDefinedPin(PinName, DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+            DGRBP::Connect(Sel->GetReturnValuePin(), OP);
+        };
+        AddLocOut(TEXT("StartGameLabel"),    TEXT("Начать игру"),                 TEXT("Start Game"),              0);
+        AddLocOut(TEXT("ContinuePrefix"),    TEXT("Продолжить игру ("),           TEXT("Continue Game ("),         70);
+        AddLocOut(TEXT("LevelShort"),        TEXT("Ур. "),                        TEXT("Lv. "),                    140);
+        AddLocOut(TEXT("RoundShort"),        TEXT(", Раунд "),                    TEXT(", Round "),               210);
+        AddLocOut(TEXT("HardModeLabel"),     TEXT("Сложный режим (x1.5 / x1.25)"),TEXT("Hard Mode (x1.5 / x1.25)"),280);
+        AddLocOut(TEXT("CashOutIdleLabel"),  TEXT("Обналичить монеты ада"),       TEXT("Cash Out Hell Coins"),     350);
+        AddLocOut(TEXT("CashOutPrefix"),     TEXT("Обналичить: "),                TEXT("Cash Out: "),              420);
+        AddLocOut(TEXT("CoinsShort"),        TEXT(" мон. (x"),                    TEXT(" coins (x"),               490);
+        AddLocOut(TEXT("CreditsSuffix"),     TEXT(" кр."),                        TEXT(" cr."),                    560);
+        AddLocOut(TEXT("WaitingDwarfLabel"), TEXT("Ожидание игрока..."),          TEXT("Waiting for dwarf..."),    630);
+        AddLocOut(TEXT("NoTricksLabel"),     TEXT("Трюки: нет"),                  TEXT("Tricks: none"),            700);
+        AddLocOut(TEXT("EmptyHandLabel"),    TEXT("Карт нет"),                    TEXT("No cards"),                770);
+        AddLocOut(TEXT("SoulsLabel"),        TEXT("Души"),                        TEXT("Souls"),                   840);
+        AddLocOut(TEXT("CoinFlipLabel"),     TEXT("Монетка"),                     TEXT("Coin Flip"),               910);
+        AddLocOut(TEXT("HeavenLabel"),       TEXT("РАЙ"),                         TEXT("HEAVEN"),                  980);
+        AddLocOut(TEXT("HellLabel"),         TEXT("АД"),                          TEXT("HELL"),                   1050);
+        AddLocOut(TEXT("CounterUsePrompt"),  TEXT("Сесть за стойку / Продолжить игру"), TEXT("Sit at Counter / Continue Game"), 1120);
+        DGRBP::Exec(Entry, Res);
+    }
+
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
     return BP;
 }

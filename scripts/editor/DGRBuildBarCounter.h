@@ -8,6 +8,8 @@
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/WidgetComponent.h"
+#include "WidgetBlueprint.h"
 #include "DrinkableActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -785,7 +787,13 @@ inline UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr) {
 //      - ScreenFrames (+Y_local front face) deploy to Yaw = 158 deg (Left, X=+112) and Yaw = -158 deg (Right, X=-112),
 //        facing World +Y (the player) and angled 22 deg inward!
 // ============================================================================
-inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub, FString& OutErr) {
+inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub,
+                                    UWidgetBlueprint* ScreenLeftWBP, UWidgetBlueprint* ScreenRightWBP, UBlueprint* LocBP,
+                                    FString& OutErr) {
+    if (!ScreenLeftWBP || !ScreenRightWBP || !LocBP) {
+        OutErr = TEXT("Null ScreenLeftWBP/ScreenRightWBP/LocBP passed to BuildBarCounter");
+        return nullptr;
+    }
     UStaticMesh* BaseSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"), OutErr);
     UStaticMesh* LidSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Lid.SM_DGR_BarCounter_Lid"), OutErr);
     UStaticMesh* TraySM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Tray.SM_DGR_Tray"), OutErr);
@@ -817,8 +825,10 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     // LeftScreenPivot is on player's left (+X_local = World -X), RightScreenPivot on player's right (-X_local = World +X)
     USCS_Node* LeftScreenPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("LeftScreenPivot"), RootNode);
     USCS_Node* LeftScreenNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("LeftScreenMesh"), LeftScreenPivotNode);
+    USCS_Node* LeftWidgetNode = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("LeftScreenWidget"), LeftScreenNode);
     USCS_Node* RightScreenPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("RightScreenPivot"), RootNode);
     USCS_Node* RightScreenNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RightScreenMesh"), RightScreenPivotNode);
+    USCS_Node* RightWidgetNode = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("RightScreenWidget"), RightScreenNode);
 
     USCS_Node* UsableBoxNode = DGRBP::AddSCSComponent(BP, UBoxComponent::StaticClass(), TEXT("CounterUsableCollider"), RootNode);
     USCS_Node* UsableNode = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("CounterUsable"));
@@ -868,6 +878,26 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         RSM->SetStaticMesh(ScreenSM);
         RSM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
+    auto ConfigureScreenWidget = [](USCS_Node* Node, UClass* WidgetCls) {
+        if (UWidgetComponent* WC = Cast<UWidgetComponent>(Node->ComponentTemplate)) {
+            WC->SetWidgetSpace(EWidgetSpace::World);
+            WC->SetWidgetClass(WidgetCls);
+            WC->SetDrawSize(FVector2D(512.0f, 512.0f));
+            WC->SetPivot(FVector2D(0.5f, 0.5f));
+            WC->SetDrawAtDesiredSize(false);
+            WC->SetManuallyRedraw(true);
+            WC->SetTwoSided(false);
+            WC->SetBlendMode(EWidgetBlendMode::Opaque);
+            WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            WC->SetCastShadow(false);
+            WC->SetVisibility(false);
+            WC->SetRelativeLocation(FVector(0.0f, 1.05f, 29.0f));
+            WC->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
+            WC->SetRelativeScale3D(FVector(1.0f, 0.053125f, 0.053125f));
+        }
+    };
+    ConfigureScreenWidget(LeftWidgetNode, ScreenLeftWBP->GeneratedClass);
+    ConfigureScreenWidget(RightWidgetNode, ScreenRightWBP->GeneratedClass);
     if (UBoxComponent* BoxC = Cast<UBoxComponent>(UsableBoxNode->ComponentTemplate)) {
         BoxC->SetBoxExtent(FVector(95.0f, 50.0f, 50.0f));
         BoxC->SetRelativeLocation(FVector(0.0f, 0.0f, 95.0f));
@@ -892,6 +922,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass(), EPinContainerType::Array));
     DGRBP::AddVariable(BP, TEXT("LastFlipBlockedReason"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
     DGRBP::AddVariable(BP, TEXT("ClearedGlassCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(BP, TEXT("DiegeticScreenRefreshCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
 
     // --- Function: HideVanillaBarMesh() ---
     {
@@ -1462,31 +1493,144 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             ColOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
             DGRBP::Exec(BrCCol, ColOff, UEdGraphSchema_K2::PN_Else);
 
-            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 2160, 0);
-            FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = ASpaceRigBar::StaticClass();
-            DGRBP::Exec(ColOn, FindBar);
-            DGRBP::Exec(ColOff, FindBar);
+            // Toggle diegetic 3D WidgetComponents visibility and trigger event-driven render update on Side B
+            // (placed before FindBar so screen visibility/redraw is never skipped when ASpaceRigBar is absent)
+            UK2Node_VariableGet* GetLW = DGRBP::AddVarGet(G, TEXT("LeftScreenWidget"), 2160, 140);
+            UK2Node_CallFunction* SetLWVis = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 2280, 0);
+            DGRBP::Connect(GetLW->FindPin(TEXT("LeftScreenWidget")), SetLWVis->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), SetLWVis->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(ColOn, SetLWVis);
+            DGRBP::Exec(ColOff, SetLWVis);
 
-            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 2380, 0);
+            UK2Node_VariableGet* GetRW = DGRBP::AddVarGet(G, TEXT("RightScreenWidget"), 2440, 140);
+            UK2Node_CallFunction* SetRWVis = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 2560, 0);
+            DGRBP::Connect(GetRW->FindPin(TEXT("RightScreenWidget")), SetRWVis->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), SetRWVis->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(SetLWVis, SetRWVis);
+
+            UK2Node_IfThenElse* BrRedraw = DGRBP::AddBranch(G, 2780, 0);
+            DGRBP::Exec(SetRWVis, BrRedraw);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), BrRedraw->GetConditionPin());
+
+            UK2Node_CallFunction* UpdL = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 2980, -60);
+            DGRBP::Connect(GetLW->FindPin(TEXT("LeftScreenWidget")), UpdL->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* UpdR = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 3240, -60);
+            DGRBP::Connect(GetRW->FindPin(TEXT("RightScreenWidget")), UpdR->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(BrRedraw, UpdL, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(UpdL, UpdR);
+
+            UK2Node_CallFunction* FindBar = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 3500, 0);
+            FindBar->FindPin(TEXT("ActorClass"))->DefaultObject = ASpaceRigBar::StaticClass();
+            DGRBP::Exec(UpdR, FindBar);
+            DGRBP::Exec(BrRedraw, FindBar, UEdGraphSchema_K2::PN_Else);
+
+            UK2Node_DynamicCast* CastBar = DGRBP::AddCast(G, ASpaceRigBar::StaticClass(), 3720, 0);
             DGRBP::Connect(FindBar->GetReturnValuePin(), CastBar->GetCastSourcePin());
             DGRBP::Exec(FindBar, CastBar);
 
-            UK2Node_CallFunction* GetBU = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 2600, 140);
+            UK2Node_CallFunction* GetBU = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 3940, 140);
             DGRBP::Connect(CastBar->GetCastResultPin(), GetBU->FindPin(UEdGraphSchema_K2::PN_Self));
             GetBU->FindPin(TEXT("ComponentClass"))->DefaultObject = UInstantUsable::StaticClass();
 
-            UK2Node_DynamicCast* CastBU = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 2840, 0);
+            UK2Node_DynamicCast* CastBU = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 4180, 0);
             DGRBP::Connect(GetBU->GetReturnValuePin(), CastBU->GetCastSourcePin());
             DGRBP::Exec(CastBar, CastBU);
 
-            UK2Node_CallFunction* NotSide = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2840, 220);
+            UK2Node_CallFunction* NotSide = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 4180, 220);
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), NotSide->FindPin(TEXT("A")));
 
-            UK2Node_CallFunction* SetBU = DGRBP::AddCall(G, UInstantUsable::StaticClass(), TEXT("SetCanUse"), 3140, 0);
+            UK2Node_CallFunction* SetBU = DGRBP::AddCall(G, UInstantUsable::StaticClass(), TEXT("SetCanUse"), 4480, 0);
             DGRBP::Connect(CastBU->GetCastResultPin(), SetBU->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(NotSide->GetReturnValuePin(), SetBU->FindPin(TEXT("CanUse")));
             DGRBP::Exec(CastBU, SetBU);
         }
+    }
+
+    // --- Function: RefreshDiegeticScreens(...) (event-driven render update for both 512x512 world widgets) ---
+    {
+        UClass* LeftWCls = ScreenLeftWBP->GeneratedClass;
+        UClass* RightWCls = ScreenRightWBP->GeneratedClass;
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("RefreshDiegeticScreens"), Entry);
+        UEdGraphPin* PLvl = Entry->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PRnd = Entry->CreateUserDefinedPin(TEXT("Round"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PFA = Entry->CreateUserDefinedPin(TEXT("FamAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PFM = Entry->CreateUserDefinedPin(TEXT("FamAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PGauge = Entry->CreateUserDefinedPin(TEXT("FamRuleGauge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PTA = Entry->CreateUserDefinedPin(TEXT("TrickA"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PTB = Entry->CreateUserDefinedPin(TEXT("TrickB"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PPhase = Entry->CreateUserDefinedPin(TEXT("BattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PCoinP = Entry->CreateUserDefinedPin(TEXT("CoinPhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PCoinAct = Entry->CreateUserDefinedPin(TEXT("bCoinActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PName = Entry->CreateUserDefinedPin(TEXT("PlayerName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        UEdGraphPin* PHas = Entry->CreateUserDefinedPin(TEXT("bHasSeatedPlayer"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PPA = Entry->CreateUserDefinedPin(TEXT("PlayerAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PPM = Entry->CreateUserDefinedPin(TEXT("PlayerAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PSouls = Entry->CreateUserDefinedPin(TEXT("ActiveSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PCards = Entry->CreateUserDefinedPin(TEXT("HandCards"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
+        UEdGraphPin* PRanks = Entry->CreateUserDefinedPin(TEXT("HandRanks"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
+
+        UK2Node_VariableGet* GetCnt = DGRBP::AddVarGet(G, TEXT("DiegeticScreenRefreshCount"), 160, 140);
+        UK2Node_CallFunction* IncCnt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 320, 140);
+        DGRBP::Connect(GetCnt->FindPin(TEXT("DiegeticScreenRefreshCount")), IncCnt->FindPin(TEXT("A")));
+        IncCnt->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("DiegeticScreenRefreshCount"), 480, 0);
+        DGRBP::Connect(IncCnt->GetReturnValuePin(), SetCnt->FindPin(TEXT("DiegeticScreenRefreshCount")));
+        DGRBP::Exec(Entry, SetCnt);
+
+        // Left screen
+        UK2Node_VariableGet* GetLW = DGRBP::AddVarGet(G, TEXT("LeftScreenWidget"), 700, 140);
+        UK2Node_CallFunction* GetLUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), 880, 140);
+        DGRBP::Connect(GetLW->FindPin(TEXT("LeftScreenWidget")), GetLUO->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastL = DGRBP::AddCast(G, LeftWCls, 940, 0);
+        DGRBP::Connect(GetLUO->GetReturnValuePin(), CastL->GetCastSourcePin());
+        DGRBP::Exec(SetCnt, CastL);
+
+        UK2Node_CallFunction* RefL = DGRBP::AddCall(G, LeftWCls, TEXT("RefreshLeftScreen"), 1220, -40);
+        DGRBP::Connect(CastL->GetCastResultPin(), RefL->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(PLvl, RefL->FindPin(TEXT("Level")));
+        DGRBP::Connect(PRnd, RefL->FindPin(TEXT("Round")));
+        DGRBP::Connect(PHard, RefL->FindPin(TEXT("bHardMode")));
+        DGRBP::Connect(PFA, RefL->FindPin(TEXT("FamAlcohol")));
+        DGRBP::Connect(PFM, RefL->FindPin(TEXT("FamAlcoholMax")));
+        DGRBP::Connect(PGauge, RefL->FindPin(TEXT("FamRuleGauge")));
+        DGRBP::Connect(PTA, RefL->FindPin(TEXT("TrickA")));
+        DGRBP::Connect(PTB, RefL->FindPin(TEXT("TrickB")));
+        DGRBP::Connect(PPhase, RefL->FindPin(TEXT("BattlePhase")));
+        DGRBP::Connect(PCoinP, RefL->FindPin(TEXT("CoinPhase")));
+        DGRBP::Connect(PCoinAct, RefL->FindPin(TEXT("bCoinActive")));
+        UK2Node_CallFunction* UpdL = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 1540, -40);
+        DGRBP::Connect(GetLW->FindPin(TEXT("LeftScreenWidget")), UpdL->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(CastL, RefL);
+        DGRBP::Exec(RefL, UpdL);
+
+        // Right screen
+        UK2Node_VariableGet* GetRW = DGRBP::AddVarGet(G, TEXT("RightScreenWidget"), 1760, 140);
+        UK2Node_CallFunction* GetRUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), 1940, 140);
+        DGRBP::Connect(GetRW->FindPin(TEXT("RightScreenWidget")), GetRUO->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_DynamicCast* CastR = DGRBP::AddCast(G, RightWCls, 1980, 0);
+        DGRBP::Connect(GetRUO->GetReturnValuePin(), CastR->GetCastSourcePin());
+        DGRBP::Exec(UpdL, CastR);
+        DGRBP::Exec(CastL, CastR, UEdGraphSchema_K2::PN_CastFailed);
+
+        UK2Node_CallFunction* RefR = DGRBP::AddCall(G, RightWCls, TEXT("RefreshRightScreen"), 2260, -40);
+        DGRBP::Connect(CastR->GetCastResultPin(), RefR->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(PName, RefR->FindPin(TEXT("PlayerName")));
+        DGRBP::Connect(PHas, RefR->FindPin(TEXT("bHasSeatedPlayer")));
+        DGRBP::Connect(PPA, RefR->FindPin(TEXT("PlayerAlcohol")));
+        DGRBP::Connect(PPM, RefR->FindPin(TEXT("PlayerAlcoholMax")));
+        DGRBP::Connect(PCoins, RefR->FindPin(TEXT("HellCoins")));
+        DGRBP::Connect(PLP, RefR->FindPin(TEXT("CurrentLP")));
+        DGRBP::Connect(PSouls, RefR->FindPin(TEXT("ActiveSoulsCount")));
+        DGRBP::Connect(PCards, RefR->FindPin(TEXT("HandCards")));
+        DGRBP::Connect(PRanks, RefR->FindPin(TEXT("HandRanks")));
+        UK2Node_CallFunction* UpdR = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 2580, -40);
+        DGRBP::Connect(GetRW->FindPin(TEXT("RightScreenWidget")), UpdR->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(CastR, RefR);
+        DGRBP::Exec(RefR, UpdR);
     }
 
     // --- Function: FlipToSideB() -> bool (Authority) ---
@@ -1607,13 +1751,16 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     // ReceiveBeginPlay: Set CounterUsable text + HideVanillaBarMesh; Authority -> Spawn BP_DGR_BeerTaps at rear edge (0, +35.0, 51.7), RelYaw=180
     {
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
-        UK2Node_VariableGet* GetCU0 = DGRBP::AddVarGet(EG, TEXT("CounterUsable"), 40, 120);
-        UK2Node_CallFunction* StrToTxt = DGRBP::AddCall(EG, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 40, 200);
-        StrToTxt->FindPin(TEXT("InString"))->DefaultValue = TEXT("Сесть за стойку / Продолжить игру");
-        UK2Node_CallFunction* SetTextCU = DGRBP::AddCall(EG, UUsableComponent::StaticClass(), TEXT("SetUseText"), 260, 0);
+        UK2Node_CallFunction* LocPrompt = DGRBP::AddCall(EG, LocBP->GeneratedClass, TEXT("GetBarMenuStrings"), 40, 200);
+        LocPrompt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
+        DGRBP::Exec(BeginPlay, LocPrompt);
+        UK2Node_VariableGet* GetCU0 = DGRBP::AddVarGet(EG, TEXT("CounterUsable"), 180, 120);
+        UK2Node_CallFunction* StrToTxt = DGRBP::AddCall(EG, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), 220, 200);
+        DGRBP::Connect(LocPrompt->FindPin(TEXT("CounterUsePrompt")), StrToTxt->FindPin(TEXT("InString")));
+        UK2Node_CallFunction* SetTextCU = DGRBP::AddCall(EG, UUsableComponent::StaticClass(), TEXT("SetUseText"), 360, 0);
         DGRBP::Connect(GetCU0->FindPin(TEXT("CounterUsable")), SetTextCU->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(StrToTxt->GetReturnValuePin(), SetTextCU->FindPin(TEXT("NewText")));
-        DGRBP::Exec(BeginPlay, SetTextCU);
+        DGRBP::Exec(LocPrompt, SetTextCU);
 
         UK2Node_CallFunction* CallHideBar = DGRBP::AddSelfCall(EG, TEXT("HideVanillaBarMesh"), 480, 0);
         DGRBP::Exec(SetTextCU, CallHideBar);

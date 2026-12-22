@@ -312,9 +312,27 @@ UMaterial* CreateFemmeSubUVMaterial(const FString& PackagePath, const FString& A
     RowIdx->Input.Expression = DivFrameCols;
     Mat->Expressions.Add(RowIdx);
 
-    // SubU = (U + ColIdx) / Cols, SubV = (V + RowIdx) / Rows
+    // Inset U/V inside tile by ~3 texels (0.006) to prevent bilinear/mipmap wrap bleed from neighbor tile rows
+    auto* SafeScale = NewObject<UMaterialExpressionConstant>(Mat); SafeScale->R = 0.988f; Mat->Expressions.Add(SafeScale);
+    auto* SafeBias = NewObject<UMaterialExpressionConstant>(Mat); SafeBias->R = 0.006f; Mat->Expressions.Add(SafeBias);
+
+    auto* UMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    UMul->A.Expression = UMask; UMul->B.Expression = SafeScale;
+    Mat->Expressions.Add(UMul);
+    auto* USafe = NewObject<UMaterialExpressionAdd>(Mat);
+    USafe->A.Expression = UMul; USafe->B.Expression = SafeBias;
+    Mat->Expressions.Add(USafe);
+
+    auto* VMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    VMul->A.Expression = VMask; VMul->B.Expression = SafeScale;
+    Mat->Expressions.Add(VMul);
+    auto* VSafe = NewObject<UMaterialExpressionAdd>(Mat);
+    VSafe->A.Expression = VMul; VSafe->B.Expression = SafeBias;
+    Mat->Expressions.Add(VSafe);
+
+    // SubU = (U_safe + ColIdx) / Cols, SubV = (V_safe + RowIdx) / Rows
     auto* UAdd = NewObject<UMaterialExpressionAdd>(Mat);
-    UAdd->A.Expression = UMask;
+    UAdd->A.Expression = USafe;
     UAdd->B.Expression = ColIdx;
     Mat->Expressions.Add(UAdd);
 
@@ -324,7 +342,7 @@ UMaterial* CreateFemmeSubUVMaterial(const FString& PackagePath, const FString& A
     Mat->Expressions.Add(SubU);
 
     auto* VAdd = NewObject<UMaterialExpressionAdd>(Mat);
-    VAdd->A.Expression = VMask;
+    VAdd->A.Expression = VSafe;
     VAdd->B.Expression = RowIdx;
     Mat->Expressions.Add(VAdd);
 

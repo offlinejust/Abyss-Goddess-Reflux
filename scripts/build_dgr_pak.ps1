@@ -140,6 +140,8 @@ $RequiredCookedMod = @(
     'UI\W_DGR_IronWillHUD.uasset',
     'UI\W_DGR_SurrenderHUD.uasset',
     'UI\W_DGR_PlayerHUD.uasset',
+    'UI\W_DGR_ScreenLeft.uasset',
+    'UI\W_DGR_ScreenRight.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND1_I_TYPEA.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset'
 )

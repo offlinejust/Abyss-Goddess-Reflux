@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildFemmeBackroom.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -13,6 +14,21 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionDivide.h"
+#include "Materials/MaterialExpressionFloor.h"
+#include "Materials/MaterialExpressionFmod.h"
+#include "Materials/MaterialExpressionIf.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSubtract.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundAttenuation.h"
@@ -21,6 +37,180 @@
 #include "Sound/SoundWave.h"
 
 namespace DGRFemme {
+
+// Rebuild M_DGR_FemmeBillboard_SubUV with ~3-texel tile inset (0.006) to eliminate top-edge wrap bleed
+inline UMaterialInterface* BuildOrUpdateSubUVBillboardMaterial(FString& OutErr) {
+    const FString FullPkg = TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV");
+    UMaterial* Mat = LoadObject<UMaterial>(nullptr, *(FullPkg + TEXT(".M_DGR_FemmeBillboard_SubUV")));
+    UPackage* Pkg = Mat ? Mat->GetOutermost() : CreatePackage(*FullPkg);
+    if (!Pkg) {
+        OutErr = TEXT("Failed to open/create package for M_DGR_FemmeBillboard_SubUV");
+        return nullptr;
+    }
+    Pkg->FullyLoad();
+    if (!Mat) {
+        Mat = NewObject<UMaterial>(Pkg, TEXT("M_DGR_FemmeBillboard_SubUV"), RF_Public | RF_Standalone);
+    }
+    if (!Mat) {
+        OutErr = TEXT("Failed to create UMaterial M_DGR_FemmeBillboard_SubUV");
+        return nullptr;
+    }
+
+    Mat->PreEditChange(nullptr);
+    Mat->Expressions.Empty();
+    Mat->EmissiveColor.Expression = nullptr;
+    Mat->OpacityMask.Expression = nullptr;
+    Mat->BlendMode = BLEND_Masked;
+    Mat->SetShadingModel(MSM_Unlit);
+    Mat->TwoSided = true;
+    Mat->OpacityMaskClipValue = 0.35f;
+
+    auto AddScalar = [&](const TCHAR* Name, float DefaultVal) {
+        auto* P = NewObject<UMaterialExpressionScalarParameter>(Mat);
+        P->ParameterName = Name;
+        P->DefaultValue = DefaultVal;
+        Mat->Expressions.Add(P);
+        return P;
+    };
+
+    auto* UVNode = NewObject<UMaterialExpressionTextureCoordinate>(Mat);
+    Mat->Expressions.Add(UVNode);
+    auto* UMask = NewObject<UMaterialExpressionComponentMask>(Mat);
+    UMask->R = true; UMask->G = false; UMask->B = false; UMask->A = false;
+    UMask->Input.Expression = UVNode;
+    Mat->Expressions.Add(UMask);
+    auto* VMask = NewObject<UMaterialExpressionComponentMask>(Mat);
+    VMask->R = false; VMask->G = true; VMask->B = false; VMask->A = false;
+    VMask->Input.Expression = UVNode;
+    Mat->Expressions.Add(VMask);
+
+    auto* ColsParam = AddScalar(TEXT("Cols"), 1.0f);
+    auto* RowsParam = AddScalar(TEXT("Rows"), 1.0f);
+    auto* FrameParam = AddScalar(TEXT("FrameIndex"), 0.0f);
+    auto* BrightParam = AddScalar(TEXT("Brightness"), 0.92f);
+
+    auto* FmodNode = NewObject<UMaterialExpressionFmod>(Mat);
+    FmodNode->A.Expression = FrameParam; FmodNode->B.Expression = ColsParam;
+    Mat->Expressions.Add(FmodNode);
+    auto* ColIdx = NewObject<UMaterialExpressionFloor>(Mat);
+    ColIdx->Input.Expression = FmodNode;
+    Mat->Expressions.Add(ColIdx);
+
+    auto* DivFrameCols = NewObject<UMaterialExpressionDivide>(Mat);
+    DivFrameCols->A.Expression = FrameParam; DivFrameCols->B.Expression = ColsParam;
+    Mat->Expressions.Add(DivFrameCols);
+    auto* RowIdx = NewObject<UMaterialExpressionFloor>(Mat);
+    RowIdx->Input.Expression = DivFrameCols;
+    Mat->Expressions.Add(RowIdx);
+
+    // Inset U/V inside each tile by ~3 texels (0.006) so bilinear/mipmap sampling at V=0 never bleeds neighbor rows
+    auto* SafeScale = NewObject<UMaterialExpressionConstant>(Mat); SafeScale->R = 0.988f; Mat->Expressions.Add(SafeScale);
+    auto* SafeBias = NewObject<UMaterialExpressionConstant>(Mat); SafeBias->R = 0.006f; Mat->Expressions.Add(SafeBias);
+
+    auto* UMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    UMul->A.Expression = UMask; UMul->B.Expression = SafeScale; Mat->Expressions.Add(UMul);
+    auto* USafe = NewObject<UMaterialExpressionAdd>(Mat);
+    USafe->A.Expression = UMul; USafe->B.Expression = SafeBias; Mat->Expressions.Add(USafe);
+
+    auto* VMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    VMul->A.Expression = VMask; VMul->B.Expression = SafeScale; Mat->Expressions.Add(VMul);
+    auto* VSafe = NewObject<UMaterialExpressionAdd>(Mat);
+    VSafe->A.Expression = VMul; VSafe->B.Expression = SafeBias; Mat->Expressions.Add(VSafe);
+
+    auto* UAdd = NewObject<UMaterialExpressionAdd>(Mat);
+    UAdd->A.Expression = USafe; UAdd->B.Expression = ColIdx; Mat->Expressions.Add(UAdd);
+    auto* SubU = NewObject<UMaterialExpressionDivide>(Mat);
+    SubU->A.Expression = UAdd; SubU->B.Expression = ColsParam; Mat->Expressions.Add(SubU);
+
+    auto* VAdd = NewObject<UMaterialExpressionAdd>(Mat);
+    VAdd->A.Expression = VSafe; VAdd->B.Expression = RowIdx; Mat->Expressions.Add(VAdd);
+    auto* SubV = NewObject<UMaterialExpressionDivide>(Mat);
+    SubV->A.Expression = VAdd; SubV->B.Expression = RowsParam; Mat->Expressions.Add(SubV);
+
+    auto* SubUV = NewObject<UMaterialExpressionAppendVector>(Mat);
+    SubUV->A.Expression = SubU; SubUV->B.Expression = SubV; Mat->Expressions.Add(SubUV);
+
+    auto* BaseTex = NewObject<UMaterialExpressionTextureSampleParameter2D>(Mat);
+    BaseTex->ParameterName = TEXT("SubUVTex");
+    BaseTex->Coordinates.Expression = SubUV;
+    Mat->Expressions.Add(BaseTex);
+
+    // Mouth overlay stays on raw UMask/VMask (per-frame coordinates from DT_DGR_FamMouthTable)
+    auto* MouthEnable = AddScalar(TEXT("MouthEnable"), 0.0f);
+    auto* MouthPosU = AddScalar(TEXT("MouthPosU"), 0.48f);
+    auto* MouthPosV = AddScalar(TEXT("MouthPosV"), 0.39f);
+    auto* MouthSizeU = AddScalar(TEXT("MouthSizeU"), 0.03f);
+    auto* MouthSizeV = AddScalar(TEXT("MouthSizeV"), 0.03f);
+
+    auto* MU_Sub = NewObject<UMaterialExpressionSubtract>(Mat);
+    MU_Sub->A.Expression = UMask; MU_Sub->B.Expression = MouthPosU; Mat->Expressions.Add(MU_Sub);
+    auto* MU = NewObject<UMaterialExpressionDivide>(Mat);
+    MU->A.Expression = MU_Sub; MU->B.Expression = MouthSizeU; Mat->Expressions.Add(MU);
+
+    auto* MV_Sub = NewObject<UMaterialExpressionSubtract>(Mat);
+    MV_Sub->A.Expression = VMask; MV_Sub->B.Expression = MouthPosV; Mat->Expressions.Add(MV_Sub);
+    auto* MV = NewObject<UMaterialExpressionDivide>(Mat);
+    MV->A.Expression = MV_Sub; MV->B.Expression = MouthSizeV; Mat->Expressions.Add(MV);
+
+    auto* MouthUV = NewObject<UMaterialExpressionAppendVector>(Mat);
+    MouthUV->A.Expression = MU; MouthUV->B.Expression = MV; Mat->Expressions.Add(MouthUV);
+
+    auto* MouthTex = NewObject<UMaterialExpressionTextureSampleParameter2D>(Mat);
+    MouthTex->ParameterName = TEXT("MouthTex");
+    MouthTex->Coordinates.Expression = MouthUV;
+    Mat->Expressions.Add(MouthTex);
+
+    auto* C0 = NewObject<UMaterialExpressionConstant>(Mat); C0->R = 0.0f; Mat->Expressions.Add(C0);
+    auto* C1 = NewObject<UMaterialExpressionConstant>(Mat); C1->R = 1.0f; Mat->Expressions.Add(C1);
+
+    auto MakeInRange = [&](UMaterialExpression* Val) {
+        auto* Ge0 = NewObject<UMaterialExpressionIf>(Mat);
+        Ge0->A.Expression = Val; Ge0->B.Expression = C0;
+        Ge0->AGreaterThanB.Expression = C1; Ge0->AEqualsB.Expression = C1; Ge0->ALessThanB.Expression = C0;
+        Mat->Expressions.Add(Ge0);
+        auto* Le1 = NewObject<UMaterialExpressionIf>(Mat);
+        Le1->A.Expression = Val; Le1->B.Expression = C1;
+        Le1->AGreaterThanB.Expression = C0; Le1->AEqualsB.Expression = C1; Le1->ALessThanB.Expression = C1;
+        Mat->Expressions.Add(Le1);
+        auto* Both = NewObject<UMaterialExpressionMultiply>(Mat);
+        Both->A.Expression = Ge0; Both->B.Expression = Le1;
+        Mat->Expressions.Add(Both);
+        return Both;
+    };
+
+    auto* InBox = NewObject<UMaterialExpressionMultiply>(Mat);
+    InBox->A.Expression = MakeInRange(MU); InBox->B.Expression = MakeInRange(MV);
+    Mat->Expressions.Add(InBox);
+
+    auto* MouthAlpha1 = NewObject<UMaterialExpressionMultiply>(Mat);
+    MouthAlpha1->A.Expression = InBox; MouthAlpha1->B.Connect(4, MouthTex);
+    Mat->Expressions.Add(MouthAlpha1);
+    auto* MouthAlpha = NewObject<UMaterialExpressionMultiply>(Mat);
+    MouthAlpha->A.Expression = MouthAlpha1; MouthAlpha->B.Expression = MouthEnable;
+    Mat->Expressions.Add(MouthAlpha);
+
+    auto* LerpCol = NewObject<UMaterialExpressionLinearInterpolate>(Mat);
+    LerpCol->A.Connect(0, BaseTex); LerpCol->B.Connect(0, MouthTex); LerpCol->Alpha.Expression = MouthAlpha;
+    Mat->Expressions.Add(LerpCol);
+
+    auto* FinalEmissive = NewObject<UMaterialExpressionMultiply>(Mat);
+    FinalEmissive->A.Expression = LerpCol; FinalEmissive->B.Expression = BrightParam;
+    Mat->Expressions.Add(FinalEmissive);
+
+    Mat->EmissiveColor.Expression = FinalEmissive;
+    Mat->OpacityMask.Connect(4, BaseTex);
+
+    Mat->PostEditChange();
+    Pkg->MarkPackageDirty();
+    FAssetRegistryModule::AssetCreated(Mat);
+    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
+        OutErr = TEXT("Failed to save updated M_DGR_FemmeBillboard_SubUV");
+        return nullptr;
+    }
+    return Mat;
+}
 
 // Helper: load Texture2D from string asset path via MakeSoftObjectPath -> Conv_SoftObjPathToSoftObjRef -> LoadAsset_Blocking -> Cast<UTexture2D>
 inline UEdGraphNode* WireLoadTextureFromString(
@@ -91,8 +281,7 @@ inline UObject* GetOrCreateVanillaStubAsset(const FString& PackagePath, const FS
 inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UStaticMesh* PlaneMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
     if (!PlaneMesh) return nullptr;
-    UMaterialInterface* SubUVMat = DGRBP::RequireAsset<UMaterialInterface>(
-        TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"), OutErr);
+    UMaterialInterface* SubUVMat = BuildOrUpdateSubUVBillboardMaterial(OutErr);
     if (!SubUVMat) return nullptr;
     UDataTable* FamAnimsDT = DGRBP::RequireAsset<UDataTable>(
         TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnims.DT_DGR_FamAnims"), OutErr);
@@ -239,6 +428,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("bVfxPlaying"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("LastVfxFlipbookRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
     DGRBP::AddVariable(BP, TEXT("bApplyingClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRFemmeBackroom::AddBackroomVariables(BP);
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
     // --- Function: ApplyClipByRowName(InRowName: FName) ---
     {
@@ -846,7 +1037,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_Event* Tick = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveTick"), 0, -520);
         UEdGraphPin* DeltaPin = Tick->FindPin(TEXT("DeltaSeconds"));
 
-        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 4, 240, -520);
+        UK2Node_ExecutionSequence* Seq = DGRBP::AddSequence(EG, 5, 240, -520);
         DGRBP::Exec(Tick, Seq);
 
         // --- Branch 0: Local Yaw toward GetPlayerCameraManager(0) ---
@@ -929,10 +1120,21 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrLoop, BrEnd, UEdGraphSchema_K2::PN_Else);
             DGRBP::Connect(GeTot->GetReturnValuePin(), BrEnd->GetConditionPin());
 
+            UK2Node_VariableGet* GetBkSt = DGRBP::AddVarGet(EG, TEXT("BackroomState"), 2140, -180);
+            UK2Node_CallFunction* IsPukeEnd = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 2320, -180);
+            DGRBP::Connect(GetBkSt->FindPin(TEXT("BackroomState")), IsPukeEnd->FindPin(TEXT("A")));
+            IsPukeEnd->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_IfThenElse* BrPukeEnd = DGRBP::AddBranch(EG, 2360, -360);
+            DGRBP::Exec(BrEnd, BrPukeEnd, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(IsPukeEnd->GetReturnValuePin(), BrPukeEnd->GetConditionPin());
+
+            UK2Node_CallFunction* AdvPuke = DGRBP::AddSelfCall(EG, TEXT("AdvanceAfterPukeFinished"), 2560, -520);
+            DGRBP::Exec(BrPukeEnd, AdvPuke, UEdGraphSchema_K2::PN_Then);
+
             UK2Node_VariableGet* GetDefIdle = DGRBP::AddVarGet(EG, TEXT("DefaultIdleRowName"), 2340, -260);
             UK2Node_CallFunction* BackIdle = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 2560, -360);
             DGRBP::Connect(GetDefIdle->FindPin(TEXT("DefaultIdleRowName")), BackIdle->FindPin(TEXT("InRowName")));
-            DGRBP::Exec(BrEnd, BackIdle, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(BrPukeEnd, BackIdle, UEdGraphSchema_K2::PN_Else);
 
             UK2Node_VariableSet* SetFrOne = DGRBP::AddVarSet(EG, TEXT("CurrentFrameIdx"), 2400, -440);
             DGRBP::Connect(RawFr->GetReturnValuePin(), SetFrOne->FindPin(TEXT("CurrentFrameIdx")));
@@ -1420,6 +1622,34 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_CallFunction* CallVfx = DGRBP::AddSelfCall(EG, TEXT("PlayVfxFlipbook"), 340, 1480);
         DGRBP::Connect(McVfxPin, CallVfx->FindPin(TEXT("FlipbookRowName")));
         DGRBP::Exec(EvMcVfx, CallVfx);
+    }
+
+    if (!DGRFemmeBackroom::AddBackroomFunctions(BP, OutErr)) return nullptr;
+
+    // Connect Sequence then_4 -> TickBackroomMovement(DeltaSeconds)
+    {
+        UK2Node_Event* TickEv = nullptr;
+        UK2Node_ExecutionSequence* TickSeq = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_Event* E = Cast<UK2Node_Event>(N)) {
+                if (E->EventReference.GetMemberName() == TEXT("ReceiveTick")) {
+                    TickEv = E;
+                    if (UEdGraphPin* Th = E->FindPin(UEdGraphSchema_K2::PN_Then)) {
+                        if (Th->LinkedTo.Num() > 0) {
+                            TickSeq = Cast<UK2Node_ExecutionSequence>(Th->LinkedTo[0]->GetOwningNode());
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        if (!TickEv || !TickSeq) {
+            OutErr = TEXT("Failed to locate ReceiveTick Sequence on BP_DGR_FemmeBillboard");
+            return nullptr;
+        }
+        UK2Node_CallFunction* CallTickBk = DGRBP::AddSelfCall(EG, TEXT("TickBackroomMovement"), 480, 920);
+        DGRBP::Connect(TickEv->FindPin(TEXT("DeltaSeconds")), CallTickBk->FindPin(TEXT("DeltaSeconds")));
+        DGRBP::Exec(TickSeq, CallTickBk, TEXT("then_4"));
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
