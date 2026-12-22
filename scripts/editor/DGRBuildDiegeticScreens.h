@@ -305,7 +305,7 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
         UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtLeftHeader"), H4, 480, 0, Strs);
 
         // Femme alcohol text + bar
-        UEdGraphPin* FA1 = Detail::Concat2(G, nullptr, TEXT("Femme: "), Detail::IntStr(G, PFA, 860, 240), nullptr, 1020, 240);
+        UEdGraphPin* FA1 = Detail::Concat2(G, Strs->FindPin(TEXT("FemmeLabel")), nullptr, Detail::IntStr(G, PFA, 860, 240), nullptr, 1020, 240);
         UEdGraphPin* FA2 = Detail::Concat2(G, FA1, nullptr, nullptr, TEXT(" / "), 1180, 240);
         UEdGraphPin* FA3 = Detail::Concat2(G, FA2, nullptr, Detail::IntStr(G, PFM, 1180, 320), nullptr, 1340, 240);
         UEdGraphNode* SetFAT = Detail::WireSetTextStr(G, TEXT("TxtFamAlcohol"), FA3, 860, 0, SetHdr);
@@ -882,7 +882,7 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
 
         DGRBP::Exec(BrPS, SetHas, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetHas, SetNm); DGRBP::Exec(SetNm, SetK); DGRBP::Exec(SetK, GetCoins);
-        DGRBP::Exec(GetCoins, SetCoins); DGRBP::Exec(SetCoins, GetLP); DGRBP::Exec(GetLP, SetLP);
+        DGRBP::Exec(GetCoins, SetCoins); DGRBP::Exec(SetCoins, SetLP);
         DGRBP::Exec(SetLP, SetSouls); DGRBP::Exec(SetSouls, SetPA); DGRBP::Exec(SetPA, GetEffM);
         DGRBP::Exec(GetEffM, SetPM); DGRBP::Exec(SetPM, GetH); DGRBP::Exec(GetH, SetLC);
         DGRBP::Exec(SetLC, ClrLR); DGRBP::Exec(ClrLR, InitI);

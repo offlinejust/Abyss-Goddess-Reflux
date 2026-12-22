@@ -182,10 +182,11 @@ local function runTest()
 
     local gm, cr, br, fm, bc, sc, bar, pc = gms[1], cores[1], bridges[1], femmes[1], counters[1], seats[1], bars[1], pcs[1]
     local pawn = pc:K2_GetPawn()
-    print(string.format("[DGR_V23] Init LloydHidden=%d CombatMode=%s BackroomState=%d\n",
+    print(string.format("[DGR_V23] Init LloydHidden=%d CombatMode=%s BackroomState=%d CounterPrompt='%s'\n",
         safeNum(function() return gm.LloydHiddenCount end, 0),
         safeStr(function() return fm.bCombatMode end, "ERR"),
-        safeNum(function() return fm.BackroomState end, -1)))
+        safeNum(function() return fm.BackroomState end, -1),
+        safeStr(function() return bc.CounterUsable.UseText:ToString() end, "")))
 
     -- 1. Open real UI_Bar_OrderMenu via vanilla BarUsable:BeginUse
     if pawn and pawn:IsValid() and bar.BarUsable and bar.BarUsable:IsValid() then
@@ -218,12 +219,14 @@ local function runTest()
                     local gt0 = hValid and safeText(hud.TxtGlass0) or ""
                     local gt1 = hValid and safeText(hud.TxtGlass1) or ""
                     local gt2 = hValid and safeText(hud.TxtGlass2) or ""
-                    print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s ScrRef=%d ScrRev=%d LVis=%s RVis=%s LObj=%s RObj=%s TxtG='%s','%s','%s'\n",
+                    print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s ScrRef=%d ScrRev=%d HasSeat=%s PlCoins=%d LVis=%s RVis=%s LObj=%s RObj=%s TxtG='%s','%s','%s'\n",
                         safeStr(function() return bc.bIsSideB end),
                         safeStr(function() return sc.bIsSeated end),
                         tostring(hValid),
                         safeNum(function() return bc.DiegeticScreenRefreshCount end, 0),
                         safeNum(function() return gm.RepDiegeticScreenRevision end, 0),
+                        safeStr(function() return gm.bRepHasSeatedPlayer end, "false"),
+                        safeNum(function() return gm.RepActivePlayerCoins end, -1),
                         lVis, rVis, lObj, rObj, gt0, gt1, gt2))
                     print("[DGR_V23] CAPTURE_2\n")
                     if not hValid then print("[DGR_V23] DONE\n"); return end
@@ -414,13 +417,13 @@ end)
     $missingRows = @($lines | Where-Object { $_ -match 'Missing DataTable row' })
 
     $failures = @()
-    if (-not $initLine -or $initLine -notmatch 'LloydHidden=([1-9]\d*)' -or $initLine -notmatch 'CombatMode=false' -or $initLine -notmatch 'BackroomState=0') {
+    if (-not $initLine -or $initLine -notmatch 'LloydHidden=([1-9]\d*)' -or $initLine -notmatch 'CombatMode=false' -or $initLine -notmatch 'BackroomState=0' -or $initLine -notmatch "CounterPrompt='[^']+'") {
         $failures += "Init state mismatch: '$initLine'"
     }
     if (-not $menuLine -or $menuLine -notmatch 'PanelValid=true' -or $menuLine -notmatch "Start='[^']+'") {
         $failures += "BarMenuPanel mismatch: '$menuLine'"
     }
-    if (-not $ph1Line -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'LVis=true' -or $ph1Line -notmatch 'RVis=true' -or $ph1Line -notmatch 'LObj=true' -or $ph1Line -notmatch 'RObj=true' -or $ph1Line -notmatch 'ScrRef=([1-9]\d*)') {
+    if (-not $ph1Line -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'LVis=true' -or $ph1Line -notmatch 'RVis=true' -or $ph1Line -notmatch 'LObj=true' -or $ph1Line -notmatch 'RObj=true' -or $ph1Line -notmatch 'ScrRef=([1-9]\d*)' -or $ph1Line -notmatch 'ScrRev=([1-9]\d*)' -or $ph1Line -notmatch 'HasSeat=true' -or $ph1Line -notmatch 'PlCoins=100') {
         $failures += "Phase1 3D screens mismatch: '$ph1Line'"
     }
     if ($ph1Line -match "TxtG='([^']*)','([^']*)','([^']*)'") {

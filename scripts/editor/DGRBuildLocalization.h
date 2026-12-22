@@ -904,6 +904,7 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("HeavenLabel"),       TEXT("РАЙ"),                         TEXT("HEAVEN"),                  980);
         AddLocOut(TEXT("HellLabel"),         TEXT("АД"),                          TEXT("HELL"),                   1050);
         AddLocOut(TEXT("CounterUsePrompt"),  TEXT("Сесть за стойку / Продолжить игру"), TEXT("Sit at Counter / Continue Game"), 1120);
+        AddLocOut(TEXT("FemmeLabel"),        TEXT("Фемм: "),                       TEXT("Femme: "),                   1190);
         DGRBP::Exec(Entry, Res);
     }
 

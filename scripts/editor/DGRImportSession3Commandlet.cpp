@@ -462,8 +462,9 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     const FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
     const FString DataDir = FPaths::Combine(RepoRoot, TEXT("assets_src/data"));
     const bool bSpritesOnly = FParse::Param(*Params, TEXT("SpritesOnly"));
+    const bool bTablesOnly = FParse::Param(*Params, TEXT("TablesOnly"));
 
-    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s, SpritesOnly=%d) ==="), *RepoRoot, bSpritesOnly ? 1 : 0);
+    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s, SpritesOnly=%d, TablesOnly=%d) ==="), *RepoRoot, bSpritesOnly ? 1 : 0, bTablesOnly ? 1 : 0);
 
     int32 ImportedSubUV = 0;
     int32 ImportedSprites = 0;
@@ -472,7 +473,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     int32 Errors = 0;
 
     // 1. Import SubUV Atlases
-    if (!bSpritesOnly) {
+    if (!bSpritesOnly && !bTablesOnly) {
     if (TSharedPtr<FJsonObject> SubUVManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("subuv_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (SubUVManifest->TryGetArrayField(TEXT("entries"), Entries)) {
@@ -507,6 +508,7 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported SubUV atlases: %d (Errors=%d)"), ImportedSubUV, Errors);
 
     // 2. Import Sprites (Mouth, Rabbit, Icons)
+    if (!bTablesOnly) {
     if (TSharedPtr<FJsonObject> SpritesManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("sprites_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (SpritesManifest->TryGetArrayField(TEXT("entries"), Entries)) {
@@ -525,10 +527,11 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     } else {
         ++Errors;
     }
+    }
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported Sprites: %d (Errors=%d)"), ImportedSprites, Errors);
 
     // 3. Import Combat Audio (WAV -> USoundWave with Ogg Vorbis compression on Cook)
-    if (!bSpritesOnly) {
+    if (!bSpritesOnly && !bTablesOnly) {
     if (TSharedPtr<FJsonObject> AudioManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("audio_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (AudioManifest->TryGetArrayField(TEXT("entries"), Entries)) {
@@ -550,8 +553,10 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
         ++Errors;
     }
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported Audio SoundWaves: %d (Errors=%d)"), ImportedAudio, Errors);
+    }
 
     // 4. Create UUserDefinedStructs & UDataTables
+    if (!bSpritesOnly) {
     const FString StructFolder = TEXT("/Game/DGR_Mod/Data/Structs");
     const FString TableFolder = TEXT("/Game/DGR_Mod/Data/Tables");
     UUserDefinedStruct* SharedLocStruct = nullptr;
@@ -610,8 +615,10 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     }
 
     // 5. Create SubUV + Mouth Overlay Material
-    if (!CreateFemmeSubUVMaterial(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_FemmeBillboard_SubUV"))) {
-        ++Errors;
+    if (!bSpritesOnly && !bTablesOnly) {
+        if (!CreateFemmeSubUVMaterial(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_FemmeBillboard_SubUV"))) {
+            ++Errors;
+        }
     }
     }
 

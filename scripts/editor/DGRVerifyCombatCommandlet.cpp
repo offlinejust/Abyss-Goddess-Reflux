@@ -1759,12 +1759,25 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 GetEn.Execute();
                 const FString StartEn = GetEn.GetParam<FString>(TEXT("StartGameLabel"));
                 const FString CashEn = GetEn.GetParam<FString>(TEXT("CashOutIdleLabel"));
+                const FString FemmeEn = GetEn.GetParam<FString>(TEXT("FemmeLabel"));
                 FBPFuncCall GetRu(LocCDO, TEXT("GetBarMenuStrings"));
                 GetRu.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("ru")));
                 GetRu.Execute();
                 const FString StartRu = GetRu.GetParam<FString>(TEXT("StartGameLabel"));
+                const FString FemmeRu = GetRu.GetParam<FString>(TEXT("FemmeLabel"));
                 Check(StartEn == TEXT("Start Game") && CashEn == TEXT("Cash Out Hell Coins") && StartRu != StartEn && StartRu.Len() > 0,
                       FString::Printf(TEXT("GetBarMenuStrings localized en='%s'/'%s' ru='%s'"), *StartEn, *CashEn, *StartRu));
+                Check(FemmeEn == TEXT("Femme: ") && FemmeRu != FemmeEn && FemmeRu.Contains(TEXT("Фемм")),
+                      FString::Printf(TEXT("GetBarMenuStrings FemmeLabel en='%s' ru='%s'"), *FemmeEn, *FemmeRu));
+
+                FBPFuncCall GetUI(LocCDO, TEXT("GetLocalizedRowFromTable"));
+                GetUI.SetParam<FName>(TEXT("TableCode"), FName(TEXT("UI")));
+                GetUI.SetParam<FName>(TEXT("RowName"), FName(TEXT("SYS_05BTN_BOARD_000")));
+                GetUI.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("ru")));
+                GetUI.Execute();
+                const FString UIFemmeRu = GetUI.GetParam<FString>(TEXT("LocalizedText"));
+                Check(GetUI.GetBool(TEXT("bFound")) && UIFemmeRu.Contains(TEXT("Фемм")) && !UIFemmeRu.Contains(TEXT("Фамм")),
+                      FString::Printf(TEXT("DT_DGR_Loc_UI SYS_05BTN_BOARD_000 ru='%s' (expected Фемм)"), *UIFemmeRu));
             }
 
             // Spawn BarCounter + GM + Core + FemmeBillboard for diegetic screen & backroom tests
@@ -1821,6 +1834,38 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Sob.Execute();
                 Check(GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision")) > Rev1,
                       TEXT("TickFemmeIdleSobering triggers SyncDiegeticScreenState on alcohol drop"));
+
+                // Seated-player SyncDiegeticScreenState (covers BrPS::PN_Then chain through pure GetPlayerCurrentLP)
+                UClass* SeatCls23 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+                Check(SeatCls23 != nullptr, TEXT("Loaded BP_DGR_SeatController_C for seated diegetic screen test"));
+                if (SeatCls23) {
+                    AActor* Seat23 = World->SpawnActor<AActor>(SeatCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+                    APlayerState* PS23 = World->SpawnActor<APlayerState>(APlayerState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+                    PS23->SetPlayerName(TEXT("ScoutTest"));
+                    FBPFuncCall Reg23(GM23, TEXT("RegisterPlayerClientId"));
+                    Reg23.SetParam<UObject*>(TEXT("InPlayerState"), PS23);
+                    Reg23.SetParam<FString>(TEXT("InClientGuid"), FString(TEXT("V23S")));
+                    Reg23.Execute();
+                    FBPFuncCall SetC23(GM23, TEXT("SetPlayerCoins"));
+                    SetC23.SetParam<FString>(TEXT("PlayerKey"), FString(TEXT("ScoutTest_V23S")));
+                    SetC23.SetParam<int32>(TEXT("NewCoins"), 100);
+                    SetC23.Execute();
+                    SetObjProp<UObject*>(Seat23, TEXT("SeatedPlayerState"), PS23);
+                    SetObjProp<UObject*>(GM23, TEXT("SeatController"), Seat23);
+                    SetObjProp<UObject*>(Cr23, TEXT("OwnerGameManager"), GM23);
+
+                    const int32 RevPreSeat = GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision"));
+                    const int32 RefPreSeat = GetObjProp<int32>(BC23, TEXT("DiegeticScreenRefreshCount"));
+                    FBPFuncCall SyncSeated(GM23, TEXT("SyncDiegeticScreenState"));
+                    SyncSeated.Execute();
+                    const int32 Rev2 = GetObjProp<int32>(GM23, TEXT("RepDiegeticScreenRevision"));
+                    const int32 Ref2 = GetObjProp<int32>(BC23, TEXT("DiegeticScreenRefreshCount"));
+                    const bool bHasSeat = GetObjProp<bool>(GM23, TEXT("bRepHasSeatedPlayer"));
+                    const int32 PlCoins = GetObjProp<int32>(GM23, TEXT("RepActivePlayerCoins"));
+                    Check(Rev2 == RevPreSeat + 1 && Ref2 == RefPreSeat + 1 && bHasSeat && PlCoins == 100,
+                          FString::Printf(TEXT("Seated SyncDiegeticScreenState rev %d->%d ref %d->%d hasSeat=%d coins=%d"),
+                                          RevPreSeat, Rev2, RefPreSeat, Ref2, bHasSeat ? 1 : 0, PlCoins));
+                }
 
                 // Overkill puke clip mapping (L1=Puke_00, L2=Puke_01, L3=Puke_02, L4/L5+=Puke_04) + bLustSoulUnlocked + EndRoundToSideA guard
                 struct FPukeCase { int32 Level; const TCHAR* ExpectedClip; };
