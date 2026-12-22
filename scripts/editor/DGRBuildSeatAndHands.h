@@ -139,11 +139,10 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         AttTP->FindPin(TEXT("bWeldSimulatedBodies"))->DefaultValue = TEXT("false");
         DGRBP::Exec(AttFP, AttTP);
 
-        // Dwarf_HandR_AttachSocket has +Z pointing down: flip Roll=180 deg so open rim faces UP,
-        // offset Z=+6 uu toward base of fist, and scale 0.75 so fingers don't clip through glass.
+        // Flip Roll=180 deg so open rim faces UP, seat base down into fist (Z=-3.5 uu), scale 0.8.
         UK2Node_CallFunction* SetFPXform = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), 1820, -60);
         DGRBP::Connect(GetFP->FindPin(TEXT("FPShotMesh")), SetFPXform->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetFPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,6.0");
+        SetFPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-3.5");
         SetFPXform->FindPin(TEXT("NewRotation"))->DefaultValue = TEXT("0.0,0.0,180.0");
         SetFPXform->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
         SetFPXform->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
@@ -151,12 +150,12 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
         UK2Node_CallFunction* SetFPScale = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 2160, -60);
         DGRBP::Connect(GetFP->FindPin(TEXT("FPShotMesh")), SetFPScale->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetFPScale->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("0.75,0.75,0.75");
+        SetFPScale->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("0.8,0.8,0.8");
         DGRBP::Exec(SetFPXform, SetFPScale);
 
         UK2Node_CallFunction* SetTPXform = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), 2460, -60);
         DGRBP::Connect(GetTP->FindPin(TEXT("TPShotMesh")), SetTPXform->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetTPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,6.0");
+        SetTPXform->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,-3.5");
         SetTPXform->FindPin(TEXT("NewRotation"))->DefaultValue = TEXT("0.0,0.0,180.0");
         SetTPXform->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
         SetTPXform->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
@@ -164,7 +163,7 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
         UK2Node_CallFunction* SetTPScale = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 2800, -60);
         DGRBP::Connect(GetTP->FindPin(TEXT("TPShotMesh")), SetTPScale->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetTPScale->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("0.75,0.75,0.75");
+        SetTPScale->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("0.8,0.8,0.8");
         DGRBP::Exec(SetTPXform, SetTPScale);
 
         UK2Node_CallFunction* SetFPVis = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 3100, -60);

@@ -247,28 +247,6 @@ local function runTest()
                                 safeStr(function() return gm.bRepHasSeatedPlayer end, "false"),
                                 safeNum(function() return gm.RepActivePlayerCoins end, -1),
                                 lVis, rVis, lObj, rObj, bVis, gt0, gt1, gt2))
-                    -- Log any nearby unhidden actors with 'banner/yule/xmas/snow/garland' in name (diagnostics)
-                    pcall(function()
-                        local all = FindAllOf("Actor")
-                        if all then
-                            for _, a in ipairs(all) do
-                                if a and a:IsValid() then
-                                    local nm = a:GetFName():ToString()
-                                    local nl = nm:lower()
-                                    if (nl:find("yule") or nl:find("banner") or nl:find("xmas") or nl:find("holiday") or nl:find("garland")) then
-                                        print(string.format("[DGR_V23] SeaActor '%s' Hidden=%s\n", nm, tostring(a.bHidden)))
-                                    end
-                                    if not a.bHidden and not nl:find("bp_dgr_") and not nl:find("bp_spacerig_bar") and not nl:find("sm_bar_2") then
-                                        local l = a:K2_GetActorLocation()
-                                        local dx, dy, dz = l.X - 2180.0, l.Y - (-690.0), l.Z - (-680.0)
-                                        if (dx*dx + dy*dy + dz*dz) <= (220.0 * 220.0) then
-                                            print(string.format("[DGR_V23] RightEdgeActor '%s' (%.0f,%.0f,%.0f)\n", nm, l.X, l.Y, l.Z))
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end)
                     print("[DGR_V23] CAPTURE_2\n")
                     if not hValid then print("[DGR_V23] DONE\n"); return end
 

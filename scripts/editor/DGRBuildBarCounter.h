@@ -1276,8 +1276,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             ObjTypes->Pins[3]->DefaultValue = TEXT("ObjectTypeQuery4"); // PhysicsBody
 
             UK2Node_CallFunction* Ov1 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("BoxOverlapActors"), 560, -240);
-            Ov1->FindPin(TEXT("BoxPos"))->DefaultValue = TEXT("2312.6,-690.0,-520.0");
-            Ov1->FindPin(TEXT("BoxExtent"))->DefaultValue = TEXT("240.0,140.0,220.0");
+            Ov1->FindPin(TEXT("BoxPos"))->DefaultValue = TEXT("2330.0,-715.0,-607.5");
+            Ov1->FindPin(TEXT("BoxExtent"))->DefaultValue = TEXT("160.0,85.0,87.5");
             DGRBP::Connect(ObjTypes->GetOutputPin(), Ov1->FindPin(TEXT("ObjectTypes")));
             Ov1->FindPin(TEXT("ActorClassFilter"))->DefaultObject = AActor::StaticClass();
             DGRBP::Exec(BrHide, Ov1, UEdGraphSchema_K2::PN_Then);
@@ -1350,110 +1350,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Exec(NoCol, IncI);
             DGRBP::Exec(BrEx, IncI, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(IncI, BrLoop);
-
-            // Second pass: catch overhead/no-collision seasonal banners (e.g. YULETIDE) and edge props within 420 uu of bar
-            UK2Node_CallFunction* GetAllSea = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), 2360, -680);
-            GetAllSea->FindPin(TEXT("ActorClass"))->DefaultObject = AActor::StaticClass();
-            DGRBP::Exec(BrLoop, GetAllSea, UEdGraphSchema_K2::PN_Else);
-
-            DGRBP::AddLocalVariable(BP, G, TEXT("L_AllActors"),
-                                    DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass(), EPinContainerType::Array));
-            DGRBP::AddLocalVariable(BP, G, TEXT("L_IdxS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-            UK2Node_VariableSet* SetAllSea = DGRBP::AddLocalVarSet(G, G, TEXT("L_AllActors"), 2640, -680);
-            DGRBP::Connect(GetAllSea->FindPin(TEXT("OutActors")), SetAllSea->FindPin(TEXT("L_AllActors")));
-            UK2Node_VariableSet* RstIS = DGRBP::AddLocalVarSet(G, G, TEXT("L_IdxS"), 2880, -680);
-            RstIS->FindPin(TEXT("L_IdxS"))->DefaultValue = TEXT("0");
-            DGRBP::Exec(GetAllSea, SetAllSea);
-            DGRBP::Exec(SetAllSea, RstIS);
-
-            UK2Node_VariableGet* GetAllS = DGRBP::AddLocalVarGet(G, G, TEXT("L_AllActors"), 3060, -540);
-            UK2Node_CallArrayFunction* LenS = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 3220, -540);
-            DGRBP::Connect(GetAllS->FindPin(TEXT("L_AllActors")), LenS->FindPin(TEXT("TargetArray")));
-            UK2Node_VariableGet* GetIS = DGRBP::AddLocalVarGet(G, G, TEXT("L_IdxS"), 3220, -620);
-            UK2Node_CallFunction* LessS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 3380, -580);
-            DGRBP::Connect(GetIS->FindPin(TEXT("L_IdxS")), LessS->FindPin(TEXT("A")));
-            DGRBP::Connect(LenS->GetReturnValuePin(), LessS->FindPin(TEXT("B")));
-            UK2Node_IfThenElse* BrLS = DGRBP::AddBranch(G, 3540, -680);
-            DGRBP::Exec(RstIS, BrLS);
-            DGRBP::Connect(LessS->GetReturnValuePin(), BrLS->GetConditionPin());
-
-            UK2Node_CallArrayFunction* GetAS = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 3740, -540);
-            DGRBP::Connect(GetAllS->FindPin(TEXT("L_AllActors")), GetAS->FindPin(TEXT("TargetArray")));
-            DGRBP::Connect(GetIS->FindPin(TEXT("L_IdxS")), GetAS->FindPin(TEXT("Index")));
-
-            UK2Node_CallFunction* LocAS = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 3920, -540);
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), LocAS->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_CallFunction* BarCenter = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), 3920, -460);
-            BarCenter->FindPin(TEXT("X"))->DefaultValue = TEXT("2312.6");
-            BarCenter->FindPin(TEXT("Y"))->DefaultValue = TEXT("-700.0");
-            BarCenter->FindPin(TEXT("Z"))->DefaultValue = TEXT("-500.0");
-            UK2Node_CallFunction* DistS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 4100, -520);
-            DGRBP::Connect(LocAS->GetReturnValuePin(), DistS->FindPin(TEXT("v1")));
-            DGRBP::Connect(BarCenter->GetReturnValuePin(), DistS->FindPin(TEXT("v2")));
-            UK2Node_CallFunction* InRad = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 4260, -520);
-            DGRBP::Connect(DistS->GetReturnValuePin(), InRad->FindPin(TEXT("A")));
-            InRad->FindPin(TEXT("B"))->DefaultValue = TEXT("3500.0");
-
-            UK2Node_IfThenElse* BrRad = DGRBP::AddBranch(G, 4420, -680);
-            DGRBP::Exec(BrLS, BrRad, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Connect(InRad->GetReturnValuePin(), BrRad->GetConditionPin());
-
-            UK2Node_CallFunction* NameAS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), 4600, -520);
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), NameAS->FindPin(TEXT("Object")));
-            const TCHAR* SeaKeys[] = {
-                TEXT("Yuletide"), TEXT("Xmas"), TEXT("Christmas"), TEXT("Holiday"), TEXT("Festive"),
-                TEXT("Banner"), TEXT("Garland"), TEXT("Wreath"), TEXT("Snow"), TEXT("Present"),
-                TEXT("Gift"), TEXT("Bauble"), TEXT("Pine"), TEXT("Stocking"), TEXT("Holly"),
-                TEXT("Santa"), TEXT("Drift"), TEXT("Mound"),
-                TEXT("Winter"), TEXT("Ice"), TEXT("Frost"), TEXT("Season"),
-                TEXT("Candy"), TEXT("Candle"), TEXT("Heart"), TEXT("Halloween"), TEXT("Oktoberfest"),
-                TEXT("Easter"), TEXT("Lunar"), TEXT("Anniversary")
-            };
-            TArray<UEdGraphPin*> SeaMatches;
-            for (int32 k = 0; k < UE_ARRAY_COUNT(SeaKeys); ++k) {
-                UK2Node_CallFunction* Ct = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Contains"), 4760, -520 + k * 60);
-                DGRBP::Connect(NameAS->GetReturnValuePin(), Ct->FindPin(TEXT("SearchIn")));
-                Ct->FindPin(TEXT("Substring"))->DefaultValue = SeaKeys[k];
-                Ct->FindPin(TEXT("bUseCase"))->DefaultValue = TEXT("false");
-                SeaMatches.Add(Ct->GetReturnValuePin());
-            }
-            UEdGraphPin* AnySea = WireOrChain(G, SeaMatches, 4960, -480);
-            UK2Node_IfThenElse* BrSea = DGRBP::AddBranch(G, 5200, -680);
-            DGRBP::Exec(BrRad, BrSea, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Connect(AnySea, BrSea->GetConditionPin());
-
-            UK2Node_CallFunction* IsExS = DGRBP::AddSelfCall(G, TEXT("IsSeasonalDecorExempt"), 5400, -680);
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), IsExS->FindPin(TEXT("Candidate")));
-            DGRBP::Exec(BrSea, IsExS, UEdGraphSchema_K2::PN_Then);
-            UK2Node_IfThenElse* BrExS = DGRBP::AddBranch(G, 5660, -680);
-            DGRBP::Exec(IsExS, BrExS);
-            DGRBP::Connect(IsExS->FindPin(TEXT("bExempt")), BrExS->GetConditionPin());
-
-            UK2Node_CallArrayFunction* AddUniqS = DGRBP::AddArrayCall(G, TEXT("Array_AddUnique"), 5900, -680);
-            DGRBP::Connect(GetHidArr->FindPin(TEXT("HiddenSeasonalActors")), AddUniqS->FindPin(TEXT("TargetArray")));
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), AddUniqS->FindPin(TEXT("NewItem")));
-            DGRBP::Exec(BrExS, AddUniqS, UEdGraphSchema_K2::PN_Else);
-
-            UK2Node_CallFunction* HideAS = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("SetActorHiddenInGame"), 6140, -680);
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), HideAS->FindPin(UEdGraphSchema_K2::PN_Self));
-            HideAS->FindPin(TEXT("bNewHidden"))->DefaultValue = TEXT("true");
-            DGRBP::Exec(AddUniqS, HideAS);
-
-            UK2Node_CallFunction* NoColAS = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("SetActorEnableCollision"), 6380, -680);
-            DGRBP::Connect(GetAS->FindPin(TEXT("Item")), NoColAS->FindPin(UEdGraphSchema_K2::PN_Self));
-            NoColAS->FindPin(TEXT("bNewActorEnableCollision"))->DefaultValue = TEXT("false");
-            DGRBP::Exec(HideAS, NoColAS);
-
-            UK2Node_CallFunction* AddIS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 6580, -520);
-            DGRBP::Connect(GetIS->FindPin(TEXT("L_IdxS")), AddIS->FindPin(TEXT("A")));
-            AddIS->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-            UK2Node_VariableSet* IncIS = DGRBP::AddLocalVarSet(G, G, TEXT("L_IdxS"), 6740, -680);
-            DGRBP::Connect(AddIS->GetReturnValuePin(), IncIS->FindPin(TEXT("L_IdxS")));
-            DGRBP::Exec(NoColAS, IncIS);
-            DGRBP::Exec(BrExS, IncIS, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(BrSea, IncIS, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(BrRad, IncIS, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(IncIS, BrLS);
         }
 
         // FALSE branch: Restore all HiddenSeasonalActors & clear array
