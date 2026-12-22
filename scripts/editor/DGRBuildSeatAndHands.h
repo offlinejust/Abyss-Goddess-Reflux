@@ -870,7 +870,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         UK2Node_CallFunction* TmrDrk = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 3620, 760);
         DGRBP::Connect(SelfDrk->FindPin(UEdGraphSchema_K2::PN_Self), TmrDrk->FindPin(TEXT("Object")));
         TmrDrk->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TriggerLocalFastDrinkStep");
-        TmrDrk->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.35");
+        TmrDrk->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.55");
         TmrDrk->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrChain, TmrDrk, UEdGraphSchema_K2::PN_Then);
     }
@@ -895,7 +895,7 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         UK2Node_CallFunction* TmrH = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 1120, 1400);
         DGRBP::Connect(SelfH->FindPin(UEdGraphSchema_K2::PN_Self), TmrH->FindPin(TEXT("Object")));
         TmrH->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("HideShotGlassAfterDrink");
-        TmrH->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.25");
+        TmrH->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.45");
         TmrH->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
         DGRBP::Exec(CallDrk, TmrH);
     }

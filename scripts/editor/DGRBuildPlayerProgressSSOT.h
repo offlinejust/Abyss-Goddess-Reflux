@@ -936,10 +936,10 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
             DGRBP::Connect(GM->FindPin(MapName), C->FindPin(TEXT("TargetMap")));
             return C;
         };
-        UK2Node_CallFunction* C1 = ClrM(TEXT("PlayerRoundAlcPenaltyByKey"), 260);
+        // Clear per-round IronWill/Icepick tracking only; preserve PlayerRoundAlcPenaltyByKey (Cool Off is run-permanent, snap12 Item 3)
         UK2Node_CallFunction* C2 = ClrM(TEXT("PlayerIcepickCountByKey"), 540);
         UK2Node_CallFunction* C3 = ClrM(TEXT("PlayerIronWillBlockedByKey"), 820);
-        DGRBP::Exec(Entry, C1); DGRBP::Exec(C1, C2); DGRBP::Exec(C2, C3);
+        DGRBP::Exec(Entry, C2); DGRBP::Exec(C2, C3);
     }
 
     // -------------------------------------------------------------------------
@@ -1293,6 +1293,21 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         DGRBP::Connect(InH, CallC->FindPin(TEXT("HandIndex")));
         DGRBP::Connect(InG, CallC->FindPin(TEXT("TargetGlassIdx")));
         DGRBP::Exec(SetAK, CallC);
+    }
+
+    // 7b. Server_HandleDiscardCards(RequesterPS, DiscardIndices) (snap12 Item 4)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(GMBP, TEXT("Server_HandleDiscardCards"), Entry);
+        UEdGraphPin* InPS = Entry->CreateUserDefinedPin(TEXT("RequesterPS"), PSType, EGPD_Output);
+        UEdGraphPin* InIdx = Entry->CreateUserDefinedPin(
+            TEXT("DiscardIndices"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
+        UK2Node_VariableGet* GetBC = nullptr;
+        UK2Node_VariableSet* SetAK = WireOwnerValidation(G, Entry, InPS, GetBC);
+        UK2Node_CallFunction* CallD = DGRBP::AddCall(G, CoreClass, TEXT("DiscardCardsFromHand"), 2080, 0);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallD->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InIdx, CallD->FindPin(TEXT("DiscardIndices")));
+        DGRBP::Exec(SetAK, CallD);
     }
 
     // 8. Server_HandleSelectGlass(RequesterPS, GlassIdx0, GlassIdx1)

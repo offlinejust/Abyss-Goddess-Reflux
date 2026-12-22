@@ -262,10 +262,19 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         for (int32 L = 1; L <= 7; ++L) {
             FBPFuncCall Call(MathCDO, TEXT("GetRerollCostBase"));
             Call.SetParam<int32>(TEXT("Level"), L);
+            Call.SetParam<int32>(TEXT("Round"), 1);
             Call.Execute();
             const int32 Got = Call.GetParam<int32>(TEXT("ReturnValue"));
             Check(Got == ExpectedCosts[L - 1],
-                  FString::Printf(TEXT("GetRerollCostBase(L%d) == %d (got %d)"), L, ExpectedCosts[L - 1], Got));
+                  FString::Printf(TEXT("GetRerollCostBase(L%d, R1) == %d (got %d)"), L, ExpectedCosts[L - 1], Got));
+        }
+        {
+            FBPFuncCall Call511(MathCDO, TEXT("GetRerollCostBase"));
+            Call511.SetParam<int32>(TEXT("Level"), 5);
+            Call511.SetParam<int32>(TEXT("Round"), 11);
+            Call511.Execute();
+            const int32 Got511 = Call511.GetParam<int32>(TEXT("ReturnValue"));
+            Check(Got511 == 60, FString::Printf(TEXT("snap12 Item 2: GetRerollCostBase(L5, R11) == 60 (got %d)"), Got511));
         }
         Check(ArrayCap.ArrayErrors == 0, FString::Printf(TEXT("GetRerollCostBase zero Array OOB errors (got %d)"), ArrayCap.ArrayErrors));
     }
@@ -480,6 +489,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
     // 10. Card 0007 (Doping) stacking in PendingDopingCardIDs
     {
         SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+        SetObjProp<int32>(Core, TEXT("PlayerHandLimit"), 6);
         SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 10);
         SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 20);
         SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 0);
@@ -525,6 +535,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // 11. DA_FamSkillItem_0017 uses >= (PlayerCurrentAlcohol == PlayerAlcoholMax) AND 0014 fires strictly BEFORE BustBoth
     {
+        // Save real CDO default CheerHoldSeconds before overriding to 0.0 for synchronous unit tests
+        const float DefaultCheerHold = GetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 0.0f);
+        Check(DefaultCheerHold >= 4.8f, FString::Printf(TEXT("snap12 Item 1: Core default CheerHoldSeconds >= 4.8s (got %.2f)"), DefaultCheerHold));
+        SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 0.0f);
+
         // Test 0017 exact boundary >= (PlayerCurrentAlcohol == EffectiveMax after -10 penalty):
         // PlayerAlcoholMax=25, Penalty=0 -> after +5 drink, PlayerAlc=15; Fam drinks +5 -> LastPlayerDelta(5) <= LastFamDelta(5)
         // triggers 0017 -> Penalty=10 -> EffectiveMax=15 -> 15 >= 15 MUST bust (would NOT bust with old >).
@@ -573,6 +588,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         const int32 FamAlcAfter14 = GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), -1);
         Check(Out14 == 3 && FamAlcAfter14 < 12,
               FString::Printf(TEXT("Trick 0014 fires BEFORE BustBoth (LastRoundOutcome=%d, expected 3; FamAlc=%d < 12)"), Out14, FamAlcAfter14));
+
+        // Restore real CheerHoldSeconds default so subsequent tests verify cheer-hold deferral (BattlePhase==7)
+        SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), DefaultCheerHold);
     }
 
     // 12. TickFemmeIdleSobering enforces 15.0s delay when counter is empty + LevelWinCount increments
@@ -798,9 +816,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             FBPFuncCall GP1(GM, TEXT("GetPlayerRoundPenalties"));
             GP1.SetParam<FString>(TEXT("PlayerKey"), TEXT("PlayerA"));
             GP1.Execute();
-            Check(GP1.GetParam<int32>(TEXT("Penalty")) == 0 && GP1.GetParam<int32>(TEXT("IcepickCount")) == 0 &&
+            Check(GP1.GetParam<int32>(TEXT("Penalty")) == 10 && GP1.GetParam<int32>(TEXT("IcepickCount")) == 0 &&
                   !GP1.GetBool(TEXT("bIronWillBlocked")),
-                  TEXT("HandleBustBothDraw clears all players' round penalties & icepick flags"));
+                  FString::Printf(TEXT("HandleBustBothDraw preserves CoolOff Penalty=10 & clears icepick/IW flags (pen=%d ice=%d blk=%d)"),
+                                  GP1.GetParam<int32>(TEXT("Penalty")), GP1.GetParam<int32>(TEXT("IcepickCount")),
+                                  GP1.GetBool(TEXT("bIronWillBlocked")) ? 1 : 0));
         }
 
         // Create a single transient concrete Blueprint subclass of abstract APlayerCharacter for tests 16-17
@@ -1254,13 +1274,16 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                               GetCR.GetParam<int32>(TEXT("Coins"))));
                     }
 
-                    // 7) Server_AcceptSuggestedRule
+                    // 7) Server_AcceptSuggestedRule (synchronous check with CheerHoldSeconds=0; real >0 defers 1.85s for cut-in)
+                    const float SavedCheerHoldAcc = GetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 4.85f);
+                    SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 0.0f);
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 10);
                     FBPFuncCall ARule(Bridge_Owner, TEXT("Server_AcceptSuggestedRule"));
                     ARule.Execute();
                     Check(GetObjProp<int32>(Core, TEXT("BattlePhase")) != 10,
                           FString::Printf(TEXT("Bridge->GM Server_AcceptSuggestedRule transitioned phase (got %d)"),
                                           GetObjProp<int32>(Core, TEXT("BattlePhase"))));
+                    SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), SavedCheerHoldAcc);
 
                     // 8) Server_StandUp safe window (Phase 1, or Phase 3 with no forcing cards)
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 4);
@@ -2029,10 +2052,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned close to dwarf (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
                 }
 
-                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges + 6 3D CardFans)
+                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges + 10 3D CardFans)
                 TArray<UWidgetComponent*> WComps;
                 if (BC23) BC23->GetComponents<UWidgetComponent>(WComps);
-                Check(WComps.Num() == 11, FString::Printf(TEXT("BP_DGR_BarCounter has 11 UWidgetComponents (got %d)"), WComps.Num()));
+                Check(WComps.Num() == 15, FString::Printf(TEXT("BP_DGR_BarCounter has 15 UWidgetComponents (got %d)"), WComps.Num()));
+                int32 CardFanCount = 0;
                 for (UWidgetComponent* WC : WComps) {
                     const FString WName = WC->GetName();
                     if (WName.StartsWith(TEXT("GlassBadge"))) {
@@ -2044,6 +2068,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetRelativeRotation().Yaw));
                     } else if (WName.StartsWith(TEXT("CardFan"))) {
+                        ++CardFanCount;
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
                               WC->GetDrawSize().Equals(FVector2D(240.0f, 340.0f), 0.1f) &&
                               WC->GetManuallyRedraw(),
@@ -2058,10 +2083,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                               WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
                     }
                 }
-                // Verify snap.7 BarCounter functions: eyeballs, chaos shuffle, empty refill, taken glasses, card fan
+                Check(CardFanCount == 10, FString::Printf(TEXT("snap12 Item 4: BP_DGR_BarCounter has 10 CardFan0..9 components (got %d)"), CardFanCount));
+                // Verify snap.7/snap.12 BarCounter functions: eyeballs, chaos shuffle, empty refill, taken glasses, card fan, discard mask
                 for (const TCHAR* BCFn : { TEXT("TriggerChaosShuffle"), TEXT("TriggerGlassRefill"),
                                            TEXT("SetGlassesTaken"), TEXT("RefreshCardFanData"),
-                                           TEXT("UpdateCardFanVisuals") }) {
+                                           TEXT("UpdateCardFanVisuals"), TEXT("SetCardDiscardMask") }) {
                     Check(BCCls23->FindFunctionByName(FName(BCFn)) != nullptr,
                           FString::Printf(TEXT("BP_DGR_BarCounter has function %s"), BCFn));
                 }
@@ -2342,6 +2368,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
         // Item 7: Exact max alcohol (==) busts BOTH Femme and Player
         {
+            const float SavedCheerHold7 = GetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 4.85f);
+            SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 0.0f);
             // Femme 6/6 bust -> LastRoundOutcome == 2
             SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
             SetSSOTHand({}, {}, {});
@@ -2379,6 +2407,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             Check(GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0) == 3 && GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0) == 15,
                   FString::Printf(TEXT("snap11 Item 7: Player 15/15 busts (outcome=%d, plAlc=%d)"),
                                   GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0), GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0)));
+            SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), SavedCheerHold7);
         }
 
         // Item 9: Cut-in banner appears on AcceptRule ONLY, not SuggestRule
@@ -2445,6 +2474,197 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                   GMClass->FindFunctionByName(TEXT("RestorePlayerIntoxAfterPossess")) != nullptr &&
                   GMClass->FindFunctionByName(TEXT("ClearAllDwarfsRoundActiveFlag")) != nullptr,
                   TEXT("snap11 Item 13/14: GM declares round-prep & intox-restore helpers"));
+        }
+
+        // === snap12 Item 1: Animation timing, deferral & anti-flicker guards ===
+        {
+            Check(FemmeClass->FindPropertyByName(FName(TEXT("LastAppliedClipRowName"))) != nullptr,
+                  TEXT("snap12 Item 1: FemmeBillboard has LastAppliedClipRowName guard"));
+            Check(CoreClass->FindFunctionByName(FName(TEXT("DelayedEnterPlayDrinkToBoard"))) != nullptr &&
+                  CoreClass->FindFunctionByName(FName(TEXT("CompleteAcceptSuggestedRule"))) != nullptr,
+                  TEXT("snap12 Item 1: BattleCore has deferred timer helpers"));
+            Check(GMClass->FindFunctionByName(FName(TEXT("TriggerRunDefeat"))) != nullptr &&
+                  GMClass->FindFunctionByName(FName(TEXT("Server_HandleDiscardCards"))) != nullptr,
+                  TEXT("snap12 Item 1/4: GM has TriggerRunDefeat & Server_HandleDiscardCards"));
+
+            // With CheerHoldSeconds > 0, BustCheck MUST be deferred (not fired synchronously)
+            SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 4.85f);
+            SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+            SetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0);
+            SetObjProp<float>(Core, TEXT("LastComputedCheerHoldSec"), 0.0f);
+            SetSSOTHand({}, {}, {});
+            SetSSOTPenalties(0, 0, false);
+            SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 14);
+            SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
+            SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0);
+            SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 20);
+            if (TArray<int32>* IDs = GetIntArrayPtr(Core, TEXT("BoardDrinkIDs"))) { *IDs = { 20, 20, 20 }; }
+            if (TArray<int32>* Alcs = GetIntArrayPtr(Core, TEXT("BoardDrinkAlcohols"))) { *Alcs = { 5, 5, 5 }; }
+            if (TArray<bool>* Brk = GetBoolArrayPtr(Core, TEXT("BoardGlassBroken"))) { *Brk = { false, false, false }; }
+            if (TArray<bool>* Opn = GetBoolArrayPtr(Core, TEXT("BoardGlassOpened"))) { *Opn = { false, false, false }; }
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+            FBPFuncCall DefCheer(Core, TEXT("RunBartenderSelectAndCheer"));
+            DefCheer.Execute();
+            const float CompHold = GetObjProp<float>(Core, TEXT("LastComputedCheerHoldSec"), 0.0f);
+            const int32 OutDef = GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), -1);
+            Check(CompHold >= 4.1f && OutDef == 0,
+                  FString::Printf(TEXT("snap12 Item 1: Cheer defers BustCheck (computedHold=%.2f, syncOutcome=%d)"), CompHold, OutDef));
+            SetObjProp<float>(Core, TEXT("CheerHoldSeconds"), 0.0f);
+        }
+
+        // === snap12 Item 2 & 3: Cool Off AlcPenalty persistence + CurrentLP/AlcPenalty rollback ===
+        {
+            const FString CK = TEXT("CoolOffPersist_K");
+            FBPFuncCall SetCoinsCK(GM, TEXT("SetPlayerCoins"));
+            SetCoinsCK.SetParam<FString>(TEXT("PlayerKey"), CK);
+            SetCoinsCK.SetParam<int32>(TEXT("NewCoins"), 100);
+            SetCoinsCK.Execute();
+            auto UpsertStrIntMap = [&](const TCHAR* MapName, const FString& K, int32 Val) {
+                if (FMapProperty* MP = FindFProperty<FMapProperty>(GMClass, MapName)) {
+                    FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(GM));
+                    for (int32 i = 0; i < H.GetMaxIndex(); ++i) {
+                        if (H.IsValidIndex(i) && *reinterpret_cast<FString*>(H.GetKeyPtr(i)) == K) {
+                            *reinterpret_cast<int32*>(H.GetValuePtr(i)) = Val;
+                            return;
+                        }
+                    }
+                    int32 idx = H.AddDefaultValue_Invalid_NeedsRehash();
+                    *reinterpret_cast<FString*>(H.GetKeyPtr(idx)) = K;
+                    *reinterpret_cast<int32*>(H.GetValuePtr(idx)) = Val;
+                    H.Rehash();
+                }
+            };
+            UpsertStrIntMap(TEXT("PlayerCurrentLPByKey"), CK, 3);
+            UpsertStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK, 2);
+            auto ReadStrIntMap = [&](const TCHAR* MapName, const FString& K) -> int32 {
+                if (FMapProperty* MP = FindFProperty<FMapProperty>(GMClass, MapName)) {
+                    FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(GM));
+                    for (int32 i = 0; i < H.GetMaxIndex(); ++i) {
+                        if (!H.IsValidIndex(i)) continue;
+                        if (*reinterpret_cast<FString*>(H.GetKeyPtr(i)) == K) {
+                            return *reinterpret_cast<int32*>(H.GetValuePtr(i));
+                        }
+                    }
+                }
+                return -999;
+            };
+
+            // Snapshot pre-round (LP=3, AlcPenalty=2)
+            FBPFuncCall SnapC(GM, TEXT("SnapshotAllPlayersPreRoundProgress"));
+            SnapC.Execute();
+
+            // ClearAllPlayersRoundPenalties MUST preserve PlayerRoundAlcPenaltyByKey!
+            FBPFuncCall ClrP(GM, TEXT("ClearAllPlayersRoundPenalties"));
+            ClrP.Execute();
+            Check(ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK) == 2,
+                  FString::Printf(TEXT("snap12 Item 3: ClearAllPlayersRoundPenalties preserves CoolOff AlcPenalty (got %d)"),
+                                  ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK)));
+
+            // Mutate LP & AlcPenalty during round, then RollbackAllParticipantsToRoundStart -> must restore LP=3 & AlcPenalty=2
+            if (FMapProperty* LPM = FindFProperty<FMapProperty>(GMClass, TEXT("PlayerCurrentLPByKey"))) {
+                FScriptMapHelper H(LPM, LPM->ContainerPtrToValuePtr<void>(GM));
+                for (int32 i = 0; i < H.GetMaxIndex(); ++i) {
+                    if (H.IsValidIndex(i) && *reinterpret_cast<FString*>(H.GetKeyPtr(i)) == CK) {
+                        *reinterpret_cast<int32*>(H.GetValuePtr(i)) = 1;
+                    }
+                }
+            }
+            if (FMapProperty* PenM = FindFProperty<FMapProperty>(GMClass, TEXT("PlayerRoundAlcPenaltyByKey"))) {
+                FScriptMapHelper H(PenM, PenM->ContainerPtrToValuePtr<void>(GM));
+                for (int32 i = 0; i < H.GetMaxIndex(); ++i) {
+                    if (H.IsValidIndex(i) && *reinterpret_cast<FString*>(H.GetKeyPtr(i)) == CK) {
+                        *reinterpret_cast<int32*>(H.GetValuePtr(i)) = 6;
+                    }
+                }
+            }
+            FBPFuncCall RollC(GM, TEXT("RollbackAllParticipantsToRoundStart"));
+            RollC.Execute();
+            Check(ReadStrIntMap(TEXT("PlayerCurrentLPByKey"), CK) == 3 &&
+                  ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK) == 2,
+                  FString::Printf(TEXT("snap12 Item 2/3: Rollback restored LP=%d (exp 3) AlcPenalty=%d (exp 2)"),
+                                  ReadStrIntMap(TEXT("PlayerCurrentLPByKey"), CK),
+                                  ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK)));
+
+            // Full run reset MUST clear Cool Off AlcPenalty
+            FBPFuncCall ResetRun(GM, TEXT("ResetRunProgressPreserveMeta"));
+            ResetRun.Execute();
+            Check(ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK) == -999 ||
+                  ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK) == 0,
+                  FString::Printf(TEXT("snap12 Item 3: ResetRunProgressPreserveMeta clears CoolOff AlcPenalty (got %d)"),
+                                  ReadStrIntMap(TEXT("PlayerRoundAlcPenaltyByKey"), CK)));
+        }
+
+        // === snap12 Item 4: Over-limit card draw & mandatory discard in Phase 3 ===
+        {
+            SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+            SetObjProp<int32>(Core, TEXT("PlayerHandLimit"), 4);
+            SetObjProp<float>(Core, TEXT("PlayerCoinMultSoul"), 1.0f);
+            SetObjProp<int32>(Core, TEXT("ActiveCoinMultTurns"), 0);
+            SetObjProp<float>(Core, TEXT("ActiveCoinMult"), 1.0f);
+            SetSSOTHand({ 1, 2, 3, 101 }, { false, false, false, false }, { 0, 0, 0, 0 });
+            FBPFuncCall SetC(GM, TEXT("SetPlayerCoins"));
+            if (SetC.IsValid()) {
+                SetC.SetParam<FString>(TEXT("PlayerKey"), GetObjProp<FString>(Core, TEXT("ActivePlayerKey"), TEXT("")));
+                SetC.SetParam<int32>(TEXT("NewCoins"), 100);
+                SetC.Execute();
+            }
+
+            // Draw card #5 over limit -> kept in hand, 0 coins awarded
+            FBPFuncCall Add5(Core, TEXT("AddCardToHandOrCoins"));
+            Add5.SetParam<int32>(TEXT("SkillID"), 4);
+            Add5.SetParam<int32>(TEXT("RemainTurns"), 0);
+            Add5.Execute();
+            Check(Add5.GetBool(TEXT("bAdded")) && Add5.GetParam<int32>(TEXT("CoinsAdded")) == 0 && GetSSOTHandCards().Num() == 5,
+                  FString::Printf(TEXT("snap12 Item 4: AddCardToHandOrCoins allows over-limit draw (added=%d coins=%d len=%d)"),
+                                  Add5.GetBool(TEXT("bAdded")) ? 1 : 0, Add5.GetParam<int32>(TEXT("CoinsAdded")), GetSSOTHandCards().Num()));
+
+            // Phase 3 UseTrickCard & ProceedToSelectGlass MUST be blocked while Hand.Num() > PlayerHandLimit
+            FBPFuncCall UseBlk(Core, TEXT("UseTrickCard"));
+            UseBlk.SetParam<int32>(TEXT("HandIndex"), 0);
+            UseBlk.SetParam<int32>(TEXT("TargetGlassIdx"), 0);
+            UseBlk.Execute();
+            FBPFuncCall ProcBlk(Core, TEXT("ProceedToSelectGlass"));
+            ProcBlk.Execute();
+            Check(!UseBlk.GetBool(TEXT("bSuccess")) && GetObjProp<int32>(Core, TEXT("BattlePhase"), 0) == 3,
+                  FString::Printf(TEXT("snap12 Item 4: Over-limit blocks UseTrickCard & ProceedToSelectGlass (use=%d phase=%d)"),
+                                  UseBlk.GetBool(TEXT("bSuccess")) ? 1 : 0, GetObjProp<int32>(Core, TEXT("BattlePhase"), 0)));
+
+            // Draw card #6 -> Overflow = 2; test invalid discards first
+            FBPFuncCall Add6(Core, TEXT("AddCardToHandOrCoins"));
+            Add6.SetParam<int32>(TEXT("SkillID"), 5);
+            Add6.SetParam<int32>(TEXT("RemainTurns"), 0);
+            Add6.Execute();
+            auto TryDiscard = [&](const TArray<int32>& Idxs, int32& OutCoins) -> bool {
+                FBPFuncCall DC(Core, TEXT("DiscardCardsFromHand"));
+                DC.SetParam<TArray<int32>>(TEXT("DiscardIndices"), Idxs);
+                DC.Execute();
+                OutCoins = DC.GetParam<int32>(TEXT("CoinsAwarded"));
+                return DC.GetBool(TEXT("bSuccess"));
+            };
+            int32 C0 = 0;
+            const bool BadEmpty = TryDiscard({}, C0);
+            const bool BadCnt   = TryDiscard({ 0 }, C0);
+            const bool BadOOB   = TryDiscard({ 0, 99 }, C0);
+            const bool BadDup   = TryDiscard({ 1, 1 }, C0);
+            Check(!BadEmpty && !BadCnt && !BadOOB && !BadDup,
+                  FString::Printf(TEXT("snap12 Item 4: Invalid discards rejected (empty=%d cnt=%d oob=%d dup=%d)"),
+                                  BadEmpty ? 1 : 0, BadCnt ? 1 : 0, BadOOB ? 1 : 0, BadDup ? 1 : 0));
+
+            // Valid discard of 2 cards including passive card 101 (index 3) with CoinMultSoul = 1.5 -> floor(2*20*1.5) = 60
+            SetObjProp<float>(Core, TEXT("PlayerCoinMultSoul"), 1.5f);
+            int32 Awarded = 0;
+            const bool OkDisc = TryDiscard({ 5, 3 }, Awarded);
+            Check(OkDisc && Awarded == 60 && GetSSOTHandCards().Num() == 4,
+                  FString::Printf(TEXT("snap12 Item 4: DiscardCardsFromHand accepts passive & applies mult (ok=%d coins=%d len=%d)"),
+                                  OkDisc ? 1 : 0, Awarded, GetSSOTHandCards().Num()));
+
+            // After discarding down to HandLimit, ProceedToSelectGlass unblocks (3 -> 5)
+            FBPFuncCall ProcOk(Core, TEXT("ProceedToSelectGlass"));
+            ProcOk.Execute();
+            Check(GetObjProp<int32>(Core, TEXT("BattlePhase"), 0) == 5,
+                  FString::Printf(TEXT("snap12 Item 4: ProceedToSelectGlass unblocks after discard (phase=%d)"),
+                                  GetObjProp<int32>(Core, TEXT("BattlePhase"), 0)));
         }
     }
 

@@ -902,30 +902,19 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_CallFunction* PName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 2260, Y - 80);
             DGRBP::Connect(P4->GetReturnValuePin(), PName->FindPin(TEXT("InString")));
 
-            UK2Node_VariableGet* GetFO = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 2380, Y - 200);
-            UK2Node_CallFunction* ValFO = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2540, Y - 200);
-            DGRBP::Connect(GetFO->FindPin(TEXT("FemmeBillboard")), ValFO->FindPin(TEXT("Object")));
-            UK2Node_IfThenElse* BrFO = DGRBP::AddBranch(G, 2700, Y - 100);
-            DGRBP::Exec(BrOK, BrFO, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Connect(ValFO->GetReturnValuePin(), BrFO->GetConditionPin());
-            UK2Node_CallFunction* CallPuke = DGRBP::AddCall(G, FemmeClass, TEXT("ApplyChooserClip"), 2900, Y - 140);
-            DGRBP::Connect(GetFO->FindPin(TEXT("FemmeBillboard")), CallPuke->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(PName->GetReturnValuePin(), CallPuke->FindPin(TEXT("InChooserRowName")));
-            DGRBP::Exec(BrFO, CallPuke, UEdGraphSchema_K2::PN_Then);
-
-            UK2Node_ExecutionSequence* AftWin = DGRBP::AddSequence(G, 1, 3260, Y);
-            DGRBP::Exec(CallPuke, AftWin); DGRBP::Exec(BrFO, AftWin, UEdGraphSchema_K2::PN_Else);
-            // Normal defeat puke is triggered by GameManager::HandleBattleRoundEnded -> StartNormalDefeatPuke (Item 2)
-            DGRBP::Exec(BrOK, AftWin, UEdGraphSchema_K2::PN_Else);
-
-            UEdGraphNode* MeWin = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y, AftWin, TEXT("then_0"));
+            // Defeat puke (both overkill and normal) is triggered ONCE by GameManager::HandleBattleRoundEnded -> StartOverkillPukeAndDepart / StartNormalDefeatPuke (snap12 Item 1)
+            UEdGraphNode* MeWin = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y, BrOK, UEdGraphSchema_K2::PN_Then);
+            UEdGraphNode* MeWinElse = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y + 220, BrOK, UEdGraphSchema_K2::PN_Else);
+            UK2Node_ExecutionSequence* AftWin = DGRBP::AddSequence(G, 1, 3620, Y);
+            DGRBP::Exec(MeWin, AftWin);
+            DGRBP::Exec(MeWinElse, AftWin);
             UK2Node_CallFunction* WinLineSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3620, Y + 160);
             DGRBP::Connect(IsOK->GetReturnValuePin(), WinLineSel->FindPin(TEXT("bPickA")));
             WinLineSel->FindPin(TEXT("A"))->DefaultValue = TEXT("BATTLE_WIN_PHASE000_000");
             WinLineSel->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_WIN_PHASE010_030");
             UK2Node_CallFunction* WinLineName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3740, Y + 160);
             DGRBP::Connect(WinLineSel->GetReturnValuePin(), WinLineName->FindPin(TEXT("InString")));
-            UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, nullptr, 4.0f, 3860, Y, MeWin, UEdGraphSchema_K2::PN_Then, WinLineName->GetReturnValuePin());
+            UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, nullptr, 4.0f, 3860, Y, AftWin, TEXT("then_0"), WinLineName->GetReturnValuePin());
             DGRBP::Exec(SpkWin, Epilogue);
         }
 
@@ -945,7 +934,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         {
             const int32 Y = 6600;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("RoundBustPlayer"), Y);
-            UEdGraphNode* N1 = Detail::WireFemmeSeq(G, FemmeClass, nullptr, TEXT("DA_FamAnim_Win_01"), nullptr, TEXT("None"), nullptr, TEXT("DA_FamAnim_Idle_A_00"), false, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
+            UEdGraphNode* N1 = Detail::WireFemmeSeq(G, FemmeClass, nullptr, TEXT("DA_FamAnim_Win_00"), nullptr, TEXT("DA_FamAnim_Win_01"), nullptr, TEXT("DA_FamAnim_Idle_A_00"), false, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
             UEdGraphNode* N2 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me004.SW_DGR_me004"), true, 2080, Y, N1, TEXT("then_0"));
             DGRBP::Exec(N2, Epilogue);
         }
@@ -1037,21 +1026,30 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBr->FindPin(TEXT("L_Bridge")));
         DGRBP::Exec(BrValid, SetBr, UEdGraphSchema_K2::PN_Then);
 
-        // Sync meta-stats (RepLiverXP & RepCurrentLP) onto EVERY bridge (seated or not) for Bar Menu display!
+        // Sync meta-stats (RepLiverXP, RepCurrentLP & RepAlcPenalty) onto EVERY bridge (seated or not) for Bar Menu display!
         UK2Node_CallFunction* FindKAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerKeysByState"), DGRBP::AddLocalVarGet(G, G, TEXT("L_PS"), 3360, 260)->FindPin(TEXT("L_PS")), 3440, 260);
         UK2Node_IfThenElse* BrHasKAll = DGRBP::AddBranch(G, 3600, 0);
         DGRBP::Exec(SetBr, BrHasKAll);
         DGRBP::Connect(FindKAll->GetReturnValuePin(), BrHasKAll->GetConditionPin());
         UK2Node_CallFunction* FindXPAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerLiverXPByKey"), FindKAll->FindPin(TEXT("Value")), 3780, 260);
         UK2Node_CallFunction* FindLPAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerCurrentLPByKey"), FindKAll->FindPin(TEXT("Value")), 3780, 340);
+        UK2Node_CallFunction* FindAlcPenAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerRoundAlcPenaltyByKey"), FindKAll->FindPin(TEXT("Value")), 3780, 420);
         UK2Node_VariableSet* PushXPAll = DGRBP::AddVarSet(G, TEXT("RepLiverXP"), 3960, -80, BridgeClass);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 3820, -20)->FindPin(TEXT("L_Bridge")), PushXPAll->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(FindXPAll->FindPin(TEXT("Value")), PushXPAll->FindPin(TEXT("RepLiverXP")));
         UK2Node_VariableSet* PushLPAll = DGRBP::AddVarSet(G, TEXT("RepCurrentLP"), 4220, -80, BridgeClass);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 4080, -20)->FindPin(TEXT("L_Bridge")), PushLPAll->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(FindLPAll->FindPin(TEXT("Value")), PushLPAll->FindPin(TEXT("RepCurrentLP")));
+        UK2Node_CallFunction* SelAlcPen = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 4160, 420);
+        DGRBP::Connect(FindAlcPenAll->GetReturnValuePin(), SelAlcPen->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(FindAlcPenAll->FindPin(TEXT("Value")), SelAlcPen->FindPin(TEXT("A")));
+        SelAlcPen->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_VariableSet* PushAlcPenAll = DGRBP::AddVarSet(G, TEXT("RepAlcPenalty"), 4460, -80, BridgeClass);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 4320, -20)->FindPin(TEXT("L_Bridge")), PushAlcPenAll->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelAlcPen->GetReturnValuePin(), PushAlcPenAll->FindPin(TEXT("RepAlcPenalty")));
         DGRBP::Exec(BrHasKAll, PushXPAll, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(PushXPAll, PushLPAll);
+        DGRBP::Exec(PushLPAll, PushAlcPenAll);
 
         // Compute L_Seated = bRoundActive && IsValid(SeatController) && SeatController->SeatedPlayerState == L_PS
         UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 3440, 120);
@@ -1063,7 +1061,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(ValSC->GetReturnValuePin(), CanChkSeat->FindPin(TEXT("B")));
         UK2Node_VariableSet* SetSFalse = DGRBP::AddLocalVarSet(G, G, TEXT("L_Seated"), 3560, 0);
         SetSFalse->FindPin(TEXT("L_Seated"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(PushLPAll, SetSFalse);
+        DGRBP::Exec(PushAlcPenAll, SetSFalse);
         DGRBP::Exec(BrHasKAll, SetSFalse, UEdGraphSchema_K2::PN_Else);
         UK2Node_IfThenElse* BrSC = DGRBP::AddBranch(G, 3920, 0);
         DGRBP::Exec(SetSFalse, BrSC);
@@ -1217,8 +1215,9 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         UK2Node_CallFunction* CallCM = DGRBP::AddCall(G, CoreClass, TEXT("GetActiveCoinAndCostMult"), 9720, -100);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallCM->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_CallFunction* CallBase = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCostBase"), 9900, -100);
-        if (!DGRBP::Connect(GetCBool(TEXT("CurrentLevel"), 9740, 20), CallBase->FindPin(TEXT("Level")))) {
-            OutErr = TEXT("SyncActivePlayerHUDState: failed to wire GetRerollCostBase::Level");
+        if (!DGRBP::Connect(GetCBool(TEXT("CurrentLevel"), 9740, 20), CallBase->FindPin(TEXT("Level"))) ||
+            !DGRBP::Connect(GetCBool(TEXT("CurrentRound"), 9740, -40), CallBase->FindPin(TEXT("Round")))) {
+            OutErr = TEXT("SyncActivePlayerHUDState: failed to wire GetRerollCostBase::Level/Round");
             return false;
         }
         UK2Node_CallFunction* NextRoll = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 9960, 80);
@@ -1239,16 +1238,16 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             return false;
         }
 
-        UK2Node_CallFunction* SugF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 10440, 60);
-        DGRBP::Connect(GetCBool(TEXT("SuggestedBaseChangeCost"), 10280, 60), SugF->FindPin(TEXT("InInt")));
-        UK2Node_CallFunction* SugMul = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 10600, 60);
-        DGRBP::Connect(SugF->GetReturnValuePin(), SugMul->FindPin(TEXT("A")));
-        DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), SugMul->FindPin(TEXT("B")));
-        UK2Node_CallFunction* SugFlr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 10760, 60);
-        DGRBP::Connect(SugMul->GetReturnValuePin(), SugFlr->FindPin(TEXT("A")));
+        UK2Node_CallFunction* CallSugCost = DGRBP::AddCall(G, MathClass, TEXT("GetFamRuleChangeCost"), 10460, 40);
+        DGRBP::Connect(GetCBool(TEXT("SuggestedBaseChangeCost"), 10280, 60), CallSugCost->FindPin(TEXT("BaseChangeCost")));
+        DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallSugCost->FindPin(TEXT("CostCoinMultiplier")));
         UK2Node_VariableSet* PushSC = DGRBP::AddVarSet(G, TEXT("RepSuggestedChangeCost"), 10520, -100, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushSC->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(SugFlr->GetReturnValuePin(), PushSC->FindPin(TEXT("RepSuggestedChangeCost")));
+        DGRBP::Connect(CallSugCost->GetReturnValuePin(), PushSC->FindPin(TEXT("RepSuggestedChangeCost")));
+
+        UK2Node_VariableSet* PushHL = DGRBP::AddVarSet(G, TEXT("RepPlayerHandLimit"), 10640, -100, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushHL->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetCBool(TEXT("PlayerHandLimit"), 10560, 20), PushHL->FindPin(TEXT("RepPlayerHandLimit")));
 
         // Bump RepCombatHudRevision once (triggers single OnRep refresh on both listen-host and remote clients)
         UK2Node_VariableGet* GetRevOn = DGRBP::AddVarGet(G, TEXT("RepCombatHudRevision"), 10720, 40, BridgeClass);
@@ -1266,7 +1265,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             OutErr = TEXT("SyncActivePlayerHUDState: failed to exec-chain GetRerollCostBase/GetRerollCost");
             return false;
         }
-        DGRBP::Exec(PushRC, PushSC); DGRBP::Exec(PushSC, SetRevOn); DGRBP::Exec(SetRevOn, SetIncI);
+        DGRBP::Exec(PushRC, CallSugCost); DGRBP::Exec(CallSugCost, PushSC); DGRBP::Exec(PushSC, PushHL); DGRBP::Exec(PushHL, SetRevOn); DGRBP::Exec(SetRevOn, SetIncI);
     }
 
     return true;

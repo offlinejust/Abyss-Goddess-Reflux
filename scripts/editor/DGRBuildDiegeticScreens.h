@@ -913,6 +913,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
     for (UWidget* W : All) { if (W) W->bIsVariable = true; }
 
     DGRBP::AddVariable(WBP, TEXT("RefreshCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(WBP, TEXT("bDiscardMarked"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
@@ -961,6 +962,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         UEdGraphPin* ColIdle = MakeCol(0.26f, 0.17f, 0.42f, 0.96f, 840, 220);
         UEdGraphPin* ColHov  = MakeCol(1.00f, 0.82f, 0.20f, 1.00f, 840, 320);
         UEdGraphPin* ColSel  = MakeCol(1.00f, 0.42f, 0.06f, 1.00f, 840, 420);
+        UEdGraphPin* ColDisc = MakeCol(0.95f, 0.14f, 0.18f, 1.00f, 840, 520);
 
         UK2Node_CallFunction* SelH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), 1080, 240);
         DGRBP::Connect(PHov, SelH->FindPin(TEXT("bPickA")));
@@ -970,13 +972,27 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         DGRBP::Connect(PSel, SelS->FindPin(TEXT("bPickA")));
         DGRBP::Connect(ColSel, SelS->FindPin(TEXT("A")));
         DGRBP::Connect(SelH->GetReturnValuePin(), SelS->FindPin(TEXT("B")));
+        UK2Node_CallFunction* SelD = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), 1440, 240);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bDiscardMarked"), 1280, 480)->FindPin(TEXT("bDiscardMarked")), SelD->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(ColDisc, SelD->FindPin(TEXT("A")));
+        DGRBP::Connect(SelS->GetReturnValuePin(), SelD->FindPin(TEXT("B")));
 
         UK2Node_VariableGet* GetOuter = DGRBP::AddVarGet(G, TEXT("BorderOuterFrame"), 1240, -80);
-        UK2Node_CallFunction* SetCol = DGRBP::AddCall(G, UBorder::StaticClass(), TEXT("SetBrushColor"), 1480, 0);
+        UK2Node_CallFunction* SetCol = DGRBP::AddCall(G, UBorder::StaticClass(), TEXT("SetBrushColor"), 1620, 0);
         DGRBP::Connect(GetOuter->FindPin(TEXT("BorderOuterFrame")), SetCol->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(SelS->GetReturnValuePin(), SetCol->FindPin(TEXT("InBrushColor")));
+        DGRBP::Connect(SelD->GetReturnValuePin(), SetCol->FindPin(TEXT("InBrushColor")));
         DGRBP::Exec(ShowV, SetCol);
         DGRBP::Exec(HideV, SetCol);
+    }
+
+    // Function: SetCardDiscardMarked(bMarked: bool) — toggles crimson discard outline on the 3D card
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardDiscardMarked"), Entry);
+        UEdGraphPin* PMark = Entry->CreateUserDefinedPin(TEXT("bMarked"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UK2Node_VariableSet* SetM = DGRBP::AddVarSet(G, TEXT("bDiscardMarked"), 200, 0);
+        DGRBP::Connect(PMark, SetM->FindPin(TEXT("bDiscardMarked")));
+        DGRBP::Exec(Entry, SetM);
     }
 
     // Function: SetCardVisualData(InName, InRank, InIconPath, bInEnabled, bInHovered, bInSelected)

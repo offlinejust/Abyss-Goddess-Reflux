@@ -54,6 +54,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("RepLiverXP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepAlcPenalty"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("bRepCanSurrender"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     // Combat HUD replicated state (plain replicated fields + single RepNotify revision bumped once per SyncActivePlayerHUDState)
@@ -79,6 +81,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("RepHandCanUse"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepPlayerHandLimit"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("4"), true, false);
     DGRBP::AddVariable(BP, TEXT("RepCombatHudRevision"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
 
@@ -994,6 +998,7 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_VariableGet* GMyCoins = DGRBP::AddVarGet(EG, TEXT("HellCoins"), 1420, 3520);
         UK2Node_VariableGet* GMyXP = DGRBP::AddVarGet(EG, TEXT("RepLiverXP"), 1420, 3600);
         UK2Node_VariableGet* GMyLP = DGRBP::AddVarGet(EG, TEXT("RepCurrentLP"), 1420, 3680);
+        UK2Node_VariableGet* GMyAlcPen = DGRBP::AddVarGet(EG, TEXT("RepAlcPenalty"), 1420, 3760);
         DGRBP::Connect(CastGM->GetCastResultPin(), GRun->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GInt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GHard->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -1013,6 +1018,7 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GMyCoins->FindPin(TEXT("HellCoins")), CallRef->FindPin(TEXT("HellCoins")));
         DGRBP::Connect(GMyXP->FindPin(TEXT("RepLiverXP")), CallRef->FindPin(TEXT("LiverXP")));
         DGRBP::Connect(GMyLP->FindPin(TEXT("RepCurrentLP")), CallRef->FindPin(TEXT("CurrentLP")));
+        DGRBP::Connect(GMyAlcPen->FindPin(TEXT("RepAlcPenalty")), CallRef->FindPin(TEXT("AlcPenalty")));
         DGRBP::Exec(CastGM, CallRef);
     }
 
@@ -1066,8 +1072,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(BrP, CallShow, UEdGraphSchema_K2::PN_Then);
     }
 
-    // Wire OnRep_HellCoins, OnRep_bParticipatedInWonRound & OnRep_RepLiverXP -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
-    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound"), TEXT("OnRep_RepLiverXP") }) {
+    // Wire OnRep_HellCoins, OnRep_bParticipatedInWonRound, OnRep_RepLiverXP & OnRep_RepAlcPenalty -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
+    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound"), TEXT("OnRep_RepLiverXP"), TEXT("OnRep_RepAlcPenalty") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
         UEdGraph* RepG = DGRBP::RequireFunctionGraph(BridgeBP, RepFn, RepEntry, OutErr);
         if (!RepG) return false;
@@ -1200,6 +1206,27 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
         UK2Node_CallFunction* LogUseErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_UseTrickCard: BP_DGR_GameManager not found"), 900, BaseY + 180, false);
         DGRBP::Exec(CastGM, LogUseErr, UEdGraphSchema_K2::PN_CastFailed);
+    }
+
+    // Server_DiscardCards(DiscardIndices: TArray<int32>) (snap12 Item 4)
+    {
+        const int32 BaseY = 6600;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_DiscardCards"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UEdGraphPin* PIndices = DGRBP::AddCustomEventParam(
+            EvRpc, TEXT("DiscardIndices"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array));
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleDiscardCards"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(PIndices, CallGM->FindPin(TEXT("DiscardIndices")));
+        DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+        UK2Node_CallFunction* LogDiscErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_DiscardCards: BP_DGR_GameManager not found"), 900, BaseY + 180, false);
+        DGRBP::Exec(CastGM, LogDiscErr, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     // Server_SelectGlass(GlassIdx0, GlassIdx1)

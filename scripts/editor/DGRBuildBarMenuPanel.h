@@ -325,6 +325,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InLiverXP = Entry->CreateUserDefinedPin(TEXT("LiverXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InCurLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InAlcPen = Entry->CreateUserDefinedPin(TEXT("AlcPenalty"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
         // Localized labels via BPFL_DGR_Localization::GetBarMenuStrings("")
         UK2Node_CallFunction* LocStrs = DGRBP::AddCall(G, LocClass, TEXT("GetBarMenuStrings"), 180, 380);
@@ -525,7 +526,13 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
         DGRBP::Connect(CalcXP->FindPin(TEXT("Progress01")), SetPctXP->FindPin(TEXT("InPercent")));
         DGRBP::Exec(S_XP, SetPctXP);
 
-        UEdGraphPin* AlcPart = Cat(LocStrs->FindPin(TEXT("MetaAlcPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("AlcoholMax")), 7460, 180), nullptr, 7600, 180);
+        UK2Node_CallFunction* EffAlcSub = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 7300, 180);
+        DGRBP::Connect(CalcXP->FindPin(TEXT("AlcoholMax")), EffAlcSub->FindPin(TEXT("A")));
+        DGRBP::Connect(InAlcPen, EffAlcSub->FindPin(TEXT("B")));
+        UK2Node_CallFunction* EffAlcMax = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 7380, 180);
+        DGRBP::Connect(EffAlcSub->GetReturnValuePin(), EffAlcMax->FindPin(TEXT("A")));
+        EffAlcMax->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UEdGraphPin* AlcPart = Cat(LocStrs->FindPin(TEXT("MetaAlcPrefix")), nullptr, IntS(EffAlcMax->GetReturnValuePin(), 7460, 180), nullptr, 7600, 180);
         UEdGraphPin* HandPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaHandPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("HandLimit")), 7600, 240), nullptr, 7740, 240), nullptr, 7880, 240);
         UEdGraphPin* TrickPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaTricksPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("TrickCount")), 7880, 300), nullptr, 8020, 300), nullptr, 8160, 300);
         UEdGraphPin* Line1 = Cat(Cat(AlcPart, nullptr, HandPart, nullptr, 8020, 180), nullptr, TrickPart, nullptr, 8300, 180);

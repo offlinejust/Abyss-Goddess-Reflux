@@ -198,6 +198,8 @@ inline UBlueprint* CreateGameManagerSkeleton(
     // --- Pre-round snapshots for stop rollback (AMENDMENT 11) & anti-cheese intox tracking (Item 13) ---
     DGRBP::AddVariable(GMBP, TEXT("RoundStartCoinsByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("RoundStartLiverXPByKey"), MakeStrIntMap());
+    DGRBP::AddVariable(GMBP, TEXT("RoundStartLPByKey"), MakeStrIntMap());
+    DGRBP::AddVariable(GMBP, TEXT("RoundStartAlcPenaltyByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("LastTrackedIntoxPctByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("LastTrackedIntoxTimeByKey"), MakeStrFloatMap());
 
@@ -1140,20 +1142,33 @@ inline bool AddIntoxAndPassedOutFunctions(
         UK2Node_VariableSet* ClrHolder = DGRBP::AddVarSet(G, TEXT("CounterHolderPlayerId"), 2700, 520);
         ClrHolder->FindPin(TEXT("CounterHolderPlayerId"))->DefaultValue = TEXT("");
 
-        UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 3020, 520);
+        // On run defeat (no medbay/medbay), play Femme Win_00 -> exit combat on clip end (snap12 Item 1)
+        UK2Node_VariableGet* GetFemD = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 2700, 740);
+        UK2Node_CallFunction* ValFemD = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2860, 740);
+        DGRBP::Connect(GetFemD->FindPin(TEXT("FemmeBillboard")), ValFemD->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFemD = DGRBP::AddBranch(G, 2860, 520);
+        DGRBP::Connect(ValFemD->GetReturnValuePin(), BrFemD->GetConditionPin());
+        UK2Node_CallFunction* PlayWinD = DGRBP::AddCall(G, FemmeClass, TEXT("Multicast_PlayCombatClipSeq"), 3020, 440);
+        DGRBP::Connect(GetFemD->FindPin(TEXT("FemmeBillboard")), PlayWinD->FindPin(UEdGraphSchema_K2::PN_Self));
+        PlayWinD->FindPin(TEXT("FirstClip"))->DefaultValue = TEXT("DA_FamAnim_Win_00");
+        PlayWinD->FindPin(TEXT("QueuedClip"))->DefaultValue = TEXT("None");
+        PlayWinD->FindPin(TEXT("IdleFallback"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
+        PlayWinD->FindPin(TEXT("bExitAfterEnd"))->DefaultValue = TEXT("true");
+
+        UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 3260, 520);
 
         // Defeat ends the run (not intermission) and unlocks Hard Mode toggle in W_DGR_BarMenuPanel (SPEC.md §3.3, §7)
-        UK2Node_VariableSet* ClrRun = DGRBP::AddVarSet(G, TEXT("bRunInProgress"), 3300, 520);
+        UK2Node_VariableSet* ClrRun = DGRBP::AddVarSet(G, TEXT("bRunInProgress"), 3500, 520);
         ClrRun->FindPin(TEXT("bRunInProgress"))->DefaultValue = TEXT("false");
-        UK2Node_VariableSet* ClrIntM = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 3540, 520);
+        UK2Node_VariableSet* ClrIntM = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 3740, 520);
         ClrIntM->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("false");
 
-        UK2Node_VariableGet* GetFemDef = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 3720, 660);
-        UK2Node_CallFunction* ValFemDef = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3880, 660);
+        UK2Node_VariableGet* GetFemDef = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), 3920, 660);
+        UK2Node_CallFunction* ValFemDef = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4080, 660);
         DGRBP::Connect(GetFemDef->FindPin(TEXT("FemmeBillboard")), ValFemDef->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrFemDef = DGRBP::AddBranch(G, 3800, 520);
+        UK2Node_IfThenElse* BrFemDef = DGRBP::AddBranch(G, 4000, 520);
         DGRBP::Connect(ValFemDef->GetReturnValuePin(), BrFemDef->GetConditionPin());
-        UK2Node_CallFunction* RetDef = DGRBP::AddCall(G, FemmeClass, TEXT("ReturnFromBackroom"), 4040, 520);
+        UK2Node_CallFunction* RetDef = DGRBP::AddCall(G, FemmeClass, TEXT("ReturnFromBackroom"), 4240, 520);
         DGRBP::Connect(GetFemDef->FindPin(TEXT("FemmeBillboard")), RetDef->FindPin(UEdGraphSchema_K2::PN_Self));
         RetDef->FindPin(TEXT("bEnterCombatOnArrival"))->DefaultValue = TEXT("false");
 
@@ -1161,7 +1176,10 @@ inline bool AddIntoxAndPassedOutFunctions(
         DGRBP::Exec(BrGS, ClrDown, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(ClrDown, ClrSlots);
         DGRBP::Exec(ClrSlots, ClrHolder);
-        DGRBP::Exec(ClrHolder, EndSideA);
+        DGRBP::Exec(ClrHolder, BrFemD);
+        DGRBP::Exec(BrFemD, PlayWinD, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(PlayWinD, EndSideA);
+        DGRBP::Exec(BrFemD, EndSideA, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(EndSideA, ClrRun);
         DGRBP::Exec(ClrRun, ClrIntM);
         DGRBP::Exec(ClrIntM, BrFemDef);
@@ -1868,7 +1886,8 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(ClrDown, ClrSlots);
         DGRBP::Exec(ClrSlots, ClrBlk);
         DGRBP::Exec(ClrBlk, ClrIce);
-        DGRBP::Exec(ClrIce, ClrPen);
+        // Preserve PlayerRoundAlcPenaltyByKey across rounds in the same run (Cool Off is run-permanent, snap12 Item 3)
+        (void)ClrPen;
     }
 
     // 4g-2. GetPlayerCurrentLP(PlayerKey: FString) -> int32 CurrentLP (pure helper for HUD)
@@ -2479,7 +2498,8 @@ inline bool AddSession7SystemFunctions(
         };
         UK2Node_CallFunction* CM1 = ClrMap(TEXT("PlayerIronWillBlockedByKey"), 2140, 420);
         UK2Node_CallFunction* CM2 = ClrMap(TEXT("PlayerIcepickCountByKey"), 2420, 420);
-        UK2Node_CallFunction* CM3 = ClrMap(TEXT("PlayerRoundAlcPenaltyByKey"), 2700, 420);
+        // PlayerRoundAlcPenaltyByKey is restored by RollbackAllParticipantsToRoundStart (not wiped blindly)
+        UK2Node_CallFunction* CM3 = ClrMap(TEXT("PlayerIcepickCountByKey"), 2700, 420);
 
         UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), 2140, 740);
         UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2320, 740);
@@ -3092,16 +3112,34 @@ inline bool AddBarAndRoundFunctions(
             DGRBP::Connect(InKey, GetC->FindPin(TEXT("PlayerKey")));
             UK2Node_CallFunction* GetX = DGRBP::AddSelfCall(G, TEXT("GetPlayerLiverXP"), 840, -60);
             DGRBP::Connect(InKey, GetX->FindPin(TEXT("PlayerKey")));
-            UK2Node_CallFunction* AddC = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1080, -60);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartCoinsByKey"), 920, 80)->FindPin(TEXT("RoundStartCoinsByKey")), AddC->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* FindLPSnap = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 1020, 80);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("PlayerCurrentLPByKey"), 860, 80)->FindPin(TEXT("PlayerCurrentLPByKey")), FindLPSnap->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(InKey, FindLPSnap->FindPin(TEXT("Key")));
+            UK2Node_CallFunction* SelLPSnap = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 1180, 80);
+            DGRBP::Connect(FindLPSnap->GetReturnValuePin(), SelLPSnap->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(FindLPSnap->FindPin(TEXT("Value")), SelLPSnap->FindPin(TEXT("A")));
+            SelLPSnap->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* GetPen = DGRBP::AddSelfCall(G, TEXT("GetPlayerRoundPenalties"), 1200, -60);
+            DGRBP::Connect(InKey, GetPen->FindPin(TEXT("PlayerKey")));
+            UK2Node_CallFunction* AddC = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1420, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartCoinsByKey"), 1280, 80)->FindPin(TEXT("RoundStartCoinsByKey")), AddC->FindPin(TEXT("TargetMap")));
             DGRBP::Connect(InKey, AddC->FindPin(TEXT("Key")));
             DGRBP::Connect(GetC->FindPin(TEXT("Coins")), AddC->FindPin(TEXT("Value")));
-            UK2Node_CallFunction* AddX = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1320, -60);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLiverXPByKey"), 1160, 80)->FindPin(TEXT("RoundStartLiverXPByKey")), AddX->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* AddX = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1660, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLiverXPByKey"), 1520, 80)->FindPin(TEXT("RoundStartLiverXPByKey")), AddX->FindPin(TEXT("TargetMap")));
             DGRBP::Connect(InKey, AddX->FindPin(TEXT("Key")));
             DGRBP::Connect(GetX->FindPin(TEXT("TotalXP")), AddX->FindPin(TEXT("Value")));
+            UK2Node_CallFunction* AddLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 1900, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLPByKey"), 1760, 80)->FindPin(TEXT("RoundStartLPByKey")), AddLP->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(InKey, AddLP->FindPin(TEXT("Key")));
+            DGRBP::Connect(SelLPSnap->GetReturnValuePin(), AddLP->FindPin(TEXT("Value")));
+            UK2Node_CallFunction* AddPen = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 2140, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartAlcPenaltyByKey"), 2000, 80)->FindPin(TEXT("RoundStartAlcPenaltyByKey")), AddPen->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(InKey, AddPen->FindPin(TEXT("Key")));
+            DGRBP::Connect(GetPen->FindPin(TEXT("Penalty")), AddPen->FindPin(TEXT("Value")));
             DGRBP::Exec(BrMiss, GetC, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(GetC, GetX); DGRBP::Exec(GetX, AddC); DGRBP::Exec(AddC, AddX);
+            DGRBP::Exec(GetC, GetX); DGRBP::Exec(GetX, GetPen);
+            DGRBP::Exec(GetPen, AddC); DGRBP::Exec(AddC, AddX); DGRBP::Exec(AddX, AddLP); DGRBP::Exec(AddLP, AddPen);
         }
 
         // SnapshotAllPlayersPreRoundProgress()
@@ -3116,14 +3154,18 @@ inline bool AddBarAndRoundFunctions(
             DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartCoinsByKey"), 80, 120)->FindPin(TEXT("RoundStartCoinsByKey")), ClrC->FindPin(TEXT("TargetMap")));
             UK2Node_CallFunction* ClrX = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 460, 0);
             DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLiverXPByKey"), 300, 120)->FindPin(TEXT("RoundStartLiverXPByKey")), ClrX->FindPin(TEXT("TargetMap")));
-            UK2Node_CallFunction* GetK = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Keys"), 680, 0);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("PlayerHellCoinsByKey"), 520, 120)->FindPin(TEXT("PlayerHellCoinsByKey")), GetK->FindPin(TEXT("TargetMap")));
-            UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Keys"), 900, 0);
+            UK2Node_CallFunction* ClrLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 600, 0);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLPByKey"), 480, 120)->FindPin(TEXT("RoundStartLPByKey")), ClrLP->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* ClrPen = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 740, 0);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartAlcPenaltyByKey"), 620, 120)->FindPin(TEXT("RoundStartAlcPenaltyByKey")), ClrPen->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* GetK = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Keys"), 880, 0);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("PlayerHellCoinsByKey"), 760, 120)->FindPin(TEXT("PlayerHellCoinsByKey")), GetK->FindPin(TEXT("TargetMap")));
+            UK2Node_VariableSet* SetK = DGRBP::AddLocalVarSet(G, G, TEXT("L_Keys"), 1020, 0);
             DGRBP::Connect(GetK->FindPin(TEXT("Keys")), SetK->FindPin(TEXT("L_Keys")));
-            UK2Node_VariableSet* InitI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 1100, 0);
+            UK2Node_VariableSet* InitI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 1180, 0);
             InitI->FindPin(TEXT("L_Idx"))->DefaultValue = TEXT("0");
-            DGRBP::Exec(Entry, ClrC); DGRBP::Exec(ClrC, ClrX); DGRBP::Exec(ClrX, GetK);
-            DGRBP::Exec(GetK, SetK); DGRBP::Exec(SetK, InitI);
+            DGRBP::Exec(Entry, ClrC); DGRBP::Exec(ClrC, ClrX); DGRBP::Exec(ClrX, ClrLP); DGRBP::Exec(ClrLP, ClrPen);
+            DGRBP::Exec(ClrPen, GetK); DGRBP::Exec(GetK, SetK); DGRBP::Exec(SetK, InitI);
 
             UK2Node_VariableGet* GK = DGRBP::AddLocalVarGet(G, G, TEXT("L_Keys"), 1260, 140);
             UK2Node_CallArrayFunction* Len = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 1400, 140);
@@ -3210,22 +3252,46 @@ inline bool AddBarAndRoundFunctions(
             DGRBP::Connect(LKPin, SetMax->FindPin(TEXT("Key")));
             DGRBP::Connect(CalcLv->FindPin(TEXT("AlcoholMax")), SetMax->FindPin(TEXT("Value")));
 
-            UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3440, 120);
+            // Restore CurrentLP and Cool Off AlcoholMax penalty to pre-round values (snap12 Items 2 & 3)
+            UK2Node_CallFunction* FindLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 3240, 140);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLPByKey"), 3100, 220)->FindPin(TEXT("RoundStartLPByKey")), FindLP->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(LKPin, FindLP->FindPin(TEXT("Key")));
+            UK2Node_CallFunction* SetLPR = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 3400, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("PlayerCurrentLPByKey"), 3280, 60)->FindPin(TEXT("PlayerCurrentLPByKey")), SetLPR->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(LKPin, SetLPR->FindPin(TEXT("Key")));
+            DGRBP::Connect(FindLP->FindPin(TEXT("Value")), SetLPR->FindPin(TEXT("Value")));
+
+            UK2Node_CallFunction* FindPen = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 3460, 140);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartAlcPenaltyByKey"), 3340, 220)->FindPin(TEXT("RoundStartAlcPenaltyByKey")), FindPen->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(LKPin, FindPen->FindPin(TEXT("Key")));
+            UK2Node_CallFunction* SetPenR = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), 3620, -60);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("PlayerRoundAlcPenaltyByKey"), 3500, 60)->FindPin(TEXT("PlayerRoundAlcPenaltyByKey")), SetPenR->FindPin(TEXT("TargetMap")));
+            DGRBP::Connect(LKPin, SetPenR->FindPin(TEXT("Key")));
+            DGRBP::Connect(FindPen->FindPin(TEXT("Value")), SetPenR->FindPin(TEXT("Value")));
+
+            UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3820, 120);
             DGRBP::Connect(GI->FindPin(TEXT("L_Idx")), Inc->FindPin(TEXT("A"))); Inc->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-            UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3600, -60);
+            UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3960, -60);
             DGRBP::Connect(Inc->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
             DGRBP::Exec(BrL, SetLK, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(SetLK, SetC); DGRBP::Exec(SetC, SetX); DGRBP::Exec(SetX, CalcLv);
-            DGRBP::Exec(CalcLv, SetLv); DGRBP::Exec(SetLv, SetMax); DGRBP::Exec(SetMax, SetI); DGRBP::Exec(SetI, BrL);
+            DGRBP::Exec(CalcLv, SetLv); DGRBP::Exec(SetLv, SetMax); DGRBP::Exec(SetMax, SetLPR);
+            DGRBP::Exec(SetLPR, SetPenR); DGRBP::Exec(SetPenR, SetI); DGRBP::Exec(SetI, BrL);
 
             UK2Node_CallFunction* ClrSC = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1560, 260);
             DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartCoinsByKey"), 1420, 340)->FindPin(TEXT("RoundStartCoinsByKey")), ClrSC->FindPin(TEXT("TargetMap")));
             UK2Node_CallFunction* ClrSX = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1760, 260);
             DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLiverXPByKey"), 1620, 340)->FindPin(TEXT("RoundStartLiverXPByKey")), ClrSX->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* ClrSLP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 1960, 260);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartLPByKey"), 1820, 340)->FindPin(TEXT("RoundStartLPByKey")), ClrSLP->FindPin(TEXT("TargetMap")));
+            UK2Node_CallFunction* ClrSPen = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Clear"), 2160, 260);
+            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RoundStartAlcPenaltyByKey"), 2020, 340)->FindPin(TEXT("RoundStartAlcPenaltyByKey")), ClrSPen->FindPin(TEXT("TargetMap")));
             DGRBP::Exec(BrL, ClrSC, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(ClrSC, ClrSX);
-            UK2Node_CallFunction* SyncRollHud = DGRBP::AddSelfCall(G, TEXT("SyncAllBridgeSession7HUDStates"), 1980, 260);
-            DGRBP::Exec(ClrSX, SyncRollHud);
+            DGRBP::Exec(ClrSX, ClrSLP);
+            DGRBP::Exec(ClrSLP, ClrSPen);
+            UK2Node_CallFunction* SyncRollHud = DGRBP::AddSelfCall(G, TEXT("SyncAllBridgeSession7HUDStates"), 2380, 260);
+            DGRBP::Exec(ClrSPen, SyncRollHud);
         }
 
         // PrepareAllDwarfsForNewRound() (Items 13c & 14: destroy held mug + reset intox to 0 + set bDGRRoundActive = true)

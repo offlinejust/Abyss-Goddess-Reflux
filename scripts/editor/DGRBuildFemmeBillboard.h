@@ -366,6 +366,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInstanceDynamic::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("CurrentClipRowName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"), true, true);
+    DGRBP::AddVariable(BP, TEXT("LastAppliedClipRowName"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
     DGRBP::AddVariable(BP, TEXT("bCombatMode"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BP, TEXT("DefaultIdleRowName"),
@@ -501,9 +503,13 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(InRowPin, SetCurRow->FindPin(TEXT("CurrentClipRowName")));
         DGRBP::Exec(LockClip, SetCurRow);
 
+        UK2Node_VariableSet* SetLastApp = DGRBP::AddVarSet(G, TEXT("LastAppliedClipRowName"), 3300, 0);
+        DGRBP::Connect(InRowPin, SetLastApp->FindPin(TEXT("LastAppliedClipRowName")));
+        DGRBP::Exec(SetCurRow, SetLastApp);
+
         UK2Node_VariableSet* UnlockClip = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 3360, 0);
         UnlockClip->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(SetCurRow, UnlockClip);
+        DGRBP::Exec(SetLastApp, UnlockClip);
 
         // Load AtlasPage0 & AtlasPage1
         UEdGraphNode* AfterA0 = nullptr;
@@ -546,9 +552,16 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(R0F->GetReturnValuePin(), SetRows->FindPin(TEXT("Value")));
         DGRBP::Exec(SetCols, SetRows);
 
+        // Reset FrameIndex = 0 immediately to prevent 1-frame flash of previous clip's tile on the new atlas
+        UK2Node_CallFunction* SetFrame0 = DGRBP::AddCall(G, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), 8460, -100);
+        DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), SetFrame0->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetFrame0->FindPin(TEXT("ParameterName"))->DefaultValue = TEXT("FrameIndex");
+        SetFrame0->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(SetRows, SetFrame0);
+
         // Merge before mouth lookup
         UK2Node_ExecutionSequence* AfterMID = DGRBP::AddSequence(G, 1, 8620, 0);
-        DGRBP::Exec(SetRows, AfterMID);
+        DGRBP::Exec(SetFrame0, AfterMID);
         DGRBP::Exec(BrMID, AfterMID, UEdGraphSchema_K2::PN_Else);
 
         // Lookup DT_DGR_FamMouthTable by ClipID with "T_FAM_" stripped
@@ -1006,10 +1019,25 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_IfThenElse* BrLock = DGRBP::AddBranch(G, 240, 0);
         DGRBP::Exec(Entry, BrLock);
         DGRBP::Connect(GetLock->FindPin(TEXT("bApplyingClip")), BrLock->GetConditionPin());
+
+        // Guard: ignore replicated CurrentClipRowName if already playing that exact clip in combat mode
+        // (prevents async replication from resetting AnimElapsed = 0 mid-clip on clients)
         UK2Node_VariableGet* GetRow = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 380, 120);
-        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 520, 0);
+        UK2Node_VariableGet* GetLastApp = DGRBP::AddVarGet(G, TEXT("LastAppliedClipRowName"), 380, 190);
+        UK2Node_VariableGet* GetCMRep = DGRBP::AddVarGet(G, TEXT("bCombatMode"), 380, 260);
+        UK2Node_CallFunction* EqLast = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), 540, 160);
+        DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), EqLast->FindPin(TEXT("A")));
+        DGRBP::Connect(GetLastApp->FindPin(TEXT("LastAppliedClipRowName")), EqLast->FindPin(TEXT("B")));
+        UK2Node_CallFunction* AlreadyPlaying = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 700, 200);
+        DGRBP::Connect(GetCMRep->FindPin(TEXT("bCombatMode")), AlreadyPlaying->FindPin(TEXT("A")));
+        DGRBP::Connect(EqLast->GetReturnValuePin(), AlreadyPlaying->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrDup = DGRBP::AddBranch(G, 720, 0);
+        DGRBP::Exec(BrLock, BrDup, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(AlreadyPlaying->GetReturnValuePin(), BrDup->GetConditionPin());
+
+        UK2Node_CallFunction* CallApply = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 960, 0);
         DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
-        DGRBP::Exec(BrLock, CallApply, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrDup, CallApply, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- Function: PlayVoiceLine(InSound: USoundWave*, OptionalClipRow: FName) ---

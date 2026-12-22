@@ -318,13 +318,15 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
     }
 
     // -----------------------------------------------------------------------
-    // 2. GetRerollCostBase(Level: int) -> ReturnValue: int
-    //    Reads live DT_DGR_GameLevels (L1..L5 -> RerollCostBase; L6+ -> DA_GameLevel_05 RerollCostBaseOverride = 60)
+    // 2. GetRerollCostBase(Level: int, Round: int) -> ReturnValue: int
+    //    Reads live DT_DGR_GameLevels (L1..L5 R1..R10 -> RerollCostBase; L5 R11+ & L6+ -> DA_GameLevel_05 RerollCostBaseOverride = 60)
     // -----------------------------------------------------------------------
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetRerollCostBase"), Entry);
         UEdGraphPin* InLvl = Entry->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InRnd = Entry->CreateUserDefinedPin(TEXT("Round"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        InRnd->DefaultValue = TEXT("1");
 
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Cost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("10"));
         UEdGraphPin* Clamped = MakeClampInt(G, InLvl, nullptr, TEXT("1"), nullptr, TEXT("5"), 200, 120);
@@ -352,7 +354,13 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         DGRBP::Connect(PBase, SetBase->FindPin(TEXT("L_Cost")));
         DGRBP::Exec(GetLvl, SetBase, GetLvl->GetThenPin()->PinName);
 
-        UEdGraphPin* IsL6Plus = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InLvl, nullptr, TEXT("6"), 960, 140);
+        UEdGraphPin* IsL5R11 = MakeIntBinOp(G, TEXT("BooleanAND"),
+            MakeIntBinOp(G, TEXT("EqualEqual_IntInt"), InLvl, nullptr, TEXT("5"), 820, 140),
+            MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InRnd, nullptr, TEXT("11"), 820, 200),
+            nullptr, 920, 170);
+        UEdGraphPin* IsL6Plus = MakeIntBinOp(G, TEXT("BooleanOR"),
+            MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), InLvl, nullptr, TEXT("6"), 820, 260),
+            IsL5R11, nullptr, 1020, 200);
         UK2Node_IfThenElse* BrL6 = DGRBP::AddBranch(G, 1140, 0);
         DGRBP::Exec(SetBase, BrL6);
         DGRBP::Connect(IsL6Plus, BrL6->GetConditionPin());

@@ -933,6 +933,8 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("MetaIWPrefix"),      TEXT("Железная воля: "),              TEXT("Iron Will: "),               3010);
         AddLocOut(TEXT("MetaCoinsPrefix"),   TEXT("Монеты: "),                     TEXT("Coins: "),                   3080);
         AddLocOut(TEXT("MetaSoulsPrefix"),   TEXT("Души: "),                       TEXT("Souls: "),                   3150);
+        AddLocOut(TEXT("HandLimitExceeded"), TEXT("Превышен лимит руки"),          TEXT("Hand Size Limit Exceeded"),  3220);
+        AddLocOut(TEXT("DiscardBtn"),        TEXT("Сбросить"),                     TEXT("Discard"),                   3290);
         DGRBP::Exec(Entry, Res);
     }
 
