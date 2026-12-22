@@ -1028,6 +1028,179 @@ inline UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
     }
 
     // -----------------------------------------------------------------------
+    // 18b. CalcLiverXPProgress(TotalXP: int, bHardMode: bool)
+    //      Reads live DT_DGR_PlayerLevelStatus (Level_01..Level_20)
+    //      -> (Level, CurInLevelXP, ReqForNextXP, Progress01, AlcoholMax, TrickCount, HandLimit, MaxLP, SoulCapacity)
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("CalcLiverXPProgress"), Entry);
+        UEdGraphPin* InXP = Entry->CreateUserDefinedPin(TEXT("TotalXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InHard = Entry->CreateUserDefinedPin(TEXT("bHardMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        DGRBP::AddLocalVariable(BP, G, TEXT("SafeXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("PrevCumXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("CumXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("Idx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestAlcMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("15"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestTrickCnt"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestHandLim"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("2"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("BestSoulCap"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("3"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("CurInLvlXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("ReqNextXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("bDone"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+
+        UK2Node_VariableSet* SetSafeXP = DGRBP::AddLocalVarSet(G, G, TEXT("SafeXP"), 220, 0);
+        DGRBP::Connect(MakeIntBinOp(G, TEXT("Max"), InXP, nullptr, TEXT("0"), 80, 140), SetSafeXP->FindPin(TEXT("SafeXP")));
+        DGRBP::Exec(Entry, SetSafeXP);
+
+        UK2Node_VariableGet* GetIdx = DGRBP::AddLocalVarGet(G, G, TEXT("Idx"), 460, 140);
+        UK2Node_VariableGet* GetDone = DGRBP::AddLocalVarGet(G, G, TEXT("bDone"), 460, 220);
+        UK2Node_CallFunction* NotDone = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 620, 220);
+        DGRBP::Connect(GetDone->FindPin(TEXT("bDone")), NotDone->FindPin(TEXT("A")));
+        UEdGraphPin* Le20 = MakeIntBinOp(G, TEXT("LessEqual_IntInt"), GetIdx->FindPin(TEXT("Idx")), nullptr, TEXT("20"), 620, 140);
+        UEdGraphPin* LoopCond = MakeIntBinOp(G, TEXT("BooleanAND"), Le20, NotDone->GetReturnValuePin(), nullptr, 800, 160);
+
+        UK2Node_IfThenElse* BrLoop = DGRBP::AddBranch(G, 980, 0);
+        DGRBP::Exec(SetSafeXP, BrLoop);
+        DGRBP::Connect(LoopCond, BrLoop->GetConditionPin());
+
+        UEdGraphPin* Lt10 = MakeIntBinOp(G, TEXT("Less_IntInt"), GetIdx->FindPin(TEXT("Idx")), nullptr, TEXT("10"), 1160, 160);
+        UK2Node_CallFunction* SelPrefix = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1340, 160);
+        SelPrefix->FindPin(TEXT("A"))->DefaultValue = TEXT("Level_0");
+        SelPrefix->FindPin(TEXT("B"))->DefaultValue = TEXT("Level_");
+        DGRBP::Connect(Lt10, SelPrefix->FindPin(TEXT("bPickA")));
+        UK2Node_CallFunction* IdxStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), 1340, 280);
+        DGRBP::Connect(GetIdx->FindPin(TEXT("Idx")), IdxStr->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* RowStr = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), 1540, 200);
+        DGRBP::Connect(SelPrefix->GetReturnValuePin(), RowStr->FindPin(TEXT("A")));
+        DGRBP::Connect(IdxStr->GetReturnValuePin(), RowStr->FindPin(TEXT("B")));
+        UK2Node_CallFunction* RowName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 1720, 200);
+        DGRBP::Connect(RowStr->GetReturnValuePin(), RowName->FindPin(TEXT("InString")));
+
+        UK2Node_GetDataTableRow* GetRow = DGRBP::AddGetDataTableRow(G, PlayerLevelDT, 1920, 0);
+        DGRBP::Connect(RowName->GetReturnValuePin(), GetRow->GetRowNamePin());
+        DGRBP::Exec(BrLoop, GetRow, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_BreakStruct* Brk = DGRBP::AddBreakStruct(G, PlayerLevelDT->RowStruct, 2220, 180);
+        DGRBP::Connect(GetRow->GetResultPin(), Brk->FindPin(PlayerLevelDT->RowStruct->GetFName()));
+
+        UEdGraphPin* PinXP = DGRBP::FindStructPin(Brk, TEXT("XPToThisLevel"));
+        UEdGraphPin* PinXPHard = DGRBP::FindStructPin(Brk, TEXT("XPToThisLevelHard"));
+        UEdGraphPin* PinAlcMax = DGRBP::FindStructPin(Brk, TEXT("AlcoholMax"));
+        UEdGraphPin* PinTrickCnt = DGRBP::FindStructPin(Brk, TEXT("TrickCount"));
+        UEdGraphPin* PinHandLim = DGRBP::FindStructPin(Brk, TEXT("HandLimit"));
+        UEdGraphPin* PinLP = DGRBP::FindStructPin(Brk, TEXT("LP"));
+        UEdGraphPin* PinSoulCap = DGRBP::FindStructPin(Brk, TEXT("SoulCapacity"));
+        if (!PinXP || !PinXPHard || !PinAlcMax || !PinTrickCnt || !PinHandLim || !PinLP || !PinSoulCap) {
+            OutErr = TEXT("Missing expected field on ST_DGR_PlayerLevelStatus (CalcLiverXPProgress)");
+            return nullptr;
+        }
+
+        UEdGraphPin* RowReq = MakeSelectInt(G, InHard, PinXPHard, nullptr, PinXP, nullptr, 2480, 180);
+        UK2Node_VariableGet* GetCum = DGRBP::AddLocalVarGet(G, G, TEXT("CumXP"), 2480, 80);
+        UK2Node_VariableSet* SetPrev = DGRBP::AddLocalVarSet(G, G, TEXT("PrevCumXP"), 2640, 0);
+        DGRBP::Connect(GetCum->FindPin(TEXT("CumXP")), SetPrev->FindPin(TEXT("PrevCumXP")));
+        DGRBP::Exec(GetRow, SetPrev, GetRow->GetThenPin()->PinName);
+
+        UEdGraphPin* NewCum = MakeIntBinOp(G, TEXT("Add_IntInt"), GetCum->FindPin(TEXT("CumXP")), RowReq, nullptr, 2760, 120);
+        UK2Node_VariableSet* SetCum = DGRBP::AddLocalVarSet(G, G, TEXT("CumXP"), 2900, 0);
+        DGRBP::Connect(NewCum, SetCum->FindPin(TEXT("CumXP")));
+        DGRBP::Exec(SetPrev, SetCum);
+
+        UK2Node_VariableGet* GetSafe = DGRBP::AddLocalVarGet(G, G, TEXT("SafeXP"), 3080, 160);
+        UEdGraphPin* Reached = MakeIntBinOp(G, TEXT("GreaterEqual_IntInt"), GetSafe->FindPin(TEXT("SafeXP")), SetCum->FindPin(TEXT("Output_Get")), nullptr, 3260, 160);
+        UK2Node_IfThenElse* BrReach = DGRBP::AddBranch(G, 3440, 0);
+        DGRBP::Exec(SetCum, BrReach);
+        DGRBP::Connect(Reached, BrReach->GetConditionPin());
+
+        // True: reached this level
+        UK2Node_VariableSet* SetBLvl = DGRBP::AddLocalVarSet(G, G, TEXT("BestLevel"), 3660, -120);
+        DGRBP::Connect(GetIdx->FindPin(TEXT("Idx")), SetBLvl->FindPin(TEXT("BestLevel")));
+        UK2Node_VariableSet* SetBAlc = DGRBP::AddLocalVarSet(G, G, TEXT("BestAlcMax"), 3880, -120);
+        DGRBP::Connect(PinAlcMax, SetBAlc->FindPin(TEXT("BestAlcMax")));
+        UK2Node_VariableSet* SetBTrk = DGRBP::AddLocalVarSet(G, G, TEXT("BestTrickCnt"), 4100, -120);
+        DGRBP::Connect(PinTrickCnt, SetBTrk->FindPin(TEXT("BestTrickCnt")));
+        UK2Node_VariableSet* SetBHnd = DGRBP::AddLocalVarSet(G, G, TEXT("BestHandLim"), 4320, -120);
+        DGRBP::Connect(PinHandLim, SetBHnd->FindPin(TEXT("BestHandLim")));
+        UK2Node_VariableSet* SetBLP = DGRBP::AddLocalVarSet(G, G, TEXT("BestLP"), 4540, -120);
+        DGRBP::Connect(PinLP, SetBLP->FindPin(TEXT("BestLP")));
+        UK2Node_VariableSet* SetBSoul = DGRBP::AddLocalVarSet(G, G, TEXT("BestSoulCap"), 4760, -120);
+        DGRBP::Connect(PinSoulCap, SetBSoul->FindPin(TEXT("BestSoulCap")));
+        UEdGraphPin* NextIdx = MakeIntBinOp(G, TEXT("Add_IntInt"), GetIdx->FindPin(TEXT("Idx")), nullptr, TEXT("1"), 4960, 0);
+        UK2Node_VariableSet* SetIdx = DGRBP::AddLocalVarSet(G, G, TEXT("Idx"), 5140, -120);
+        DGRBP::Connect(NextIdx, SetIdx->FindPin(TEXT("Idx")));
+        DGRBP::Exec(BrReach, SetBLvl, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetBLvl, SetBAlc);
+        DGRBP::Exec(SetBAlc, SetBTrk);
+        DGRBP::Exec(SetBTrk, SetBHnd);
+        DGRBP::Exec(SetBHnd, SetBLP);
+        DGRBP::Exec(SetBLP, SetBSoul);
+        DGRBP::Exec(SetBSoul, SetIdx);
+        DGRBP::ExecRowNotFoundWithLog(G, GetRow, SetIdx, 1800, 360);
+        DGRBP::Exec(SetIdx, BrLoop);
+
+        // False: currently inside BestLevel progressing toward Idx (CurInLvlXP = SafeXP - PrevCumXP, ReqNextXP = RowReq)
+        UK2Node_VariableGet* GetPrev = DGRBP::AddLocalVarGet(G, G, TEXT("PrevCumXP"), 3600, 260);
+        UEdGraphPin* CurIn = MakeIntBinOp(G, TEXT("Max"), MakeIntBinOp(G, TEXT("Subtract_IntInt"), GetSafe->FindPin(TEXT("SafeXP")), GetPrev->FindPin(TEXT("PrevCumXP")), nullptr, 3740, 260), nullptr, TEXT("0"), 3880, 260);
+        UK2Node_VariableSet* SetCurIn = DGRBP::AddLocalVarSet(G, G, TEXT("CurInLvlXP"), 4020, 200);
+        DGRBP::Connect(CurIn, SetCurIn->FindPin(TEXT("CurInLvlXP")));
+        UK2Node_VariableSet* SetReqN = DGRBP::AddLocalVarSet(G, G, TEXT("ReqNextXP"), 4240, 200);
+        DGRBP::Connect(RowReq, SetReqN->FindPin(TEXT("ReqNextXP")));
+        UK2Node_VariableSet* SetDone = DGRBP::AddLocalVarSet(G, G, TEXT("bDone"), 4460, 200);
+        SetDone->FindPin(TEXT("bDone"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BrReach, SetCurIn, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetCurIn, SetReqN);
+        DGRBP::Exec(SetReqN, SetDone);
+        DGRBP::Exec(SetDone, BrLoop);
+
+        // Progress01 = ReqNextXP <= 0 ? 1.0 : Clamp(CurInLvlXP / float(ReqNextXP), 0.0, 1.0)
+        UK2Node_VariableGet* GetResCur = DGRBP::AddLocalVarGet(G, G, TEXT("CurInLvlXP"), 920, -560);
+        UK2Node_VariableGet* GetResReq = DGRBP::AddLocalVarGet(G, G, TEXT("ReqNextXP"), 920, -520);
+        UK2Node_CallFunction* CurF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 1080, -560);
+        DGRBP::Connect(GetResCur->FindPin(TEXT("CurInLvlXP")), CurF->FindPin(TEXT("InInt")));
+        UEdGraphPin* SafeReqP = MakeIntBinOp(G, TEXT("Max"), GetResReq->FindPin(TEXT("ReqNextXP")), nullptr, TEXT("1"), 1080, -500);
+        UK2Node_CallFunction* ReqF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 1220, -500);
+        DGRBP::Connect(SafeReqP, ReqF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* DivP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), 1360, -530);
+        DGRBP::Connect(CurF->GetReturnValuePin(), DivP->FindPin(TEXT("A")));
+        DGRBP::Connect(ReqF->GetReturnValuePin(), DivP->FindPin(TEXT("B")));
+        UK2Node_CallFunction* ClmpP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 1500, -530);
+        DGRBP::Connect(DivP->GetReturnValuePin(), ClmpP->FindPin(TEXT("Value")));
+        ClmpP->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        ClmpP->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
+        UEdGraphPin* IsMax = MakeIntBinOp(G, TEXT("LessEqual_IntInt"), GetResReq->FindPin(TEXT("ReqNextXP")), nullptr, TEXT("0"), 1360, -610);
+        UK2Node_CallFunction* SelPct = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1660, -560);
+        DGRBP::Connect(IsMax, SelPct->FindPin(TEXT("bPickA")));
+        SelPct->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
+        DGRBP::Connect(ClmpP->GetReturnValuePin(), SelPct->FindPin(TEXT("B")));
+
+        UK2Node_FunctionResult* Res = AddFuncResult(G, 1860, -340);
+        UEdGraphPin* OutLvl = Res->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutCur = Res->CreateUserDefinedPin(TEXT("CurInLevelXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutReq = Res->CreateUserDefinedPin(TEXT("ReqForNextXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutPct = Res->CreateUserDefinedPin(TEXT("Progress01"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+        UEdGraphPin* OutAlc = Res->CreateUserDefinedPin(TEXT("AlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutTrk = Res->CreateUserDefinedPin(TEXT("TrickCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutHnd = Res->CreateUserDefinedPin(TEXT("HandLimit"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutLP = Res->CreateUserDefinedPin(TEXT("MaxLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutSoul = Res->CreateUserDefinedPin(TEXT("SoulCapacity"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestLevel"), 1580, -440)->FindPin(TEXT("BestLevel")), OutLvl);
+        DGRBP::Connect(GetResCur->FindPin(TEXT("CurInLvlXP")), OutCur);
+        DGRBP::Connect(GetResReq->FindPin(TEXT("ReqNextXP")), OutReq);
+        DGRBP::Connect(SelPct->GetReturnValuePin(), OutPct);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestAlcMax"), 1580, -380)->FindPin(TEXT("BestAlcMax")), OutAlc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestTrickCnt"), 1580, -340)->FindPin(TEXT("BestTrickCnt")), OutTrk);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestHandLim"), 1580, -300)->FindPin(TEXT("BestHandLim")), OutHnd);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestLP"), 1580, -260)->FindPin(TEXT("BestLP")), OutLP);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("BestSoulCap"), 1580, -220)->FindPin(TEXT("BestSoulCap")), OutSoul);
+        DGRBP::Exec(BrLoop, Res, UEdGraphSchema_K2::PN_Else);
+    }
+
+    // -----------------------------------------------------------------------
     // 19. SelectGlassBartenderAI(Alc0, Alc1, Alc2, bOpen0, bOpen1, bOpen2,
     //                            PlayerPickedIdx0, PlayerPickedIdx1, BartenderPlacedIdx,
     //                            PlayerCurrentAlcohol, FamCurrentAlcohol, FamAlcoholMax,

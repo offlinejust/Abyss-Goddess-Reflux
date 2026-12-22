@@ -11,6 +11,7 @@
 #include "Components/CheckBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -29,12 +30,13 @@ namespace DGRBarMenu {
 
 // Build W_DGR_BarMenuPanel (injected into UI_Bar_OrderMenu CanvasPanel at runtime)
 // Supports mouse and gamepad focus; invokes Bridge RPCs when buttons are clicked.
-inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& OutErr) {
-    if (!LocBP) {
-        OutErr = TEXT("Null LocBP passed to BuildBarMenuPanelSkeleton");
+inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* BattleMathBP, FString& OutErr) {
+    if (!LocBP || !BattleMathBP) {
+        OutErr = TEXT("Null LocBP or BattleMathBP passed to BuildBarMenuPanelSkeleton");
         return nullptr;
     }
     UClass* LocClass = LocBP->GeneratedClass;
+    UClass* MathClass = BattleMathBP->GeneratedClass;
     UBlueprint* BaseBP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_BarMenuPanel"),
         UUserWidget::StaticClass(),
@@ -146,6 +148,75 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& O
         S->SetHorizontalAlignment(HAlign_Fill);
     }
 
+    // 4b. Player Meta-Stats Block (below Cash Out: Liver Level, XP progress bar, AlcoholMax, HandLimit, Tricks, Iron Will LP, Coins, Souls)
+    UBorder* MetaBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MetaStatsBorder"));
+    MetaBorder->bIsVariable = true;
+    MetaBorder->SetBrushColor(FLinearColor(0.03f, 0.02f, 0.06f, 0.85f));
+    MetaBorder->SetPadding(FMargin(12.0f, 8.0f));
+    UVerticalBox* MetaVBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MetaStatsVBox"));
+    MetaVBox->bIsVariable = true;
+    MetaBorder->SetContent(MetaVBox);
+
+    UHorizontalBox* LiverRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("LiverHeaderRow"));
+    LiverRow->bIsVariable = true;
+    UTextBlock* TxtLiverLv = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtLiverLevel"));
+    TxtLiverLv->bIsVariable = true;
+    TxtLiverLv->SetText(FText::FromString(TEXT("Уровень печени: 1")));
+    TxtLiverLv->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.86f, 0.42f, 1.0f)));
+    ApplyFont(TxtLiverLv, 15);
+    if (UHorizontalBoxSlot* LS = LiverRow->AddChildToHorizontalBox(TxtLiverLv)) {
+        LS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        LS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* TxtLiverXP = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtLiverXP"));
+    TxtLiverXP->bIsVariable = true;
+    TxtLiverXP->SetText(FText::FromString(TEXT("0 / 10 XP")));
+    TxtLiverXP->SetColorAndOpacity(FSlateColor(FLinearColor(0.86f, 0.78f, 0.96f, 1.0f)));
+    ApplyFont(TxtLiverXP, 14);
+    if (UHorizontalBoxSlot* XS = LiverRow->AddChildToHorizontalBox(TxtLiverXP)) {
+        XS->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+        XS->SetHorizontalAlignment(HAlign_Right);
+        XS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(LiverRow)) {
+        MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+    }
+
+    USizeBox* XPBarSB = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LiverXPBarSize"));
+    XPBarSB->bIsVariable = true;
+    XPBarSB->SetHeightOverride(12.0f);
+    UProgressBar* BarXP = WBP->WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarLiverXP"));
+    BarXP->bIsVariable = true;
+    BarXP->SetFillColorAndOpacity(FLinearColor(0.68f, 0.30f, 0.95f, 1.0f));
+    XPBarSB->SetContent(BarXP);
+    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(XPBarSB)) {
+        MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+    }
+
+    UTextBlock* TxtMeta1 = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtMetaStatsLine1"));
+    TxtMeta1->bIsVariable = true;
+    TxtMeta1->SetText(FText::FromString(TEXT("Опьянение: 15  |  Рука: 2  |  Трюки: 0")));
+    TxtMeta1->SetColorAndOpacity(FSlateColor(FLinearColor(0.88f, 0.90f, 0.96f, 1.0f)));
+    ApplyFont(TxtMeta1, 13);
+    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(TxtMeta1)) {
+        MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
+        MS->SetHorizontalAlignment(HAlign_Center);
+    }
+
+    UTextBlock* TxtMeta2 = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtMetaStatsLine2"));
+    TxtMeta2->bIsVariable = true;
+    TxtMeta2->SetText(FText::FromString(TEXT("Железная воля: 0 / 0  |  Монеты: 0  |  Души: 3")));
+    TxtMeta2->SetColorAndOpacity(FSlateColor(FLinearColor(0.70f, 0.88f, 1.0f, 1.0f)));
+    ApplyFont(TxtMeta2, 13);
+    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(TxtMeta2)) {
+        MS->SetHorizontalAlignment(HAlign_Center);
+    }
+
+    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(MetaBorder)) {
+        S->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 4.0f));
+        S->SetHorizontalAlignment(HAlign_Fill);
+    }
+
     // 5. Status Notice Text
     UTextBlock* NoticeTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusNoticeText"));
     NoticeTxt->bIsVariable = true;
@@ -252,6 +323,8 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& O
         UEdGraphPin* InWonLvl = Entry->CreateUserDefinedPin(TEXT("LastWonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InCanCash = Entry->CreateUserDefinedPin(TEXT("bCanCashOut"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InLiverXP = Entry->CreateUserDefinedPin(TEXT("LiverXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InCurLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
         // Localized labels via BPFL_DGR_Localization::GetBarMenuStrings("")
         UK2Node_CallFunction* LocStrs = DGRBP::AddCall(G, LocClass, TEXT("GetBarMenuStrings"), 180, 380);
@@ -398,6 +471,71 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, FString& O
         UK2Node_CallFunction* ClrNotice = DGRBP::AddSelfCall(G, TEXT("ShowNotice"), 6020, 0);
         ClrNotice->FindPin(TEXT("InNotice"))->DefaultValue = TEXT("");
         DGRBP::Exec(SetCashTxt, ClrNotice);
+
+        // Update Meta-Stats Block via BPFL_DGR_BattleMath::CalcLiverXPProgress(LiverXP, bHardMode)
+        UK2Node_CallFunction* CalcXP = DGRBP::AddCall(G, MathClass, TEXT("CalcLiverXPProgress"), 6300, 0);
+        DGRBP::Connect(InLiverXP, CalcXP->FindPin(TEXT("TotalXP")));
+        DGRBP::Connect(InHard, CalcXP->FindPin(TEXT("bHardMode")));
+        DGRBP::Exec(ClrNotice, CalcXP);
+
+        auto Cat = [&](UEdGraphPin* A, const TCHAR* ALit, UEdGraphPin* B, const TCHAR* BLit, int32 OX, int32 OY) {
+            UK2Node_CallFunction* C = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), OX, OY);
+            if (A) DGRBP::Connect(A, C->FindPin(TEXT("A"))); else C->FindPin(TEXT("A"))->DefaultValue = ALit ? ALit : TEXT("");
+            if (B) DGRBP::Connect(B, C->FindPin(TEXT("B"))); else C->FindPin(TEXT("B"))->DefaultValue = BLit ? BLit : TEXT("");
+            return C->GetReturnValuePin();
+        };
+        auto IntS = [&](UEdGraphPin* P, int32 OX, int32 OY) {
+            UK2Node_CallFunction* C = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), OX, OY);
+            DGRBP::Connect(P, C->FindPin(TEXT("InInt")));
+            return C->GetReturnValuePin();
+        };
+        auto SetTxt = [&](const TCHAR* VarName, UEdGraphPin* StrPin, int32 OX, int32 OY, UEdGraphNode* Prev) -> UEdGraphNode* {
+            UK2Node_CallFunction* ToT = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), OX, OY + 120);
+            DGRBP::Connect(StrPin, ToT->FindPin(TEXT("InString")));
+            UK2Node_VariableGet* GetW = DGRBP::AddVarGet(G, VarName, OX + 120, OY - 100);
+            UK2Node_CallFunction* SetT = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), OX + 180, OY);
+            DGRBP::Connect(GetW->FindPin(VarName), SetT->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(ToT->GetReturnValuePin(), SetT->FindPin(TEXT("InText")));
+            DGRBP::Exec(Prev, SetT);
+            return SetT;
+        };
+
+        UEdGraphPin* LvStrPin = Cat(LocStrs->FindPin(TEXT("LiverLevelPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("Level")), 6440, 180), nullptr, 6580, 180);
+        UEdGraphNode* S_Lv = SetTxt(TEXT("TxtLiverLevel"), LvStrPin, 6620, 0, CalcXP);
+
+        UK2Node_CallFunction* IsMaxLv = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_IntInt"), 6780, 260);
+        DGRBP::Connect(CalcXP->FindPin(TEXT("ReqForNextXP")), IsMaxLv->FindPin(TEXT("A")));
+        IsMaxLv->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UEdGraphPin* XPProgStr = Cat(
+            Cat(
+                Cat(IntS(CalcXP->FindPin(TEXT("CurInLevelXP")), 6780, 320), nullptr, nullptr, TEXT(" / "), 6900, 320),
+                nullptr,
+                IntS(CalcXP->FindPin(TEXT("ReqForNextXP")), 6900, 380),
+                nullptr, 7040, 320),
+            nullptr, nullptr, TEXT(" XP"), 7180, 320);
+        UK2Node_CallFunction* SelXP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 7320, 260);
+        DGRBP::Connect(IsMaxLv->GetReturnValuePin(), SelXP->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(LocStrs->FindPin(TEXT("MaxLabel")), SelXP->FindPin(TEXT("A")));
+        DGRBP::Connect(XPProgStr, SelXP->FindPin(TEXT("B")));
+        UEdGraphNode* S_XP = SetTxt(TEXT("TxtLiverXP"), SelXP->GetReturnValuePin(), 6940, 0, S_Lv);
+
+        UK2Node_VariableGet* GetBarXP = DGRBP::AddVarGet(G, TEXT("BarLiverXP"), 7260, -100);
+        UK2Node_CallFunction* SetPctXP = DGRBP::AddCall(G, UProgressBar::StaticClass(), TEXT("SetPercent"), 7340, 0);
+        DGRBP::Connect(GetBarXP->FindPin(TEXT("BarLiverXP")), SetPctXP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CalcXP->FindPin(TEXT("Progress01")), SetPctXP->FindPin(TEXT("InPercent")));
+        DGRBP::Exec(S_XP, SetPctXP);
+
+        UEdGraphPin* AlcPart = Cat(LocStrs->FindPin(TEXT("MetaAlcPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("AlcoholMax")), 7460, 180), nullptr, 7600, 180);
+        UEdGraphPin* HandPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaHandPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("HandLimit")), 7600, 240), nullptr, 7740, 240), nullptr, 7880, 240);
+        UEdGraphPin* TrickPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaTricksPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("TrickCount")), 7880, 300), nullptr, 8020, 300), nullptr, 8160, 300);
+        UEdGraphPin* Line1 = Cat(Cat(AlcPart, nullptr, HandPart, nullptr, 8020, 180), nullptr, TrickPart, nullptr, 8300, 180);
+        UEdGraphNode* S_L1 = SetTxt(TEXT("TxtMetaStatsLine1"), Line1, 7660, 0, SetPctXP);
+
+        UEdGraphPin* IWPart = Cat(Cat(LocStrs->FindPin(TEXT("MetaIWPrefix")), nullptr, IntS(InCurLP, 7600, 420), nullptr, 7740, 420), nullptr, Cat(nullptr, TEXT(" / "), IntS(CalcXP->FindPin(TEXT("MaxLP")), 7740, 480), nullptr, 7880, 480), nullptr, 8020, 420);
+        UEdGraphPin* CoinsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaCoinsPrefix")), nullptr, IntS(InCoins, 7880, 540), nullptr, 8020, 540), nullptr, 8160, 540);
+        UEdGraphPin* SoulsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaSoulsPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("SoulCapacity")), 7880, 600), nullptr, 8020, 600), nullptr, 8160, 600);
+        UEdGraphPin* Line2 = Cat(Cat(IWPart, nullptr, CoinsPart, nullptr, 8300, 420), nullptr, SoulsPart, nullptr, 8460, 420);
+        SetTxt(TEXT("TxtMetaStatsLine2"), Line2, 8020, 0, S_L1);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
@@ -460,15 +598,19 @@ inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeB
         DGRBP::Exec(LoadFont, CastFont);
 
         struct FTextFontSpec { const TCHAR* Name; const TCHAR* SizeStr; };
-        const FTextFontSpec Specs[5] = {
+        const FTextFontSpec Specs[9] = {
             {TEXT("TitleText"), TEXT("20")},
             {TEXT("StartContinueText"), TEXT("18")},
             {TEXT("HardModeLabel"), TEXT("15")},
             {TEXT("CashOutText"), TEXT("16")},
+            {TEXT("TxtLiverLevel"), TEXT("15")},
+            {TEXT("TxtLiverXP"), TEXT("14")},
+            {TEXT("TxtMetaStatsLine1"), TEXT("13")},
+            {TEXT("TxtMetaStatsLine2"), TEXT("13")},
             {TEXT("StatusNoticeText"), TEXT("14")}
         };
         UEdGraphNode* PrevF = CastFont;
-        for (int32 i = 0; i < 5; ++i) {
+        for (int32 i = 0; i < 9; ++i) {
             const int32 FX = 2240 + i * 320;
             UK2Node_MakeStruct* MakeFI = DGRBP::SpawnNode<UK2Node_MakeStruct>(EG, FX, 180);
             MakeFI->StructType = FSlateFontInfo::StaticStruct();

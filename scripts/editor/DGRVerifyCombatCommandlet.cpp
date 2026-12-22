@@ -4,6 +4,9 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/SizeBox.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -1724,7 +1727,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                      TEXT("OnClick_PlayBoard"), TEXT("OnClick_StandUp"),
                      TEXT("OnClick_StopGame"), TEXT("OnClick_WorldPick"),
                      TEXT("ExecuteDeferredStandUp"), TEXT("ReceiveCanCloseWindow"),
-                     TEXT("ReceiveCloseCommand") }) {
+                     TEXT("ReceiveCloseCommand"), TEXT("RaycastWorldTargets"),
+                     TEXT("HandleConfirmStopYesClicked"), TEXT("HandleConfirmStopNoClicked") }) {
                 Check(PHUDCls->FindFunctionByName(FName(Fn)) != nullptr,
                       FString::Printf(TEXT("W_DGR_PlayerHUD has function %s"), Fn));
             }
@@ -1738,6 +1742,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             bool HasRedundantUI = false;
             bool HasPickCatcher = false;
             bool HasCardTooltip = false;
+            bool HasConfirmStop = false;
+            bool HasConfirmYes = false;
+            bool HasConfirmNo = false;
             if (WBGC && WBGC->GetWidgetTreeArchetype()) {
                 TArray<UWidget*> Ws;
                 WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws);
@@ -1749,6 +1756,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     }
                     if (WN == TEXT("BtnWorldPickCatcher")) HasPickCatcher = true;
                     if (WN == TEXT("CardTooltipBox")) HasCardTooltip = true;
+                    if (WN == TEXT("BoxConfirmStop")) HasConfirmStop = true;
+                    if (WN == TEXT("BtnConfirmStopYes")) HasConfirmYes = true;
+                    if (WN == TEXT("BtnConfirmStopNo")) HasConfirmNo = true;
                     if (UButton* B = Cast<UButton>(W)) {
                         if (B->IsFocusable) FocusableButtons++;
                     }
@@ -1756,6 +1766,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
             Check(!HasRedundantUI, TEXT("W_DGR_PlayerHUD has NO TopBar/RowPlayerStatus/BtnGlass0/RowCards"));
             Check(HasPickCatcher && HasCardTooltip, TEXT("W_DGR_PlayerHUD has BtnWorldPickCatcher and CardTooltipBox"));
+            Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop/Yes/No)"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
         }
@@ -1774,17 +1785,76 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                   TEXT("Loaded W_DGR_Card3D_C with SetCardVisualData/SetCardHighlight"));
             if (UWidgetBlueprintGeneratedClass* RWGC = Cast<UWidgetBlueprintGeneratedClass>(ScrRCls)) {
                 bool HasCoinBox = false, HasIWBox = false, HasIWIcon = false;
+                bool CoinClipOk = false, CoinScaleOk = false, IWBlueOk = false;
                 if (RWGC->GetWidgetTreeArchetype()) {
                     TArray<UWidget*> RWs;
                     RWGC->GetWidgetTreeArchetype()->GetAllWidgets(RWs);
                     for (UWidget* W : RWs) {
                         if (!W) continue;
-                        if (W->GetName() == TEXT("BoxCoinIcon")) HasCoinBox = true;
+                        if (W->GetName() == TEXT("BoxCoinIcon")) {
+                            HasCoinBox = true;
+                            CoinClipOk = (W->Clipping == EWidgetClipping::ClipToBounds);
+                        }
+                        if (W->GetName() == TEXT("ImgCoinIcon")) {
+                            CoinScaleOk = (W->RenderTransform.Scale.X >= 1.8f && W->RenderTransform.Scale.Y >= 1.8f);
+                        }
                         if (W->GetName() == TEXT("BoxIronWillIcon")) HasIWBox = true;
-                        if (W->GetName() == TEXT("ImgIronWillIcon")) HasIWIcon = true;
+                        if (W->GetName() == TEXT("ImgIronWillIcon")) {
+                            HasIWIcon = true;
+                            if (UImage* ImgIW = Cast<UImage>(W)) {
+                                IWBlueOk = (ImgIW->ColorAndOpacity.B > ImgIW->ColorAndOpacity.R);
+                            }
+                        }
                     }
                 }
                 Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
+                Check(CoinClipOk && CoinScaleOk, TEXT("W_DGR_ScreenRight BoxCoinIcon clips and scales ImgCoinIcon >= 1.8x"));
+                Check(IWBlueOk, TEXT("W_DGR_ScreenRight ImgIronWillIcon is canonical DRG cyan-blue (B > R)"));
+            }
+
+            // v0.23.0-snap.9: W_DGR_BarMenuPanel meta-stats widgets + CalcLiverXPProgress
+            UClass* BarMenuCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_BarMenuPanel.W_DGR_BarMenuPanel_C"));
+            Check(BarMenuCls != nullptr, TEXT("Loaded W_DGR_BarMenuPanel_C"));
+            if (UWidgetBlueprintGeneratedClass* BMWGC = Cast<UWidgetBlueprintGeneratedClass>(BarMenuCls)) {
+                bool HasXPBar = false, HasLvTxt = false, HasXPTxt = false, HasL1 = false, HasL2 = false;
+                if (BMWGC->GetWidgetTreeArchetype()) {
+                    TArray<UWidget*> BWs;
+                    BMWGC->GetWidgetTreeArchetype()->GetAllWidgets(BWs);
+                    for (UWidget* W : BWs) {
+                        if (!W) continue;
+                        const FString WN = W->GetName();
+                        if (WN == TEXT("BarLiverXP")) HasXPBar = true;
+                        if (WN == TEXT("TxtLiverLevel")) HasLvTxt = true;
+                        if (WN == TEXT("TxtLiverXP")) HasXPTxt = true;
+                        if (WN == TEXT("TxtMetaStatsLine1")) HasL1 = true;
+                        if (WN == TEXT("TxtMetaStatsLine2")) HasL2 = true;
+                    }
+                }
+                Check(HasXPBar && HasLvTxt && HasXPTxt && HasL1 && HasL2,
+                      TEXT("W_DGR_BarMenuPanel has meta-stats widgets (BarLiverXP/TxtLiverLevel/TxtLiverXP/Line1/Line2)"));
+            }
+            UClass* MathCls23 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_BattleMath.BPFL_DGR_BattleMath_C"));
+            Check(MathCls23 != nullptr && MathCls23->FindFunctionByName(TEXT("CalcLiverXPProgress")) != nullptr,
+                  TEXT("BPFL_DGR_BattleMath has CalcLiverXPProgress"));
+            if (MathCls23) {
+                UObject* MathCDO23 = MathCls23->GetDefaultObject();
+                FBPFuncCall XP0(MathCDO23, TEXT("CalcLiverXPProgress"));
+                XP0.SetParam<int32>(TEXT("TotalXP"), 0);
+                XP0.SetParam<bool>(TEXT("bHardMode"), false);
+                XP0.Execute();
+                const int32 Lv0 = XP0.GetParam<int32>(TEXT("Level"));
+                const int32 Cur0 = XP0.GetParam<int32>(TEXT("CurInLevelXP"));
+                const int32 Req0 = XP0.GetParam<int32>(TEXT("ReqForNextXP"));
+                Check(Lv0 == 1 && Cur0 == 0 && Req0 > 0,
+                      FString::Printf(TEXT("CalcLiverXPProgress(0,false): Lv=%d Cur=%d Req=%d"), Lv0, Cur0, Req0));
+                FBPFuncCall XPMax(MathCDO23, TEXT("CalcLiverXPProgress"));
+                XPMax.SetParam<int32>(TEXT("TotalXP"), 999999);
+                XPMax.SetParam<bool>(TEXT("bHardMode"), false);
+                XPMax.Execute();
+                const int32 LvM = XPMax.GetParam<int32>(TEXT("Level"));
+                const float PctM = XPMax.GetParam<float>(TEXT("Progress01"));
+                Check(LvM == 20 && PctM >= 0.99f,
+                      FString::Printf(TEXT("CalcLiverXPProgress(999999,false): Lv=%d Pct=%.2f"), LvM, PctM));
             }
 
             // BarMenu localization check (ru vs en)
@@ -1835,6 +1905,23 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AActor* GM23 = World->SpawnActor<AActor>(GMCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
+
+                // Validate Candelabra moved closer to dwarf (Y <= -20.0)
+                if (BC23) {
+                    TArray<UStaticMeshComponent*> SMCs;
+                    BC23->GetComponents<UStaticMeshComponent>(SMCs);
+                    bool FoundCand = false;
+                    float CandY = 999.0f;
+                    for (UStaticMeshComponent* SMC : SMCs) {
+                        if (SMC && SMC->GetName() == TEXT("Candelabra")) {
+                            FoundCand = true;
+                            CandY = SMC->GetRelativeLocation().Y;
+                            break;
+                        }
+                    }
+                    Check(FoundCand && CandY <= -20.0f,
+                          FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned close to dwarf (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
+                }
 
                 // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges + 6 3D CardFans)
                 TArray<UWidgetComponent*> WComps;

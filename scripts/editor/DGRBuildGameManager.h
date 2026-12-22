@@ -3003,6 +3003,7 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(GetBCEnd->FindPin(TEXT("BattleCore")), ValBCEnd->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrBCEnd = DGRBP::AddBranch(G, 3700, 0);
         DGRBP::Exec(StopBgm, BrBCEnd);
+        DGRBP::Exec(BrJBC, BrBCEnd, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValBCEnd->GetReturnValuePin(), BrBCEnd->GetConditionPin());
         UK2Node_CallFunction* CallClean = DGRBP::AddCall(G, CoreClass, TEXT("CleanupRoundVisuals"), 3960, -40);
         DGRBP::Connect(GetBCEnd->FindPin(TEXT("BattleCore")), CallClean->FindPin(UEdGraphSchema_K2::PN_Self));

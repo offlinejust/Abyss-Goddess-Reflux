@@ -164,6 +164,8 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* FindC = WireMapFind(G, TEXT("PlayerHellCoinsByKey"), InKey, 2420, 260);
         UK2Node_CallFunction* FindP = WireMapFind(G, TEXT("PlayerHasPaidEntryByKey"), InKey, 2420, 360);
         UK2Node_CallFunction* FindW = WireMapFind(G, TEXT("PlayerParticipatedWonByKey"), InKey, 2420, 460);
+        UK2Node_CallFunction* FindXP = WireMapFind(G, TEXT("PlayerLiverXPByKey"), InKey, 2420, 560);
+        UK2Node_CallFunction* FindLP = WireMapFind(G, TEXT("PlayerCurrentLPByKey"), InKey, 2420, 660);
 
         UK2Node_VariableSet* SetBrC = DGRBP::AddVarSet(G, TEXT("HellCoins"), 2680, -80, BridgeClass);
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBrC->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -174,18 +176,26 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_VariableSet* SetBrW = DGRBP::AddVarSet(G, TEXT("bParticipatedInWonRound"), 3200, -80, BridgeClass);
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBrW->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(FindW->FindPin(TEXT("Value")), SetBrW->FindPin(TEXT("bParticipatedInWonRound")));
+        UK2Node_VariableSet* SetBrXP = DGRBP::AddVarSet(G, TEXT("RepLiverXP"), 3460, -80, BridgeClass);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBrXP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindXP->FindPin(TEXT("Value")), SetBrXP->FindPin(TEXT("RepLiverXP")));
+        UK2Node_VariableSet* SetBrLP = DGRBP::AddVarSet(G, TEXT("RepCurrentLP"), 3720, -80, BridgeClass);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBrLP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindLP->FindPin(TEXT("Value")), SetBrLP->FindPin(TEXT("RepCurrentLP")));
 
         DGRBP::Exec(BrMatch, BrValidBr, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(BrValidBr, SetBrC, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetBrC, SetBrP);
         DGRBP::Exec(SetBrP, SetBrW);
+        DGRBP::Exec(SetBrW, SetBrXP);
+        DGRBP::Exec(SetBrXP, SetBrLP);
 
         UK2Node_CallFunction* IncI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3400, 120);
         DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), IncI->FindPin(TEXT("A")));
         IncI->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
         UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3560, 0);
         DGRBP::Connect(IncI->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
-        DGRBP::Exec(SetBrW, SetI);
+        DGRBP::Exec(SetBrLP, SetI);
         DGRBP::Exec(BrValidBr, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrMatch, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrLoop);
@@ -386,11 +396,14 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(CalcL->FindPin(TEXT("TrickCount")), OTC);
         DGRBP::Connect(CalcL->FindPin(TEXT("HandLimit")), OHL);
 
+        UK2Node_CallFunction* SyncXP = DGRBP::AddSelfCall(G, TEXT("SyncBridgeEconomyFromKey"), 3820, 0);
+        DGRBP::Connect(InKey, SyncXP->FindPin(TEXT("PlayerKey")));
         DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetOX); DGRBP::Exec(SetOX, CalcOld);
         DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, SetNX); DGRBP::Exec(SetNX, AddX);
         DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, AddAM);
         DGRBP::Exec(AddAM, AddLP);
-        DGRBP::Exec(AddLP, Res);
+        DGRBP::Exec(AddLP, SyncXP);
+        DGRBP::Exec(SyncXP, Res);
     }
 
     // -------------------------------------------------------------------------

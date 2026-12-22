@@ -922,6 +922,17 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("HintPhase5TwoHands"),TEXT("Выберите две стопки на стойке"), TEXT("Pick two shots"),           2240);
         AddLocOut(TEXT("HintPhase10"),       TEXT("Фемм предлагает трюк"),         TEXT("Femme proposes a trick"),    2310);
         AddLocOut(TEXT("IWShortLabel"),      TEXT("ЖВ "),                          TEXT("IW "),                       2380);
+        AddLocOut(TEXT("ConfirmStopTitle"),  TEXT("Точно завершить игру?"),        TEXT("End the game?"),             2450);
+        AddLocOut(TEXT("ConfirmYesLabel"),   TEXT("Да"),                           TEXT("Yes"),                       2520);
+        AddLocOut(TEXT("ConfirmNoLabel"),    TEXT("Нет"),                          TEXT("No"),                        2590);
+        AddLocOut(TEXT("LiverLevelPrefix"),  TEXT("Уровень печени: "),             TEXT("Liver Level: "),             2660);
+        AddLocOut(TEXT("MaxLabel"),          TEXT("MAX"),                          TEXT("MAX"),                       2730);
+        AddLocOut(TEXT("MetaAlcPrefix"),     TEXT("Опьянение: "),                  TEXT("Alcohol Max: "),             2800);
+        AddLocOut(TEXT("MetaHandPrefix"),    TEXT("Рука: "),                       TEXT("Hand: "),                    2870);
+        AddLocOut(TEXT("MetaTricksPrefix"),  TEXT("Трюки: "),                      TEXT("Tricks: "),                  2940);
+        AddLocOut(TEXT("MetaIWPrefix"),      TEXT("Железная воля: "),              TEXT("Iron Will: "),               3010);
+        AddLocOut(TEXT("MetaCoinsPrefix"),   TEXT("Монеты: "),                     TEXT("Coins: "),                   3080);
+        AddLocOut(TEXT("MetaSoulsPrefix"),   TEXT("Души: "),                       TEXT("Souls: "),                   3150);
         DGRBP::Exec(Entry, Res);
     }
 

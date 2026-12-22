@@ -52,6 +52,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BP, TEXT("RepCurrentLP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepLiverXP"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("bRepCanSurrender"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     // Combat HUD replicated state (plain replicated fields + single RepNotify revision bumped once per SyncActivePlayerHUDState)
@@ -540,6 +542,27 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GetWOff->FindPin(TEXT("PlayerHUDWidget")), CloseWin->FindPin(TEXT("Window")));
         DGRBP::Exec(BrNeedClose, CloseWin, UEdGraphSchema_K2::PN_Then);
 
+        // Guarantee cursor & GameOnly input are restored when no window remains open (prevents locked bar interactions after StopGame/EndRound!)
+        UK2Node_CallFunction* AnyStillOpen = DGRBP::AddCall(G, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen"), 5040, 420);
+        DGRBP::Connect(GetWM->GetReturnValuePin(), AnyStillOpen->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* NoWin = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 5200, 420);
+        DGRBP::Connect(AnyStillOpen->GetReturnValuePin(), NoWin->FindPin(TEXT("A")));
+        UK2Node_CallFunction* NotS7 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 5200, 480);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bWasSession7HudCursorActive"), 5040, 480)->FindPin(TEXT("bWasSession7HudCursorActive")), NotS7->FindPin(TEXT("A")));
+        UK2Node_CallFunction* RestoreGO = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 5340, 440);
+        DGRBP::Connect(NoWin->GetReturnValuePin(), RestoreGO->FindPin(TEXT("A")));
+        DGRBP::Connect(NotS7->GetReturnValuePin(), RestoreGO->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrGO = DGRBP::AddBranch(G, 5400, 320);
+        DGRBP::Exec(CloseWin, BrGO);
+        DGRBP::Connect(RestoreGO->GetReturnValuePin(), BrGO->GetConditionPin());
+        UK2Node_VariableSet* HideCur = DGRBP::AddVarSet(G, TEXT("bShowMouseCursor"), 5660, 320, APlayerController::StaticClass());
+        DGRBP::Connect(CastPC->GetCastResultPin(), HideCur->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideCur->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrGO, HideCur, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* SetGO = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), 5920, 320);
+        DGRBP::Connect(CastPC->GetCastResultPin(), SetGO->FindPin(TEXT("PlayerController")));
+        DGRBP::Exec(HideCur, SetGO);
+
         UK2Node_CallFunction* RemVP = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("RemoveFromParent"), 4520, 480);
         DGRBP::Connect(GetWOff->FindPin(TEXT("PlayerHUDWidget")), RemVP->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrWMOff, RemVP, UEdGraphSchema_K2::PN_Else);
@@ -969,6 +992,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         UK2Node_VariableGet* GWonLvl = DGRBP::AddVarGet(EG, TEXT("LastWonLevel"), 1420, 3360, GMClass);
         UK2Node_VariableGet* GMyPart = DGRBP::AddVarGet(EG, TEXT("bParticipatedInWonRound"), 1420, 3440);
         UK2Node_VariableGet* GMyCoins = DGRBP::AddVarGet(EG, TEXT("HellCoins"), 1420, 3520);
+        UK2Node_VariableGet* GMyXP = DGRBP::AddVarGet(EG, TEXT("RepLiverXP"), 1420, 3600);
+        UK2Node_VariableGet* GMyLP = DGRBP::AddVarGet(EG, TEXT("RepCurrentLP"), 1420, 3680);
         DGRBP::Connect(CastGM->GetCastResultPin(), GRun->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GInt->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CastGM->GetCastResultPin(), GHard->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -986,6 +1011,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GWonLvl->FindPin(TEXT("LastWonLevel")), CallRef->FindPin(TEXT("LastWonLevel")));
         DGRBP::Connect(GMyPart->FindPin(TEXT("bParticipatedInWonRound")), CallRef->FindPin(TEXT("bCanCashOut")));
         DGRBP::Connect(GMyCoins->FindPin(TEXT("HellCoins")), CallRef->FindPin(TEXT("HellCoins")));
+        DGRBP::Connect(GMyXP->FindPin(TEXT("RepLiverXP")), CallRef->FindPin(TEXT("LiverXP")));
+        DGRBP::Connect(GMyLP->FindPin(TEXT("RepCurrentLP")), CallRef->FindPin(TEXT("CurrentLP")));
         DGRBP::Exec(CastGM, CallRef);
     }
 
@@ -1039,8 +1066,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(BrP, CallShow, UEdGraphSchema_K2::PN_Then);
     }
 
-    // Wire OnRep_HellCoins & OnRep_bParticipatedInWonRound -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
-    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound") }) {
+    // Wire OnRep_HellCoins, OnRep_bParticipatedInWonRound & OnRep_RepLiverXP -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
+    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound"), TEXT("OnRep_RepLiverXP") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
         UEdGraph* RepG = DGRBP::RequireFunctionGraph(BridgeBP, RepFn, RepEntry, OutErr);
         if (!RepG) return false;

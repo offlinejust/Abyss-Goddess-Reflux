@@ -173,7 +173,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BridgeBP = DGRPlayerBridge::CreatePlayerBridgeSkeleton(Err);
     if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(LocBP, Err);
+    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(LocBP, BattleMathBP, Err);
     if (!BarMenuWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* IronWillWBP = DGRPassedOutHUDs::BuildIronWillHUDSkeleton(Err);

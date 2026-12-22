@@ -1060,13 +1060,13 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             WC->SetRelativeScale3D(FVector(1.0f, 0.0625f, 0.0625f));
         }
     }
-    // Candelabra sits on the Side-B lid face at X=+58 (player's left, next to Femme's screen), on the lid hinge line
-    // (Y=0 keeps its 22 uu height inside the 34 uu flip clearance), yawed so the eyes watch the seated dwarf.
+    // Candelabra sits on the Side-B lid face closer to the dwarf (Y=-23, X=+54), well forward of LeftScreen (Y=-6)
+    // and clear of the tray (X<=38, Y>=-16). Yawed so all 3 eyes watch the seated dwarf.
     // Eye sockets match assets_src/data/dgr_eye_candelabra_spec.json (eye_sockets_ue_cm); eye i opens at FamRuleGauge >= i+1.
     if (UStaticMeshComponent* CC = Cast<UStaticMeshComponent>(CandelabraNode->ComponentTemplate)) {
         CC->SetStaticMesh(CandelabraSM);
-        CC->SetRelativeLocation(FVector(58.0f, 0.0f, 0.0f));
-        CC->SetRelativeRotation(FRotator(0.0f, -35.0f, 0.0f));
+        CC->SetRelativeLocation(FVector(54.0f, -23.0f, 0.0f));
+        CC->SetRelativeRotation(FRotator(0.0f, -32.0f, 0.0f));
         CC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
     const FVector EyeSocketLocs[3] = { FVector(10.0f, 0.0f, 14.0f), FVector(0.0f, 0.0f, 18.5f), FVector(-10.0f, 0.0f, 14.0f) };
@@ -1858,41 +1858,48 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(FindBar->GetReturnValuePin(), CastBar->GetCastSourcePin());
             DGRBP::Exec(FindBar, CastBar);
 
-            UK2Node_CallFunction* GetBU = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 5240, 140);
+            UK2Node_VariableGet* GetBU = DGRBP::AddVarGet(G, TEXT("BarUsable"), 5240, 140, ASpaceRigBar::StaticClass());
             DGRBP::Connect(CastBar->GetCastResultPin(), GetBU->FindPin(UEdGraphSchema_K2::PN_Self));
-            GetBU->FindPin(TEXT("ComponentClass"))->DefaultObject = UInstantUsable::StaticClass();
-
-            UK2Node_DynamicCast* CastBU = DGRBP::AddCast(G, UInstantUsable::StaticClass(), 5480, 0);
-            DGRBP::Connect(GetBU->GetReturnValuePin(), CastBU->GetCastSourcePin());
-            DGRBP::Exec(CastBar, CastBU);
+            UK2Node_CallFunction* ValBU = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 5400, 140);
+            DGRBP::Connect(GetBU->FindPin(TEXT("BarUsable")), ValBU->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrBU = DGRBP::AddBranch(G, 5480, 0);
+            DGRBP::Exec(CastBar, BrBU);
+            DGRBP::Connect(ValBU->GetReturnValuePin(), BrBU->GetConditionPin());
 
             UK2Node_CallFunction* NotSide = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 5480, 220);
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), NotSide->FindPin(TEXT("A")));
 
             UK2Node_CallFunction* SetBU = DGRBP::AddCall(G, UInstantUsable::StaticClass(), TEXT("SetCanUse"), 5780, 0);
-            DGRBP::Connect(CastBU->GetCastResultPin(), SetBU->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetBU->FindPin(TEXT("BarUsable")), SetBU->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(NotSide->GetReturnValuePin(), SetBU->FindPin(TEXT("CanUse")));
-            DGRBP::Exec(CastBU, SetBU);
+            DGRBP::Exec(BrBU, SetBU, UEdGraphSchema_K2::PN_Then);
 
-            // Also disable/enable vanilla ASpaceRigBar's UBoxComponent so it NEVER steals the Use raycast during Side B!
-            UK2Node_CallFunction* GetBBox = DGRBP::AddCall(G, AActor::StaticClass(), TEXT("GetComponentByClass"), 5960, 140);
+            // Also disable/restore vanilla ASpaceRigBar::BarUsableCollider directly (re-binding native "Useable" profile on Side A!)
+            UK2Node_VariableGet* GetBBox = DGRBP::AddVarGet(G, TEXT("BarUsableCollider"), 5960, 140, ASpaceRigBar::StaticClass());
             DGRBP::Connect(CastBar->GetCastResultPin(), GetBBox->FindPin(UEdGraphSchema_K2::PN_Self));
-            GetBBox->FindPin(TEXT("ComponentClass"))->DefaultObject = UBoxComponent::StaticClass();
-            UK2Node_DynamicCast* CastBBox = DGRBP::AddCast(G, UBoxComponent::StaticClass(), 6200, 0);
-            DGRBP::Connect(GetBBox->GetReturnValuePin(), CastBBox->GetCastSourcePin());
-            DGRBP::Exec(SetBU, CastBBox);
-            DGRBP::Exec(CastBU, CastBBox, UEdGraphSchema_K2::PN_CastFailed);
+            UK2Node_CallFunction* ValBBox = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 6120, 140);
+            DGRBP::Connect(GetBBox->FindPin(TEXT("BarUsableCollider")), ValBBox->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrValBBox = DGRBP::AddBranch(G, 6200, 0);
+            DGRBP::Exec(SetBU, BrValBBox);
+            DGRBP::Exec(BrBU, BrValBBox, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Connect(ValBBox->GetReturnValuePin(), BrValBBox->GetConditionPin());
+
             UK2Node_IfThenElse* BrBBox = DGRBP::AddBranch(G, 6440, 0);
-            DGRBP::Exec(CastBBox, BrBBox);
+            DGRBP::Exec(BrValBBox, BrBBox, UEdGraphSchema_K2::PN_Then);
             DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), BrBBox->GetConditionPin());
             UK2Node_CallFunction* BBoxOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 6680, -80);
-            DGRBP::Connect(CastBBox->GetCastResultPin(), BBoxOff->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetBBox->FindPin(TEXT("BarUsableCollider")), BBoxOff->FindPin(UEdGraphSchema_K2::PN_Self));
             BBoxOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
             DGRBP::Exec(BrBBox, BBoxOff, UEdGraphSchema_K2::PN_Then);
-            UK2Node_CallFunction* BBoxOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 6680, 100);
-            DGRBP::Connect(CastBBox->GetCastResultPin(), BBoxOn->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* BBoxProf = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionProfileName"), 6680, 100);
+            DGRBP::Connect(GetBBox->FindPin(TEXT("BarUsableCollider")), BBoxProf->FindPin(UEdGraphSchema_K2::PN_Self));
+            BBoxProf->FindPin(TEXT("InCollisionProfileName"))->DefaultValue = TEXT("Useable");
+            BBoxProf->FindPin(TEXT("bUpdateOverlaps"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(BrBBox, BBoxProf, UEdGraphSchema_K2::PN_Else);
+            UK2Node_CallFunction* BBoxOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 6960, 100);
+            DGRBP::Connect(GetBBox->FindPin(TEXT("BarUsableCollider")), BBoxOn->FindPin(UEdGraphSchema_K2::PN_Self));
             BBoxOn->FindPin(TEXT("NewType"))->DefaultValue = TEXT("QueryOnly");
-            DGRBP::Exec(BrBBox, BBoxOn, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(BBoxProf, BBoxOn);
         }
     }
 

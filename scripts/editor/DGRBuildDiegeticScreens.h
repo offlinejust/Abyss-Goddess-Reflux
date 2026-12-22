@@ -498,8 +498,11 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     USizeBox* CoinSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinIcon"));
     CoinSB->SetWidthOverride(72.0f);
     CoinSB->SetHeightOverride(72.0f);
+    CoinSB->Clipping = EWidgetClipping::ClipToBounds;
     UImage* ImgCoinIcon = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinIcon"));
     ImgCoinIcon->SetBrushSize(FVector2D(72.0f, 72.0f));
+    ImgCoinIcon->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    ImgCoinIcon->RenderTransform.Scale = FVector2D(1.90f, 1.90f);
     if (CoinTex) ImgCoinIcon->SetBrushFromTexture(CoinTex, false);
     CoinSB->SetContent(ImgCoinIcon);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(CoinSB)) {
@@ -516,13 +519,13 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     IwSB->SetHeightOverride(72.0f);
     UImage* ImgIW = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgIronWillIcon"));
     ImgIW->SetBrushSize(FVector2D(72.0f, 72.0f));
-    ImgIW->SetColorAndOpacity(FLinearColor(1.0f, 0.68f, 0.22f, 1.0f));
+    ImgIW->SetColorAndOpacity(FLinearColor(0.24f, 0.80f, 1.0f, 1.0f));
     IwSB->SetContent(ImgIW);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(IwSB)) {
         HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("0"), 54, FLinearColor(1.0f, 0.62f, 0.18f, 1.0f), NativeFont);
+    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("0"), 54, FLinearColor(0.45f, 0.88f, 1.0f, 1.0f), NativeFont);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtLP)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }

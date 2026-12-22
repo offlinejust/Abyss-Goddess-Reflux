@@ -904,6 +904,22 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetBr->FindPin(TEXT("L_Bridge")));
         DGRBP::Exec(BrValid, SetBr, UEdGraphSchema_K2::PN_Then);
 
+        // Sync meta-stats (RepLiverXP & RepCurrentLP) onto EVERY bridge (seated or not) for Bar Menu display!
+        UK2Node_CallFunction* FindKAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerKeysByState"), DGRBP::AddLocalVarGet(G, G, TEXT("L_PS"), 3360, 260)->FindPin(TEXT("L_PS")), 3440, 260);
+        UK2Node_IfThenElse* BrHasKAll = DGRBP::AddBranch(G, 3600, 0);
+        DGRBP::Exec(SetBr, BrHasKAll);
+        DGRBP::Connect(FindKAll->GetReturnValuePin(), BrHasKAll->GetConditionPin());
+        UK2Node_CallFunction* FindXPAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerLiverXPByKey"), FindKAll->FindPin(TEXT("Value")), 3780, 260);
+        UK2Node_CallFunction* FindLPAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerCurrentLPByKey"), FindKAll->FindPin(TEXT("Value")), 3780, 340);
+        UK2Node_VariableSet* PushXPAll = DGRBP::AddVarSet(G, TEXT("RepLiverXP"), 3960, -80, BridgeClass);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 3820, -20)->FindPin(TEXT("L_Bridge")), PushXPAll->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindXPAll->FindPin(TEXT("Value")), PushXPAll->FindPin(TEXT("RepLiverXP")));
+        UK2Node_VariableSet* PushLPAll = DGRBP::AddVarSet(G, TEXT("RepCurrentLP"), 4220, -80, BridgeClass);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 4080, -20)->FindPin(TEXT("L_Bridge")), PushLPAll->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindLPAll->FindPin(TEXT("Value")), PushLPAll->FindPin(TEXT("RepCurrentLP")));
+        DGRBP::Exec(BrHasKAll, PushXPAll, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(PushXPAll, PushLPAll);
+
         // Compute L_Seated = bRoundActive && IsValid(SeatController) && SeatController->SeatedPlayerState == L_PS
         UK2Node_VariableGet* GetRA = DGRBP::AddVarGet(G, TEXT("bRoundActive"), 3440, 120);
         UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(G, TEXT("SeatController"), 3440, 180);
@@ -914,7 +930,8 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(ValSC->GetReturnValuePin(), CanChkSeat->FindPin(TEXT("B")));
         UK2Node_VariableSet* SetSFalse = DGRBP::AddLocalVarSet(G, G, TEXT("L_Seated"), 3560, 0);
         SetSFalse->FindPin(TEXT("L_Seated"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(SetBr, SetSFalse);
+        DGRBP::Exec(PushLPAll, SetSFalse);
+        DGRBP::Exec(BrHasKAll, SetSFalse, UEdGraphSchema_K2::PN_Else);
         UK2Node_IfThenElse* BrSC = DGRBP::AddBranch(G, 3920, 0);
         DGRBP::Exec(SetSFalse, BrSC);
         DGRBP::Connect(CanChkSeat->GetReturnValuePin(), BrSC->GetConditionPin());
