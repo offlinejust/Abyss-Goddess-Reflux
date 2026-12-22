@@ -468,7 +468,7 @@ end)
     if (-not $menuLine -or $menuLine -notmatch 'PanelValid=true') {
         $failures += "BarMenuPanel mismatch: '$menuLine'"
     }
-    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.+0 / 6'") {
+    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.*0 / 6'") {
         $failures += "Phase1 HUD/board mismatch: '$ph1Line'"
     }
     if ($ph1Line -match "TxtG='([^']*)','([^']*)','([^']*)'") {

@@ -205,40 +205,48 @@ local function runTest()
             print("[DGR_V23] CAPTURE_1\n")
             if not pValid then print("[DGR_V23] DONE\n"); return end
 
-            -- 2. Start round via W_DGR_BarMenuPanel -> Side B + deployed 3D screens
-            panel:HandleStartContinueClicked()
-
-            ExecuteWithDelay(2600, function()
+            -- 2. Wait 800ms so CAPTURE_1 catches the open BarMenu before starting round
+            ExecuteWithDelay(800, function()
                 ExecuteInGameThread(function()
-                    local hud = br.PlayerHUDWidget
-                    local hValid = (hud and hud:IsValid()) and true or false
-                    local gfl = StaticFindObject("/Script/FSD.Default__GameFunctionLibrary")
-                    local wm = (gfl and gfl:IsValid()) and gfl:GetWindowManager(pc) or nil
-                    local wmOpen1 = (wm and wm:IsValid() and hValid) and safeStr(function() return wm:IsWindowOpen(hud) end, "ERR") or "NO_WM"
-                    local lVis = safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false")
-                    local rVis = safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false")
-                    local lObj = safeStr(function() local u = bc.LeftScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
-                    local rObj = safeStr(function() local u = bc.RightScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
-                    local b0 = bc.GlassBadge0:GetUserWidgetObject()
-                    local b1 = bc.GlassBadge1:GetUserWidgetObject()
-                    local b2 = bc.GlassBadge2:GetUserWidgetObject()
-                    local gt0 = (b0 and b0:IsValid()) and safeStr(function() return b0.LastDrinkName:ToString() end, "") or ""
-                    local gt1 = (b1 and b1:IsValid()) and safeStr(function() return b1.LastDrinkName:ToString() end, "") or ""
-                    local gt2 = (b2 and b2:IsValid()) and safeStr(function() return b2.LastDrinkName:ToString() end, "") or ""
-                    local bVis = string.format("%s,%s,%s",
-                        safeStr(function() return bc.GlassBadge0:IsVisible() end, "false"),
-                        safeStr(function() return bc.GlassBadge1:IsVisible() end, "false"),
-                        safeStr(function() return bc.GlassBadge2:IsVisible() end, "false"))
-                    print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s WMOpen=%s ScrRef=%d ScrRev=%d HasSeat=%s PlCoins=%d LVis=%s RVis=%s LObj=%s RObj=%s BVis=%s TxtG='%s','%s','%s'\n",
-                        safeStr(function() return bc.bIsSideB end),
-                        safeStr(function() return sc.bIsSeated end),
-                        tostring(hValid),
-                        wmOpen1,
-                        safeNum(function() return bc.DiegeticScreenRefreshCount end, 0),
-                        safeNum(function() return gm.RepDiegeticScreenRevision end, 0),
-                        safeStr(function() return gm.bRepHasSeatedPlayer end, "false"),
-                        safeNum(function() return gm.RepActivePlayerCoins end, -1),
-                        lVis, rVis, lObj, rObj, bVis, gt0, gt1, gt2))
+                    panel:HandleStartContinueClicked()
+
+                    ExecuteWithDelay(2600, function()
+                        ExecuteInGameThread(function()
+                            local hud = br.PlayerHUDWidget
+                            local hValid = (hud and hud:IsValid()) and true or false
+                            local gfl = StaticFindObject("/Script/FSD.Default__GameFunctionLibrary")
+                            local wm = (gfl and gfl:IsValid()) and gfl:GetWindowManager(pc) or nil
+                            local wmOpen1 = (wm and wm:IsValid() and hValid) and safeStr(function() return wm:IsWindowOpen(hud) end, "ERR") or "NO_WM"
+                            local inVP1 = hValid and safeStr(function() return hud:IsInViewport() end, "ERR") or "false"
+                            local hVis1 = hValid and safeNum(function() return hud:GetVisibility() end, -1) or -1
+                            local botVis1 = hValid and safeNum(function() return hud.BottomPanel:GetVisibility() end, -1) or -1
+                            local playVis1 = hValid and safeNum(function() return hud.BtnPlayBoard:GetVisibility() end, -1) or -1
+                            local playTxt1 = hValid and safeText(hud.TxtPlayBoard) or ""
+                            local lVis = safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false")
+                            local rVis = safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false")
+                            local lObj = safeStr(function() local u = bc.LeftScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
+                            local rObj = safeStr(function() local u = bc.RightScreenWidget:GetUserWidgetObject(); return (u and u:IsValid()) and "true" or "false" end, "false")
+                            local b0 = bc.GlassBadge0:GetUserWidgetObject()
+                            local b1 = bc.GlassBadge1:GetUserWidgetObject()
+                            local b2 = bc.GlassBadge2:GetUserWidgetObject()
+                            local gt0 = (b0 and b0:IsValid()) and safeStr(function() return b0.LastDrinkName:ToString() end, "") or ""
+                            local gt1 = (b1 and b1:IsValid()) and safeStr(function() return b1.LastDrinkName:ToString() end, "") or ""
+                            local gt2 = (b2 and b2:IsValid()) and safeStr(function() return b2.LastDrinkName:ToString() end, "") or ""
+                            local bVis = string.format("%s,%s,%s",
+                                safeStr(function() return bc.GlassBadge0:IsVisible() end, "false"),
+                                safeStr(function() return bc.GlassBadge1:IsVisible() end, "false"),
+                                safeStr(function() return bc.GlassBadge2:IsVisible() end, "false"))
+                            print(string.format("[DGR_V23] Phase1 IsSideB=%s Seated=%s HudValid=%s WMOpen=%s InVP=%s Vis=%d BotVis=%d PlayVis=%d PlayTxt='%s' ScrRef=%d ScrRev=%d HasSeat=%s PlCoins=%d LVis=%s RVis=%s LObj=%s RObj=%s BVis=%s TxtG='%s','%s','%s'\n",
+                                safeStr(function() return bc.bIsSideB end),
+                                safeStr(function() return sc.bIsSeated end),
+                                tostring(hValid),
+                                wmOpen1,
+                                inVP1, hVis1, botVis1, playVis1, playTxt1,
+                                safeNum(function() return bc.DiegeticScreenRefreshCount end, 0),
+                                safeNum(function() return gm.RepDiegeticScreenRevision end, 0),
+                                safeStr(function() return gm.bRepHasSeatedPlayer end, "false"),
+                                safeNum(function() return gm.RepActivePlayerCoins end, -1),
+                                lVis, rVis, lObj, rObj, bVis, gt0, gt1, gt2))
                     -- Log any nearby unhidden actors with 'banner/yule/xmas/snow/garland' in name (diagnostics)
                     pcall(function()
                         local all = FindAllOf("Actor")
@@ -306,43 +314,51 @@ local function runTest()
                                                                                 safeNum(function() return cr.BattlePhase end),
                                                                                 hovIdx, ring1, z1,
                                                                                 safeStr(function() return gm.SubtitlesWidget.LastDisplayedText:ToString() end, "")))
-                                                                            print("[DGR_V23] CAPTURE_4\n")
+                                                                            print("[DGR_V23] CAPTURE_4_HOVER\n")
 
-                                                                            local refBefore = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
-                                                                            hud:HandleGlassUnhovered(1)
-                                                                            hud.BtnGlass0.OnClicked:Broadcast()
-
+                                                                            -- Wait 900ms so screenshot captures the glowing ring + lifted glass BEFORE clicking!
                                                                             ExecuteWithDelay(900, function()
                                                                                 ExecuteInGameThread(function()
-                                                                                    local refAfter = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
-                                                                                    print(string.format("[DGR_V23] Cheer Ph=%d RefBefore=%d RefAfter=%d FamAlc=%d ShotHeld=%s Clip='%s'\n",
-                                                                                        safeNum(function() return cr.BattlePhase end),
-                                                                                        refBefore, refAfter,
-                                                                                        safeNum(function() return cr.FamCurrentAlcohol end),
-                                                                                        safeStr(function() return sc.bShotGlassHeld end),
-                                                                                        safeStr(function() return fm.CurrentClipRowName:ToString() end)))
+                                                                                    local refBefore = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
+                                                                                    hud:HandleGlassUnhovered(1)
+                                                                                    hud.BtnGlass0.OnClicked:Broadcast()
 
-                                                                                    -- 5. Stop Game via bound BtnStopGame.OnClicked delegate -> Side A, screens hidden
                                                                                     ExecuteWithDelay(900, function()
                                                                                         ExecuteInGameThread(function()
-                                                                                            hud.BtnStopGame.OnClicked:Broadcast()
+                                                                                            local refAfter = safeNum(function() return bc.DiegeticScreenRefreshCount end, 0)
+                                                                                            print(string.format("[DGR_V23] Cheer Ph=%d RefBefore=%d RefAfter=%d FamAlc=%d ShotHeld=%s Clip='%s'\n",
+                                                                                                safeNum(function() return cr.BattlePhase end),
+                                                                                                refBefore, refAfter,
+                                                                                                safeNum(function() return cr.FamCurrentAlcohol end),
+                                                                                                safeStr(function() return sc.bShotGlassHeld end),
+                                                                                                safeStr(function() return fm.CurrentClipRowName:ToString() end)))
+                                                                                            print("[DGR_V23] CAPTURE_4_CHEER\n")
 
-                                                                                            ExecuteWithDelay(1400, function()
+                                                                                            -- 5. Stop Game via bound BtnStopGame.OnClicked delegate -> Side A, screens hidden
+                                                                                            ExecuteWithDelay(900, function()
                                                                                                 ExecuteInGameThread(function()
-                                                                                                    print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d\n",
-                                                                                                        safeStr(function() return gm.bRoundActive end),
-                                                                                                        safeStr(function() return bc.bIsSideB end),
-                                                                                                        safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
-                                                                                                        safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
-                                                                                                        safeStr(function() return fm.bCombatMode end),
-                                                                                                        safeNum(function() return fm.BackroomState end, -1)))
-                                                                                                    print("[DGR_V23] CAPTURE_5\n")
-                                                                                                    print("[DGR_V23] DONE\n")
+                                                                                                    hud.BtnStopGame.OnClicked:Broadcast()
+
+                                                                                                    ExecuteWithDelay(1400, function()
+                                                                                                        ExecuteInGameThread(function()
+                                                                                                            print(string.format("[DGR_V23] AfterStop RoundAct=%s IsSideB=%s LVis=%s RVis=%s Combat=%s Backroom=%d\n",
+                                                                                                                safeStr(function() return gm.bRoundActive end),
+                                                                                                                safeStr(function() return bc.bIsSideB end),
+                                                                                                                safeStr(function() return bc.LeftScreenWidget:IsVisible() end, "false"),
+                                                                                                                safeStr(function() return bc.RightScreenWidget:IsVisible() end, "false"),
+                                                                                                                safeStr(function() return fm.bCombatMode end),
+                                                                                                                safeNum(function() return fm.BackroomState end, -1)))
+                                                                                                            print("[DGR_V23] CAPTURE_5\n")
+                                                                                                            print("[DGR_V23] DONE\n")
+                                                                                                        end)
+                                                                                                    end)
                                                                                                 end)
                                                                                             end)
                                                                                         end)
                                                                                     end)
                                                                                 end)
+                                                                            end)
+                                                                        end)
                                                                             end)
                                                                         end)
                                                                     end)
@@ -365,7 +381,7 @@ local function runTest()
 end
 
 NotifyOnNewObject("/Script/FSD.PlayerCharacter", function()
-    ExecuteWithDelay(4000, function() ExecuteInGameThread(runTest) end)
+    ExecuteWithDelay(7000, function() ExecuteInGameThread(runTest) end)
 end)
 
 RegisterHook("/Script/Engine.KismetSystemLibrary:PrintString", function(Context, WorldContextObject, InString)
@@ -384,11 +400,12 @@ end)
     $done = $false
     $captured = @{}
     $captureMap = @{
-        'CAPTURE_1' = '01_barmenu_side_a.png'
-        'CAPTURE_2' = '02_phase1_3d_screens.png'
-        'CAPTURE_3' = '03_spectator_3d_screens.png'
-        'CAPTURE_4' = '04_cheer_screens_femme.png'
-        'CAPTURE_5' = '05_after_stop_side_a.png'
+        'CAPTURE_1'       = '01_barmenu_side_a.png'
+        'CAPTURE_2'       = '02_phase1_3d_screens.png'
+        'CAPTURE_3'       = '03_spectator_3d_screens.png'
+        'CAPTURE_4_HOVER' = '04_hover_ring_lift.png'
+        'CAPTURE_4_CHEER' = '04b_cheer_screens_femme.png'
+        'CAPTURE_5'       = '05_after_stop_side_a.png'
     }
     $lastSkipSentAt = [datetime]::MinValue
     $skipAttempts = 0
@@ -473,7 +490,7 @@ end)
     if (-not $menuLine -or $menuLine -notmatch 'PanelValid=true' -or $menuLine -notmatch "Start='[^']+'") {
         $failures += "BarMenuPanel mismatch: '$menuLine'"
     }
-    if (-not $ph1Line -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'LVis=true' -or $ph1Line -notmatch 'RVis=true' -or $ph1Line -notmatch 'LObj=true' -or $ph1Line -notmatch 'RObj=true' -or $ph1Line -notmatch 'ScrRef=([1-9]\d*)' -or $ph1Line -notmatch 'ScrRev=([1-9]\d*)' -or $ph1Line -notmatch 'HasSeat=true' -or $ph1Line -notmatch 'PlCoins=100') {
+    if (-not $ph1Line -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'WMOpen=true' -or $ph1Line -notmatch 'InVP=true' -or $ph1Line -notmatch 'LVis=true' -or $ph1Line -notmatch 'RVis=true' -or $ph1Line -notmatch 'LObj=true' -or $ph1Line -notmatch 'RObj=true' -or $ph1Line -notmatch 'ScrRef=([1-9]\d*)' -or $ph1Line -notmatch 'ScrRev=([1-9]\d*)' -or $ph1Line -notmatch 'HasSeat=true' -or $ph1Line -notmatch 'PlCoins=100') {
         $failures += "Phase1 3D screens mismatch: '$ph1Line'"
     }
     if ($ph1Line -match "TxtG='([^']*)','([^']*)','([^']*)'") {

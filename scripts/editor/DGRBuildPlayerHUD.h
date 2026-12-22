@@ -590,8 +590,6 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             GBr->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
             UK2Node_CallFunction* NotBr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 14120 + i * 700, 260);
             DGRBP::Connect(GBr->FindPin(TEXT("Item")), NotBr->FindPin(TEXT("A")));
-            UK2Node_CallFunction* NotBrokenOrOOB = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 14120 + i * 700, 320);
-            (void)NotBrokenOrOOB;
             UK2Node_CallFunction* CanClickG = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 14260 + i * 700, 200);
             DGRBP::Connect(GlassPickMode->GetReturnValuePin(), CanClickG->FindPin(TEXT("A")));
             DGRBP::Connect(NotBr->GetReturnValuePin(), CanClickG->FindPin(TEXT("B")));

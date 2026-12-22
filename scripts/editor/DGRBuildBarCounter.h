@@ -1392,7 +1392,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(BarCenter->GetReturnValuePin(), DistS->FindPin(TEXT("v2")));
             UK2Node_CallFunction* InRad = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 4260, -520);
             DGRBP::Connect(DistS->GetReturnValuePin(), InRad->FindPin(TEXT("A")));
-            InRad->FindPin(TEXT("B"))->DefaultValue = TEXT("420.0");
+            InRad->FindPin(TEXT("B"))->DefaultValue = TEXT("750.0");
 
             UK2Node_IfThenElse* BrRad = DGRBP::AddBranch(G, 4420, -680);
             DGRBP::Exec(BrLS, BrRad, UEdGraphSchema_K2::PN_Then);
@@ -1403,6 +1403,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             const TCHAR* SeaKeys[] = {
                 TEXT("Yuletide"), TEXT("Xmas"), TEXT("Christmas"), TEXT("Holiday"), TEXT("Festive"),
                 TEXT("Banner"), TEXT("Garland"), TEXT("Wreath"), TEXT("Snow"), TEXT("Present"),
+                TEXT("Gift"), TEXT("Bauble"), TEXT("Pine"), TEXT("Stocking"), TEXT("Holly"),
+                TEXT("Santa"), TEXT("Drift"), TEXT("Mound"),
                 TEXT("Candy"), TEXT("Candle"), TEXT("Heart"), TEXT("Halloween"), TEXT("Oktoberfest"),
                 TEXT("Easter"), TEXT("Lunar"), TEXT("Anniversary")
             };
