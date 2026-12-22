@@ -1100,17 +1100,28 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         // Compute RerollCost (cost of NEXT reroll = CurrentTurnRerolls + 1) & SuggestedChangeCost via live BPFL_DGR_BattleMath
         UK2Node_CallFunction* CallCM = DGRBP::AddCall(G, CoreClass, TEXT("GetActiveCoinAndCostMult"), 9720, -100);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallCM->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* NextRoll = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 9840, 80);
-        DGRBP::Connect(GetCBool(TEXT("CurrentTurnRerolls"), 9680, 80), NextRoll->FindPin(TEXT("A")));
+        UK2Node_CallFunction* CallBase = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCostBase"), 9900, -100);
+        if (!DGRBP::Connect(GetCBool(TEXT("CurrentLevel"), 9740, 20), CallBase->FindPin(TEXT("Level")))) {
+            OutErr = TEXT("SyncActivePlayerHUDState: failed to wire GetRerollCostBase::Level");
+            return false;
+        }
+        UK2Node_CallFunction* NextRoll = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 9960, 80);
+        DGRBP::Connect(GetCBool(TEXT("CurrentTurnRerolls"), 9800, 80), NextRoll->FindPin(TEXT("A")));
         NextRoll->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_CallFunction* CallRC = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCost"), 9980, -100);
-        DGRBP::Connect(GetCBool(TEXT("CurrentLevel"), 9820, 20), CallRC->FindPin(TEXT("GameLevel")));
-        DGRBP::Connect(NextRoll->GetReturnValuePin(), CallRC->FindPin(TEXT("TurnRolls")));
-        DGRBP::Connect(GetCBool(TEXT("PlayerFreeChangeCount"), 9820, 140), CallRC->FindPin(TEXT("FreeChangeCount")));
-        DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallRC->FindPin(TEXT("CostCoinMultiplier")));
-        UK2Node_VariableSet* PushRC = DGRBP::AddVarSet(G, TEXT("RepRerollCost"), 10260, -100, BridgeClass);
+        UK2Node_CallFunction* CallRC = DGRBP::AddCall(G, MathClass, TEXT("GetRerollCost"), 10120, -100);
+        if (!DGRBP::Connect(NextRoll->GetReturnValuePin(), CallRC->FindPin(TEXT("TurnRerolls"))) ||
+            !DGRBP::Connect(GetCBool(TEXT("PlayerFreeChangeCount"), 9940, 160), CallRC->FindPin(TEXT("FreeChangeCountPerTurn"))) ||
+            !DGRBP::Connect(CallBase->GetReturnValuePin(), CallRC->FindPin(TEXT("RerollCostBase"))) ||
+            !DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallRC->FindPin(TEXT("CostCoinMultiplier")))) {
+            OutErr = TEXT("SyncActivePlayerHUDState: failed to wire GetRerollCost input pins");
+            return false;
+        }
+        UK2Node_VariableSet* PushRC = DGRBP::AddVarSet(G, TEXT("RepRerollCost"), 10380, -100, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushRC->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(CallRC->FindPin(TEXT("RerollCost")), PushRC->FindPin(TEXT("RepRerollCost")));
+        if (!DGRBP::Connect(CallRC->GetReturnValuePin(), PushRC->FindPin(TEXT("RepRerollCost")))) {
+            OutErr = TEXT("SyncActivePlayerHUDState: failed to wire GetRerollCost::ReturnValue -> RepRerollCost");
+            return false;
+        }
 
         UK2Node_CallFunction* SugF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 10440, 60);
         DGRBP::Connect(GetCBool(TEXT("SuggestedBaseChangeCost"), 10280, 60), SugF->FindPin(TEXT("InInt")));
@@ -1134,7 +1145,11 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(IncRevOn->GetReturnValuePin(), SetRevOn->FindPin(TEXT("RepCombatHudRevision")));
 
         DGRBP::Exec(PHandCU, PushPA); DGRBP::Exec(PushPA, GetEffM); DGRBP::Exec(GetEffM, PushPM);
-        DGRBP::Exec(PushPM, PushSU); DGRBP::Exec(PushSU, CallCM); DGRBP::Exec(CallCM, PushRC);
+        DGRBP::Exec(PushPM, PushSU); DGRBP::Exec(PushSU, CallCM);
+        if (!DGRBP::Exec(CallCM, CallBase) || !DGRBP::Exec(CallBase, CallRC) || !DGRBP::Exec(CallRC, PushRC)) {
+            OutErr = TEXT("SyncActivePlayerHUDState: failed to exec-chain GetRerollCostBase/GetRerollCost");
+            return false;
+        }
         DGRBP::Exec(PushRC, PushSC); DGRBP::Exec(PushSC, SetRevOn); DGRBP::Exec(SetRevOn, SetIncI);
     }
 

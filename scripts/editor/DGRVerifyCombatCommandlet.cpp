@@ -7,6 +7,7 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -1540,8 +1541,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("AV PlayDrinkToBoard: pour=%d avCnt=%d"),
                                           GetObjProp<int32>(Taps, TEXT("ShotPourCount")), GetObjProp<int32>(AVGM, TEXT("AVEventCount"))));
                 }
-                // SyncActivePlayerHUDState in Phase 1 -> RepIsSeatedAtCounter, RepHandCards, RepCanStandUp == true
+                // SyncActivePlayerHUDState in Phase 1 -> RepIsSeatedAtCounter, RepHandCards, RepCanStandUp == true, RepRerollCost (10 -> 20)
                 {
+                    SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), 1);
+                    SetObjProp<int32>(AVCore, TEXT("CurrentTurnRerolls"), 0);
+                    SetObjProp<int32>(AVCore, TEXT("PlayerFreeChangeCount"), 0);
                     FBPFuncCall S(AVGM, TEXT("SyncActivePlayerHUDState"));
                     S.Execute();
                     FArrayProperty* HCProp = CastField<FArrayProperty>(BrCls->FindPropertyByName(FName(TEXT("RepHandCards"))));
@@ -1551,6 +1555,57 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjBool(Br, TEXT("RepIsSeatedAtCounter")) && HCN > 0 && HCN == CUN && GetObjBool(Br, TEXT("RepCanStandUp")),
                           FString::Printf(TEXT("SyncActivePlayerHUDState Phase1: seated=%d hand=%d canUse=%d canStand=%d"),
                                           GetObjBool(Br, TEXT("RepIsSeatedAtCounter")), HCN, CUN, GetObjBool(Br, TEXT("RepCanStandUp"))));
+                    const int32 RC0 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
+                    Check(RC0 == 10, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 0->1 cost == 10 (got %d)"), RC0));
+
+                    SetObjProp<int32>(AVCore, TEXT("CurrentTurnRerolls"), 1);
+                    FBPFuncCall S2(AVGM, TEXT("SyncActivePlayerHUDState"));
+                    S2.Execute();
+                    const int32 RC1 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
+                    Check(RC1 == 20, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 1->2 cost == 20 (got %d)"), RC1));
+
+                    // Live W_DGR_PlayerHUD::RefreshFromBattleState runtime check (catches severed exec links!)
+                    if (UClass* LiveHUDCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
+                        if (UUserWidget* LiveHUD = CreateWidget<UUserWidget>(World, LiveHUDCls)) {
+                            const int32 SavedPh = GetObjProp<int32>(AVCore, TEXT("BattlePhase"), 1);
+                            SetObjBool(AVGM, TEXT("bRoundActive"), true);
+                            SetObjBool(Br, TEXT("RepIsSeatedAtCounter"), true);
+
+                            // Phase 5 -> bGlassPickActive == true, CachedBattlePhase == 5, BtnWorldPickCatcher == Visible
+                            SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 5);
+                            {
+                                FBPFuncCall Rf5(LiveHUD, TEXT("RefreshFromBattleState"));
+                                Rf5.SetParam<UObject*>(TEXT("InBridge"), Br);
+                                Rf5.SetParam<UObject*>(TEXT("InGM"), AVGM);
+                                Rf5.SetParam<UObject*>(TEXT("InCore"), AVCore);
+                                Rf5.Execute();
+                            }
+                            const bool GPA = GetObjBool(LiveHUD, TEXT("bGlassPickActive"));
+                            const int32 CPh = GetObjProp<int32>(LiveHUD, TEXT("CachedBattlePhase"), -1);
+                            UWidget* CatcherW = LiveHUD->WidgetTree ? LiveHUD->WidgetTree->FindWidget(TEXT("BtnWorldPickCatcher")) : nullptr;
+                            const bool CatcherVis = CatcherW && CatcherW->GetVisibility() == ESlateVisibility::Visible;
+                            Check(GPA && CPh == 5 && CatcherVis,
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase5 refresh: bGlassPickActive=%d CachedBattlePhase=%d CatcherVisible=%d"),
+                                                  GPA ? 1 : 0, CPh, CatcherVis ? 1 : 0));
+
+                            // Phase 1 -> TxtRerollCost shows "20"
+                            SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 1);
+                            {
+                                FBPFuncCall Rf1(LiveHUD, TEXT("RefreshFromBattleState"));
+                                Rf1.SetParam<UObject*>(TEXT("InBridge"), Br);
+                                Rf1.SetParam<UObject*>(TEXT("InGM"), AVGM);
+                                Rf1.SetParam<UObject*>(TEXT("InCore"), AVCore);
+                                Rf1.Execute();
+                            }
+                            UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtRerollCost"))) : nullptr;
+                            const FString RrCostStr = RrCostTB ? RrCostTB->GetText().ToString() : TEXT("<null>");
+                            Check(RrCostStr == TEXT("20"),
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtRerollCost == '20' (got '%s')"), *RrCostStr));
+
+                            SetObjProp<int32>(AVCore, TEXT("BattlePhase"), SavedPh);
+                        }
+                    }
+                    SetObjProp<int32>(AVCore, TEXT("CurrentTurnRerolls"), 0);
                 }
                 // Force card active -> RepCanStandUp == false
                 {
@@ -1769,6 +1824,25 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop/Yes/No)"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
+            if (UFunction* RayFn = PHUDCls->FindFunctionByName(TEXT("RaycastWorldTargets"))) {
+                FProperty* OG = RayFn->FindPropertyByName(TEXT("OutGlassIdx"));
+                FProperty* OC = RayFn->FindPropertyByName(TEXT("OutCardIdx"));
+                Check(OG && OC && OG->HasAnyPropertyFlags(CPF_OutParm) && OC->HasAnyPropertyFlags(CPF_OutParm),
+                      TEXT("W_DGR_PlayerHUD::RaycastWorldTargets exposes OutGlassIdx/OutCardIdx output params"));
+            }
+            bool HasRrCoinBox = false, HasRrCoinImg = false, HasRrCostTxt = false;
+            if (WBGC && WBGC->GetWidgetTreeArchetype()) {
+                TArray<UWidget*> Ws2;
+                WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws2);
+                for (UWidget* W : Ws2) {
+                    if (!W) continue;
+                    if (W->GetName() == TEXT("BoxRerollCoinIcon")) HasRrCoinBox = true;
+                    if (W->GetName() == TEXT("ImgRerollCoinIcon")) HasRrCoinImg = true;
+                    if (W->GetName() == TEXT("TxtRerollCost")) HasRrCostTxt = true;
+                }
+            }
+            Check(HasRrCoinBox && HasRrCoinImg && HasRrCostTxt,
+                  TEXT("W_DGR_PlayerHUD BtnRerollBoard has BoxRerollCoinIcon/ImgRerollCoinIcon/TxtRerollCost"));
         }
 
         // 11. v0.23.0: Diegetic 3D screens (W_DGR_ScreenLeft/Right + UWidgetComponent), BarMenu localization & Femme overkill/backroom
@@ -1786,6 +1860,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             if (UWidgetBlueprintGeneratedClass* RWGC = Cast<UWidgetBlueprintGeneratedClass>(ScrRCls)) {
                 bool HasCoinBox = false, HasIWBox = false, HasIWIcon = false;
                 bool CoinClipOk = false, CoinScaleOk = false, IWBlueOk = false;
+                float CoinBoxW = 0.0f, IWBoxW = 0.0f;
+                int32 CoinFontSz = 0, IWFontSz = 0;
                 if (RWGC->GetWidgetTreeArchetype()) {
                     TArray<UWidget*> RWs;
                     RWGC->GetWidgetTreeArchetype()->GetAllWidgets(RWs);
@@ -1794,22 +1870,35 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         if (W->GetName() == TEXT("BoxCoinIcon")) {
                             HasCoinBox = true;
                             CoinClipOk = (W->Clipping == EWidgetClipping::ClipToBounds);
+                            if (USizeBox* SB = Cast<USizeBox>(W)) CoinBoxW = SB->WidthOverride;
                         }
                         if (W->GetName() == TEXT("ImgCoinIcon")) {
                             CoinScaleOk = (W->RenderTransform.Scale.X >= 1.8f && W->RenderTransform.Scale.Y >= 1.8f);
                         }
-                        if (W->GetName() == TEXT("BoxIronWillIcon")) HasIWBox = true;
+                        if (W->GetName() == TEXT("BoxIronWillIcon")) {
+                            HasIWBox = true;
+                            if (USizeBox* SB = Cast<USizeBox>(W)) IWBoxW = SB->WidthOverride;
+                        }
                         if (W->GetName() == TEXT("ImgIronWillIcon")) {
                             HasIWIcon = true;
                             if (UImage* ImgIW = Cast<UImage>(W)) {
                                 IWBlueOk = (ImgIW->ColorAndOpacity.B > ImgIW->ColorAndOpacity.R);
                             }
                         }
+                        if (W->GetName() == TEXT("TxtHellCoins")) {
+                            if (UTextBlock* TB = Cast<UTextBlock>(W)) CoinFontSz = TB->Font.Size;
+                        }
+                        if (W->GetName() == TEXT("TxtCurrentLP")) {
+                            if (UTextBlock* TB = Cast<UTextBlock>(W)) IWFontSz = TB->Font.Size;
+                        }
                     }
                 }
                 Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
                 Check(CoinClipOk && CoinScaleOk, TEXT("W_DGR_ScreenRight BoxCoinIcon clips and scales ImgCoinIcon >= 1.8x"));
                 Check(IWBlueOk, TEXT("W_DGR_ScreenRight ImgIronWillIcon is canonical DRG cyan-blue (B > R)"));
+                Check(CoinBoxW >= 107.0f && IWBoxW >= 107.0f && CoinFontSz >= 78 && IWFontSz >= 78,
+                      FString::Printf(TEXT("W_DGR_ScreenRight +50%% sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
+                                      CoinBoxW, IWBoxW, CoinFontSz, IWFontSz));
             }
 
             // v0.23.0-snap.9: W_DGR_BarMenuPanel meta-stats widgets + CalcLiverXPProgress

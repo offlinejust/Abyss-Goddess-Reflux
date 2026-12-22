@@ -493,39 +493,39 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     AlcSB->SetContent(BarPl);
     AddV(AlcSB, 16.0f);
 
-    // Compact icon + numbers row: [CoinIcon 72x72] 100   [IronWillIcon 72x72] 0
+    // Compact icon + numbers row: [CoinIcon 108x108] 100   [IronWillIcon 108x108] 0
     UHorizontalBox* MetaRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RowMetaStats"));
     USizeBox* CoinSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinIcon"));
-    CoinSB->SetWidthOverride(72.0f);
-    CoinSB->SetHeightOverride(72.0f);
+    CoinSB->SetWidthOverride(108.0f);
+    CoinSB->SetHeightOverride(108.0f);
     CoinSB->Clipping = EWidgetClipping::ClipToBounds;
     UImage* ImgCoinIcon = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinIcon"));
-    ImgCoinIcon->SetBrushSize(FVector2D(72.0f, 72.0f));
+    ImgCoinIcon->SetBrushSize(FVector2D(108.0f, 108.0f));
     ImgCoinIcon->RenderTransformPivot = FVector2D(0.5f, 0.5f);
     ImgCoinIcon->RenderTransform.Scale = FVector2D(1.90f, 1.90f);
     if (CoinTex) ImgCoinIcon->SetBrushFromTexture(CoinTex, false);
     CoinSB->SetContent(ImgCoinIcon);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(CoinSB)) {
-        HS->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+        HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtCoins = Detail::MakeText(T, TEXT("TxtHellCoins"), TEXT("0"), 54, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
+    UTextBlock* TxtCoins = Detail::MakeText(T, TEXT("TxtHellCoins"), TEXT("0"), 80, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtCoins)) {
-        HS->SetPadding(FMargin(0.0f, 0.0f, 28.0f, 0.0f));
+        HS->SetPadding(FMargin(0.0f, 0.0f, 20.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
     USizeBox* IwSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxIronWillIcon"));
-    IwSB->SetWidthOverride(72.0f);
-    IwSB->SetHeightOverride(72.0f);
+    IwSB->SetWidthOverride(108.0f);
+    IwSB->SetHeightOverride(108.0f);
     UImage* ImgIW = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgIronWillIcon"));
-    ImgIW->SetBrushSize(FVector2D(72.0f, 72.0f));
+    ImgIW->SetBrushSize(FVector2D(108.0f, 108.0f));
     ImgIW->SetColorAndOpacity(FLinearColor(0.24f, 0.80f, 1.0f, 1.0f));
     IwSB->SetContent(ImgIW);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(IwSB)) {
         HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("0"), 54, FLinearColor(0.45f, 0.88f, 1.0f, 1.0f), NativeFont);
+    UTextBlock* TxtLP = Detail::MakeText(T, TEXT("TxtCurrentLP"), TEXT("0"), 80, FLinearColor(0.45f, 0.88f, 1.0f, 1.0f), NativeFont);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(TxtLP)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -566,8 +566,8 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
     UEdGraphNode* AfterFonts = Detail::WireLoadNativeFontAndApply(EG, {
         { TEXT("TxtPlayerHeader"),  TEXT("44") },
         { TEXT("TxtPlayerAlcohol"), TEXT("84") },
-        { TEXT("TxtHellCoins"),     TEXT("54") },
-        { TEXT("TxtCurrentLP"),     TEXT("54") },
+        { TEXT("TxtHellCoins"),     TEXT("80") },
+        { TEXT("TxtCurrentLP"),     TEXT("80") },
         { TEXT("TxtCardRank0"),     TEXT("26") },
         { TEXT("TxtCardRank1"),     TEXT("26") },
         { TEXT("TxtCardRank2"),     TEXT("26") },

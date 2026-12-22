@@ -16,6 +16,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/SceneComponent.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -306,7 +307,49 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
         }
     };
     AddActionBtn(BtnLbl(TEXT("BtnPlayBoard"),    TEXT("TxtPlayBoard"),    TEXT("Play")));
-    AddActionBtn(BtnLbl(TEXT("BtnRerollBoard"),  TEXT("TxtRerollBoard"),  TEXT("Reroll")));
+    // Reroll button with embedded Hell Coin icon + gold cost number
+    {
+        UButton* RrBtn = T->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnRerollBoard"));
+        RrBtn->bIsVariable = true;
+        RrBtn->SetBackgroundColor(FLinearColor(0.24f, 0.14f, 0.34f, 0.96f));
+        FButtonStyle RrStyle = RrBtn->WidgetStyle;
+        RrStyle.Normal.TintColor = FSlateColor(FLinearColor(0.24f, 0.14f, 0.34f, 0.96f));
+        RrStyle.Hovered.TintColor = FSlateColor(FLinearColor(0.42f, 0.24f, 0.58f, 1.0f));
+        RrStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.16f, 0.08f, 0.24f, 1.0f));
+        RrStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.12f, 0.10f, 0.16f, 0.85f));
+        RrStyle.NormalPadding = FMargin(14.0f, 7.0f);
+        RrStyle.PressedPadding = FMargin(14.0f, 8.0f, 14.0f, 6.0f);
+        RrBtn->SetStyle(RrStyle);
+        UHorizontalBox* RrRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RowRerollBtn"));
+        UTextBlock* RrLbl = Txt(TEXT("TxtRerollBoard"), TEXT("Замена"), 15);
+        if (UHorizontalBoxSlot* S = RrRow->AddChildToHorizontalBox(RrLbl)) {
+            S->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+            S->SetVerticalAlignment(VAlign_Center);
+        }
+        USizeBox* RrCoinSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxRerollCoinIcon"));
+        RrCoinSB->SetWidthOverride(22.0f);
+        RrCoinSB->SetHeightOverride(22.0f);
+        RrCoinSB->Clipping = EWidgetClipping::ClipToBounds;
+        UImage* RrCoinImg = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgRerollCoinIcon"));
+        RrCoinImg->SetBrushSize(FVector2D(22.0f, 22.0f));
+        RrCoinImg->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+        RrCoinImg->RenderTransform.Scale = FVector2D(1.90f, 1.90f);
+        if (UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"))) {
+            RrCoinImg->SetBrushFromTexture(CoinTex, false);
+        }
+        RrCoinSB->SetContent(RrCoinImg);
+        if (UHorizontalBoxSlot* S = RrRow->AddChildToHorizontalBox(RrCoinSB)) {
+            S->SetPadding(FMargin(0.0f, 0.0f, 4.0f, 0.0f));
+            S->SetVerticalAlignment(VAlign_Center);
+        }
+        UTextBlock* RrCost = Txt(TEXT("TxtRerollCost"), TEXT("10"), 15);
+        RrCost->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.86f, 0.24f, 1.0f)));
+        if (UHorizontalBoxSlot* S = RrRow->AddChildToHorizontalBox(RrCost)) {
+            S->SetVerticalAlignment(VAlign_Center);
+        }
+        RrBtn->AddChild(RrRow);
+        AddActionBtn(RrBtn);
+    }
     AddActionBtn(BtnLbl(TEXT("BtnProceedGlass"), TEXT("TxtProceedGlass"), TEXT("Pick a Shot")));
     AddActionBtn(BtnLbl(TEXT("BtnStandUp"),      TEXT("TxtStandUp"),      TEXT("Stand Up [ESC]")));
     AddActionBtn(BtnLbl(TEXT("BtnStopGame"),     TEXT("TxtStopGame"),     TEXT("Stop Game")));
@@ -384,7 +427,16 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
         GClickEntry->CreateUserDefinedPin(TEXT("GlassIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
         UK2Node_FunctionEntry* RayEntry = nullptr;
-        DGRBP::AddFunctionGraph(WBP, TEXT("RaycastWorldTargets"), RayEntry);
+        UEdGraph* RayG = DGRBP::AddFunctionGraph(WBP, TEXT("RaycastWorldTargets"), RayEntry);
+        UK2Node_FunctionResult* RayRes = DGRBP::SpawnNode<UK2Node_FunctionResult>(RayG, 320, 0);
+        if (!RayRes->FindPin(UEdGraphSchema_K2::PN_Execute)) RayRes->AllocateDefaultPins();
+        if (UEdGraphPin* OG = RayRes->CreateUserDefinedPin(TEXT("OutGlassIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input)) {
+            OG->DefaultValue = TEXT("-1");
+        }
+        if (UEdGraphPin* OC = RayRes->CreateUserDefinedPin(TEXT("OutCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input)) {
+            OC->DefaultValue = TEXT("-1");
+        }
+        (void)RayEntry;
 
         UK2Node_FunctionEntry* StopNoEntry = nullptr;
         DGRBP::AddFunctionGraph(WBP, TEXT("HandleConfirmStopNoClicked"), StopNoEntry);
@@ -528,8 +580,8 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
 
         UEdGraphNode* Cur = Strs;
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtPlayBoard"), Strs->FindPin(TEXT("PlayBoardLabel")), 3420, 0, Cur);
-        UEdGraphPin* RRWithCost = Cat(Cat(Cat(Strs->FindPin(TEXT("RerollBoardLabel")), nullptr, TEXT(" ("), 3600, 140), IntS(GetBrVar(TEXT("RepRerollCost"), 3460, 200), 3580, 200), nullptr, 3720, 140), nullptr, TEXT(")"), 3860, 140);
-        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRerollBoard"), RRWithCost, 3740, 0, Cur, TEXT("then_0"));
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRerollBoard"), Strs->FindPin(TEXT("RerollBoardLabel")), 3660, 0, Cur, TEXT("then_0"));
+        Cur = DGRBP::AddSetTextStr(G, TEXT("TxtRerollCost"), IntS(GetBrVar(TEXT("RepRerollCost"), 3540, 200), 3680, 200), 3820, 0, Cur, TEXT("then_0"));
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtProceedGlass"), Strs->FindPin(TEXT("PickShotLabel")), 4060, 0, Cur, TEXT("then_0"));
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStandUp"), Strs->FindPin(TEXT("StandUpLabel")), 4380, 0, Cur, TEXT("then_0"));
         Cur = DGRBP::AddSetTextStr(G, TEXT("TxtStopGame"), Strs->FindPin(TEXT("StopGameLabel")), 4700, 0, Cur, TEXT("then_0"));
@@ -631,7 +683,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(P3WithSel->GetReturnValuePin(), GlassPickMode->FindPin(TEXT("B")));
         UK2Node_VariableSet* SetGP = DGRBP::AddVarSet(G, TEXT("bGlassPickActive"), 13960, 0);
         DGRBP::Connect(GlassPickMode->GetReturnValuePin(), SetGP->FindPin(TEXT("bGlassPickActive")));
-        DGRBP::Exec(Cur, SetGP, TEXT("then_0"));
+        if (!DGRBP::Exec(Cur, SetGP)) {
+            OutErr = TEXT("RefreshFromBattleState: failed to wire SetEnabled(BtnRerollRule) -> SetGP");
+            return false;
+        }
 
         // Hand lengths -> drive 3D curved card fan on BP_DGR_BarCounter!
         auto ArrLenPin = [&](UEdGraphPin* Arr, int32 OX, int32 OY) {
@@ -654,7 +709,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             14600, 280);
         UK2Node_VariableSet* SetHLen = DGRBP::AddVarSet(G, TEXT("LocalHandLen"), 14240, 0);
         DGRBP::Connect(HLenPin, SetHLen->FindPin(TEXT("LocalHandLen")));
-        DGRBP::Exec(SetGP, SetHLen);
+        if (!DGRBP::Exec(SetGP, SetHLen)) {
+            OutErr = TEXT("RefreshFromBattleState: failed to wire SetGP -> SetHLen");
+            return false;
+        }
 
         UK2Node_CallFunction* HasAnyC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 14740, 280);
         DGRBP::Connect(HLenPin, HasAnyC->FindPin(TEXT("A")));
@@ -664,7 +722,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(HasAnyC->GetReturnValuePin(), CardPickMode->FindPin(TEXT("B")));
         UK2Node_VariableSet* SetCP = DGRBP::AddVarSet(G, TEXT("bCardPickActive"), 14500, 0);
         DGRBP::Connect(CardPickMode->GetReturnValuePin(), SetCP->FindPin(TEXT("bCardPickActive")));
-        DGRBP::Exec(SetHLen, SetCP);
+        if (!DGRBP::Exec(SetHLen, SetCP)) {
+            OutErr = TEXT("RefreshFromBattleState: failed to wire SetHLen -> SetCP");
+            return false;
+        }
 
         UK2Node_CallFunction* AnyPick = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), 15020, 180);
         DGRBP::Connect(GlassPickMode->GetReturnValuePin(), AnyPick->FindPin(TEXT("A")));
@@ -677,7 +738,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 15560, 140);
         DGRBP::Connect(GetBC->FindPin(TEXT("CachedBarCounter")), ValBC->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrHasBC = DGRBP::AddBranch(G, 15580, 0);
-        DGRBP::Exec(Cur, BrHasBC, TEXT("then_0"));
+        if (!DGRBP::Exec(Cur, BrHasBC, TEXT("then_0"))) {
+            OutErr = TEXT("RefreshFromBattleState: failed to wire BtnWorldPickCatcher -> BrHasBC");
+            return false;
+        }
         DGRBP::Connect(ValBC->GetReturnValuePin(), BrHasBC->GetConditionPin());
         UK2Node_CallFunction* FindBC = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 15780, 140);
         FindBC->FindPin(TEXT("ActorClass"))->DefaultObject = CounterClass;
@@ -1007,14 +1071,27 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         UEdGraph* G = DGRBP::RequireEmptyFunctionGraph(WBP, TEXT("RaycastWorldTargets"), Entry, OutErr);
         if (!G) return false;
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestGlass"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
-        DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestGlassDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("11.0"));
+        DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestGlassDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("11.5"));
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestCard"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestCardDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("6.2"));
 
-        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 8200, 0);
-        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
-        UEdGraphPin* OutGlass = Res->CreateUserDefinedPin(TEXT("OutGlassIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        UEdGraphPin* OutCard = Res->CreateUserDefinedPin(TEXT("OutCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UK2Node_FunctionResult* Res = nullptr;
+        for (UEdGraphNode* N : G->Nodes) {
+            if (UK2Node_FunctionResult* ExistingRes = Cast<UK2Node_FunctionResult>(N)) {
+                Res = ExistingRes;
+                break;
+            }
+        }
+        if (!Res) {
+            Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 8200, 0);
+            if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        }
+        Res->NodePosX = 8200;
+        Res->NodePosY = 0;
+        UEdGraphPin* OutGlass = Res->FindPin(TEXT("OutGlassIdx"));
+        if (!OutGlass) OutGlass = Res->CreateUserDefinedPin(TEXT("OutGlassIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutCard = Res->FindPin(TEXT("OutCardIdx"));
+        if (!OutCard) OutCard = Res->CreateUserDefinedPin(TEXT("OutCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_BestGlass"), 7960, -80)->FindPin(TEXT("L_BestGlass")), OutGlass);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_BestCard"), 7960, -20)->FindPin(TEXT("L_BestCard")), OutCard);
 
@@ -1051,6 +1128,13 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         UK2Node_CallFunction* MouseAbs = DGRBP::AddCall(G, UWidgetLayoutLibrary::StaticClass(), TEXT("GetMousePositionOnPlatform"), 1980, 0);
         DGRBP::Exec(BrPC, MouseAbs, UEdGraphSchema_K2::PN_Then);
         UK2Node_CallFunction* AbsToVP = DGRBP::AddCall(G, USlateBlueprintLibrary::StaticClass(), TEXT("AbsoluteToViewport"), 2180, 140);
+        if (UEdGraphPin* WcoPin = AbsToVP->FindPin(TEXT("WorldContextObject"))) {
+            if (!WcoPin->bHidden) {
+                UK2Node_Self* SelfN = DGRBP::SpawnNode<UK2Node_Self>(G, 2020, 220);
+                SelfN->AllocateDefaultPins();
+                DGRBP::Connect(SelfN->FindPin(UEdGraphSchema_K2::PN_Self), WcoPin);
+            }
+        }
         DGRBP::Connect(MouseAbs->GetReturnValuePin(), AbsToVP->FindPin(TEXT("AbsoluteDesktopCoordinate")));
         UK2Node_CallFunction* Deproj = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("DeprojectScreenToWorld"), 2380, 140);
         DGRBP::Connect(GetPC->GetReturnValuePin(), Deproj->FindPin(TEXT("Player")));
@@ -1081,7 +1165,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         FName GPin = UEdGraphSchema_K2::PN_Then;
         for (int32 i = 0; i < 3; ++i) {
             const int32 GX = 3180 + i * 740;
-            const FString GName = FString::Printf(TEXT("ShotGlass%d"), i);
+            const FString RName = FString::Printf(TEXT("ShotRing%d"), i);
             const FString BrkN = FString::Printf(TEXT("GlassBroken%d"), i);
             const FString TknN = FString::Printf(TEXT("GlassTaken%d"), i);
             UK2Node_VariableGet* GetBrk = DGRBP::AddVarGet(G, *BrkN, GX, 180, CounterClass);
@@ -1094,13 +1178,14 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             UK2Node_CallFunction* CanG = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), GX + 260, 200);
             DGRBP::Connect(OrGone->GetReturnValuePin(), CanG->FindPin(TEXT("A")));
 
-            UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(G, *GName, GX, 300, CounterClass);
-            DGRBP::Connect(CastBC->GetCastResultPin(), GetSG->FindPin(UEdGraphSchema_K2::PN_Self));
+            // Measure against stationary ShotRing{i} (+5.5 Z) so lifting ShotGlass{i} on hover never causes flicker!
+            UK2Node_VariableGet* GetSR = DGRBP::AddVarGet(G, *RName, GX, 300, CounterClass);
+            DGRBP::Connect(CastBC->GetCastResultPin(), GetSR->FindPin(UEdGraphSchema_K2::PN_Self));
             UK2Node_CallFunction* WLoc = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"), GX + 140, 300);
-            DGRBP::Connect(GetSG->FindPin(*GName), WLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(GetSR->FindPin(*RName), WLoc->FindPin(UEdGraphSchema_K2::PN_Self));
             UK2Node_CallFunction* AddZ = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_VectorVector"), GX + 280, 300);
             DGRBP::Connect(WLoc->GetReturnValuePin(), AddZ->FindPin(TEXT("A")));
-            AddZ->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0,0.0,4.5");
+            AddZ->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0,0.0,5.5");
             UK2Node_CallFunction* Dist = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), GX + 420, 300);
             DGRBP::Connect(AddZ->GetReturnValuePin(), Dist->FindPin(TEXT("Point")));
             DGRBP::Connect(RayO, Dist->FindPin(TEXT("LineOrigin")));
@@ -1181,6 +1266,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         }
         DGRBP::Exec(CCur, Res, CPin);
         DGRBP::Exec(BrCP, Res, UEdGraphSchema_K2::PN_Else);
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
     }
 
     // HandleWorldPickClicked(): freshly raycasts on click so selection ALWAYS works regardless of prior hover tick!
@@ -1193,32 +1279,38 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bConfirmStopOpen"), 40, 120)->FindPin(TEXT("bConfirmStopOpen")), BrNotModal->GetConditionPin());
 
         UK2Node_CallFunction* Ray = DGRBP::AddSelfCall(G, TEXT("RaycastWorldTargets"), 400, 0);
+        UEdGraphPin* OutGPin = Ray->FindPin(TEXT("OutGlassIdx"));
+        UEdGraphPin* OutCPin = Ray->FindPin(TEXT("OutCardIdx"));
+        if (!OutGPin || !OutCPin) {
+            OutErr = TEXT("HandleWorldPickClicked: RaycastWorldTargets missing OutGlassIdx/OutCardIdx output pins");
+            return false;
+        }
         DGRBP::Exec(BrNotModal, Ray, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* GOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 640, 140);
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bGlassPickActive"), 480, 120)->FindPin(TEXT("bGlassPickActive")), GOk->FindPin(TEXT("A")));
         UK2Node_CallFunction* HG0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 480, 180);
-        DGRBP::Connect(Ray->FindPin(TEXT("OutGlassIdx")), HG0->FindPin(TEXT("A")));
+        DGRBP::Connect(OutGPin, HG0->FindPin(TEXT("A")));
         HG0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
         DGRBP::Connect(HG0->GetReturnValuePin(), GOk->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrG = DGRBP::AddBranch(G, 800, 0);
         DGRBP::Exec(Ray, BrG);
         DGRBP::Connect(GOk->GetReturnValuePin(), BrG->GetConditionPin());
         UK2Node_CallFunction* ClickG = DGRBP::AddSelfCall(G, TEXT("HandleGlassClicked"), 1060, -60);
-        DGRBP::Connect(Ray->FindPin(TEXT("OutGlassIdx")), ClickG->FindPin(TEXT("GlassIdx")));
+        DGRBP::Connect(OutGPin, ClickG->FindPin(TEXT("GlassIdx")));
         DGRBP::Exec(BrG, ClickG, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_CallFunction* COk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1040, 160);
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bCardPickActive"), 880, 140)->FindPin(TEXT("bCardPickActive")), COk->FindPin(TEXT("A")));
         UK2Node_CallFunction* HC0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 880, 200);
-        DGRBP::Connect(Ray->FindPin(TEXT("OutCardIdx")), HC0->FindPin(TEXT("A")));
+        DGRBP::Connect(OutCPin, HC0->FindPin(TEXT("A")));
         HC0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
         DGRBP::Connect(HC0->GetReturnValuePin(), COk->FindPin(TEXT("B")));
         UK2Node_IfThenElse* BrC = DGRBP::AddBranch(G, 1200, 80);
         DGRBP::Exec(BrG, BrC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(COk->GetReturnValuePin(), BrC->GetConditionPin());
         UK2Node_CallFunction* ClickC = DGRBP::AddSelfCall(G, TEXT("HandleCardClicked"), 1460, 80);
-        DGRBP::Connect(Ray->FindPin(TEXT("OutCardIdx")), ClickC->FindPin(TEXT("CardIdx")));
+        DGRBP::Connect(OutCPin, ClickC->FindPin(TEXT("CardIdx")));
         DGRBP::Exec(BrC, ClickC, UEdGraphSchema_K2::PN_Then);
     }
 
@@ -1564,6 +1656,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             { TEXT("TxtPhaseHint"),         TEXT("15") },
             { TEXT("TxtPlayBoard"),         TEXT("15") },
             { TEXT("TxtRerollBoard"),       TEXT("15") },
+            { TEXT("TxtRerollCost"),        TEXT("15") },
             { TEXT("TxtProceedGlass"),      TEXT("15") },
             { TEXT("TxtStandUp"),           TEXT("15") },
             { TEXT("TxtStopGame"),          TEXT("15") },
@@ -1593,6 +1686,12 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             DGRBP::Exec(FCur, SetFnt);
             FCur = SetFnt;
         }
+        // Load Hell Coin icon onto ImgRerollCoinIcon at runtime (no stub dependency in shipping pak)
+        UK2Node_CallFunction* CoinPathLit = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), BX + 5600, 160);
+        CoinPathLit->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
+        CoinPathLit->FindPin(TEXT("A"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA");
+        CoinPathLit->FindPin(TEXT("B"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA");
+        Detail::WireSetImgFromPath(EG, TEXT("ImgRerollCoinIcon"), CoinPathLit->GetReturnValuePin(), BX + 5780, 0, FCur);
     }
 
     // Event Tick: call Slate-safe RaycastWorldTargets() while HUD is visible & confirm modal is closed
@@ -1609,6 +1708,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(CanTick->GetReturnValuePin(), BrVis->GetConditionPin());
 
         UK2Node_CallFunction* Ray = DGRBP::AddSelfCall(EG, TEXT("RaycastWorldTargets"), 540, 4800);
+        if (!Ray->FindPin(TEXT("OutGlassIdx")) || !Ray->FindPin(TEXT("OutCardIdx"))) {
+            OutErr = TEXT("EventTick: RaycastWorldTargets missing OutGlassIdx/OutCardIdx output pins");
+            return false;
+        }
         DGRBP::Exec(BrVis, Ray, UEdGraphSchema_K2::PN_Then);
 
         // Apply glass hover when changed
