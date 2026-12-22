@@ -35,12 +35,15 @@ public:
     }
 };
 
+int32 GMissingFuncCalls = 0;
+
 struct FBPFuncCall {
     UObject* Target = nullptr;
     UFunction* Func = nullptr;
+    FString FuncNameStr;
     TArray<uint8> ParamsBuf;
 
-    FBPFuncCall(UObject* InTarget, const TCHAR* FuncName) : Target(InTarget) {
+    FBPFuncCall(UObject* InTarget, const TCHAR* FuncName) : Target(InTarget), FuncNameStr(FuncName ? FuncName : TEXT("")) {
         if (Target) {
             Func = Target->FindFunction(FName(FuncName));
         }
@@ -86,6 +89,10 @@ struct FBPFuncCall {
     void Execute() {
         if (Target && Func) {
             Target->ProcessEvent(Func, ParamsBuf.GetData());
+        } else if (Target && !Func) {
+            ++GMissingFuncCalls;
+            UE_LOG(LogDGRVerifyCombat, Error, TEXT("[FAIL] FBPFuncCall: function '%s' not found on '%s'"),
+                   *FuncNameStr, *Target->GetClass()->GetName());
         }
     }
 
@@ -169,6 +176,7 @@ UDGRVerifyCombatCommandlet::UDGRVerifyCombatCommandlet() {
 }
 
 int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
+    GMissingFuncCalls = 0;
     int32 Failures = 0;
     auto Check = [&](bool Cond, const FString& Msg) {
         if (!Cond) {
@@ -615,6 +623,21 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             Check(CoreClass->FindPropertyByName(FName(VarName)) == nullptr,
                   FString::Printf(TEXT("Removed duplicate personal var from BattleCore: %s"), VarName));
         }
+        // Forcing-card flags must replicate so non-host clients run accurate two-step glass selection
+        for (const TCHAR* RepFlag : {
+                 TEXT("bTwoHandsActive"), TEXT("bMadnessBellProc"),
+                 TEXT("bBreakthroughActive"), TEXT("bPukeyKissActive") }) {
+            FProperty* P = CoreClass->FindPropertyByName(FName(RepFlag));
+            Check(P != nullptr && P->HasAnyPropertyFlags(CPF_Net),
+                  FString::Printf(TEXT("BattleCore forcing flag replicated: %s"), RepFlag));
+        }
+        // Single atomic RepNotify revision replaces host-only suppression flag
+        UClass* BrCls13 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+        FProperty* RevProp = BrCls13 ? BrCls13->FindPropertyByName(FName(TEXT("RepCombatHudRevision"))) : nullptr;
+        Check(RevProp != nullptr && RevProp->HasAnyPropertyFlags(CPF_Net | CPF_RepNotify),
+              TEXT("PlayerBridge exposes RepCombatHudRevision with CPF_Net | CPF_RepNotify"));
+        Check(BrCls13 && BrCls13->FindPropertyByName(FName(TEXT("bSuppressHudRepRefresh"))) == nullptr,
+              TEXT("PlayerBridge removed host-only bSuppressHudRepRefresh"));
     }
 
     // 14. Multi-player SSOT isolation (PlayerA vs PlayerB: coins, XP, ranks, frozen RemainTurns on player switch)
@@ -1572,6 +1595,98 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_030 (got '%s')"),
                                           *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
                 }
+                // Level 1-4+ Femme animation routing (L5+ repeats L4 per MOD_DESIGN_DOC.md §3)
+                {
+                    int32 SavedLvl = GetObjProp<int32>(AVCore, TEXT("CurrentLevel"), 1);
+                    for (int32 TestLvl : { 4, 5 }) {
+                        SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), TestLvl);
+                        SetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName"), NAME_None);
+                        FBPFuncCall AVCL(AVGM, TEXT("NotifyBattlePhaseAV"));
+                        AVCL.SetParam<FName>(TEXT("EventCode"), FName(TEXT("Cheer")));
+                        AVCL.SetParam<int32>(TEXT("ParamA"), 10);
+                        AVCL.SetParam<int32>(TEXT("ParamB"), 30);
+                        AVCL.Execute();
+                        Check(GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Cheer_C_00")),
+                              FString::Printf(TEXT("AV Cheer L%d uses L4 clip DA_FamAnim_Cheer_C_00 (got '%s')"),
+                                              TestLvl, *GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")).ToString()));
+                    }
+                    SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), SavedLvl);
+                }
+                // Card 0003 (CoolOff) bust AV routing: both 3rd-use and immediate 1st-use bust must end with RoundBustPlayer
+                {
+                    FString CoolKey = TEXT("CoolOffAV_Test");
+                    FBPFuncCall EnsCK(AVGM, TEXT("EnsurePlayerProgressInitialized"));
+                    EnsCK.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                    EnsCK.Execute();
+                    SetObjProp<FString>(AVCore, TEXT("ActivePlayerKey"), CoolKey);
+                    // 3rd-use bust
+                    {
+                        FBPFuncCall SetP3(AVGM, TEXT("SetPlayerRoundPenalties"));
+                        SetP3.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                        SetP3.SetParam<int32>(TEXT("Penalty"), 0);
+                        SetP3.SetParam<int32>(TEXT("IcepickCount"), 2);
+                        SetP3.SetBool(TEXT("bIronWillBlocked"), false);
+                        SetP3.Execute();
+                        {
+                            TArray<int32> Cards = { 3 };
+                            TArray<bool> Sealed = { false };
+                            TArray<int32> Remain = { 0 };
+                            FBPFuncCall SH(AVGM, TEXT("SetPlayerHandArrays"));
+                            SH.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                            SH.SetParam<TArray<int32>>(TEXT("Cards"), Cards);
+                            SH.SetParam<TArray<bool>>(TEXT("Sealed"), Sealed);
+                            SH.SetParam<TArray<int32>>(TEXT("Remain"), Remain);
+                            SH.Execute();
+                        }
+                        SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 3);
+                        SetObjProp<int32>(AVCore, TEXT("PlayerAlcoholMax"), 15);
+                        SetObjProp<int32>(AVCore, TEXT("PlayerCurrentAlcohol"), 10);
+                        SetObjProp<int32>(AVCore, TEXT("AllowedTrickID"), 0);
+                        SetObjProp<FName>(AVGM, TEXT("LastAVEventName"), NAME_None);
+                        FBPFuncCall Use3(AVCore, TEXT("UseTrickCard"));
+                        Use3.SetParam<int32>(TEXT("HandIndex"), 0);
+                        Use3.SetParam<int32>(TEXT("TargetGlassIdx"), -1);
+                        Use3.Execute();
+                        Check(GetObjProp<FName>(AVGM, TEXT("LastAVEventName")) == FName(TEXT("RoundBustPlayer")),
+                              FString::Printf(TEXT("CoolOff 3rd-use bust ends with RoundBustPlayer (got '%s')"),
+                                              *GetObjProp<FName>(AVGM, TEXT("LastAVEventName")).ToString()));
+                        FBPFuncCall GetP3(AVGM, TEXT("GetPlayerRoundPenalties"));
+                        GetP3.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                        GetP3.Execute();
+                        Check(GetP3.GetBool(TEXT("bIronWillBlocked")),
+                              TEXT("CoolOff 3rd-use bust sets bIronWillBlocked=true"));
+                    }
+                    // 1st-use immediate bust (alc=14, max=15 -> -8=6 vs effMax=12? No: set max=10, pen=9? Use R0 pen=3, alc=17 -> 17-8=9 > effMax(10-3=7))
+                    {
+                        FBPFuncCall SetP1(AVGM, TEXT("SetPlayerRoundPenalties"));
+                        SetP1.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                        SetP1.SetParam<int32>(TEXT("Penalty"), 0);
+                        SetP1.SetParam<int32>(TEXT("IcepickCount"), 0);
+                        SetP1.SetBool(TEXT("bIronWillBlocked"), false);
+                        SetP1.Execute();
+                        TArray<int32> Cards = { 3 };
+                        TArray<bool> Sealed = { false };
+                        TArray<int32> Remain = { 0 };
+                        FBPFuncCall SH(AVGM, TEXT("SetPlayerHandArrays"));
+                        SH.SetParam<FString>(TEXT("PlayerKey"), CoolKey);
+                        SH.SetParam<TArray<int32>>(TEXT("Cards"), Cards);
+                        SH.SetParam<TArray<bool>>(TEXT("Sealed"), Sealed);
+                        SH.SetParam<TArray<int32>>(TEXT("Remain"), Remain);
+                        SH.Execute();
+                        SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 3);
+                        SetObjProp<int32>(AVCore, TEXT("PlayerAlcoholMax"), 10);
+                        SetObjProp<int32>(AVCore, TEXT("PlayerCurrentAlcohol"), 17);
+                        SetObjProp<int32>(AVCore, TEXT("AllowedTrickID"), 0);
+                        SetObjProp<FName>(AVGM, TEXT("LastAVEventName"), NAME_None);
+                        FBPFuncCall Use1(AVCore, TEXT("UseTrickCard"));
+                        Use1.SetParam<int32>(TEXT("HandIndex"), 0);
+                        Use1.SetParam<int32>(TEXT("TargetGlassIdx"), -1);
+                        Use1.Execute();
+                        Check(GetObjProp<FName>(AVGM, TEXT("LastAVEventName")) == FName(TEXT("RoundBustPlayer")),
+                              FString::Printf(TEXT("CoolOff 1st-use immediate bust ends with RoundBustPlayer (got '%s')"),
+                                              *GetObjProp<FName>(AVGM, TEXT("LastAVEventName")).ToString()));
+                    }
+                }
             }
         }
 
@@ -1609,6 +1724,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));
+    Check(GMissingFuncCalls == 0,
+          FString::Printf(TEXT("Zero missing FBPFuncCall lookups (got %d)"), GMissingFuncCalls));
 
     World->DestroyWorld(false);
     GLog->RemoveOutputDevice(&ArrayCap);

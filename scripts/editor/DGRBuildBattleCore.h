@@ -283,13 +283,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     DGRBP::AddVariable(BP, TEXT("PlayerSoulAlcoholOffset"), IntT, TEXT("0"), false, false);
     DGRBP::AddVariable(BP, TEXT("bFamRestrictionActive"), BoolT, TEXT("false"), false, false);
 
-    // Per-turn & outcome state
+    // Per-turn & outcome state (replicated so clients match server on forcing cards like 0002 TwoHands)
     DGRBP::AddVariable(BP, TEXT("AllowedTrickID"), IntT, TEXT("0"), true, false);
-    DGRBP::AddVariable(BP, TEXT("bTwoHandsActive"), BoolT, TEXT("false"), false, false);
+    DGRBP::AddVariable(BP, TEXT("bTwoHandsActive"), BoolT, TEXT("false"), true, false);
     DGRBP::AddVariable(BP, TEXT("bTwoHandsHalfProc"), BoolT, TEXT("false"), false, false);
-    DGRBP::AddVariable(BP, TEXT("bMadnessBellProc"), BoolT, TEXT("false"), false, false);
-    DGRBP::AddVariable(BP, TEXT("bBreakthroughActive"), BoolT, TEXT("false"), false, false);
-    DGRBP::AddVariable(BP, TEXT("bPukeyKissActive"), BoolT, TEXT("false"), false, false);
+    DGRBP::AddVariable(BP, TEXT("bMadnessBellProc"), BoolT, TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bBreakthroughActive"), BoolT, TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bPukeyKissActive"), BoolT, TEXT("false"), true, false);
     DGRBP::AddVariable(BP, TEXT("PendingPukeyKissReplaceChecks"), IntT, TEXT("-1"), false, false);
     DGRBP::AddVariable(BP, TEXT("PendingBreakthroughChecks"), IntT, TEXT("0"), false, false);
     DGRBP::AddVariable(BP, TEXT("PendingDopingCardIDs"), IntArrT, TEXT(""), false, false);
@@ -1933,6 +1933,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Connect(GetCh3->FindPin(TEXT("ActiveDrinkerChar")), Call3rd->FindPin(TEXT("TargetChar")));
             DGRBP::Exec(BrGM3, Call3rd, UEdGraphSchema_K2::PN_Then);
 
+            // Dedicated bust epilogue for card 0003: BumpTableStateRevision -> RoundBustPlayer -> Res (never clobbered by UseTrickCard)
+            UK2Node_CallFunction* BumpBust = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 5280, Y - 80);
+            UEdGraphNode* AftIceBustAV = WireNotifyAV(G, GMClass, BumpBust, TEXT("RoundBustPlayer"), nullptr, nullptr, 5540, Y - 80);
+            DGRBP::Exec(AftIceBustAV, Res, TEXT("then_0"));
+
             // 3rd use: HandleThirdCoolOffSelfDestruct already calls BustPlayerInGame (100% bust preserving base DGRPlayerAlcoholMax)
             UK2Node_CallFunction* CallEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 3060, Y - 80);
             UEdGraphPin* OverMax = MathBin(G, TEXT("Add_IntInt"), CallEM->FindPin(TEXT("MaxAlc")), nullptr, 3260, Y - 20, TEXT("1"));
@@ -1946,8 +1951,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(BrGM3, CallEM, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(CallEM, SetPA); DGRBP::Exec(SetPA, SetOut); DGRBP::Exec(SetOut, SetPhE);
             DGRBP::Exec(SetPhE, CleanIce);
-            UEdGraphNode* AftIceAV = WireNotifyAV(G, GMClass, CleanIce, TEXT("RoundBustPlayer"), nullptr, nullptr, 4560, Y - 80);
-            DGRBP::Exec(AftIceAV, Bump, TEXT("then_0"));
+            DGRBP::Exec(CleanIce, BumpBust);
 
             // 1st/2nd use: Alc -= (R3 ? 10 : 8), RoundAlcoholMaxPenalty += (R0?3 : R1?2 : 1), check immediate bust
             UEdGraphPin* Rk = GetLocPin(G, TEXT("L_Rank"), 1840, Y + 220);
@@ -1980,7 +1984,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(SetOutB, BustCallB);
             DGRBP::Exec(BustCallB, SetPhB);
             DGRBP::Exec(SetPhB, CleanB);
-            DGRBP::Exec(CleanB, Bump);
+            DGRBP::Exec(CleanB, BumpBust);
 
             // Non-bust CoolOff -> SSOT_SyncIntox with BASE PlayerAlcoholMax (preserves DGRPlayerAlcoholMax for Variant A beer scaling)
             UK2Node_CallFunction* SyncS = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4280, Y + 320);
