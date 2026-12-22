@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DGRBlueprintBuilder.h"
+#include "DrinkableDataAsset.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -9,6 +10,7 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/KismetTextLibrary.h"
 
 namespace DGRLocalization {
 
@@ -434,23 +436,26 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
     }
 
     // 5. GetDrinkDisplayInfo(DrinkID: int32, CultureOverride: FString) -> (Name: FString, IconPath: FString, Alcohol: int32)
+    // MOD_DESIGN_DOC.md §3.1 & SPEC.md §5.3: display vanilla DRG beer emblems (Icons_*_Label) and localized UDrinkableDataAsset::DrinkableName
+    // (fallback: DRGBeerName from DT_DGR_Drinks; never DGR bottle icons or Hellmouth/Hellquila names).
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetDrinkDisplayInfo"), Entry);
         UEdGraphPin* InID = Entry->CreateUserDefinedPin(TEXT("DrinkID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* InCult = Entry->CreateUserDefinedPin(TEXT("CultureOverride"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+        (void)Entry->CreateUserDefinedPin(TEXT("CultureOverride"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
 
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Icon"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Alc"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_DrinkPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
 
-        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 2940, 0);
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 5600, 0);
         UEdGraphPin* OutNm = Res->CreateUserDefinedPin(TEXT("Name"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
         UEdGraphPin* OutIc = Res->CreateUserDefinedPin(TEXT("IconPath"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
         UEdGraphPin* OutAlc = Res->CreateUserDefinedPin(TEXT("Alcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 2760, 120)->FindPin(TEXT("L_Name")), OutNm);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 2760, 180)->FindPin(TEXT("L_Icon")), OutIc);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Alc"), 2760, 240)->FindPin(TEXT("L_Alc")), OutAlc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Name"), 5400, 120)->FindPin(TEXT("L_Name")), OutNm);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Icon"), 5400, 180)->FindPin(TEXT("L_Icon")), OutIc);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Alc"), 5400, 240)->FindPin(TEXT("L_Alc")), OutAlc);
 
         UK2Node_CallFunction* ValidID = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 180, -140);
         DGRBP::Connect(InID, ValidID->FindPin(TEXT("A")));
@@ -469,34 +474,121 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         if (!DGRBP::RequireConnect(GetDR->GetResultPin(), Brk->FindPin(DrinksDT->RowStruct->GetFName()), OutErr, TEXT("DrinksDT Break"))) {
             return nullptr;
         }
-        UEdGraphPin* PLocKey = DGRBP::FindStructPin(Brk, TEXT("LocKey"));
-        UEdGraphPin* PIcon = DGRBP::FindStructPin(Brk, TEXT("IconTexture"));
+        UEdGraphPin* PBeerName = DGRBP::FindStructPin(Brk, TEXT("DRGBeerName"));
         UEdGraphPin* PAlc = DGRBP::FindStructPin(Brk, TEXT("Alcohol"));
-        if (!PLocKey || !PIcon || !PAlc) {
-            OutErr = TEXT("Missing expected fields (LocKey/IconTexture/Alcohol) on ST_DGR_Drinks");
+        if (!PBeerName || !PAlc) {
+            OutErr = TEXT("Missing expected fields (DRGBeerName/Alcohol) on ST_DGR_Drinks");
             return nullptr;
         }
 
-        UK2Node_VariableSet* SetIcon = DGRBP::AddLocalVarSet(G, G, TEXT("L_Icon"), 1840, 0);
-        DGRBP::Connect(PIcon, SetIcon->FindPin(TEXT("L_Icon")));
+        // Default L_Name to DRGBeerName (fallback when vanilla UDrinkableDataAsset is absent in headless template)
+        UK2Node_VariableSet* SetNmDef = DGRBP::AddLocalVarSet(G, G, TEXT("L_Name"), 1840, 0);
+        DGRBP::Connect(PBeerName, SetNmDef->FindPin(TEXT("L_Name")));
         UK2Node_VariableSet* SetAlc = DGRBP::AddLocalVarSet(G, G, TEXT("L_Alc"), 2060, 0);
         DGRBP::Connect(PAlc, SetAlc->FindPin(TEXT("L_Alc")));
-        DGRBP::Exec(GetDR, SetIcon, GetDR->GetThenPin()->PinName);
-        DGRBP::Exec(SetIcon, SetAlc);
+        DGRBP::Exec(GetDR, SetNmDef, GetDR->GetThenPin()->PinName);
+        DGRBP::Exec(SetNmDef, SetAlc);
 
-        UK2Node_CallFunction* KeyToName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 2160, 160);
-        DGRBP::Connect(PLocKey, KeyToName->FindPin(TEXT("InString")));
-        UK2Node_CallFunction* Lookup = DGRBP::AddSelfCall(G, TEXT("GetLocalizedRowFromTable"), 2340, 0);
-        Lookup->FindPin(TEXT("TableCode"))->DefaultValue = TEXT("Drink");
-        DGRBP::Connect(KeyToName->GetReturnValuePin(), Lookup->FindPin(TEXT("RowName")));
-        DGRBP::Connect(InCult, Lookup->FindPin(TEXT("CultureOverride")));
-        DGRBP::Exec(SetAlc, Lookup);
+        struct FBeerMap { int32 DrinkID; const TCHAR* IconStem; const TCHAR* DrinkAssetStem; };
+        const FBeerMap BeerMaps[12] = {
+            { 10,  TEXT("Icons_OilyOafBrew_Label"),      TEXT("Drink_1st_OilyOafBrew") },
+            { 20,  TEXT("Icons_GlyphidSlammer_Label"),   TEXT("Drink_1st_GlyphidSlammer") },
+            { 30,  TEXT("Icons_LeafLoverSpecial_Label"), TEXT("Drink_1st_LeafloversSpecial") },
+            { 40,  TEXT("Icons_Blackout_Stout_Label"),   TEXT("Drink_2nd_BlackoutStout") },
+            { 50,  TEXT("Icons_WormholeSpecial_Label"),  TEXT("Drink_2nd_WormholeSpecial") },
+            { 60,  TEXT("Icons_BlackreachBlonde_Label"), TEXT("Drink_2nd_BlackreachBlonde") },
+            { 70,  TEXT("Icons_MacteraBrew_Label"),      TEXT("Drink_2nd_MacteraBrew") },
+            { 80,  TEXT("Icons_FlintlockeDelight_Label"),TEXT("Drink_2nd_FlintlockesDelight") },
+            { 90,  TEXT("Icons_BurningLove_Label"),      TEXT("Drink_2nd_BurningLove") },
+            { 100, TEXT("Icons_RandoWeisser_Label"),     TEXT("Drink_2nd_RandoWeisser") },
+            { 110, TEXT("Icons_Malt_Rockbearer_Label"),  TEXT("Drink_2nd_MaltRockbearer") },
+            { 120, TEXT("Icons_BlacklockLager_Label"),   TEXT("Drink_2nd_BlacklockLager") },
+        };
 
-        UK2Node_VariableSet* SetNm = DGRBP::AddLocalVarSet(G, G, TEXT("L_Name"), 2640, 0);
-        DGRBP::Connect(Lookup->FindPin(TEXT("LocalizedText")), SetNm->FindPin(TEXT("L_Name")));
-        DGRBP::Exec(Lookup, SetNm);
+        auto BuildStemSelector = [&](bool bIcon, int32 BaseX, int32 BaseY) -> UEdGraphPin* {
+            UEdGraphPin* CurElse = nullptr;
+            for (int32 i = 0; i < 12; ++i) {
+                const int32 ColY = BaseY + i * 70;
+                UK2Node_CallFunction* Eq = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), BaseX, ColY);
+                DGRBP::Connect(InID, Eq->FindPin(TEXT("A")));
+                Eq->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(BeerMaps[i].DrinkID);
+                UK2Node_CallFunction* Sel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), BaseX + 180, ColY);
+                DGRBP::Connect(Eq->GetReturnValuePin(), Sel->FindPin(TEXT("bPickA")));
+                Sel->FindPin(TEXT("A"))->DefaultValue = bIcon ? BeerMaps[i].IconStem : BeerMaps[i].DrinkAssetStem;
+                if (CurElse) DGRBP::Connect(CurElse, Sel->FindPin(TEXT("B")));
+                else Sel->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+                CurElse = Sel->GetReturnValuePin();
+            }
+            return CurElse;
+        };
 
-        DGRBP::Exec(SetNm, Res);
+        auto BuildAssetObjectPath = [&](const TCHAR* Prefix, UEdGraphPin* StemPin, int32 BaseX, int32 BaseY) -> UEdGraphPin* {
+            UK2Node_CallFunction* LenS = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Len"), BaseX, BaseY);
+            DGRBP::Connect(StemPin, LenS->FindPin(TEXT("S")));
+            UK2Node_CallFunction* HasS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), BaseX + 140, BaseY);
+            DGRBP::Connect(LenS->GetReturnValuePin(), HasS->FindPin(TEXT("A")));
+            HasS->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_CallFunction* C1 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), BaseX, BaseY + 80);
+            C1->FindPin(TEXT("A"))->DefaultValue = Prefix;
+            DGRBP::Connect(StemPin, C1->FindPin(TEXT("B")));
+            UK2Node_CallFunction* C2 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), BaseX + 180, BaseY + 80);
+            DGRBP::Connect(C1->GetReturnValuePin(), C2->FindPin(TEXT("A")));
+            C2->FindPin(TEXT("B"))->DefaultValue = TEXT(".");
+            UK2Node_CallFunction* C3 = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), BaseX + 340, BaseY + 80);
+            DGRBP::Connect(C2->GetReturnValuePin(), C3->FindPin(TEXT("A")));
+            DGRBP::Connect(StemPin, C3->FindPin(TEXT("B")));
+            UK2Node_CallFunction* Out = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), BaseX + 520, BaseY + 40);
+            DGRBP::Connect(HasS->GetReturnValuePin(), Out->FindPin(TEXT("bPickA")));
+            DGRBP::Connect(C3->GetReturnValuePin(), Out->FindPin(TEXT("A")));
+            Out->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+            return Out->GetReturnValuePin();
+        };
+
+        UEdGraphPin* IconStemPin = BuildStemSelector(true, 1800, 460);
+        UEdGraphPin* IconFullPathPin = BuildAssetObjectPath(TEXT("/Game/GameElements/Bar/Assets/"), IconStemPin, 2240, 460);
+        UK2Node_VariableSet* SetIcon = DGRBP::AddLocalVarSet(G, G, TEXT("L_Icon"), 2300, 0);
+        DGRBP::Connect(IconFullPathPin, SetIcon->FindPin(TEXT("L_Icon")));
+        DGRBP::Exec(SetAlc, SetIcon);
+
+        UEdGraphPin* DrinkStemPin = BuildStemSelector(false, 2200, 1400);
+        UEdGraphPin* DrinkFullPathPin = BuildAssetObjectPath(TEXT("/Game/GameElements/Bar/Drinkables/"), DrinkStemPin, 2640, 1400);
+        UK2Node_VariableSet* SetDrPath = DGRBP::AddLocalVarSet(G, G, TEXT("L_DrinkPath"), 2540, 0);
+        DGRBP::Connect(DrinkFullPathPin, SetDrPath->FindPin(TEXT("L_DrinkPath")));
+        DGRBP::Exec(SetIcon, SetDrPath);
+
+        // Try loading vanilla UDrinkableDataAsset to read game-localized DrinkableName (falls back to DRGBeerName)
+        UEdGraphPin* DrPathGet = DGRBP::AddLocalVarGet(G, G, TEXT("L_DrinkPath"), 2720, 160)->FindPin(TEXT("L_DrinkPath"));
+        UK2Node_CallFunction* LenDP = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Len"), 2880, 160);
+        DGRBP::Connect(DrPathGet, LenDP->FindPin(TEXT("S")));
+        UK2Node_CallFunction* HasDP = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3040, 160);
+        DGRBP::Connect(LenDP->GetReturnValuePin(), HasDP->FindPin(TEXT("A")));
+        HasDP->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrHasDP = DGRBP::AddBranch(G, 3200, 0);
+        DGRBP::Exec(SetDrPath, BrHasDP);
+        DGRBP::Connect(HasDP->GetReturnValuePin(), BrHasDP->GetConditionPin());
+
+        UK2Node_DynamicCast* CastDA = DGRBP::AddSoftLoadObject(G, DrPathGet, UDrinkableDataAsset::StaticClass(), 3420, -40, BrHasDP, UEdGraphSchema_K2::PN_Then);
+        UK2Node_VariableGet* GetDN = DGRBP::AddVarGet(G, TEXT("DrinkableName"), 4320, 140, UDrinkableDataAsset::StaticClass());
+        DGRBP::Connect(CastDA->GetCastResultPin(), GetDN->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* DNStr = DGRBP::AddCall(G, UKismetTextLibrary::StaticClass(), TEXT("Conv_TextToString"), 4480, 140);
+        DGRBP::Connect(GetDN->FindPin(TEXT("DrinkableName")), DNStr->FindPin(TEXT("InText")));
+        UK2Node_CallFunction* LenDN = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Len"), 4660, 140);
+        DGRBP::Connect(DNStr->GetReturnValuePin(), LenDN->FindPin(TEXT("S")));
+        UK2Node_CallFunction* HasDN = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 4820, 140);
+        DGRBP::Connect(LenDN->GetReturnValuePin(), HasDN->FindPin(TEXT("A")));
+        HasDN->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_IfThenElse* BrHasDN = DGRBP::AddBranch(G, 4960, -40);
+        DGRBP::Exec(CastDA, BrHasDN);
+        DGRBP::Connect(HasDN->GetReturnValuePin(), BrHasDN->GetConditionPin());
+
+        UK2Node_VariableSet* SetLocNm = DGRBP::AddLocalVarSet(G, G, TEXT("L_Name"), 5160, -80);
+        DGRBP::Connect(DNStr->GetReturnValuePin(), SetLocNm->FindPin(TEXT("L_Name")));
+        DGRBP::Exec(BrHasDN, SetLocNm, UEdGraphSchema_K2::PN_Then);
+
+        DGRBP::Exec(SetLocNm, Res);
+        DGRBP::Exec(BrHasDN, Res, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CastDA, Res, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(BrHasDP, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::ExecRowNotFoundWithLog(G, GetDR, Res, 2200, 320);
     }
 

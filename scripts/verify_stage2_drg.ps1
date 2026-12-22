@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Real DRG client E2E verification for Stage 2 (PLAN.md Stage 2, W_DGR_PlayerHUD + combat AV + Bridge RPCs).
   Zero Synthetic Bypass: uses real BarUsable:BeginUse, real W_DGR_BarMenuPanel click -> Server_RequestStartOrContinueGame,
@@ -229,11 +229,14 @@ local function runTest()
                     local g0Vis = hValid and safeVis(hud.ImgGlass0) or -1
                     local g1Vis = hValid and safeVis(hud.ImgGlass1) or -1
                     local g2Vis = hValid and safeVis(hud.ImgGlass2) or -1
+                    local gt0 = hValid and safeText(hud.TxtGlass0) or ""
+                    local gt1 = hValid and safeText(hud.TxtGlass1) or ""
+                    local gt2 = hValid and safeText(hud.TxtGlass2) or ""
                     local coinTxt = hValid and safeText(hud.TxtHellCoins) or ""
                     local lpTxt = hValid and safeText(hud.TxtCurrentLP) or ""
                     local famTxt = hValid and safeText(hud.TxtFamAlcohol) or ""
                     local handLen = safeNum(function() return br.RepHandCards:GetArrayNum() end, -1)
-                    print(string.format("[DGR_ST2] Phase1 RoundAct=%s IsSideB=%s MusicCode=%d Seated=%s Cursor=%s HudValid=%s HudVis=%s RefCnt=%d Phase=%d PourCnt=%d ImgG=%d,%d,%d Hand=%d Coins='%s' LP='%s' Fam='%s'\n",
+                    print(string.format("[DGR_ST2] Phase1 RoundAct=%s IsSideB=%s MusicCode=%d Seated=%s Cursor=%s HudValid=%s HudVis=%s RefCnt=%d Phase=%d PourCnt=%d ImgG=%d,%d,%d TxtG='%s','%s','%s' Hand=%d Coins='%s' LP='%s' Fam='%s'\n",
                         safeStr(function() return gm.bRoundActive end),
                         safeStr(function() return bc.bIsSideB end),
                         safeNum(function() return jb.MusicStateCode end),
@@ -244,7 +247,7 @@ local function runTest()
                         hValid and safeNum(function() return hud.RefreshCount end) or 0,
                         safeNum(function() return cr.BattlePhase end),
                         safeNum(function() return tp.ShotPourCount end),
-                        g0Vis, g1Vis, g2Vis, handLen, coinTxt, lpTxt, famTxt))
+                        g0Vis, g1Vis, g2Vis, gt0, gt1, gt2, handLen, coinTxt, lpTxt, famTxt))
                     print("[DGR_ST2] CAPTURE_1\n")
 
                     if not hValid then
@@ -461,6 +464,16 @@ end)
     }
     if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.+0 / 6'") {
         $failures += "Phase1 HUD/board mismatch: '$ph1Line'"
+    }
+    if ($ph1Line -match "TxtG='([^']*)','([^']*)','([^']*)'") {
+        $glassNames = @($Matches[1], $Matches[2], $Matches[3])
+        foreach ($gn in $glassNames) {
+            if (-not $gn -or $gn -eq '?' -or $gn -match '\u0425\u0435\u043b\u043b\u043c\u043e\u0442|\u0425\u0435\u043b\u043b\u0442\u0435\u043a\u0438\u043b\u0430|Hellmouth|Hellquila') {
+                $failures += "Phase1 drink name violates MOD_DESIGN_DOC §3.1 (DRG beer required): '$gn' ('$ph1Line')"
+            }
+        }
+    } else {
+        $failures += "Phase1 missing TxtG: '$ph1Line'"
     }
     if ($ph1Line -match 'RefCnt=(\d+)') {
         $refCnt = [int]$Matches[1]

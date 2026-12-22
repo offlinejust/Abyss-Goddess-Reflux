@@ -1327,19 +1327,36 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             TestLocale(TEXT("xx-XX"), TEXT("en"));
 
             {
-                FBPFuncCall DrRu(LocCDO, TEXT("GetDrinkDisplayInfo"));
-                DrRu.SetParam<int32>(TEXT("DrinkID"), 10);
-                DrRu.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
-                DrRu.Execute();
-                FBPFuncCall DrEn(LocCDO, TEXT("GetDrinkDisplayInfo"));
-                DrEn.SetParam<int32>(TEXT("DrinkID"), 10);
-                DrEn.SetParam<FString>(TEXT("CultureOverride"), TEXT("en"));
-                DrEn.Execute();
-                const FString NmRu = DrRu.GetParam<FString>(TEXT("Name"));
-                const FString NmEn = DrEn.GetParam<FString>(TEXT("Name"));
-                const FString Ic = DrEn.GetParam<FString>(TEXT("IconPath"));
-                Check(!NmRu.IsEmpty() && !NmEn.IsEmpty() && NmRu != NmEn && !Ic.IsEmpty(),
-                      FString::Printf(TEXT("GetDrinkDisplayInfo(10): ru='%s' en='%s' icon='%s'"), *NmRu, *NmEn, *Ic));
+                struct FExpectedBeer { int32 DrinkID; const TCHAR* Name; const TCHAR* IconStem; };
+                const FExpectedBeer ExpectedBeers[12] = {
+                    { 10,  TEXT("Oily Oaf Brew"),        TEXT("Icons_OilyOafBrew_Label") },
+                    { 20,  TEXT("Glyphid Slammer"),      TEXT("Icons_GlyphidSlammer_Label") },
+                    { 30,  TEXT("Leaf Lover's Special"), TEXT("Icons_LeafLoverSpecial_Label") },
+                    { 40,  TEXT("Blackout Stout"),       TEXT("Icons_Blackout_Stout_Label") },
+                    { 50,  TEXT("Wormhole Special"),     TEXT("Icons_WormholeSpecial_Label") },
+                    { 60,  TEXT("Blackreach Blonde"),    TEXT("Icons_BlackreachBlonde_Label") },
+                    { 70,  TEXT("Mactera Brew"),         TEXT("Icons_MacteraBrew_Label") },
+                    { 80,  TEXT("Flintlocke's Delight"), TEXT("Icons_FlintlockeDelight_Label") },
+                    { 90,  TEXT("Burning Love"),         TEXT("Icons_BurningLove_Label") },
+                    { 100, TEXT("Randoweisser"),         TEXT("Icons_RandoWeisser_Label") },
+                    { 110, TEXT("Malt Rockbearer"),      TEXT("Icons_Malt_Rockbearer_Label") },
+                    { 120, TEXT("Blacklock Lager"),      TEXT("Icons_BlacklockLager_Label") },
+                };
+                for (const FExpectedBeer& B : ExpectedBeers) {
+                    FBPFuncCall Dr(LocCDO, TEXT("GetDrinkDisplayInfo"));
+                    Dr.SetParam<int32>(TEXT("DrinkID"), B.DrinkID);
+                    Dr.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                    Dr.Execute();
+                    const FString GotNm = Dr.GetParam<FString>(TEXT("Name"));
+                    const FString GotIc = Dr.GetParam<FString>(TEXT("IconPath"));
+                    const FString ExpIc = FString::Printf(TEXT("/Game/GameElements/Bar/Assets/%s.%s"), B.IconStem, B.IconStem);
+                    const bool bNoDgrName = !GotNm.Contains(TEXT("Hellmouth")) && !GotNm.Contains(TEXT("Hellquila")) &&
+                                            !GotNm.Contains(TEXT("\u0425\u0435\u043b\u043b\u043c\u043e\u0442")) &&
+                                            !GotNm.Contains(TEXT("\u0425\u0435\u043b\u043b\u0442\u0435\u043a\u0438\u043b\u0430"));
+                    Check(GotNm == B.Name && bNoDgrName && GotIc == ExpIc,
+                          FString::Printf(TEXT("GetDrinkDisplayInfo(%d): name='%s' (exp '%s') icon='%s'"),
+                                          B.DrinkID, *GotNm, B.Name, *GotIc));
+                }
             }
             {
                 FBPFuncCall Sk3(LocCDO, TEXT("GetSkillCardDisplayInfo"));
