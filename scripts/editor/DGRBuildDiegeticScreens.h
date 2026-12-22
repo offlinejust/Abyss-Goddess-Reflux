@@ -611,11 +611,38 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         Strs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(Entry, Strs);
 
-        UK2Node_CallFunction* HeaderSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 420, 180);
-        DGRBP::Connect(PHas, HeaderSel->FindPin(TEXT("bPickA")));
-        DGRBP::Connect(PName, HeaderSel->FindPin(TEXT("A")));
-        HeaderSel->FindPin(TEXT("B"))->DefaultValue = TEXT("—");
-        UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtPlayerHeader"), HeaderSel->GetReturnValuePin(), 460, 0, Strs);
+        // When no dwarf is seated at the counter, collapse ALL player info (name, alcohol, bar, coins/IW, cards)
+        UK2Node_IfThenElse* BrHasSeat = DGRBP::AddBranch(G, 380, 0);
+        DGRBP::Exec(Strs, BrHasSeat);
+        DGRBP::Connect(PHas, BrHasSeat->GetConditionPin());
+
+        auto WireSetWidgetVis = [&](const TCHAR* Name, const TCHAR* VisStr, int32 OX, int32 OY, UEdGraphNode* Prev, FName PPin = UEdGraphSchema_K2::PN_Then) -> UEdGraphNode* {
+            UK2Node_VariableGet* GV = DGRBP::AddVarGet(G, Name, OX - 80, OY + 100);
+            UK2Node_CallFunction* SV = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), OX, OY);
+            DGRBP::Connect(GV->FindPin(Name), SV->FindPin(UEdGraphSchema_K2::PN_Self));
+            SV->FindPin(TEXT("InVisibility"))->DefaultValue = VisStr;
+            DGRBP::Exec(Prev, SV, PPin);
+            return SV;
+        };
+
+        // FALSE branch: hide all player fields & cards, bump refresh count
+        UEdGraphNode* HCur = BrHasSeat;
+        FName HP = UEdGraphSchema_K2::PN_Else;
+        for (const TCHAR* WN : { TEXT("TxtPlayerHeader"), TEXT("TxtPlayerAlcohol"), TEXT("PlAlcBarSize"), TEXT("RowMetaStats"), TEXT("RowCards0"), TEXT("RowCards1") }) {
+            HCur = WireSetWidgetVis(WN, TEXT("Collapsed"), 560, 420, HCur, HP);
+            HP = UEdGraphSchema_K2::PN_Then;
+        }
+        Detail::WireBumpRefreshCount(G, 980, 420, HCur, UEdGraphSchema_K2::PN_Then);
+
+        // TRUE branch: show player fields & cards, populate all values
+        UEdGraphNode* SCur = BrHasSeat;
+        FName SP = UEdGraphSchema_K2::PN_Then;
+        for (const TCHAR* WN : { TEXT("TxtPlayerHeader"), TEXT("TxtPlayerAlcohol"), TEXT("PlAlcBarSize"), TEXT("RowMetaStats"), TEXT("RowCards0"), TEXT("RowCards1") }) {
+            SCur = WireSetWidgetVis(WN, TEXT("SelfHitTestInvisible"), 560, -80, SCur, SP);
+            SP = UEdGraphSchema_K2::PN_Then;
+        }
+
+        UEdGraphNode* SetHdr = Detail::WireSetTextStr(G, TEXT("TxtPlayerHeader"), PName, 760, 0, SCur);
 
         UEdGraphPin* PA1 = Detail::Concat2(G, Detail::IntStr(G, PPA, 820, 220), nullptr, nullptr, TEXT(" / "), 960, 220);
         UEdGraphPin* PA2 = Detail::Concat2(G, PA1, nullptr, Detail::IntStr(G, PPM, 960, 300), nullptr, 1120, 220);

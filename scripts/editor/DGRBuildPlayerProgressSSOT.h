@@ -1382,20 +1382,7 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         UK2Node_CallFunction* IsP1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 2220, 120);
         DGRBP::Connect(PhPin, IsP1->FindPin(TEXT("A")));
         IsP1->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_CallFunction* IsP3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 2220, 220);
-        DGRBP::Connect(PhPin, IsP3->FindPin(TEXT("A")));
-        IsP3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
-
-        UEdGraphPin* AnyForce = OrB(
-            OrB(GetCBool(TEXT("bTwoHandsActive"), 2020, 300), GetCBool(TEXT("bMadnessBellProc"), 2020, 360), 2220, 320),
-            OrB(GetCBool(TEXT("bBreakthroughActive"), 2020, 420), GetCBool(TEXT("bPukeyKissActive"), 2020, 480), 2220, 440),
-            2400, 380);
-        UK2Node_CallFunction* NoForce = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2560, 380);
-        DGRBP::Connect(AnyForce, NoForce->FindPin(TEXT("A")));
-        UK2Node_CallFunction* P3Safe = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2420, 240);
-        DGRBP::Connect(IsP3->GetReturnValuePin(), P3Safe->FindPin(TEXT("A")));
-        DGRBP::Connect(NoForce->GetReturnValuePin(), P3Safe->FindPin(TEXT("B")));
-        UEdGraphPin* SafeWin = OrB(IsP1->GetReturnValuePin(), P3Safe->GetReturnValuePin(), 2620, 160);
+        UEdGraphPin* SafeWin = IsP1->GetReturnValuePin();
 
         UK2Node_IfThenElse* BrSafe = DGRBP::AddBranch(G, 2800, 0);
         DGRBP::Exec(SetAK, BrSafe);

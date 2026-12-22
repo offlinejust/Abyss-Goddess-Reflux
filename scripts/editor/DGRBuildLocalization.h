@@ -922,7 +922,7 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("HintPhase5TwoHands"),TEXT("Выберите две стопки на стойке"), TEXT("Pick two shots"),           2240);
         AddLocOut(TEXT("HintPhase10"),       TEXT("Фемм предлагает трюк"),         TEXT("Femme proposes a trick"),    2310);
         AddLocOut(TEXT("IWShortLabel"),      TEXT("ЖВ "),                          TEXT("IW "),                       2380);
-        AddLocOut(TEXT("ConfirmStopTitle"),  TEXT("Точно завершить игру?"),        TEXT("End the game?"),             2450);
+        AddLocOut(TEXT("ConfirmStopTitle"),  TEXT("Точно завершить игру?\nБудет объявлена ничья и произойдёт сброс до Раунда 1 текущего уровня"), TEXT("End the game?\nA draw will be declared and progress will reset to Round 1 of the current level"), 2450);
         AddLocOut(TEXT("ConfirmYesLabel"),   TEXT("Да"),                           TEXT("Yes"),                       2520);
         AddLocOut(TEXT("ConfirmNoLabel"),    TEXT("Нет"),                          TEXT("No"),                        2590);
         AddLocOut(TEXT("LiverLevelPrefix"),  TEXT("Уровень печени: "),             TEXT("Liver Level: "),             2660);

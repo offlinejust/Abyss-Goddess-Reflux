@@ -51,16 +51,15 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     auto ConfigureBgmAudio = [&](USCS_Node* Node) {
         if (UAudioComponent* AC = Cast<UAudioComponent>(Node->ComponentTemplate)) {
             AC->bAutoActivate = false;
+            AC->VolumeMultiplier = 4.5f;
             if (MusicJukeboxClass) AC->SoundClassOverride = MusicJukeboxClass;
             if (GenericAtten) AC->AttenuationSettings = GenericAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
-            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
-            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(500.0f, 500.0f, 500.0f);
-            AC->AttenuationOverrides.FalloffDistance = 1000.0f;
-            AC->AttenuationOverrides.bAttenuateWithLPF = true;
-            AC->AttenuationOverrides.LPFRadiusMin = 500.0f;
-            AC->AttenuationOverrides.LPFRadiusMax = 1000.0f;
+            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(1600.0f, 1600.0f, 1600.0f);
+            AC->AttenuationOverrides.FalloffDistance = 2600.0f;
+            AC->AttenuationOverrides.bAttenuateWithLPF = false;
         }
     };
     ConfigureBgmAudio(BgmANode);
@@ -208,19 +207,20 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
 
         UK2Node_VariableGet* GetDS = DGRBP::AddVarGet(G, TEXT("DanceSphere"), 2900, -100, JukeboxClass);
         DGRBP::Connect(GetJB2->FindPin(TEXT("VanillaJukebox")), GetDS->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* SetGenOv = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetGenerateOverlapEvents"), 3120, 0);
-        DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), SetGenOv->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(NotLock->GetReturnValuePin(), SetGenOv->FindPin(TEXT("bInGenerateOverlapEvents")));
-        DGRBP::Exec(SetCanU, SetGenOv);
-
-        UK2Node_IfThenElse* BrLock = DGRBP::AddBranch(G, 3440, 0);
-        DGRBP::Exec(SetGenOv, BrLock);
+        UK2Node_IfThenElse* BrLock = DGRBP::AddBranch(G, 3140, 0);
+        DGRBP::Exec(SetCanU, BrLock);
         DGRBP::Connect(InLock, BrLock->GetConditionPin());
+
+        // Lock == true: disable dance sphere overlaps & collision + stop vanilla jukebox
+        UK2Node_CallFunction* GenOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetGenerateOverlapEvents"), 3420, -100);
+        DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), GenOff->FindPin(UEdGraphSchema_K2::PN_Self));
+        GenOff->FindPin(TEXT("bInGenerateOverlapEvents"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrLock, GenOff, UEdGraphSchema_K2::PN_Then);
 
         UK2Node_CallFunction* ColOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 3720, -100);
         DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), ColOff->FindPin(UEdGraphSchema_K2::PN_Self));
         ColOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
-        DGRBP::Exec(BrLock, ColOff, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(GenOff, ColOff);
 
         UK2Node_VariableGet* GetCue = DGRBP::AddVarGet(G, TEXT("JukeBox_Random_Cue"), 3960, -220, JukeboxClass);
         DGRBP::Connect(GetJB2->FindPin(TEXT("VanillaJukebox")), GetCue->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -237,10 +237,36 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(GetJB2->FindPin(TEXT("VanillaJukebox")), CallStopJB->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrAuth, CallStopJB, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* ColOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 3720, 140);
+        // Lock == false: ONLY re-enable DanceSphere when vanilla jukebox music is actually playing (prevents phantom dancing in silence!)
+        UK2Node_CallFunction* CuePlay = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("IsPlaying"), 3360, 260);
+        DGRBP::Connect(GetCue->FindPin(TEXT("JukeBox_Random_Cue")), CuePlay->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableGet* GetIdxU = DGRBP::AddVarGet(G, TEXT("MusicIndex"), 3360, 340, JukeboxClass);
+        DGRBP::Connect(GetJB2->FindPin(TEXT("VanillaJukebox")), GetIdxU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* IdxOn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_IntInt"), 3560, 340);
+        DGRBP::Connect(GetIdxU->FindPin(TEXT("MusicIndex")), IdxOn->FindPin(TEXT("A")));
+        IdxOn->FindPin(TEXT("B"))->DefaultValue = TEXT("-1");
+        UK2Node_CallFunction* MusicOn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 3740, 280);
+        DGRBP::Connect(CuePlay->GetReturnValuePin(), MusicOn->FindPin(TEXT("A")));
+        DGRBP::Connect(IdxOn->GetReturnValuePin(), MusicOn->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* SetGenOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetGenerateOverlapEvents"), 3460, 140);
+        DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), SetGenOn->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(MusicOn->GetReturnValuePin(), SetGenOn->FindPin(TEXT("bInGenerateOverlapEvents")));
+        DGRBP::Exec(BrLock, SetGenOn, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_IfThenElse* BrMusOn = DGRBP::AddBranch(G, 3760, 140);
+        DGRBP::Exec(SetGenOn, BrMusOn);
+        DGRBP::Connect(MusicOn->GetReturnValuePin(), BrMusOn->GetConditionPin());
+
+        UK2Node_CallFunction* ColOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 4020, 80);
         DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), ColOn->FindPin(UEdGraphSchema_K2::PN_Self));
         ColOn->FindPin(TEXT("NewType"))->DefaultValue = TEXT("QueryOnly");
-        DGRBP::Exec(BrLock, ColOn, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrMusOn, ColOn, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* ColKeepOff = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), 4020, 220);
+        DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), ColKeepOff->FindPin(UEdGraphSchema_K2::PN_Self));
+        ColKeepOff->FindPin(TEXT("NewType"))->DefaultValue = TEXT("NoCollision");
+        DGRBP::Exec(BrMusOn, ColKeepOff, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- Function: SyncMusicPlayback() (reads atomic MusicStateCode, checks UFSDGameUserSettings::GetVolume(Music)) ---

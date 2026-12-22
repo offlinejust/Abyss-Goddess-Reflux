@@ -362,9 +362,13 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
     BoxConfirm->SetVisibility(ESlateVisibility::Collapsed);
     UVerticalBox* ConfirmV = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ConfirmStopVBox"));
     BoxConfirm->AddChild(ConfirmV);
-    UTextBlock* TxtConfirm = Txt(TEXT("TxtConfirmStop"), TEXT("Точно завершить игру?"), 20);
+    UTextBlock* TxtConfirm = Txt(TEXT("TxtConfirmStop"), TEXT("Точно завершить игру?"), 24);
     TxtConfirm->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.92f, 0.88f, 1.0f)));
     TxtConfirm->SetJustification(ETextJustify::Center);
+    TxtConfirm->SetAutoWrapText(true);
+    if (FFloatProperty* WrapProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"))) {
+        WrapProp->SetPropertyValue_InContainer(TxtConfirm, 520.0f);
+    }
     if (UVerticalBoxSlot* CS = ConfirmV->AddChildToVerticalBox(TxtConfirm)) {
         CS->SetHorizontalAlignment(HAlign_Center);
     }
@@ -535,12 +539,39 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(SetLV, BrVis);
         DGRBP::Connect(ShouldVis->GetReturnValuePin(), BrVis->GetConditionPin());
 
-        // Hidden path -> close confirm modal & collapse self
+        // Hidden path -> reset pick state, hide 3D card fan, close confirm modal & collapse self (Item 8)
         UK2Node_VariableSet* ClrCfm = DGRBP::AddVarSet(G, TEXT("bConfirmStopOpen"), 1540, 220);
         ClrCfm->FindPin(TEXT("bConfirmStopOpen"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrGPH = DGRBP::AddVarSet(G, TEXT("bGlassPickActive"), 1720, 220);
+        ClrGPH->FindPin(TEXT("bGlassPickActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrCPH = DGRBP::AddVarSet(G, TEXT("bCardPickActive"), 1900, 220);
+        ClrCPH->FindPin(TEXT("bCardPickActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrSelH = DGRBP::AddVarSet(G, TEXT("SelectedCardIdx"), 2080, 220);
+        ClrSelH->FindPin(TEXT("SelectedCardIdx"))->DefaultValue = TEXT("-1");
+        UK2Node_VariableSet* ClrHovH = DGRBP::AddVarSet(G, TEXT("LocalHoveredCardIdx"), 2260, 220);
+        ClrHovH->FindPin(TEXT("LocalHoveredCardIdx"))->DefaultValue = TEXT("-1");
         DGRBP::Exec(BrVis, ClrCfm, UEdGraphSchema_K2::PN_Else);
-        UEdGraphNode* HideCfm = Detail::WireSetVis(G, TEXT("BoxConfirmStop"), ESlateVisibility::Collapsed, 1740, 220, ClrCfm);
-        UK2Node_CallFunction* HideSelf = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 1980, 220);
+        DGRBP::Exec(ClrCfm, ClrGPH); DGRBP::Exec(ClrGPH, ClrCPH);
+        DGRBP::Exec(ClrCPH, ClrSelH); DGRBP::Exec(ClrSelH, ClrHovH);
+
+        UK2Node_VariableGet* GetBCH = DGRBP::AddVarGet(G, TEXT("CachedBarCounter"), 2380, 340);
+        UK2Node_DynamicCast* CastBCH = DGRBP::AddCast(G, CounterClass, 2460, 220);
+        DGRBP::Connect(GetBCH->FindPin(TEXT("CachedBarCounter")), CastBCH->GetCastSourcePin());
+        DGRBP::Exec(ClrHovH, CastBCH);
+        UK2Node_VariableSet* HideFanSeat = DGRBP::AddVarSet(G, TEXT("FanHasSeated"), 2700, 180, CounterClass);
+        DGRBP::Connect(CastBCH->GetCastResultPin(), HideFanSeat->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideFanSeat->FindPin(TEXT("FanHasSeated"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* HideFanVis = DGRBP::AddCall(G, CounterClass, TEXT("UpdateCardFanVisuals"), 2900, 180);
+        DGRBP::Connect(CastBCH->GetCastResultPin(), HideFanVis->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideFanVis->FindPin(TEXT("HoveredIdx"))->DefaultValue = TEXT("-1");
+        HideFanVis->FindPin(TEXT("SelectedIdx"))->DefaultValue = TEXT("-1");
+        DGRBP::Exec(CastBCH, HideFanSeat); DGRBP::Exec(HideFanSeat, HideFanVis);
+
+        UK2Node_ExecutionSequence* AftFanH = DGRBP::AddSequence(G, 1, 3140, 220);
+        DGRBP::Exec(HideFanVis, AftFanH);
+        DGRBP::Exec(CastBCH, AftFanH, UEdGraphSchema_K2::PN_CastFailed);
+        UEdGraphNode* HideCfm = Detail::WireSetVis(G, TEXT("BoxConfirmStop"), ESlateVisibility::Collapsed, 3260, 220, AftFanH, TEXT("then_0"));
+        UK2Node_CallFunction* HideSelf = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 3500, 220);
         HideSelf->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
         DGRBP::Exec(HideCfm, HideSelf);
 
@@ -1660,7 +1691,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             { TEXT("TxtProceedGlass"),      TEXT("15") },
             { TEXT("TxtStandUp"),           TEXT("15") },
             { TEXT("TxtStopGame"),          TEXT("15") },
-            { TEXT("TxtConfirmStop"),       TEXT("20") },
+            { TEXT("TxtConfirmStop"),       TEXT("24") },
             { TEXT("TxtConfirmStopYes"),    TEXT("16") },
             { TEXT("TxtConfirmStopNo"),     TEXT("16") },
             { TEXT("TxtStopCoin"),          TEXT("18") },

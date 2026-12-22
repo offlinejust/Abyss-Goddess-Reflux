@@ -1198,6 +1198,9 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     DGRBP::AddVariable(BP, TEXT("RefillElapsed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("99.0"));
     DGRBP::AddVariable(BP, TEXT("ShuffleSeqCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("ShuffleTimer"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("bWantBadgeVis0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("bWantBadgeVis1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("bWantBadgeVis2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     // 3D curved card fan state
     DGRBP::AddVariable(BP, TEXT("FanHandCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("FanBattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
@@ -1822,16 +1825,20 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Exec(BrRedraw, UpdL, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(UpdL, UpdR);
 
-            // When returning to Side A, hide ShotRing0..2, GlassBadge0..2 & CardFan0..5 immediately
+            // When returning to Side A, hide ShotRing0..2, GlassBadge0..2 & CardFan0..5 immediately and clear desired badge flags
             UEdGraphNode* HideTail = BrRedraw;
             FName HidePin = UEdGraphSchema_K2::PN_Else;
             for (int32 i = 0; i < 3; ++i) {
                 const FString RN = FString::Printf(TEXT("ShotRing%d"), i);
                 const FString BN = FString::Printf(TEXT("GlassBadge%d"), i);
+                const FString WN = FString::Printf(TEXT("bWantBadgeVis%d"), i);
+                UK2Node_VariableSet* ClrW = DGRBP::AddVarSet(G, *WN, 2860 + i * 240, 120);
+                ClrW->FindPin(*WN)->DefaultValue = TEXT("false");
+                DGRBP::Exec(HideTail, ClrW, HidePin);
                 UK2Node_CallFunction* HR = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 2980 + i * 240, 120);
                 DGRBP::Connect(DGRBP::AddVarGet(G, *RN, 2900 + i * 240, 220)->FindPin(*RN), HR->FindPin(UEdGraphSchema_K2::PN_Self));
                 HR->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
-                DGRBP::Exec(HideTail, HR, HidePin);
+                DGRBP::Exec(ClrW, HR);
                 UK2Node_CallFunction* HB = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 3100 + i * 240, 120);
                 DGRBP::Connect(DGRBP::AddVarGet(G, *BN, 3020 + i * 240, 220)->FindPin(*BN), HB->FindPin(UEdGraphSchema_K2::PN_Self));
                 HB->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
@@ -2235,8 +2242,35 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         UK2Node_VariableSet* SetGaugeRep = DGRBP::AddVarSet(G, TEXT("RepFamRuleGauge"), 720, 0);
         DGRBP::Connect(PGauge, SetGaugeRep->FindPin(TEXT("RepFamRuleGauge")));
         DGRBP::Exec(SetCnt, SetGaugeRep);
-        UEdGraphNode* Tail = SetGaugeRep;
-        FName TailPin = UEdGraphSchema_K2::PN_Then;
+
+        // Keep card fan visibility state strictly synced with seated player & battle phase (Item 8: no leftover floating card!)
+        UK2Node_VariableSet* SetFanSeat = DGRBP::AddVarSet(G, TEXT("FanHasSeated"), 940, 0);
+        DGRBP::Connect(PHas, SetFanSeat->FindPin(TEXT("FanHasSeated")));
+        UK2Node_VariableSet* SetFanPh = DGRBP::AddVarSet(G, TEXT("FanBattlePhase"), 1160, 0);
+        DGRBP::Connect(PPhase, SetFanPh->FindPin(TEXT("FanBattlePhase")));
+        DGRBP::Exec(SetGaugeRep, SetFanSeat);
+        DGRBP::Exec(SetFanSeat, SetFanPh);
+
+        UK2Node_CallFunction* IsP3Fan = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1340, 160);
+        DGRBP::Connect(PPhase, IsP3Fan->FindPin(TEXT("A")));
+        IsP3Fan->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
+        UK2Node_CallFunction* FanKeep = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1480, 140);
+        DGRBP::Connect(PHas, FanKeep->FindPin(TEXT("A")));
+        DGRBP::Connect(IsP3Fan->GetReturnValuePin(), FanKeep->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrFanClr = DGRBP::AddBranch(G, 1380, 0);
+        DGRBP::Exec(SetFanPh, BrFanClr);
+        DGRBP::Connect(FanKeep->GetReturnValuePin(), BrFanClr->GetConditionPin());
+        UK2Node_VariableSet* ClrHovCard = DGRBP::AddVarSet(G, TEXT("LocalHoveredCardIdx"), 1540, 100);
+        ClrHovCard->FindPin(TEXT("LocalHoveredCardIdx"))->DefaultValue = TEXT("-1");
+        UK2Node_VariableSet* ClrSelCard = DGRBP::AddVarSet(G, TEXT("LocalSelectedCardIdx"), 1660, 100);
+        ClrSelCard->FindPin(TEXT("LocalSelectedCardIdx"))->DefaultValue = TEXT("-1");
+        DGRBP::Exec(BrFanClr, ClrHovCard, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(ClrHovCard, ClrSelCard);
+        UK2Node_ExecutionSequence* MergeFan = DGRBP::AddSequence(G, 1, 1740, 0);
+        DGRBP::Exec(BrFanClr, MergeFan, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(ClrSelCard, MergeFan);
+        UEdGraphNode* Tail = MergeFan;
+        FName TailPin = TEXT("then_0");
 
         // Left screen
         UK2Node_VariableGet* GetLW = DGRBP::AddVarGet(G, TEXT("LeftScreenWidget"), 1760, 140);
@@ -2337,6 +2371,17 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             UK2Node_CallFunction* And1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 860, BY);
             DGRBP::Connect(ShowFace->GetReturnValuePin(), And1->FindPin(TEXT("A")));
             DGRBP::Connect(NotBr->GetReturnValuePin(), And1->FindPin(TEXT("B")));
+            // Desired logical visibility (independent of transient pour/shuffle timers so badge content is ALWAYS cached!)
+            UK2Node_CallFunction* WantBadge = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1000, BY);
+            DGRBP::Connect(GetSideB->FindPin(TEXT("bIsSideB")), WantBadge->FindPin(TEXT("A")));
+            DGRBP::Connect(And1->GetReturnValuePin(), WantBadge->FindPin(TEXT("B")));
+
+            const FString WName = FString::Printf(TEXT("bWantBadgeVis%d"), i);
+            UK2Node_VariableSet* SetWantB = DGRBP::AddVarSet(G, *WName, 1120, BY);
+            DGRBP::Connect(WantBadge->GetReturnValuePin(), SetWantB->FindPin(*WName));
+            DGRBP::Exec(BCur, SetWantB, BPin);
+
+            // Initial component visibility respects current pour/shuffle state; ReceiveTick re-syncs every frame when animation ends!
             UK2Node_CallFunction* NotShuf = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 860, BY + 140);
             DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("ShuffleTimer"), 700, BY + 140)->FindPin(TEXT("ShuffleTimer")), NotShuf->FindPin(TEXT("A")));
             NotShuf->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
@@ -2346,18 +2391,15 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             UK2Node_CallFunction* AnimOk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, BY + 160);
             DGRBP::Connect(NotShuf->GetReturnValuePin(), AnimOk->FindPin(TEXT("A")));
             DGRBP::Connect(AndRef->GetReturnValuePin(), AnimOk->FindPin(TEXT("B")));
-            UK2Node_CallFunction* And1b = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, BY + 60);
-            DGRBP::Connect(And1->GetReturnValuePin(), And1b->FindPin(TEXT("A")));
-            DGRBP::Connect(AnimOk->GetReturnValuePin(), And1b->FindPin(TEXT("B")));
-            UK2Node_CallFunction* And2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1160, BY);
-            DGRBP::Connect(GetSideB->FindPin(TEXT("bIsSideB")), And2->FindPin(TEXT("A")));
-            DGRBP::Connect(And1b->GetReturnValuePin(), And2->FindPin(TEXT("B")));
+            UK2Node_CallFunction* VisNow = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1160, BY + 60);
+            DGRBP::Connect(WantBadge->GetReturnValuePin(), VisNow->FindPin(TEXT("A")));
+            DGRBP::Connect(AnimOk->GetReturnValuePin(), VisNow->FindPin(TEXT("B")));
 
-            UK2Node_VariableGet* GetBW = DGRBP::AddVarGet(G, *BName, 1180, BY + 120);
-            UK2Node_CallFunction* SetBV = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 1280, BY);
+            UK2Node_VariableGet* GetBW = DGRBP::AddVarGet(G, *BName, 1180, BY + 140);
+            UK2Node_CallFunction* SetBV = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 1300, BY);
             DGRBP::Connect(GetBW->FindPin(*BName), SetBV->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(And2->GetReturnValuePin(), SetBV->FindPin(TEXT("bNewVisibility")));
-            DGRBP::Exec(BCur, SetBV, BPin);
+            DGRBP::Connect(VisNow->GetReturnValuePin(), SetBV->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(SetWantB, SetBV);
 
             UK2Node_CallFunction* GetBUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), 1480, BY + 120);
             DGRBP::Connect(GetBW->FindPin(*BName), GetBUO->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -2365,9 +2407,10 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(GetBUO->GetReturnValuePin(), CastB->GetCastSourcePin());
             DGRBP::Exec(SetBV, CastB);
 
+            // ALWAYS refresh badge texture/text using logical WantBadge (NOT transient VisNow!) so icons are ready immediately after pour!
             UK2Node_CallFunction* RefB = DGRBP::AddCall(G, BadgeWCls, TEXT("RefreshGlassBadge"), 1860, BY - 40);
             DGRBP::Connect(CastB->GetCastResultPin(), RefB->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(And2->GetReturnValuePin(), RefB->FindPin(TEXT("bVisible")));
+            DGRBP::Connect(WantBadge->GetReturnValuePin(), RefB->FindPin(TEXT("bVisible")));
             DGRBP::Connect(GID->FindPin(TEXT("Item")), RefB->FindPin(TEXT("DrinkID")));
             UK2Node_CallFunction* UpdB = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 2160, BY - 40);
             DGRBP::Connect(GetBW->FindPin(*BName), UpdB->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -3011,7 +3054,27 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(DGRBP::AddVarGet(EG, *RName, LXBase + 1220, 260)->FindPin(*RName), SetRV->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(WantLift->GetReturnValuePin(), SetRV->FindPin(TEXT("bNewVisibility")));
             DGRBP::Exec(SetLQScl, SetRV);
-            CurAnim = SetRV;
+
+            // Re-sync 3D beer badge visibility every tick once RefillElapsed >= 0.32 & ShuffleTimer <= 0.0 (fixes missing/chaotic badges!)
+            const FString BNameT = FString::Printf(TEXT("GlassBadge%d"), i);
+            const FString WNameT = FString::Printf(TEXT("bWantBadgeVis%d"), i);
+            UK2Node_CallFunction* RefReady = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), LXBase + 1220, 480);
+            DGRBP::Connect(ClampRef->GetReturnValuePin(), RefReady->FindPin(TEXT("A")));
+            RefReady->FindPin(TEXT("B"))->DefaultValue = TEXT("0.32");
+            UK2Node_CallFunction* AnimReady = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 1340, 480);
+            DGRBP::Connect(NotSh->GetReturnValuePin(), AnimReady->FindPin(TEXT("A")));
+            DGRBP::Connect(RefReady->GetReturnValuePin(), AnimReady->FindPin(TEXT("B")));
+            UK2Node_CallFunction* ShowBdg0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 1440, 480);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *WNameT, LXBase + 1340, 560)->FindPin(*WNameT), ShowBdg0->FindPin(TEXT("A")));
+            DGRBP::Connect(AnimReady->GetReturnValuePin(), ShowBdg0->FindPin(TEXT("B")));
+            UK2Node_CallFunction* ShowBdg = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), LXBase + 1540, 480);
+            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), ShowBdg->FindPin(TEXT("A")));
+            DGRBP::Connect(ShowBdg0->GetReturnValuePin(), ShowBdg->FindPin(TEXT("B")));
+            UK2Node_CallFunction* SetBdgV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), LXBase + 1460, 360);
+            DGRBP::Connect(DGRBP::AddVarGet(EG, *BNameT, LXBase + 1420, 260)->FindPin(*BNameT), SetBdgV->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(ShowBdg->GetReturnValuePin(), SetBdgV->FindPin(TEXT("bNewVisibility")));
+            DGRBP::Exec(SetRV, SetBdgV);
+            CurAnim = SetBdgV;
         }
 
         // --- Animate 3D Curved Card Fan in front of seated dwarf (Phase 3 only!) ---

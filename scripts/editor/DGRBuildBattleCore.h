@@ -303,11 +303,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     DGRBP::AddVariable(BP, TEXT("LastFamDelta"), IntT, TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("LastPlayerDrinkCount"), IntT, TEXT("0"), false, false);
     DGRBP::AddVariable(BP, TEXT("LastFamDrinkCount"), IntT, TEXT("0"), false, false);
+    DGRBP::AddVariable(BP, TEXT("bLastFamDrinkStrong"), BoolT, TEXT("false"), false, false);
     DGRBP::AddVariable(BP, TEXT("LastRoundOutcome"), IntT, TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("bLastIsOverkill"), BoolT, TEXT("false"), true, false);
     DGRBP::AddVariable(BP, TEXT("LastVictoryReward"), IntT, TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("bFinalVerdictRollbackTriggered"), BoolT, TEXT("false"), false, false);
-    DGRBP::AddVariable(BP, TEXT("CheerHoldSeconds"), FloatT, TEXT("1.8"), false, false);
+    DGRBP::AddVariable(BP, TEXT("CheerHoldSeconds"), FloatT, TEXT("2.8"), false, false);
 
     // -------------------------------------------------------------------------
     // 0. RepNotify sync helper: OnTableStateUpdated() + wire OnRep_TableStateRevision
@@ -2442,7 +2443,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
 
         UK2Node_FunctionResult* Res = AddResult(G, 7560, 0);
         UEdGraphPin* OutOk = Res->CreateUserDefinedPin(TEXT("bSuccess"), BoolT, EGPD_Input);
-        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, CallRed, TEXT("AcceptRule"), nullptr, nullptr, 6680, -40);
+        UEdGraphNode* AftAV = WireNotifyAV(G, GMClass, CallRed, TEXT("AcceptRule"),
+                                           GetVarPin(G, TEXT("ActiveFamTrickA"), 6580, 140),
+                                           GetVarPin(G, TEXT("ActiveFamTrickB"), 6580, 200), 6680, -40);
         DGRBP::Exec(AftAV, Res, TEXT("then_0"));
         DGRBP::Exec(BrPh, Res, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetLocPin(G, TEXT("L_Ok"), 6360, 160), OutOk);
@@ -2801,9 +2804,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
 
         // Stage 3 & 4: CalcTurnAlcoholDeltas + ApplyAlcoholDelta
         const int32 YC = 2800;
+        UEdGraphPin* IsFStrong = MathBin(G, TEXT("GreaterEqual_IntInt"), GetLocPin(G, TEXT("L_FRaw"), 60, YC - 120), nullptr, 160, YC - 120, TEXT("4"));
+        UK2Node_VariableSet* SetFStrong = SetVarVal(G, TEXT("bLastFamDrinkStrong"), IsFStrong, 200, YC - 180);
         UK2Node_CallFunction* HasDec = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 200, YC);
         HasDec->FindPin(TEXT("TrickID"))->DefaultValue = TEXT("13");
-        DGRBP::Exec(AF1, HasDec, SeqPin0(AF1));
+        DGRBP::Exec(AF1, SetFStrong, SeqPin0(AF1));
+        DGRBP::Exec(SetFStrong, HasDec);
 
         UK2Node_CallFunction* CallTurn = DGRBP::AddCall(G, MathClass, TEXT("CalcTurnAlcoholDeltas"), 480, YC);
         DGRBP::Connect(GetLocPin(G, TEXT("L_PRaw"), 260, YC + 140), CallTurn->FindPin(TEXT("PlayerRawTotal")));
@@ -2915,8 +2921,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(HasTrip, HasDbl);
 
         UEdGraphPin* DblAmt = MathBin(G, TEXT("Multiply_IntInt"), GetVarPin(G, TEXT("LastFamDrinkCount"), 6180, YC + 120), nullptr, 6340, YC + 120, TEXT("2"));
-        UEdGraphPin* G1 = MathSelectInt(G, HasDbl->FindPin(TEXT("bActive")), DblAmt, GetVarPin(G, TEXT("LastFamDrinkCount"), 6340, YC + 200), 6520, YC + 140);
-        UEdGraphPin* GAmt = MathSelectInt(G, HasTrip->FindPin(TEXT("bActive")), nullptr, G1, 6700, YC + 120, TEXT("3"), nullptr);
+        UEdGraphPin* TripAmt = MathBin(G, TEXT("Multiply_IntInt"), GetVarPin(G, TEXT("LastFamDrinkCount"), 6180, YC + 200), nullptr, 6340, YC + 200, TEXT("3"));
+        UEdGraphPin* G1 = MathSelectInt(G, HasDbl->FindPin(TEXT("bActive")), DblAmt, GetVarPin(G, TEXT("LastFamDrinkCount"), 6340, YC + 280), 6520, YC + 140);
+        UEdGraphPin* GAmt = MathSelectInt(G, HasTrip->FindPin(TEXT("bActive")), TripAmt, G1, 6700, YC + 120);
 
         UK2Node_CallFunction* CallAddG = DGRBP::AddCall(G, MathClass, TEXT("AddFamRuleGauge"), 6900, YC - 40);
         DGRBP::Connect(GetVarPin(G, TEXT("FamRuleGauge"), 6720, YC + 220), CallAddG->FindPin(TEXT("CurrentGauge")));
@@ -2946,15 +2953,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_CallFunction* CallEM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 440, YB);
         DGRBP::Exec(SetPh8, CallEM);
 
-        // Normal bust: PlayerCurrentAlcohol > MaxAlc; when 0017 Femme's Blessing triggered: >= MaxAlc (GAME_LOGIC_SPEC.md §5.1)
-        UEdGraphPin* PB_Gt = MathBin(G, TEXT("Greater_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 640, YB + 100),
-                                     CallEM->FindPin(TEXT("MaxAlc")), 820, YB + 100);
-        UEdGraphPin* PB_Ge = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 640, YB + 160),
-                                     CallEM->FindPin(TEXT("MaxAlc")), 820, YB + 160);
-        UEdGraphPin* PB_17 = MathBin(G, TEXT("BooleanAND"), GetLocPin(G, TEXT("L_Triggered17"), 820, YB + 220), PB_Ge, 980, YB + 180);
-        UEdGraphPin* PB = MathBin(G, TEXT("BooleanOR"), PB_Gt, PB_17, 1120, YB + 140);
+        // Reaching or exceeding max alcohol busts immediately for both Player and Femme (Item 7)
+        UEdGraphPin* PB = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 640, YB + 160),
+                                  CallEM->FindPin(TEXT("MaxAlc")), 820, YB + 160);
 
-        UEdGraphPin* FB = MathBin(G, TEXT("Greater_IntInt"), GetVarPin(G, TEXT("FamCurrentAlcohol"), 640, YB + 280),
+        UEdGraphPin* FB = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("FamCurrentAlcohol"), 640, YB + 280),
                                   GetVarPin(G, TEXT("FamAlcoholMax"), 640, YB + 340), 820, YB + 300);
         UK2Node_VariableSet* SetPB = SetLocVal(G, TEXT("L_PBust"), PB, 1280, YB);
         UK2Node_VariableSet* SetFB = SetLocVal(G, TEXT("L_FBust"), FB, 1480, YB);
@@ -3050,7 +3053,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             V4->FindPin(TEXT("bIronWillBlocked"))->DefaultValue = TEXT("false");
             UK2Node_CallFunction* VSync = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 6040, YV);
             DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 5880, YV + 120), VSync->FindPin(TEXT("CurrentAlcohol")));
-            DGRBP::Connect(GetVarPin(G, TEXT("PlayerAlcoholMax"), 5880, YV + 180), VSync->FindPin(TEXT("AlcoholMax")));
+            DGRBP::Connect(CallEM->FindPin(TEXT("MaxAlc")), VSync->FindPin(TEXT("AlcoholMax")));
             VSync->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
             UK2Node_VariableSet* V7 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 6360, YV, TEXT("2"));
             UK2Node_VariableSet* V8 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 6600, YV, TEXT("12"));
@@ -3111,7 +3114,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         // Enter BattlePhase == 7 (Cheer) and hold CheerHoldSeconds before RunPostCheerPhases so Cheers_00, SK_DGR_ShotGlass, SE & subtitle finish visibly
         UK2Node_CallFunction* SyncAlive = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4840, YB + 980);
         DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 4660, YB + 1100), SyncAlive->FindPin(TEXT("CurrentAlcohol")));
-        DGRBP::Connect(GetVarPin(G, TEXT("PlayerAlcoholMax"), 4660, YB + 1160), SyncAlive->FindPin(TEXT("AlcoholMax")));
+        DGRBP::Connect(CallEM->FindPin(TEXT("MaxAlc")), SyncAlive->FindPin(TEXT("AlcoholMax")));
         SyncAlive->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
         UK2Node_VariableSet* SetPh7Hold = SetVarVal(G, TEXT("BattlePhase"), nullptr, 5120, YB + 980, TEXT("7"));
         UK2Node_CallFunction* Bump7 = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 5360, YB + 980);

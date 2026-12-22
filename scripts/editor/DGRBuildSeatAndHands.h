@@ -5,6 +5,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -54,6 +55,11 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
     USkeletalMesh* ShotMesh = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_ShotGlass.SK_DGR_ShotGlass"), OutErr);
     if (!ShotMesh) {
         OutErr = TEXT("Failed to load SK_DGR_ShotGlass");
+        return nullptr;
+    }
+    UAnimSequence* DrinkSeq = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/ShotGlass/ANIM_DGR_ShotGlass_Drink.ANIM_DGR_ShotGlass_Drink"), OutErr);
+    if (!DrinkSeq) {
+        OutErr = TEXT("Failed to load ANIM_DGR_ShotGlass_Drink");
         return nullptr;
     }
 
@@ -241,6 +247,52 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         DGRBP::Exec(SetVis, CallSync);
     }
 
+    // Function: ResetLiquidFull() — snaps shot glass liquid back to full (frame 0 of ANIM_DGR_ShotGlass_Drink)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ResetLiquidFull"), Entry);
+        UEdGraphNode* Prev = Entry;
+        for (const TCHAR* MeshVar : { TEXT("FPShotMesh"), TEXT("TPShotMesh") }) {
+            UK2Node_VariableGet* GetM = DGRBP::AddVarGet(G, MeshVar, 200, 140);
+            UK2Node_CallFunction* PlayA = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("PlayAnimation"), 380, 0);
+            DGRBP::Connect(GetM->FindPin(MeshVar), PlayA->FindPin(UEdGraphSchema_K2::PN_Self));
+            PlayA->FindPin(TEXT("NewAnimToPlay"))->DefaultObject = DrinkSeq;
+            PlayA->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+            UK2Node_CallFunction* SetPos = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("SetPosition"), 660, 0);
+            DGRBP::Connect(GetM->FindPin(MeshVar), SetPos->FindPin(UEdGraphSchema_K2::PN_Self));
+            SetPos->FindPin(TEXT("InPos"))->DefaultValue = TEXT("0.0");
+            SetPos->FindPin(TEXT("bFireNotifies"))->DefaultValue = TEXT("false");
+            UK2Node_CallFunction* StopA = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("Stop"), 920, 0);
+            DGRBP::Connect(GetM->FindPin(MeshVar), StopA->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(Prev, PlayA);
+            DGRBP::Exec(PlayA, SetPos);
+            DGRBP::Exec(SetPos, StopA);
+            Prev = StopA;
+        }
+    }
+
+    // Function: PlayDrinkLiquidAnim(PlayRate: float) — drains liquid smoothly while dwarf drinks
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("PlayDrinkLiquidAnim"), Entry);
+        UEdGraphPin* InRate = Entry->CreateUserDefinedPin(
+            TEXT("PlayRate"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
+        UEdGraphNode* Prev = Entry;
+        for (const TCHAR* MeshVar : { TEXT("FPShotMesh"), TEXT("TPShotMesh") }) {
+            UK2Node_VariableGet* GetM = DGRBP::AddVarGet(G, MeshVar, 200, 140);
+            UK2Node_CallFunction* PlayA = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("PlayAnimation"), 380, 0);
+            DGRBP::Connect(GetM->FindPin(MeshVar), PlayA->FindPin(UEdGraphSchema_K2::PN_Self));
+            PlayA->FindPin(TEXT("NewAnimToPlay"))->DefaultObject = DrinkSeq;
+            PlayA->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+            UK2Node_CallFunction* SetRate = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("SetPlayRate"), 660, 0);
+            DGRBP::Connect(GetM->FindPin(MeshVar), SetRate->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(InRate, SetRate->FindPin(TEXT("Rate")));
+            DGRBP::Exec(Prev, PlayA);
+            DGRBP::Exec(PlayA, SetRate);
+            Prev = SetRate;
+        }
+    }
+
     // Function: SetShotVisible(bVisible: bool)
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -254,6 +306,12 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
 
         UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(G, TEXT("SyncAttachmentAndVisibility"), 560, 0);
         DGRBP::Exec(SetVis, CallSync);
+
+        UK2Node_IfThenElse* BrShow = DGRBP::AddBranch(G, 820, 0);
+        DGRBP::Exec(CallSync, BrShow);
+        DGRBP::Connect(InVis, BrShow->GetConditionPin());
+        UK2Node_CallFunction* ResetLiq = DGRBP::AddSelfCall(G, TEXT("ResetLiquidFull"), 1060, -40);
+        DGRBP::Exec(BrShow, ResetLiq, UEdGraphSchema_K2::PN_Then);
     }
 
     // EventGraph: ReceiveBeginPlay -> SyncAttachmentAndVisibility (Late Join safety)
@@ -367,6 +425,10 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
     DGRBP::AddVariable(BP, TEXT("LastTPMontageLength"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("DrinkingPlayRate"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("2.4"));
+    DGRBP::AddVariable(BP, TEXT("CheersPlayRate"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("1.8"));
 
     // Gesture montage path maps (TMap<FName, FString>) — populated on CDO
     FEdGraphPinType MapPin = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name);
@@ -401,6 +463,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         TEXT("GestureId"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
     UEdGraphPin* GestShowPin = EvMulticastGesture->CreateUserDefinedPin(
         TEXT("bShowShotGlass"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+    UK2Node_CustomEvent* EvFastDrink = DGRBP::AddCustomEvent(EG, TEXT("TriggerLocalFastDrinkStep"), 0, 0, 1400);
+    UK2Node_CustomEvent* EvHideShot = DGRBP::AddCustomEvent(EG, TEXT("HideShotGlassAfterDrink"), 0, 0, 1680);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
     // BeginPlay: HasAuthority -> Spawn ITM_DGR_ShotGlass_Item; Remote -> OnRep_SeatedCharacter (Late Join / client camera sync)
@@ -597,6 +661,153 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Exec(RstLookT, IgnLookT);
     }
 
+    // --- Function: PlayGestureMontagesLocal(GestureId: FName) ---
+    // Plays paired 1P/3P montages with fast shot play-rates (Drinking=2.4x, Cheers=1.8x) and liquid drain
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("PlayGestureMontagesLocal"), Entry);
+        UEdGraphPin* InGest = Entry->CreateUserDefinedPin(
+            TEXT("GestureId"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 160, 160);
+        UK2Node_CallFunction* ValChar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 340, 160);
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrChar = DGRBP::AddBranch(G, 520, 0);
+        DGRBP::Exec(Entry, BrChar);
+        DGRBP::Connect(ValChar->GetReturnValuePin(), BrChar->GetConditionPin());
+
+        // Compute PlayRate based on GestureId
+        UK2Node_CallFunction* IsDrk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), 680, 260);
+        DGRBP::Connect(InGest, IsDrk->FindPin(TEXT("A")));
+        IsDrk->FindPin(TEXT("B"))->DefaultValue = TEXT("Drinking");
+        UK2Node_CallFunction* IsChr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), 680, 340);
+        DGRBP::Connect(InGest, IsChr->FindPin(TEXT("A")));
+        IsChr->FindPin(TEXT("B"))->DefaultValue = TEXT("Cheers");
+        UK2Node_CallFunction* RateChr = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 880, 320);
+        DGRBP::Connect(IsChr->GetReturnValuePin(), RateChr->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("CheersPlayRate"), 700, 420)->FindPin(TEXT("CheersPlayRate")), RateChr->FindPin(TEXT("A")));
+        RateChr->FindPin(TEXT("B"))->DefaultValue = TEXT("1.0");
+        UK2Node_CallFunction* RateFinal = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1060, 280);
+        DGRBP::Connect(IsDrk->GetReturnValuePin(), RateFinal->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("DrinkingPlayRate"), 880, 420)->FindPin(TEXT("DrinkingPlayRate")), RateFinal->FindPin(TEXT("A")));
+        DGRBP::Connect(RateChr->GetReturnValuePin(), RateFinal->FindPin(TEXT("B")));
+
+        // If Drinking && IsValid(ShotGlassItem) -> PlayDrinkLiquidAnim(2.2)
+        UK2Node_VariableGet* GetShot = DGRBP::AddVarGet(G, TEXT("ShotGlassItem"), 680, 140);
+        UK2Node_CallFunction* ValShot = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 860, 140);
+        DGRBP::Connect(GetShot->FindPin(TEXT("ShotGlassItem")), ValShot->FindPin(TEXT("Object")));
+        UK2Node_CallFunction* DoLiq = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1020, 140);
+        DGRBP::Connect(IsDrk->GetReturnValuePin(), DoLiq->FindPin(TEXT("A")));
+        DGRBP::Connect(ValShot->GetReturnValuePin(), DoLiq->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrLiq = DGRBP::AddBranch(G, 1180, 0);
+        DGRBP::Exec(BrChar, BrLiq, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(DoLiq->GetReturnValuePin(), BrLiq->GetConditionPin());
+        UK2Node_CallFunction* CallLiq = DGRBP::AddCall(G, ShotGlassClass, TEXT("PlayDrinkLiquidAnim"), 1420, -60);
+        DGRBP::Connect(GetShot->FindPin(TEXT("ShotGlassItem")), CallLiq->FindPin(UEdGraphSchema_K2::PN_Self));
+        CallLiq->FindPin(TEXT("PlayRate"))->DefaultValue = TEXT("2.2");
+        DGRBP::Exec(BrLiq, CallLiq, UEdGraphSchema_K2::PN_Then);
+
+        // 1P montage lookup & play
+        UK2Node_VariableGet* GetFPMap = DGRBP::AddVarGet(G, TEXT("FPGesturePaths"), 1680, 160);
+        UK2Node_CallFunction* FindFP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 1880, 160);
+        DGRBP::Connect(GetFPMap->FindPin(TEXT("FPGesturePaths")), FindFP->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(InGest, FindFP->FindPin(TEXT("Key")));
+        UK2Node_IfThenElse* BrFPFound = DGRBP::AddBranch(G, 2120, 0);
+        DGRBP::Exec(CallLiq, BrFPFound);
+        DGRBP::Exec(BrLiq, BrFPFound, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(FindFP->GetReturnValuePin(), BrFPFound->GetConditionPin());
+
+        UK2Node_CallFunction* MakeFPSoft = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 2320, 140);
+        DGRBP::Connect(FindFP->FindPin(TEXT("Value")), MakeFPSoft->FindPin(TEXT("PathString")));
+        UK2Node_CallFunction* ConvFPSoft = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 2560, 140);
+        DGRBP::Connect(MakeFPSoft->GetReturnValuePin(), ConvFPSoft->FindPin(TEXT("SoftObjectPath")));
+        UK2Node_CallFunction* LoadFP = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 2820, -60);
+        DGRBP::Connect(ConvFPSoft->GetReturnValuePin(), LoadFP->FindPin(TEXT("Asset")));
+        DGRBP::Exec(BrFPFound, LoadFP, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_DynamicCast* CastFPM = DGRBP::AddCast(G, UAnimMontage::StaticClass(), 3100, -60);
+        DGRBP::Connect(LoadFP->GetReturnValuePin(), CastFPM->GetCastSourcePin());
+        DGRBP::Exec(LoadFP, CastFPM);
+
+        UK2Node_CallFunction* GetFPMesh = DGRBP::AddCall(G, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"), 3300, 140);
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetFPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValFPMesh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3440, 140);
+        DGRBP::Connect(GetFPMesh->GetReturnValuePin(), ValFPMesh->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFPMesh = DGRBP::AddBranch(G, 3520, -60);
+        DGRBP::Exec(CastFPM, BrFPMesh);
+        DGRBP::Connect(ValFPMesh->GetReturnValuePin(), BrFPMesh->GetConditionPin());
+
+        UK2Node_CallFunction* GetFPAnim = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 3680, 140);
+        DGRBP::Connect(GetFPMesh->GetReturnValuePin(), GetFPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValFPAnim = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3840, 140);
+        DGRBP::Connect(GetFPAnim->GetReturnValuePin(), ValFPAnim->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrFPAnim = DGRBP::AddBranch(G, 3980, -60);
+        DGRBP::Exec(BrFPMesh, BrFPAnim, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValFPAnim->GetReturnValuePin(), BrFPAnim->GetConditionPin());
+
+        UK2Node_CallFunction* PlayFP = DGRBP::AddCall(G, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 4200, -100);
+        DGRBP::Connect(GetFPAnim->GetReturnValuePin(), PlayFP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CastFPM->GetCastResultPin(), PlayFP->FindPin(TEXT("MontageToPlay")));
+        DGRBP::Connect(RateFinal->GetReturnValuePin(), PlayFP->FindPin(TEXT("InPlayRate")));
+        DGRBP::Exec(BrFPAnim, PlayFP, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetFPLen = DGRBP::AddVarSet(G, TEXT("LastFPMontageLength"), 4480, -100);
+        DGRBP::Connect(PlayFP->GetReturnValuePin(), SetFPLen->FindPin(TEXT("LastFPMontageLength")));
+        DGRBP::Exec(PlayFP, SetFPLen);
+
+        // 3P montage lookup & play
+        UK2Node_VariableGet* GetTPMap = DGRBP::AddVarGet(G, TEXT("TPGesturePaths"), 4720, 160);
+        UK2Node_CallFunction* FindTP = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 4940, 160);
+        DGRBP::Connect(GetTPMap->FindPin(TEXT("TPGesturePaths")), FindTP->FindPin(TEXT("TargetMap")));
+        DGRBP::Connect(InGest, FindTP->FindPin(TEXT("Key")));
+        UK2Node_IfThenElse* BrTPFound = DGRBP::AddBranch(G, 5180, 0);
+        DGRBP::Exec(BrFPFound, BrTPFound, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CastFPM, BrTPFound, UEdGraphSchema_K2::PN_CastFailed);
+        DGRBP::Exec(BrFPMesh, BrTPFound, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrFPAnim, BrTPFound, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetFPLen, BrTPFound);
+        DGRBP::Connect(FindTP->GetReturnValuePin(), BrTPFound->GetConditionPin());
+
+        UK2Node_CallFunction* MakeTPSoft = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 5400, 140);
+        DGRBP::Connect(FindTP->FindPin(TEXT("Value")), MakeTPSoft->FindPin(TEXT("PathString")));
+        UK2Node_CallFunction* ConvTPSoft = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 5640, 140);
+        DGRBP::Connect(MakeTPSoft->GetReturnValuePin(), ConvTPSoft->FindPin(TEXT("SoftObjectPath")));
+        UK2Node_CallFunction* LoadTP = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 5900, -60);
+        DGRBP::Connect(ConvTPSoft->GetReturnValuePin(), LoadTP->FindPin(TEXT("Asset")));
+        DGRBP::Exec(BrTPFound, LoadTP, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_DynamicCast* CastTPM = DGRBP::AddCast(G, UAnimMontage::StaticClass(), 6180, -60);
+        DGRBP::Connect(LoadTP->GetReturnValuePin(), CastTPM->GetCastSourcePin());
+        DGRBP::Exec(LoadTP, CastTPM);
+
+        UK2Node_VariableGet* GetTPMesh = DGRBP::AddVarGet(G, TEXT("Mesh"), 6380, 140, ACharacter::StaticClass());
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetTPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValTPMesh = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 6520, 140);
+        DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), ValTPMesh->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrTPMesh = DGRBP::AddBranch(G, 6600, -60);
+        DGRBP::Exec(CastTPM, BrTPMesh);
+        DGRBP::Connect(ValTPMesh->GetReturnValuePin(), BrTPMesh->GetConditionPin());
+
+        UK2Node_CallFunction* GetTPAnim = DGRBP::AddCall(G, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 6740, 140);
+        DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), GetTPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValTPAnim = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 6900, 140);
+        DGRBP::Connect(GetTPAnim->GetReturnValuePin(), ValTPAnim->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrTPAnim = DGRBP::AddBranch(G, 7040, -60);
+        DGRBP::Exec(BrTPMesh, BrTPAnim, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValTPAnim->GetReturnValuePin(), BrTPAnim->GetConditionPin());
+
+        UK2Node_CallFunction* PlayTP = DGRBP::AddCall(G, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 7260, -100);
+        DGRBP::Connect(GetTPAnim->GetReturnValuePin(), PlayTP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CastTPM->GetCastResultPin(), PlayTP->FindPin(TEXT("MontageToPlay")));
+        DGRBP::Connect(RateFinal->GetReturnValuePin(), PlayTP->FindPin(TEXT("InPlayRate")));
+        DGRBP::Exec(BrTPAnim, PlayTP, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetTPLen = DGRBP::AddVarSet(G, TEXT("LastTPMontageLength"), 7540, -100);
+        DGRBP::Connect(PlayTP->GetReturnValuePin(), SetTPLen->FindPin(TEXT("LastTPMontageLength")));
+        DGRBP::Exec(PlayTP, SetTPLen);
+    }
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
     // Body of Multicast_PlayDGRGesture(GestureId, bShowShotGlass)
     {
         UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(EG, TEXT("SeatedCharacter"), 240, 940);
@@ -639,105 +850,74 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Connect(IncGC->GetReturnValuePin(), SetGC->FindPin(TEXT("GesturePlayCount")));
         DGRBP::Exec(SetLastG, SetGC);
 
-        // 1P montage lookup & play on SeatedCharacter->GetFPMesh()->GetAnimInstance()
-        UK2Node_VariableGet* GetFPMap = DGRBP::AddVarGet(EG, TEXT("FPGesturePaths"), 2720, 960);
-        UK2Node_CallFunction* FindFP = DGRBP::AddCall(EG, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 2940, 960);
-        DGRBP::Connect(GetFPMap->FindPin(TEXT("FPGesturePaths")), FindFP->FindPin(TEXT("TargetMap")));
-        DGRBP::Connect(GestNamePin, FindFP->FindPin(TEXT("Key")));
+        UK2Node_CallFunction* CallPlayM = DGRBP::AddSelfCall(EG, TEXT("PlayGestureMontagesLocal"), 2760, 800);
+        DGRBP::Connect(GestNamePin, CallPlayM->FindPin(TEXT("GestureId")));
+        DGRBP::Exec(SetGC, CallPlayM);
 
-        UK2Node_IfThenElse* BrFPFound = DGRBP::AddBranch(EG, 3180, 800);
-        DGRBP::Exec(SetGC, BrFPFound);
-        DGRBP::Connect(FindFP->GetReturnValuePin(), BrFPFound->GetConditionPin());
+        // If Cheers && bShowShotGlass -> schedule fast gulp ("Drinking" + ANIM_DGR_ShotGlass_Drink) after 0.35s
+        UK2Node_CallFunction* IsChr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), 2980, 940);
+        DGRBP::Connect(GestNamePin, IsChr->FindPin(TEXT("A")));
+        IsChr->FindPin(TEXT("B"))->DefaultValue = TEXT("Cheers");
+        UK2Node_CallFunction* ChainDrk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 3180, 940);
+        DGRBP::Connect(IsChr->GetReturnValuePin(), ChainDrk->FindPin(TEXT("A")));
+        DGRBP::Connect(GestShowPin, ChainDrk->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrChain = DGRBP::AddBranch(EG, 3360, 800);
+        DGRBP::Exec(CallPlayM, BrChain);
+        DGRBP::Connect(ChainDrk->GetReturnValuePin(), BrChain->GetConditionPin());
 
-        UK2Node_CallFunction* MakeFPSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 3380, 940);
-        DGRBP::Connect(FindFP->FindPin(TEXT("Value")), MakeFPSoft->FindPin(TEXT("PathString")));
-        UK2Node_CallFunction* ConvFPSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 3620, 940);
-        DGRBP::Connect(MakeFPSoft->GetReturnValuePin(), ConvFPSoft->FindPin(TEXT("SoftObjectPath")));
-        UK2Node_CallFunction* LoadFP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 3880, 740);
-        DGRBP::Connect(ConvFPSoft->GetReturnValuePin(), LoadFP->FindPin(TEXT("Asset")));
-        DGRBP::Exec(BrFPFound, LoadFP, UEdGraphSchema_K2::PN_Then);
+        UK2Node_Self* SelfDrk = DGRBP::SpawnNode<UK2Node_Self>(EG, 3520, 960);
+        SelfDrk->AllocateDefaultPins();
+        UK2Node_CallFunction* TmrDrk = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 3620, 760);
+        DGRBP::Connect(SelfDrk->FindPin(UEdGraphSchema_K2::PN_Self), TmrDrk->FindPin(TEXT("Object")));
+        TmrDrk->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TriggerLocalFastDrinkStep");
+        TmrDrk->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.35");
+        TmrDrk->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrChain, TmrDrk, UEdGraphSchema_K2::PN_Then);
+    }
 
-        UK2Node_DynamicCast* CastFPM = DGRBP::AddCast(EG, UAnimMontage::StaticClass(), 4160, 740);
-        DGRBP::Connect(LoadFP->GetReturnValuePin(), CastFPM->GetCastSourcePin());
-        DGRBP::Exec(LoadFP, CastFPM);
+    // Body of TriggerLocalFastDrinkStep: fast Drinking montage + liquid drain -> hide glass after 1.25s
+    {
+        UK2Node_VariableGet* GetSC = DGRBP::AddVarGet(EG, TEXT("bIsSeated"), 180, 1520);
+        UK2Node_IfThenElse* BrS = DGRBP::AddBranch(EG, 340, 1400);
+        DGRBP::Exec(EvFastDrink, BrS);
+        DGRBP::Connect(GetSC->FindPin(TEXT("bIsSeated")), BrS->GetConditionPin());
 
-        UK2Node_CallFunction* GetFPMesh = DGRBP::AddCall(EG, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"), 4360, 940);
-        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetFPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValFPMesh = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4500, 940);
-        DGRBP::Connect(GetFPMesh->GetReturnValuePin(), ValFPMesh->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrFPMesh = DGRBP::AddBranch(EG, 4580, 740);
-        DGRBP::Exec(CastFPM, BrFPMesh);
-        DGRBP::Connect(ValFPMesh->GetReturnValuePin(), BrFPMesh->GetConditionPin());
+        UK2Node_VariableSet* SetLastD = DGRBP::AddVarSet(EG, TEXT("LastPlayedGestureName"), 540, 1400);
+        SetLastD->FindPin(TEXT("LastPlayedGestureName"))->DefaultValue = TEXT("Drinking");
+        DGRBP::Exec(BrS, SetLastD, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* GetFPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 4720, 940);
-        DGRBP::Connect(GetFPMesh->GetReturnValuePin(), GetFPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValFPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4880, 940);
-        DGRBP::Connect(GetFPAnim->GetReturnValuePin(), ValFPAnim->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrFPAnim = DGRBP::AddBranch(EG, 5020, 740);
-        DGRBP::Exec(BrFPMesh, BrFPAnim, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Connect(ValFPAnim->GetReturnValuePin(), BrFPAnim->GetConditionPin());
+        UK2Node_CallFunction* CallDrk = DGRBP::AddSelfCall(EG, TEXT("PlayGestureMontagesLocal"), 820, 1400);
+        CallDrk->FindPin(TEXT("GestureId"))->DefaultValue = TEXT("Drinking");
+        DGRBP::Exec(SetLastD, CallDrk);
 
-        UK2Node_CallFunction* PlayFP = DGRBP::AddCall(EG, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 5240, 700);
-        DGRBP::Connect(GetFPAnim->GetReturnValuePin(), PlayFP->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(CastFPM->GetCastResultPin(), PlayFP->FindPin(TEXT("MontageToPlay")));
-        PlayFP->FindPin(TEXT("InPlayRate"))->DefaultValue = TEXT("1.0");
-        DGRBP::Exec(BrFPAnim, PlayFP, UEdGraphSchema_K2::PN_Then);
+        UK2Node_Self* SelfH = DGRBP::SpawnNode<UK2Node_Self>(EG, 1020, 1540);
+        SelfH->AllocateDefaultPins();
+        UK2Node_CallFunction* TmrH = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 1120, 1400);
+        DGRBP::Connect(SelfH->FindPin(UEdGraphSchema_K2::PN_Self), TmrH->FindPin(TEXT("Object")));
+        TmrH->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("HideShotGlassAfterDrink");
+        TmrH->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.25");
+        TmrH->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(CallDrk, TmrH);
+    }
 
-        UK2Node_VariableSet* SetFPLen = DGRBP::AddVarSet(EG, TEXT("LastFPMontageLength"), 5540, 700);
-        DGRBP::Connect(PlayFP->GetReturnValuePin(), SetFPLen->FindPin(TEXT("LastFPMontageLength")));
-        DGRBP::Exec(PlayFP, SetFPLen);
+    // Body of HideShotGlassAfterDrink
+    {
+        UK2Node_VariableGet* GetSG = DGRBP::AddVarGet(EG, TEXT("ShotGlassItem"), 180, 1800);
+        UK2Node_CallFunction* ValSG = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 1800);
+        DGRBP::Connect(GetSG->FindPin(TEXT("ShotGlassItem")), ValSG->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSG = DGRBP::AddBranch(EG, 540, 1680);
+        DGRBP::Exec(EvHideShot, BrSG);
+        DGRBP::Connect(ValSG->GetReturnValuePin(), BrSG->GetConditionPin());
 
-        // 3P montage lookup & play on SeatedCharacter->Mesh->GetAnimInstance()
-        UK2Node_VariableGet* GetTPMap = DGRBP::AddVarGet(EG, TEXT("TPGesturePaths"), 5780, 960);
-        UK2Node_CallFunction* FindTP = DGRBP::AddCall(EG, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), 6000, 960);
-        DGRBP::Connect(GetTPMap->FindPin(TEXT("TPGesturePaths")), FindTP->FindPin(TEXT("TargetMap")));
-        DGRBP::Connect(GestNamePin, FindTP->FindPin(TEXT("Key")));
+        UK2Node_CallFunction* HideSG = DGRBP::AddCall(EG, ShotGlassClass, TEXT("SetShotVisible"), 780, 1640);
+        DGRBP::Connect(GetSG->FindPin(TEXT("ShotGlassItem")), HideSG->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideSG->FindPin(TEXT("bVisible"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrSG, HideSG, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_IfThenElse* BrTPFound = DGRBP::AddBranch(EG, 6240, 800);
-        DGRBP::Exec(BrFPFound, BrTPFound, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(CastFPM, BrTPFound, UEdGraphSchema_K2::PN_CastFailed);
-        DGRBP::Exec(BrFPMesh, BrTPFound, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(BrFPAnim, BrTPFound, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(SetFPLen, BrTPFound);
-        DGRBP::Connect(FindTP->GetReturnValuePin(), BrTPFound->GetConditionPin());
-
-        UK2Node_CallFunction* MakeTPSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), 6460, 940);
-        DGRBP::Connect(FindTP->FindPin(TEXT("Value")), MakeTPSoft->FindPin(TEXT("PathString")));
-        UK2Node_CallFunction* ConvTPSoft = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), 6700, 940);
-        DGRBP::Connect(MakeTPSoft->GetReturnValuePin(), ConvTPSoft->FindPin(TEXT("SoftObjectPath")));
-        UK2Node_CallFunction* LoadTP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), 6960, 740);
-        DGRBP::Connect(ConvTPSoft->GetReturnValuePin(), LoadTP->FindPin(TEXT("Asset")));
-        DGRBP::Exec(BrTPFound, LoadTP, UEdGraphSchema_K2::PN_Then);
-
-        UK2Node_DynamicCast* CastTPM = DGRBP::AddCast(EG, UAnimMontage::StaticClass(), 7240, 740);
-        DGRBP::Connect(LoadTP->GetReturnValuePin(), CastTPM->GetCastSourcePin());
-        DGRBP::Exec(LoadTP, CastTPM);
-
-        UK2Node_VariableGet* GetTPMesh = DGRBP::AddVarGet(EG, TEXT("Mesh"), 7440, 940, ACharacter::StaticClass());
-        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetTPMesh->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValTPMesh = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7580, 940);
-        DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), ValTPMesh->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrTPMesh = DGRBP::AddBranch(EG, 7660, 740);
-        DGRBP::Exec(CastTPM, BrTPMesh);
-        DGRBP::Connect(ValTPMesh->GetReturnValuePin(), BrTPMesh->GetConditionPin());
-
-        UK2Node_CallFunction* GetTPAnim = DGRBP::AddCall(EG, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"), 7800, 940);
-        DGRBP::Connect(GetTPMesh->FindPin(TEXT("Mesh")), GetTPAnim->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* ValTPAnim = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7960, 940);
-        DGRBP::Connect(GetTPAnim->GetReturnValuePin(), ValTPAnim->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrTPAnim = DGRBP::AddBranch(EG, 8100, 740);
-        DGRBP::Exec(BrTPMesh, BrTPAnim, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Connect(ValTPAnim->GetReturnValuePin(), BrTPAnim->GetConditionPin());
-
-        UK2Node_CallFunction* PlayTP = DGRBP::AddCall(EG, UAnimInstance::StaticClass(), TEXT("Montage_Play"), 8320, 700);
-        DGRBP::Connect(GetTPAnim->GetReturnValuePin(), PlayTP->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(CastTPM->GetCastResultPin(), PlayTP->FindPin(TEXT("MontageToPlay")));
-        PlayTP->FindPin(TEXT("InPlayRate"))->DefaultValue = TEXT("1.0");
-        DGRBP::Exec(BrTPAnim, PlayTP, UEdGraphSchema_K2::PN_Then);
-
-        UK2Node_VariableSet* SetTPLen = DGRBP::AddVarSet(EG, TEXT("LastTPMontageLength"), 8620, 700);
-        DGRBP::Connect(PlayTP->GetReturnValuePin(), SetTPLen->FindPin(TEXT("LastTPMontageLength")));
-        DGRBP::Exec(PlayTP, SetTPLen);
+        UK2Node_VariableSet* ClrH = DGRBP::AddVarSet(EG, TEXT("bShotGlassHeld"), 1040, 1680);
+        ClrH->FindPin(TEXT("bShotGlassHeld"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(HideSG, ClrH);
+        DGRBP::Exec(BrSG, ClrH, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- Function: ClearConflictingDrinkEffectsAndMug(TargetChar: APlayerCharacter*) ---
@@ -1037,11 +1217,23 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("UnseatCurrentPlayer"), Entry);
 
+        // Cancel any pending fast shot-drink / hide timers so unseat/defeat never leaks them
+        UK2Node_Self* SelfClr = DGRBP::SpawnNode<UK2Node_Self>(G, 40, 140);
+        SelfClr->AllocateDefaultPins();
+        UK2Node_CallFunction* ClrDrkT = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), 100, -140);
+        DGRBP::Connect(SelfClr->FindPin(UEdGraphSchema_K2::PN_Self), ClrDrkT->FindPin(TEXT("Object")));
+        ClrDrkT->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TriggerLocalFastDrinkStep");
+        UK2Node_CallFunction* ClrHideT = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), 280, -140);
+        DGRBP::Connect(SelfClr->FindPin(UEdGraphSchema_K2::PN_Self), ClrHideT->FindPin(TEXT("Object")));
+        ClrHideT->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("HideShotGlassAfterDrink");
+        DGRBP::Exec(Entry, ClrDrkT);
+        DGRBP::Exec(ClrDrkT, ClrHideT);
+
         UK2Node_VariableGet* GetChar = DGRBP::AddVarGet(G, TEXT("SeatedCharacter"), 220, 140);
         UK2Node_CallFunction* ValChar = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 420, 140);
         DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), ValChar->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrChar = DGRBP::AddBranch(G, 620, 0);
-        DGRBP::Exec(Entry, BrChar);
+        DGRBP::Exec(ClrHideT, BrChar);
         DGRBP::Connect(ValChar->GetReturnValuePin(), BrChar->GetConditionPin());
 
         // Detach/hide shot glass

@@ -921,7 +921,7 @@
     "Name": "DA_FamAnim_Puke_04",
     "ClipID": "T_FAM_PUKE_A_05",
     "SourceType": "MP4",
-    "bLooping": true,
+    "bLooping": false,
     "FPS": 15.0,
     "TotalFrames": 15,
     "TileSize": 512,

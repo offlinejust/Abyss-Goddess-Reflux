@@ -370,6 +370,12 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BP, TEXT("DefaultIdleRowName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"));
+    DGRBP::AddVariable(BP, TEXT("CurrentIdleRowName"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"), true, false);
+    DGRBP::AddVariable(BP, TEXT("QueuedClipRowName"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bExitCombatOnClipEnd"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
     DGRBP::AddVariable(BP, TEXT("Brightness"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.92"));
 
@@ -704,8 +710,14 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(GetRow->FindPin(TEXT("CurrentClipRowName")), CallApply->FindPin(TEXT("InRowName")));
         DGRBP::Exec(BrCM, CallApply, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* CallStand = DGRBP::AddSelfCall(G, TEXT("ApplyStandingPose"), 780, 100);
-        DGRBP::Exec(BrCM, CallStand, UEdGraphSchema_K2::PN_Else);
+        UK2Node_VariableSet* ClrQRep = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 580, 140);
+        ClrQRep->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrExRep = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 740, 140);
+        ClrExRep->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* CallStand = DGRBP::AddSelfCall(G, TEXT("ApplyStandingPose"), 920, 100);
+        DGRBP::Exec(BrCM, ClrQRep, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(ClrQRep, ClrExRep);
+        DGRBP::Exec(ClrExRep, CallStand);
     }
 
     // --- Function: SetCombatMode(bInCombat: bool) ---
@@ -717,8 +729,272 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(G, TEXT("bCombatMode"), 240, 0);
         DGRBP::Connect(InComb, SetCM->FindPin(TEXT("bCombatMode")));
         DGRBP::Exec(Entry, SetCM);
-        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bCombatMode"), 520, 0);
-        DGRBP::Exec(SetCM, CallRep);
+
+        UK2Node_IfThenElse* BrOff = DGRBP::AddBranch(G, 460, 0);
+        DGRBP::Exec(SetCM, BrOff);
+        DGRBP::Connect(InComb, BrOff->GetConditionPin());
+
+        // bInCombat == false -> clear queued/exit flags and reset idle & current clip rows cleanly
+        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 680, 140);
+        ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 880, 140);
+        ClrEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* RstIdle = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 1080, 140);
+        RstIdle->FindPin(TEXT("CurrentIdleRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
+        UK2Node_VariableSet* LockR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 1280, 140);
+        LockR->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* RstCur = DGRBP::AddVarSet(G, TEXT("CurrentClipRowName"), 1460, 140);
+        RstCur->FindPin(TEXT("CurrentClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
+        UK2Node_VariableSet* UnlkR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 1660, 140);
+        UnlkR->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrOff, ClrQ, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(ClrQ, ClrEx); DGRBP::Exec(ClrEx, RstIdle);
+        DGRBP::Exec(RstIdle, LockR); DGRBP::Exec(LockR, RstCur); DGRBP::Exec(RstCur, UnlkR);
+
+        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bCombatMode"), 1900, 0);
+        DGRBP::Exec(BrOff, CallRep, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(UnlkR, CallRep);
+    }
+
+    // --- Function: ResolveDGRAnimClip(Category, Level, FamAlcohol, Round) -> ClipRowName (CT_MovieSource_Fam_V3 §13.1) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ResolveDGRAnimClip"), Entry);
+        Entry->AddExtraFlags(FUNC_BlueprintPure);
+        UEdGraphPin* CatPin = Entry->CreateUserDefinedPin(TEXT("Category"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+        UEdGraphPin* LvlPin = Entry->CreateUserDefinedPin(TEXT("Level"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* AlcPin = Entry->CreateUserDefinedPin(TEXT("FamAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* RndPin = Entry->CreateUserDefinedPin(TEXT("Round"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+
+        auto EqName = [&](const TCHAR* Lit, int32 X, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), X, Y);
+            DGRBP::Connect(CatPin, N->FindPin(TEXT("A")));
+            N->FindPin(TEXT("B"))->DefaultValue = Lit;
+            return N->GetReturnValuePin();
+        };
+        auto IntCmp = [&](const TCHAR* Fn, UEdGraphPin* A, int32 BVal, int32 X, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), Fn, X, Y);
+            DGRBP::Connect(A, N->FindPin(TEXT("A")));
+            N->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(BVal);
+            return N->GetReturnValuePin();
+        };
+        auto BoolAnd = [&](UEdGraphPin* A, UEdGraphPin* B, int32 X, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), X, Y);
+            DGRBP::Connect(A, N->FindPin(TEXT("A"))); DGRBP::Connect(B, N->FindPin(TEXT("B")));
+            return N->GetReturnValuePin();
+        };
+        auto BoolOr = [&](UEdGraphPin* A, UEdGraphPin* B, int32 X, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), X, Y);
+            DGRBP::Connect(A, N->FindPin(TEXT("A"))); DGRBP::Connect(B, N->FindPin(TEXT("B")));
+            return N->GetReturnValuePin();
+        };
+        auto SelStr = [&](UEdGraphPin* Cond, UEdGraphPin* A, UEdGraphPin* B, const TCHAR* DefA, const TCHAR* DefB, int32 X, int32 Y) {
+            UK2Node_CallFunction* N = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), X, Y);
+            DGRBP::Connect(Cond, N->FindPin(TEXT("bPickA")));
+            if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else if (DefA) N->FindPin(TEXT("A"))->DefaultValue = DefA;
+            if (B) DGRBP::Connect(B, N->FindPin(TEXT("B"))); else if (DefB) N->FindPin(TEXT("B"))->DefaultValue = DefB;
+            return N->GetReturnValuePin();
+        };
+
+        // Shared level & alcohol conditions
+        UEdGraphPin* IsL1 = IntCmp(TEXT("LessEqual_IntInt"), LvlPin, 1, 220, 40);
+        UEdGraphPin* IsL2 = IntCmp(TEXT("EqualEqual_IntInt"), LvlPin, 2, 220, 100);
+        UEdGraphPin* IsL3 = IntCmp(TEXT("EqualEqual_IntInt"), LvlPin, 3, 220, 160);
+        UEdGraphPin* IsL4 = IntCmp(TEXT("EqualEqual_IntInt"), LvlPin, 4, 220, 220);
+        UEdGraphPin* GeL5 = IntCmp(TEXT("GreaterEqual_IntInt"), LvlPin, 5, 220, 280);
+        UK2Node_CallFunction* RndMod10 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Percent_IntInt"), 220, 340);
+        DGRBP::Connect(RndPin, RndMod10->FindPin(TEXT("A"))); RndMod10->FindPin(TEXT("B"))->DefaultValue = TEXT("10");
+        UEdGraphPin* IsMult10 = BoolAnd(GeL5, BoolAnd(IntCmp(TEXT("Greater_IntInt"), RndPin, 0, 220, 400),
+                                                      IntCmp(TEXT("EqualEqual_IntInt"), RndMod10->GetReturnValuePin(), 0, 380, 340), 540, 360), 700, 320);
+        UEdGraphPin* IsL4OrM10 = BoolOr(IsL4, IsMult10, 860, 260);
+
+        UEdGraphPin* A_Ge9  = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 9,  420, 40);
+        UEdGraphPin* A_Ge14 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 14, 420, 100);
+        UEdGraphPin* A_Ge19 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 19, 420, 160);
+        UEdGraphPin* A_Ge27 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 27, 420, 220);
+        UEdGraphPin* A_Ge36 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 36, 420, 280);
+        UEdGraphPin* A_Ge41 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 41, 420, 340);
+        UEdGraphPin* A_Ge55 = IntCmp(TEXT("GreaterEqual_IntInt"), AlcPin, 55, 420, 400);
+
+        // Idle
+        UEdGraphPin* Idle_L1 = SelStr(A_Ge9, nullptr, nullptr, TEXT("DA_FamAnim_Idle_A_02"), TEXT("DA_FamAnim_Idle_A_00"), 1100, -400);
+        UEdGraphPin* Idle_L2 = SelStr(A_Ge27, nullptr, Idle_L1, TEXT("DA_FamAnim_Idle_B_01"), nullptr, 1260, -400);
+        UEdGraphPin* Idle_L3a = SelStr(A_Ge14, nullptr, nullptr, TEXT("DA_FamAnim_Idle_A_02"), TEXT("DA_FamAnim_Idle_A_00"), 1100, -320);
+        UEdGraphPin* Idle_L3b = SelStr(A_Ge27, nullptr, Idle_L3a, TEXT("DA_FamAnim_Idle_B_01"), nullptr, 1260, -320);
+        UEdGraphPin* Idle_L3 = SelStr(A_Ge41, nullptr, Idle_L3b, TEXT("DA_FamAnim_Idle_B_00"), nullptr, 1420, -320);
+        UEdGraphPin* Idle_L4 = SelStr(A_Ge36, nullptr, nullptr, TEXT("DA_FamAnim_Idle_C_01"), TEXT("DA_FamAnim_Idle_C_03"), 1260, -240);
+        UEdGraphPin* Idle_L5a = SelStr(A_Ge19, nullptr, nullptr, TEXT("DA_FamAnim_Idle_A_02"), TEXT("DA_FamAnim_Idle_A_00"), 1100, -160);
+        UEdGraphPin* Idle_L5b = SelStr(A_Ge36, nullptr, Idle_L5a, TEXT("DA_FamAnim_Idle_B_01"), nullptr, 1260, -160);
+        UEdGraphPin* Idle_L5 = SelStr(A_Ge55, nullptr, Idle_L5b, TEXT("DA_FamAnim_Idle_B_00"), nullptr, 1420, -160);
+        UEdGraphPin* IdleOut = SelStr(IsL1, Idle_L1, SelStr(IsL2, Idle_L2, SelStr(IsL3, Idle_L3, SelStr(IsL4OrM10, Idle_L4, Idle_L5, nullptr, nullptr, 1600, -200), nullptr, nullptr, 1740, -240), nullptr, nullptr, 1880, -280), nullptr, nullptr, 2020, -320);
+
+        // Cheers / DrinkWeak / DrinkStrong helper (L1:A, L2/3:>=27?B:A, L4/M10:C, L5:>=36?B:A)
+        auto BuildSimpleTier = [&](const TCHAR* A, const TCHAR* B, const TCHAR* C, int32 Y) {
+            UEdGraphPin* T23 = SelStr(A_Ge27, nullptr, nullptr, B, A, 1260, Y);
+            UEdGraphPin* T5  = SelStr(A_Ge36, nullptr, nullptr, B, A, 1260, Y + 60);
+            return SelStr(IsL1, nullptr, SelStr(IsL4OrM10, nullptr, SelStr(BoolOr(IsL2, IsL3, 1100, Y + 30), T23, T5, nullptr, nullptr, 1440, Y + 20), C, nullptr, 1620, Y), A, nullptr, 1800, Y);
+        };
+        UEdGraphPin* CheersOut = BuildSimpleTier(TEXT("DA_FamAnim_Cheer_A_00"), TEXT("DA_FamAnim_Cheer_B_00"), TEXT("DA_FamAnim_Cheer_C_00"), 0);
+        UEdGraphPin* DrkWOut   = BuildSimpleTier(TEXT("DA_FamAnim_Drink_Weak_A_00"), TEXT("DA_FamAnim_Drink_Weak_B_00"), TEXT("DA_FamAnim_Drink_Weak_C_00"), 140);
+        UEdGraphPin* DrkSOut   = BuildSimpleTier(TEXT("DA_FamAnim_Drink_Strong_A_00"), TEXT("DA_FamAnim_Drink_Strong_B_00"), TEXT("DA_FamAnim_Drink_Strong_C_00"), 280);
+
+        // ResultWeak / ResultStrong / Suggest / SuggestYes helper
+        auto BuildFullTier = [&](const TCHAR* L1, const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* C4, int32 Y) {
+            UEdGraphPin* T2 = SelStr(A_Ge27, nullptr, nullptr, B, A, 1200, Y);
+            UEdGraphPin* T3 = SelStr(A_Ge41, nullptr, T2, C, nullptr, 1360, Y);
+            UEdGraphPin* T5 = SelStr(A_Ge55, nullptr, SelStr(A_Ge36, nullptr, nullptr, B, A, 1200, Y + 60), C, nullptr, 1360, Y + 60);
+            return SelStr(IsL1, nullptr, SelStr(IsL2, T2, SelStr(IsL3, T3, SelStr(IsL4OrM10, nullptr, T5, C4, nullptr, 1540, Y + 30), nullptr, nullptr, 1700, Y), nullptr, nullptr, 1860, Y), L1, nullptr, 2020, Y);
+        };
+        UEdGraphPin* ResWOut = BuildFullTier(TEXT("DA_FamAnim_Result_B_01"), TEXT("DA_FamAnim_Result_A_01"), TEXT("DA_FamAnim_Result_B_01"), TEXT("DA_FamAnim_Result_C_01"), TEXT("DA_FamAnim_Idle_C_02"), 420);
+        UEdGraphPin* ResSOut = BuildFullTier(TEXT("DA_FamAnim_Result_A_00"), TEXT("DA_FamAnim_Result_A_00"), TEXT("DA_FamAnim_Result_B_00"), TEXT("DA_FamAnim_Result_C_00"), TEXT("DA_FamAnim_Idle_C_07"), 560);
+        UEdGraphPin* SugOut  = BuildFullTier(TEXT("DA_FamAnim_Suggest_A_00"), TEXT("DA_FamAnim_Suggest_A_00"), TEXT("DA_FamAnim_Suggest_B_00"), TEXT("DA_FamAnim_Suggest_C_00"), TEXT("DA_FamAnim_Idle_C_05"), 700);
+        UEdGraphPin* SugYOut = BuildFullTier(TEXT("DA_FamAnim_Suggest_Yes_A_00"), TEXT("DA_FamAnim_Suggest_Yes_A_00"), TEXT("DA_FamAnim_Suggest_Yes_B_00"), TEXT("DA_FamAnim_Suggest_Yes_C_00"), TEXT("DA_FamAnim_Idle_C_06"), 840);
+
+        // Puke (L1:00, L2:01, L3:02, L4:04, L5:M10?Idle_C_04:02)
+        UEdGraphPin* Pk5 = SelStr(IsMult10, nullptr, nullptr, TEXT("DA_FamAnim_Idle_C_04"), TEXT("DA_FamAnim_Puke_02"), 1260, 980);
+        UEdGraphPin* PkOut = SelStr(IsL1, nullptr, SelStr(IsL2, nullptr, SelStr(IsL3, nullptr, SelStr(IsL4, nullptr, Pk5, TEXT("DA_FamAnim_Puke_04"), nullptr, 1440, 980), TEXT("DA_FamAnim_Puke_02"), nullptr, 1600, 980), TEXT("DA_FamAnim_Puke_01"), nullptr, 1760, 980), TEXT("DA_FamAnim_Puke_00"), nullptr, 1920, 980);
+
+        // Dispatch by Category
+        UEdGraphPin* OutStr = nullptr;
+        OutStr = SelStr(EqName(TEXT("Win"), 2200, 860), nullptr, OutStr, TEXT("DA_FamAnim_Win_01"), TEXT("DA_FamAnim_Idle_A_00"), 2380, 860);
+        OutStr = SelStr(EqName(TEXT("Shuffle"), 2200, 760), nullptr, OutStr, TEXT("DA_FamAnim_Shuffle_A_00"), nullptr, 2380, 760);
+        OutStr = SelStr(EqName(TEXT("Puke"), 2200, 660), PkOut, OutStr, nullptr, nullptr, 2380, 660);
+        OutStr = SelStr(EqName(TEXT("SuggestYes"), 2200, 560), SugYOut, OutStr, nullptr, nullptr, 2380, 560);
+        OutStr = SelStr(EqName(TEXT("Suggest"), 2200, 460), SugOut, OutStr, nullptr, nullptr, 2380, 460);
+        OutStr = SelStr(EqName(TEXT("ResultStrong"), 2200, 360), ResSOut, OutStr, nullptr, nullptr, 2380, 360);
+        OutStr = SelStr(EqName(TEXT("ResultWeak"), 2200, 260), ResWOut, OutStr, nullptr, nullptr, 2380, 260);
+        OutStr = SelStr(EqName(TEXT("DrinkStrong"), 2200, 160), DrkSOut, OutStr, nullptr, nullptr, 2380, 160);
+        OutStr = SelStr(EqName(TEXT("DrinkWeak"), 2200, 60), DrkWOut, OutStr, nullptr, nullptr, 2380, 60);
+        OutStr = SelStr(EqName(TEXT("Cheers"), 2200, -40), CheersOut, OutStr, nullptr, nullptr, 2380, -40);
+        OutStr = SelStr(EqName(TEXT("Idle"), 2200, -140), IdleOut, OutStr, nullptr, nullptr, 2380, -140);
+
+        UK2Node_CallFunction* ToNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 2640, 200);
+        DGRBP::Connect(OutStr, ToNm->FindPin(TEXT("InString")));
+
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 2900, 200);
+        if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
+        UEdGraphPin* OutRow = Res->CreateUserDefinedPin(TEXT("ClipRowName"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Input);
+        DGRBP::Connect(ToNm->GetReturnValuePin(), OutRow);
+        DGRBP::Exec(Entry, Res);
+    }
+
+    // --- Function: SetIdleClipSoft(NewIdleClip: FName) ---
+    // Never cuts off a non-looping one-shot clip; updates CurrentIdleRowName and swaps only if looping
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetIdleClipSoft"), Entry);
+        UEdGraphPin* InIdle = Entry->CreateUserDefinedPin(TEXT("NewIdleClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), EGPD_Output);
+
+        UK2Node_VariableSet* SetIdle = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 240, 0);
+        DGRBP::Connect(InIdle, SetIdle->FindPin(TEXT("CurrentIdleRowName")));
+        DGRBP::Exec(Entry, SetIdle);
+
+        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(G, TEXT("bCombatMode"), 240, 140);
+        UK2Node_VariableGet* GetLp = DGRBP::AddVarGet(G, TEXT("bCurrentLooping"), 240, 200);
+        UK2Node_VariableGet* GetCur = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 240, 260);
+        UK2Node_CallFunction* NeCur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 420, 260);
+        DGRBP::Connect(GetCur->FindPin(TEXT("CurrentClipRowName")), NeCur->FindPin(TEXT("A")));
+        DGRBP::Connect(InIdle, NeCur->FindPin(TEXT("B")));
+        UK2Node_CallFunction* NeNone = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 420, 320);
+        DGRBP::Connect(InIdle, NeNone->FindPin(TEXT("A"))); NeNone->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* A1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 600, 160);
+        DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), A1->FindPin(TEXT("A")));
+        DGRBP::Connect(GetLp->FindPin(TEXT("bCurrentLooping")), A1->FindPin(TEXT("B")));
+        UK2Node_CallFunction* A2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 600, 280);
+        DGRBP::Connect(NeCur->GetReturnValuePin(), A2->FindPin(TEXT("A")));
+        DGRBP::Connect(NeNone->GetReturnValuePin(), A2->FindPin(TEXT("B")));
+        UK2Node_CallFunction* CanSwap = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 780, 220);
+        DGRBP::Connect(A1->GetReturnValuePin(), CanSwap->FindPin(TEXT("A")));
+        DGRBP::Connect(A2->GetReturnValuePin(), CanSwap->FindPin(TEXT("B")));
+
+        UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 940, 0);
+        DGRBP::Exec(SetIdle, Br);
+        DGRBP::Connect(CanSwap->GetReturnValuePin(), Br->GetConditionPin());
+        UK2Node_CallFunction* CallApp = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1160, -40);
+        DGRBP::Connect(InIdle, CallApp->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(Br, CallApp, UEdGraphSchema_K2::PN_Then);
+    }
+
+    // --- Function: StartNormalDefeatPuke(WonLevel: int32, WonRound: int32) ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("StartNormalDefeatPuke"), Entry);
+        UEdGraphPin* LvlPin = Entry->CreateUserDefinedPin(TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* RndPin = Entry->CreateUserDefinedPin(TEXT("WonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+
+        UK2Node_VariableSet* SetEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 220, 0);
+        SetEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 420, 0);
+        ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* RstI = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 620, 0);
+        RstI->FindPin(TEXT("CurrentIdleRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
+        UK2Node_CallFunction* SetCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 840, 0);
+        SetCM->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("true");
+
+        UK2Node_CallFunction* ResPuke = DGRBP::AddSelfCall(G, TEXT("ResolveDGRAnimClip"), 840, 180);
+        ResPuke->FindPin(TEXT("Category"))->DefaultValue = TEXT("Puke");
+        DGRBP::Connect(LvlPin, ResPuke->FindPin(TEXT("Level")));
+        ResPuke->FindPin(TEXT("FamAlcohol"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(RndPin, ResPuke->FindPin(TEXT("Round")));
+
+        UK2Node_CallFunction* AppPuke = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1080, 0);
+        DGRBP::Connect(ResPuke->FindPin(TEXT("ClipRowName")), AppPuke->FindPin(TEXT("InRowName")));
+        // Force non-looping so even L5 mod-10 DA_FamAnim_Idle_C_04 plays once and exits combat cleanly
+        UK2Node_VariableSet* NoLoop = DGRBP::AddVarSet(G, TEXT("bCurrentLooping"), 1320, 0);
+        NoLoop->FindPin(TEXT("bCurrentLooping"))->DefaultValue = TEXT("false");
+
+        DGRBP::Exec(Entry, SetEx); DGRBP::Exec(SetEx, ClrQ); DGRBP::Exec(ClrQ, RstI);
+        DGRBP::Exec(RstI, SetCM); DGRBP::Exec(SetCM, AppPuke); DGRBP::Exec(AppPuke, NoLoop);
+    }
+
+    // --- Function: AdvanceCombatClipQueue() ---
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("AdvanceCombatClipQueue"), Entry);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_Next"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
+
+        UK2Node_VariableGet* GetBkSt = DGRBP::AddVarGet(G, TEXT("BackroomState"), 180, 140);
+        UK2Node_CallFunction* IsPukeEnd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 360, 140);
+        DGRBP::Connect(GetBkSt->FindPin(TEXT("BackroomState")), IsPukeEnd->FindPin(TEXT("A")));
+        IsPukeEnd->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_IfThenElse* BrBk = DGRBP::AddBranch(G, 540, 0);
+        DGRBP::Exec(Entry, BrBk);
+        DGRBP::Connect(IsPukeEnd->GetReturnValuePin(), BrBk->GetConditionPin());
+        UK2Node_CallFunction* AdvBk = DGRBP::AddSelfCall(G, TEXT("AdvanceAfterPukeFinished"), 760, -120);
+        DGRBP::Exec(BrBk, AdvBk, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetEx = DGRBP::AddVarGet(G, TEXT("bExitCombatOnClipEnd"), 540, 220);
+        UK2Node_IfThenElse* BrEx = DGRBP::AddBranch(G, 760, 80);
+        DGRBP::Exec(BrBk, BrEx, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(GetEx->FindPin(TEXT("bExitCombatOnClipEnd")), BrEx->GetConditionPin());
+        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 980, -60);
+        ClrEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* ExitCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 1200, -60);
+        ExitCM->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(BrEx, ClrEx, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(ClrEx, ExitCM);
+
+        UK2Node_VariableGet* GetQ = DGRBP::AddVarGet(G, TEXT("QueuedClipRowName"), 760, 320);
+        UK2Node_CallFunction* HasQ = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 940, 320);
+        DGRBP::Connect(GetQ->FindPin(TEXT("QueuedClipRowName")), HasQ->FindPin(TEXT("A")));
+        HasQ->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_IfThenElse* BrQ = DGRBP::AddBranch(G, 1120, 200);
+        DGRBP::Exec(BrEx, BrQ, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Connect(HasQ->GetReturnValuePin(), BrQ->GetConditionPin());
+
+        UK2Node_VariableSet* SaveQ = DGRBP::AddLocalVarSet(G, G, TEXT("L_Next"), 1340, 120);
+        DGRBP::Connect(GetQ->FindPin(TEXT("QueuedClipRowName")), SaveQ->FindPin(TEXT("L_Next")));
+        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 1540, 120);
+        ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* AppQ = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1760, 120);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Next"), 1580, 220)->FindPin(TEXT("L_Next")), AppQ->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(BrQ, SaveQ, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SaveQ, ClrQ); DGRBP::Exec(ClrQ, AppQ);
+
+        UK2Node_VariableGet* GetIdle = DGRBP::AddVarGet(G, TEXT("CurrentIdleRowName"), 1180, 420);
+        UK2Node_CallFunction* BackIdle = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1380, 320);
+        DGRBP::Connect(GetIdle->FindPin(TEXT("CurrentIdleRowName")), BackIdle->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(BrQ, BackIdle, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- OnRep_CurrentClipRowName ---
@@ -1120,21 +1396,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrLoop, BrEnd, UEdGraphSchema_K2::PN_Else);
             DGRBP::Connect(GeTot->GetReturnValuePin(), BrEnd->GetConditionPin());
 
-            UK2Node_VariableGet* GetBkSt = DGRBP::AddVarGet(EG, TEXT("BackroomState"), 2140, -180);
-            UK2Node_CallFunction* IsPukeEnd = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 2320, -180);
-            DGRBP::Connect(GetBkSt->FindPin(TEXT("BackroomState")), IsPukeEnd->FindPin(TEXT("A")));
-            IsPukeEnd->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-            UK2Node_IfThenElse* BrPukeEnd = DGRBP::AddBranch(EG, 2360, -360);
-            DGRBP::Exec(BrEnd, BrPukeEnd, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Connect(IsPukeEnd->GetReturnValuePin(), BrPukeEnd->GetConditionPin());
-
-            UK2Node_CallFunction* AdvPuke = DGRBP::AddSelfCall(EG, TEXT("AdvanceAfterPukeFinished"), 2560, -520);
-            DGRBP::Exec(BrPukeEnd, AdvPuke, UEdGraphSchema_K2::PN_Then);
-
-            UK2Node_VariableGet* GetDefIdle = DGRBP::AddVarGet(EG, TEXT("DefaultIdleRowName"), 2340, -260);
-            UK2Node_CallFunction* BackIdle = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 2560, -360);
-            DGRBP::Connect(GetDefIdle->FindPin(TEXT("DefaultIdleRowName")), BackIdle->FindPin(TEXT("InRowName")));
-            DGRBP::Exec(BrPukeEnd, BackIdle, UEdGraphSchema_K2::PN_Else);
+            UK2Node_CallFunction* AdvQueue = DGRBP::AddSelfCall(EG, TEXT("AdvanceCombatClipQueue"), 2380, -360);
+            DGRBP::Exec(BrEnd, AdvQueue, UEdGraphSchema_K2::PN_Then);
 
             UK2Node_VariableSet* SetFrOne = DGRBP::AddVarSet(EG, TEXT("CurrentFrameIdx"), 2400, -440);
             DGRBP::Connect(RawFr->GetReturnValuePin(), SetFrOne->FindPin(TEXT("CurrentFrameIdx")));
@@ -1622,6 +1885,47 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_CallFunction* CallVfx = DGRBP::AddSelfCall(EG, TEXT("PlayVfxFlipbook"), 340, 1480);
         DGRBP::Connect(McVfxPin, CallVfx->FindPin(TEXT("FlipbookRowName")));
         DGRBP::Exec(EvMcVfx, CallVfx);
+    }
+
+    // Multicast_PlayCombatClipSeq(FirstClip, QueuedClip, IdleFallback, bExitAfterEnd)
+    {
+        UK2Node_CustomEvent* EvSeq = DGRBP::AddCustomEvent(
+            EG, TEXT("Multicast_PlayCombatClipSeq"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 1740);
+        UEdGraphPin* FirstPin = DGRBP::AddCustomEventParam(EvSeq, TEXT("FirstClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* QueuePin = DGRBP::AddCustomEventParam(EvSeq, TEXT("QueuedClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* IdlePin  = DGRBP::AddCustomEventParam(EvSeq, TEXT("IdleFallback"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* ExitPin  = DGRBP::AddCustomEventParam(EvSeq, TEXT("bExitAfterEnd"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+
+        UK2Node_CallFunction* IdleNeNone = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 220, 1880);
+        DGRBP::Connect(IdlePin, IdleNeNone->FindPin(TEXT("A"))); IdleNeNone->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_IfThenElse* BrIdle = DGRBP::AddBranch(EG, 380, 1740);
+        DGRBP::Exec(EvSeq, BrIdle);
+        DGRBP::Connect(IdleNeNone->GetReturnValuePin(), BrIdle->GetConditionPin());
+        UK2Node_VariableSet* SetIdle = DGRBP::AddVarSet(EG, TEXT("CurrentIdleRowName"), 560, 1680);
+        DGRBP::Connect(IdlePin, SetIdle->FindPin(TEXT("CurrentIdleRowName")));
+        DGRBP::Exec(BrIdle, SetIdle, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetQ = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName"), 780, 1740);
+        DGRBP::Connect(QueuePin, SetQ->FindPin(TEXT("QueuedClipRowName")));
+        DGRBP::Exec(SetIdle, SetQ); DGRBP::Exec(BrIdle, SetQ, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_VariableSet* SetEx = DGRBP::AddVarSet(EG, TEXT("bExitCombatOnClipEnd"), 980, 1740);
+        DGRBP::Connect(ExitPin, SetEx->FindPin(TEXT("bExitCombatOnClipEnd")));
+        DGRBP::Exec(SetQ, SetEx);
+
+        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 980, 1880);
+        UK2Node_CallFunction* FirstNe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 980, 1940);
+        DGRBP::Connect(FirstPin, FirstNe->FindPin(TEXT("A"))); FirstNe->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* CanPlay = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1160, 1900);
+        DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), CanPlay->FindPin(TEXT("A")));
+        DGRBP::Connect(FirstNe->GetReturnValuePin(), CanPlay->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(EG, 1280, 1740);
+        DGRBP::Exec(SetEx, BrPlay);
+        DGRBP::Connect(CanPlay->GetReturnValuePin(), BrPlay->GetConditionPin());
+
+        UK2Node_CallFunction* AppFirst = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 1500, 1700);
+        DGRBP::Connect(FirstPin, AppFirst->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(BrPlay, AppFirst, UEdGraphSchema_K2::PN_Then);
     }
 
     if (!DGRFemmeBackroom::AddBackroomFunctions(BP, OutErr)) return nullptr;

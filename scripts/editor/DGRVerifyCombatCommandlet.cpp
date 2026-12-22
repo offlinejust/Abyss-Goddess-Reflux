@@ -1270,6 +1270,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           TEXT("Bridge->GM Server_StandUp blocked outside safe window (BattlePhase=4)"));
 
                     SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
+                    SetObjBool(Core, TEXT("bTwoHandsActive"), false);
+                    FBPFuncCall StandPhase3(Bridge_Owner, TEXT("Server_StandUp"));
+                    StandPhase3.Execute();
+                    Check(GetObjProp<UObject*>(SeatCtrl, TEXT("SeatedCharacter")) == Char_Owner,
+                          TEXT("Bridge->GM Server_StandUp blocked after pressing Play (BattlePhase=3, Item 8)"));
+
+                    SetObjProp<int32>(Core, TEXT("BattlePhase"), 3);
                     SetObjBool(Core, TEXT("bTwoHandsActive"), true);
                     FBPFuncCall StandForced(Bridge_Owner, TEXT("Server_StandUp"));
                     StandForced.Execute();
@@ -1672,22 +1679,32 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_030 (got '%s')"),
                                           *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
                 }
-                // Level 1-4+ Femme animation routing (L5+ repeats L4 per MOD_DESIGN_DOC.md §3)
+                // Level 4 & 5 Femme animation routing per CT_MovieSource_Fam_V3 (GAME_LOGIC_SPEC.md §13.1)
                 {
                     int32 SavedLvl = GetObjProp<int32>(AVCore, TEXT("CurrentLevel"), 1);
-                    for (int32 TestLvl : { 4, 5 }) {
-                        SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), TestLvl);
+                    int32 SavedRnd = GetObjProp<int32>(AVCore, TEXT("CurrentRound"), 1);
+                    struct FCheerCase { int32 Lvl; int32 Rnd; int32 Alc; const TCHAR* Exp; };
+                    const FCheerCase Cases[] = {
+                        { 4, 1,  10, TEXT("DA_FamAnim_Cheer_C_00") },
+                        { 5, 1,  10, TEXT("DA_FamAnim_Cheer_A_00") },
+                        { 5, 1,  36, TEXT("DA_FamAnim_Cheer_B_00") },
+                        { 5, 10, 10, TEXT("DA_FamAnim_Cheer_C_00") },
+                    };
+                    for (const FCheerCase& CC : Cases) {
+                        SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), CC.Lvl);
+                        SetObjProp<int32>(AVCore, TEXT("CurrentRound"), CC.Rnd);
                         SetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName"), NAME_None);
                         FBPFuncCall AVCL(AVGM, TEXT("NotifyBattlePhaseAV"));
                         AVCL.SetParam<FName>(TEXT("EventCode"), FName(TEXT("Cheer")));
-                        AVCL.SetParam<int32>(TEXT("ParamA"), 10);
-                        AVCL.SetParam<int32>(TEXT("ParamB"), 30);
+                        AVCL.SetParam<int32>(TEXT("ParamA"), CC.Alc);
+                        AVCL.SetParam<int32>(TEXT("ParamB"), 60);
                         AVCL.Execute();
-                        Check(GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Cheer_C_00")),
-                              FString::Printf(TEXT("AV Cheer L%d uses L4 clip DA_FamAnim_Cheer_C_00 (got '%s')"),
-                                              TestLvl, *GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")).ToString()));
+                        Check(GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")) == FName(CC.Exp),
+                              FString::Printf(TEXT("AV Cheer L%d R%d A%d uses %s (got '%s')"),
+                                              CC.Lvl, CC.Rnd, CC.Alc, CC.Exp, *GetObjProp<FName>(AVFemme, TEXT("CurrentClipRowName")).ToString()));
                     }
                     SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), SavedLvl);
+                    SetObjProp<int32>(AVCore, TEXT("CurrentRound"), SavedRnd);
                 }
                 // Card 0003 (CoolOff) bust AV routing: both 3rd-use and immediate 1st-use bust must end with RoundBustPlayer
                 {
@@ -2110,25 +2127,20 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(SeatCls23 != nullptr, TEXT("Loaded BP_DGR_SeatController_C for seated diegetic screen test"));
                 if (SeatCls23) {
                     AActor* Seat23 = World->SpawnActor<AActor>(SeatCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
-                    // Seated-player sobering guard: paused in Phase 7, 60s threshold in Phase 1
+                    // Seated-player sobering guard (Item 10): Femme must NEVER sober up while ANY dwarf is seated
                     SetObjProp<bool>(Seat23, TEXT("bIsSeated"), true);
                     SetObjProp<UObject*>(GM23, TEXT("SeatController"), Seat23);
                     SetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol"), 5);
-                    SetObjProp<int32>(Cr23, TEXT("BattlePhase"), 7);
-                    SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 55.0f);
-                    SetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), 0.99f);
-                    FBPFuncCall SobP7(GM23, TEXT("TickFemmeIdleSobering"));
-                    SobP7.SetParam<float>(TEXT("DeltaSeconds"), 1.0f);
-                    SobP7.Execute();
-                    Check(GetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol")) == 5,
-                          TEXT("TickFemmeIdleSobering pauses while seated in non-input Phase 7"));
                     SetObjProp<int32>(Cr23, TEXT("BattlePhase"), 1);
-                    SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 30.0f);
+                    SetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), 120.0f);
+                    SetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), 0.99f);
                     FBPFuncCall SobP1(GM23, TEXT("TickFemmeIdleSobering"));
                     SobP1.SetParam<float>(TEXT("DeltaSeconds"), 1.0f);
                     SobP1.Execute();
-                    Check(GetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol")) == 5,
-                          TEXT("TickFemmeIdleSobering keeps FamAlc unchanged at 31s (<60s) when seated in Phase 1"));
+                    Check(GetObjProp<int32>(Cr23, TEXT("FamCurrentAlcohol")) == 5 &&
+                          FMath::IsNearlyEqual(GetObjProp<float>(GM23, TEXT("IdleElapsedSeconds"), -1.0f), 0.0f, 0.001f) &&
+                          FMath::IsNearlyEqual(GetObjProp<float>(GM23, TEXT("FamSoberAccumulator"), -1.0f), 0.0f, 0.001f),
+                          TEXT("TickFemmeIdleSobering never sobers & resets timers while seated (Item 10)"));
                     SetObjProp<bool>(Seat23, TEXT("bIsSeated"), false);
                     APlayerState* PS23 = World->SpawnActor<APlayerState>(APlayerState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                     PS23->SetPlayerName(TEXT("ScoutTest"));
@@ -2218,6 +2230,221 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                       GetObjProp<int32>(Fm23, TEXT("BackroomState")),
                                       GetObjProp<bool>(Fm23, TEXT("bCombatMode")) ? 1 : 0, *HomeLoc.ToString()));
             }
+        }
+    }
+
+    // v0.23.0-snap.11 checks (Items 0–14)
+    {
+        // Item 0: fast shot drinking rates
+        UClass* SeatC = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+        if (SeatC) {
+            UObject* SeatCDO = SeatC->GetDefaultObject();
+            Check(FMath::IsNearlyEqual(GetObjProp<float>(SeatCDO, TEXT("DrinkingPlayRate"), 0.0f), 2.4f, 0.01f) &&
+                  FMath::IsNearlyEqual(GetObjProp<float>(SeatCDO, TEXT("CheersPlayRate"), 0.0f), 1.8f, 0.01f),
+                  TEXT("snap11 Item 0: SeatController fast shot DrinkingPlayRate=2.4 CheersPlayRate=1.8"));
+        }
+
+        // Item 1/1a: badge intent flags on BarCounter
+        UClass* BarC = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BarCounter.BP_DGR_BarCounter_C"));
+        if (BarC) {
+            Check(BarC->FindPropertyByName(TEXT("bWantBadgeVis0")) != nullptr &&
+                  BarC->FindPropertyByName(TEXT("bWantBadgeVis1")) != nullptr &&
+                  BarC->FindPropertyByName(TEXT("bWantBadgeVis2")) != nullptr,
+                  TEXT("snap11 Item 1: BarCounter declares bWantBadgeVis0/1/2"));
+        }
+
+        // Item 2: ResolveDGRAnimClip + Puke_04 non-looping + StartNormalDefeatPuke
+        UClass* FemC = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+        if (FemC) {
+            FActorSpawnParameters AlwaysSpawnS11;
+            AlwaysSpawnS11.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* FmT = World->SpawnActor<AActor>(FemC, FVector::ZeroVector, FRotator::ZeroRotator, AlwaysSpawnS11);
+            if (FmT) {
+                auto CheckClip = [&](const TCHAR* Cat, int32 Lvl, int32 Alc, int32 Rnd, const TCHAR* Exp) {
+                    FBPFuncCall R(FmT, TEXT("ResolveDGRAnimClip"));
+                    R.SetParam<FName>(TEXT("Category"), FName(Cat));
+                    R.SetParam<int32>(TEXT("Level"), Lvl);
+                    R.SetParam<int32>(TEXT("FamAlcohol"), Alc);
+                    R.SetParam<int32>(TEXT("Round"), Rnd);
+                    R.Execute();
+                    const FName Got = R.GetParam<FName>(TEXT("ClipRowName"));
+                    Check(Got == FName(Exp),
+                          FString::Printf(TEXT("snap11 Item 2: Resolve(%s, L%d, A%d, R%d)='%s' (expected '%s')"),
+                                          Cat, Lvl, Alc, Rnd, *Got.ToString(), Exp));
+                };
+                CheckClip(TEXT("Idle"), 1, 0, 1, TEXT("DA_FamAnim_Idle_A_00"));
+                CheckClip(TEXT("Idle"), 1, 9, 1, TEXT("DA_FamAnim_Idle_A_02"));
+                CheckClip(TEXT("Idle"), 2, 27, 1, TEXT("DA_FamAnim_Idle_B_01"));
+                CheckClip(TEXT("Idle"), 3, 41, 1, TEXT("DA_FamAnim_Idle_B_00"));
+                CheckClip(TEXT("Idle"), 4, 0, 1, TEXT("DA_FamAnim_Idle_C_03"));
+                CheckClip(TEXT("Idle"), 4, 36, 1, TEXT("DA_FamAnim_Idle_C_01"));
+                CheckClip(TEXT("Idle"), 5, 0, 10, TEXT("DA_FamAnim_Idle_C_03"));
+                CheckClip(TEXT("DrinkStrong"), 2, 30, 1, TEXT("DA_FamAnim_Drink_Strong_B_00"));
+                CheckClip(TEXT("Puke"), 1, 0, 1, TEXT("DA_FamAnim_Puke_00"));
+                CheckClip(TEXT("Puke"), 2, 0, 1, TEXT("DA_FamAnim_Puke_01"));
+                CheckClip(TEXT("Puke"), 3, 0, 1, TEXT("DA_FamAnim_Puke_02"));
+                CheckClip(TEXT("Puke"), 4, 0, 1, TEXT("DA_FamAnim_Puke_04"));
+                CheckClip(TEXT("Puke"), 5, 0, 10, TEXT("DA_FamAnim_Idle_C_04"));
+                CheckClip(TEXT("Win"), 1, 0, 1, TEXT("DA_FamAnim_Win_01"));
+
+                FBPFuncCall NormP(FmT, TEXT("StartNormalDefeatPuke"));
+                NormP.SetParam<int32>(TEXT("WonLevel"), 1);
+                NormP.SetParam<int32>(TEXT("WonRound"), 1);
+                NormP.Execute();
+                Check(GetObjProp<bool>(FmT, TEXT("bExitCombatOnClipEnd")) &&
+                      !GetObjProp<bool>(FmT, TEXT("bCurrentLooping")) &&
+                      GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")),
+                      TEXT("snap11 Item 2: StartNormalDefeatPuke sets bExitCombatOnClipEnd=true, non-looping Puke_00"));
+            }
+        }
+
+        // Item 3: Triple (0002) + MadnessBell (2 drinks) -> FamRuleGauge += 6 (not hardcoded 3)
+        {
+            SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+            SetSSOTHand({}, {}, {});
+            SetSSOTPenalties(0, 0, false);
+            SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 30);
+            SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0);
+            SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 30);
+            SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 2);
+            SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
+            SetObjProp<int32>(Core, TEXT("FamRuleGauge"), 0);
+            SetObjProp<int32>(Core, TEXT("FamRuleGaugeOverflow"), 0);
+            SetObjBool(Core, TEXT("bMadnessBellProc"), true);
+            if (TArray<int32>* IDs = GetIntArrayPtr(Core, TEXT("BoardDrinkIDs"))) { *IDs = { 20, 20, 20 }; }
+            if (TArray<int32>* Alcs = GetIntArrayPtr(Core, TEXT("BoardDrinkAlcohols"))) { *Alcs = { 1, 1, 1 }; }
+            if (TArray<bool>* Brk = GetBoolArrayPtr(Core, TEXT("BoardGlassBroken"))) { *Brk = { false, false, false }; }
+            if (TArray<bool>* Opn = GetBoolArrayPtr(Core, TEXT("BoardGlassOpened"))) { *Opn = { false, false, false }; }
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+            FBPFuncCall CheerTrip(Core, TEXT("RunBartenderSelectAndCheer"));
+            CheerTrip.Execute();
+            const int32 GotG = GetObjProp<int32>(Core, TEXT("FamRuleGauge"), 0);
+            const int32 GotO = GetObjProp<int32>(Core, TEXT("FamRuleGaugeOverflow"), 0);
+            Check(GotG + GotO == 6,
+                  FString::Printf(TEXT("snap11 Item 3: Triple + MadnessBell (2 drinks) adds +6 gauge (gauge=%d overflow=%d)"), GotG, GotO));
+            SetObjBool(Core, TEXT("bMadnessBellProc"), false);
+        }
+
+        // Item 6: Stop confirmation warning includes draw/reset notice
+        {
+            UClass* LocC = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
+            if (LocC) {
+                FBPFuncCall LCall(LocC->GetDefaultObject(), TEXT("GetBarMenuStrings"));
+                LCall.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                LCall.Execute();
+                const FString Title = LCall.GetParam<FString>(TEXT("ConfirmStopTitle"));
+                Check(Title.Contains(TEXT("Будет объявлена ничья")),
+                      FString::Printf(TEXT("snap11 Item 6: RU ConfirmStopTitle has draw/reset notice ('%s')"), *Title));
+            }
+        }
+
+        // Item 7: Exact max alcohol (==) busts BOTH Femme and Player
+        {
+            // Femme 6/6 bust -> LastRoundOutcome == 2
+            SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+            SetSSOTHand({}, {}, {});
+            SetSSOTPenalties(0, 0, false);
+            SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
+            SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 4);
+            SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 6);
+            SetObjProp<int32>(Core, TEXT("ActiveFamTrickA"), 0);
+            SetObjProp<int32>(Core, TEXT("ActiveFamTrickB"), 0);
+            if (TArray<int32>* IDs = GetIntArrayPtr(Core, TEXT("BoardDrinkIDs"))) { *IDs = { 20, 20, 20 }; }
+            if (TArray<int32>* Alcs = GetIntArrayPtr(Core, TEXT("BoardDrinkAlcohols"))) { *Alcs = { 2, 2, 2 }; }
+            if (TArray<bool>* Brk = GetBoolArrayPtr(Core, TEXT("BoardGlassBroken"))) { *Brk = { false, false, false }; }
+            if (TArray<bool>* Opn = GetBoolArrayPtr(Core, TEXT("BoardGlassOpened"))) { *Opn = { false, false, false }; }
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+            FBPFuncCall FB6(Core, TEXT("RunBartenderSelectAndCheer"));
+            FB6.Execute();
+            Check(GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0) == 2 && GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0) == 6,
+                  FString::Printf(TEXT("snap11 Item 7: Femme 6/6 busts (outcome=%d, famAlc=%d)"),
+                                  GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0), GetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0)));
+
+            // Player 15/15 bust -> LastRoundOutcome == 3
+            SetObjProp<int32>(Core, TEXT("BattlePhase"), 5);
+            SetSSOTHand({}, {}, {});
+            SetSSOTPenalties(0, 0, false);
+            SetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 13);
+            SetObjProp<int32>(Core, TEXT("PlayerAlcoholMax"), 15);
+            SetObjProp<int32>(Core, TEXT("FamCurrentAlcohol"), 0);
+            SetObjProp<int32>(Core, TEXT("FamAlcoholMax"), 20);
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass0"), 0);
+            SetObjProp<int32>(Core, TEXT("PlayerPickedGlass1"), -1);
+            FBPFuncCall PB15(Core, TEXT("RunBartenderSelectAndCheer"));
+            PB15.Execute();
+            Check(GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0) == 3 && GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0) == 15,
+                  FString::Printf(TEXT("snap11 Item 7: Player 15/15 busts (outcome=%d, plAlc=%d)"),
+                                  GetObjProp<int32>(Core, TEXT("LastRoundOutcome"), 0), GetObjProp<int32>(Core, TEXT("PlayerCurrentAlcohol"), 0)));
+        }
+
+        // Item 9: Cut-in banner appears on AcceptRule ONLY, not SuggestRule
+        {
+            SetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner"), FName(TEXT("None")));
+            FBPFuncCall Sug(GM, TEXT("NotifyBattlePhaseAV"));
+            Sug.SetParam<FName>(TEXT("EventCode"), FName(TEXT("SuggestRule")));
+            Sug.SetParam<int32>(TEXT("ParamA"), 1);
+            Sug.SetParam<int32>(TEXT("ParamB"), 0);
+            Sug.Execute();
+            Check(GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")) == FName(TEXT("None")),
+                  FString::Printf(TEXT("snap11 Item 9: SuggestRule does NOT show cut-in (got '%s')"),
+                                  *GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")).ToString()));
+
+            FBPFuncCall Acc(GM, TEXT("NotifyBattlePhaseAV"));
+            Acc.SetParam<FName>(TEXT("EventCode"), FName(TEXT("AcceptRule")));
+            Acc.SetParam<int32>(TEXT("ParamA"), 1);
+            Acc.SetParam<int32>(TEXT("ParamB"), 0);
+            Acc.Execute();
+            Check(GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")) == FName(TEXT("PF_FAM_TRICK_TYPE_RULE")),
+                  FString::Printf(TEXT("snap11 Item 9: AcceptRule(1,0) shows PF_FAM_TRICK_TYPE_RULE (got '%s')"),
+                                  *GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")).ToString()));
+
+            FBPFuncCall AccB(GM, TEXT("NotifyBattlePhaseAV"));
+            AccB.SetParam<FName>(TEXT("EventCode"), FName(TEXT("AcceptRule")));
+            AccB.SetParam<int32>(TEXT("ParamA"), 3);
+            AccB.SetParam<int32>(TEXT("ParamB"), 0);
+            AccB.Execute();
+            Check(GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")) == FName(TEXT("PF_FAM_TRICK_TYPE_BOTTLE")),
+                  FString::Printf(TEXT("snap11 Item 9: AcceptRule(3,0) shows PF_FAM_TRICK_TYPE_BOTTLE (got '%s')"),
+                                  *GetObjProp<FName>(GM, TEXT("LastPlayedVfxBanner")).ToString()));
+        }
+
+        // Item 11: Pre-round snapshot & rollback on premature stop
+        {
+            const FString RK = TEXT("RollbackTest_K");
+            FBPFuncCall SetC0(GM, TEXT("SetPlayerCoins"));
+            SetC0.SetParam<FString>(TEXT("PlayerKey"), RK); SetC0.SetParam<int32>(TEXT("NewCoins"), 120); SetC0.Execute();
+            FBPFuncCall Snap(GM, TEXT("SnapshotAllPlayersPreRoundProgress"));
+            Snap.Execute();
+            FBPFuncCall SetC1(GM, TEXT("SetPlayerCoins"));
+            SetC1.SetParam<FString>(TEXT("PlayerKey"), RK); SetC1.SetParam<int32>(TEXT("NewCoins"), 77); SetC1.Execute();
+            FBPFuncCall AddXP(GM, TEXT("AddPlayerLiverXP"));
+            AddXP.SetParam<FString>(TEXT("PlayerKey"), RK); AddXP.SetParam<int32>(TEXT("DeltaXP"), 250); AddXP.SetBool(TEXT("bInHardMode"), false); AddXP.Execute();
+            FBPFuncCall Roll(GM, TEXT("RollbackAllParticipantsToRoundStart"));
+            Roll.Execute();
+            FBPFuncCall GetC(GM, TEXT("GetPlayerCoins"));
+            GetC.SetParam<FString>(TEXT("PlayerKey"), RK); GetC.Execute();
+            FBPFuncCall GetXP(GM, TEXT("GetPlayerLiverXP"));
+            GetXP.SetParam<FString>(TEXT("PlayerKey"), RK); GetXP.Execute();
+            Check(GetC.GetParam<int32>(TEXT("Coins")) == 120 && GetXP.GetParam<int32>(TEXT("TotalXP")) == 0,
+                  FString::Printf(TEXT("snap11 Item 11: Rollback restored coins=%d (exp 120) xp=%d (exp 0)"),
+                                  GetC.GetParam<int32>(TEXT("Coins")), GetXP.GetParam<int32>(TEXT("TotalXP"))));
+        }
+
+        // Item 13: Anti-cheese flags & GM helpers declared
+        {
+            UClass* IntC = LoadObject<UClass>(nullptr, TEXT("/Game/GameElements/Bar/BP_IntoxicationComponent.BP_IntoxicationComponent_C"));
+            Check(IntC && IntC->FindPropertyByName(TEXT("bDGRRoundActive")) != nullptr &&
+                  IntC->FindFunctionByName(TEXT("SetDGRRoundActive")) != nullptr,
+                  TEXT("snap11 Item 13: BP_IntoxicationComponent has bDGRRoundActive & SetDGRRoundActive"));
+            Check(GMClass->FindFunctionByName(TEXT("PrepareAllDwarfsForNewRound")) != nullptr &&
+                  GMClass->FindFunctionByName(TEXT("TrackAllPlayersIntoxication")) != nullptr &&
+                  GMClass->FindFunctionByName(TEXT("RestorePlayerIntoxAfterPossess")) != nullptr &&
+                  GMClass->FindFunctionByName(TEXT("ClearAllDwarfsRoundActiveFlag")) != nullptr,
+                  TEXT("snap11 Item 13/14: GM declares round-prep & intox-restore helpers"));
         }
     }
 
