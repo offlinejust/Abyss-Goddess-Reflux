@@ -32,6 +32,9 @@ inline void AddSSOTVariables(UBlueprint* GMBP) {
         return T;
     };
 
+    DGRBP::AddVariable(GMBP, TEXT("PendingXPCommitKeys"),DGRBP::MakePinType(UEdGraphSchema_K2::PC_String,nullptr,EPinContainerType::Array));
+    DGRBP::AddVariable(GMBP, TEXT("PendingXPCommitIndex"),DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int),TEXT("0"));
+    DGRBP::AddVariable(GMBP, TEXT("PendingLiverXPByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandCardsByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandSealedByKey"), MakeStrStrMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerHandRemainByKey"), MakeStrStrMap());
@@ -374,7 +377,16 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         SafeD->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
         UK2Node_CallFunction* SumX = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 1140, 180);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_OldXP"), 960, 140)->FindPin(TEXT("L_OldXP")), SumX->FindPin(TEXT("A")));
-        DGRBP::Connect(SafeD->GetReturnValuePin(), SumX->FindPin(TEXT("B")));
+        auto* RoundActiveXP=DGRBP::AddVarGet(G,TEXT("bRoundActive"),900,440);
+        auto* CommittedDelta=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),1100,440);
+        DGRBP::Connect(RoundActiveXP->FindPin(TEXT("bRoundActive")),CommittedDelta->FindPin(TEXT("bPickA")));
+        CommittedDelta->FindPin(TEXT("A"))->DefaultValue=TEXT("0");DGRBP::Connect(SafeD->GetReturnValuePin(),CommittedDelta->FindPin(TEXT("B")));
+        DGRBP::Connect(CommittedDelta->GetReturnValuePin(), SumX->FindPin(TEXT("B")));
+        auto* Pending=WireMapFind(G,TEXT("PendingLiverXPByKey"),InKey,900,600);
+        auto* PendingSum=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("Add_IntInt"),1100,600);
+        DGRBP::Connect(Pending->FindPin(TEXT("Value")),PendingSum->FindPin(TEXT("A")));DGRBP::Connect(SafeD->GetReturnValuePin(),PendingSum->FindPin(TEXT("B")));
+        auto* StorePending=WireMapAdd(G,TEXT("PendingLiverXPByKey"),InKey,PendingSum->GetReturnValuePin(),nullptr,1300,600);
+        auto* QueueXP=DGRBP::AddBranch(G,1100,800);DGRBP::Connect(RoundActiveXP->FindPin(TEXT("bRoundActive")),QueueXP->GetConditionPin());
         UK2Node_VariableSet* SetNX = DGRBP::AddLocalVarSet(G, G, TEXT("L_NewXP"), 1260, 0);
         DGRBP::Connect(SumX->GetReturnValuePin(), SetNX->FindPin(TEXT("L_NewXP")));
 
@@ -414,7 +426,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_CallFunction* SyncXP = DGRBP::AddSelfCall(G, TEXT("SyncBridgeEconomyFromKey"), 3820, 0);
         DGRBP::Connect(InKey, SyncXP->FindPin(TEXT("PlayerKey")));
         DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetOX); DGRBP::Exec(SetOX, CalcOld);
-        DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, SetNX); DGRBP::Exec(SetNX, AddX);
+        DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, QueueXP); DGRBP::Exec(QueueXP,StorePending,UEdGraphSchema_K2::PN_Then);DGRBP::Exec(StorePending,SetNX);DGRBP::Exec(QueueXP,SetNX,UEdGraphSchema_K2::PN_Else); DGRBP::Exec(SetNX, AddX);
         DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, AddAM);
         DGRBP::Exec(AddAM, AddLP);
         DGRBP::Exec(AddLP, SyncXP);

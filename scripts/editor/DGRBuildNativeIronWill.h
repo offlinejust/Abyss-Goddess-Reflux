@@ -16,7 +16,7 @@
 namespace DGRNativeIW {
 inline UBlueprint* NativeHoldStub(FString& Err) {
  const TCHAR* Path=TEXT("/Game/UI/MainOnscreenHUD/HUD_Hold_Activation.HUD_Hold_Activation");
- if(auto* Old=LoadObject<UBlueprint>(nullptr,Path)){if(Old->GeneratedClass && Old->GeneratedClass->FindFunctionByName(TEXT("SetHolding")))return Old;}
+ if(auto* Old=LoadObject<UBlueprint>(nullptr,Path)){if(Old->GeneratedClass && Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown")) && Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown"))->FindPropertyByName(TEXT("Finished")))return Old;}
  auto* BP=DGRBP::CreateFreshBlueprint(TEXT("/Game/UI/MainOnscreenHUD"),TEXT("HUD_Hold_Activation"),UUserWidget::StaticClass(),UWidgetBlueprint::StaticClass(),UWidgetBlueprintGeneratedClass::StaticClass());
  if(!BP){Err=TEXT("Native hold activation stub creation failed");return nullptr;}
  auto TextT=DGRBP::MakePinType(UEdGraphSchema_K2::PC_Text);auto FloatT=DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float);auto BoolT=DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean);
@@ -29,6 +29,14 @@ inline UBlueprint* NativeHoldStub(FString& Err) {
  auto Fn=[&](const TCHAR* Name,const TArray<TPair<FName,FEdGraphPinType>>& Params){UK2Node_FunctionEntry* E=nullptr;DGRBP::AddFunctionGraph(BP,Name,E);for(const auto& P:Params)E->CreateUserDefinedPin(P.Key,P.Value,EGPD_Output);};
  Fn(TEXT("SetHolding"),{TPair<FName,FEdGraphPinType>(FName(TEXT("IsHolding")),BoolT)});
  Fn(TEXT("SetCountDown"),{TPair<FName,FEdGraphPinType>(FName(TEXT("InTime")),FloatT),TPair<FName,FEdGraphPinType>(FName(TEXT("InTotalDuration")),FloatT)});
+ {
+ UK2Node_FunctionEntry* Entry=nullptr;
+ UEdGraph* CountGraph=DGRBP::RequireFunctionGraph(BP,TEXT("SetCountDown"),Entry,Err);
+ if(!CountGraph)return nullptr;
+ auto* Result=DGRBP::SpawnNode<UK2Node_FunctionResult>(CountGraph,300,0);if(!Result->FindPin(UEdGraphSchema_K2::PN_Execute))Result->AllocateDefaultPins();
+ Result->CreateUserDefinedPin(TEXT("Finished"),BoolT,EGPD_Input);
+ if(!DGRBP::Exec(Entry,Result)){Err=TEXT("Native SetCountDown result exec connection failed");return nullptr;}
+ }
  Fn(TEXT("CancelCountDown"),{});
  if(!DGRBP::CompileAndSaveBlueprint(BP,Err))return nullptr;return BP;
 }

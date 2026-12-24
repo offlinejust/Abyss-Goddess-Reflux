@@ -443,6 +443,11 @@ UAnimMontage* CreateGestureMontage(
     Montage->SequenceLength = Seq->GetPlayLength();
     Montage->BlendIn.SetBlendTime(BlendInSec);
     Montage->BlendOut.SetBlendTime(BlendOutSec);
+    if (MontageName.Contains(TEXT("ChoiceIdle")) || MontageName.Contains(TEXT("ChoiceHover"))) {
+        Montage->BlendIn.SetBlendOption(EAlphaBlendOption::Cubic);
+        Montage->BlendOut.SetBlendOption(EAlphaBlendOption::Cubic);
+    }
+
     if (bLoop) {
         Montage->bEnableAutoBlendOut = false;
     }
@@ -892,12 +897,12 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         const FString DestAnimPkg = TEXT("/Game/DGR_Mod/Animations") / AnimSubDir;
         struct FAnimV24Spec { const TCHAR* Id; bool bLoop; float BlendIn; float BlendOut; };
         const TArray<FAnimV24Spec> AnimsV24 = {
-            // Choice UI poses (BlendOut=0.0 + bEnableAutoBlendOut=false prevents dipping down during rapid hover toggle)
-            { TEXT("ChoiceIdle_Both"),       true,  0.11f, 0.11f },
-            { TEXT("ChoiceHover_L"),         true,  0.11f, 0.11f },
-            { TEXT("ChoiceHover_R"),         true,  0.11f, 0.11f },
-            { TEXT("ChoiceIdle_RightOnly"),  true,  0.11f, 0.11f },
-            { TEXT("ChoiceHover_RightOnly"), true,  0.11f, 0.11f },
+            // Persistent choice poses use eased crossfades without returning to the base pose.
+            { TEXT("ChoiceIdle_Both"),       true,  0.18f, 0.18f },
+            { TEXT("ChoiceHover_L"),         true,  0.18f, 0.18f },
+            { TEXT("ChoiceHover_R"),         true,  0.18f, 0.18f },
+            { TEXT("ChoiceIdle_RightOnly"),  true,  0.18f, 0.18f },
+            { TEXT("ChoiceHover_RightOnly"), true,  0.18f, 0.18f },
             // Holding shots (loop)
             { TEXT("HoldShot"),              true,  0.15f, 0.15f },
             { TEXT("HoldShot_L"),            true,  0.15f, 0.15f },

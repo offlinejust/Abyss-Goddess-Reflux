@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildContactAlignment.h"
 #include "DGRBuildDanceTiming.h"
 
 #include "DGRBlueprintBuilder.h"
@@ -362,7 +363,11 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         AudioTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 155.0f));
         AudioTpl->SoundClassOverride = SpeakDwarfClass;
         AudioTpl->AttenuationSettings = StereoAtten;
-        AudioTpl->bOverrideAttenuation = false;
+        AudioTpl->bOverrideAttenuation = true;
+        AudioTpl->VolumeMultiplier = 2.0f;
+        AudioTpl->AttenuationOverrides.bAttenuate = true;
+        AudioTpl->AttenuationOverrides.AttenuationShapeExtents = FVector(1600.0f);
+        AudioTpl->AttenuationOverrides.FalloffDistance = 2600.0f;
     }
 
     // Member variables
@@ -475,7 +480,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UK2Node_VariableGet* GetMeshC = DGRBP::AddVarGet(G, TEXT("BillboardMesh"), -120, 140);
         UK2Node_CallFunction* SetLocC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocation"), -40, 0);
         DGRBP::Connect(GetMeshC->FindPin(TEXT("BillboardMesh")), SetLocC->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetLocC->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("0.0,0.0,134.0");
+        DGRBP::Connect(DGRContactAlignment::Location(G,InRowPin),SetLocC->FindPin(TEXT("NewLocation")));
         UK2Node_CallFunction* SetSclC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 110, 0);
         DGRBP::Connect(GetMeshC->FindPin(TEXT("BillboardMesh")), SetSclC->FindPin(UEdGraphSchema_K2::PN_Self));
         SetSclC->FindPin(TEXT("NewScale3D"))->DefaultValue = TEXT("2.24,1.26,1.0");

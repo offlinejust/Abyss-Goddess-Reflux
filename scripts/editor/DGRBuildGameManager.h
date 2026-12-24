@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildRoundXP.h"
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlayerProgressSSOT.h"
@@ -3211,7 +3212,10 @@ inline bool AddBarAndRoundFunctions(
 
         UK2Node_VariableSet* SetIntT = DGRBP::AddVarSet(G, TEXT("bInIntermission"), 1400, 0);
         SetIntT->FindPin(TEXT("bInIntermission"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(SetActF, SetIntT);
+        auto* PendingMapEnd=DGRBP::AddVarGet(G,TEXT("PendingLiverXPByKey"),1200,400);
+        auto* ClearPendingEnd=DGRBP::AddCall(G,UBlueprintMapLibrary::StaticClass(),TEXT("Map_Clear"),1400,400);
+        DGRBP::Connect(PendingMapEnd->FindPin(TEXT("PendingLiverXPByKey")),ClearPendingEnd->FindPin(TEXT("TargetMap")));
+        DGRBP::Exec(SetActF,ClearPendingEnd);DGRBP::Exec(ClearPendingEnd,SetIntT);
 
         UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BarCounter"), 1640, 120);
         UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1820, 120);
@@ -5150,7 +5154,7 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Connect(OutPin, IsWin->FindPin(TEXT("A")));
         IsWin->FindPin(TEXT("B"))->DefaultValue = TEXT("2");
         UK2Node_IfThenElse* BrWin = DGRBP::AddBranch(EG, 480, 4900);
-        DGRBP::Exec(EvRoundEnded, BrWin);
+        DGRBP::Exec(DGRRoundXP::Commit(EG,EvRoundEnded), BrWin);
         DGRBP::Connect(IsWin->GetReturnValuePin(), BrWin->GetConditionPin());
 
         UK2Node_VariableSet* SetWonL = DGRBP::AddVarSet(EG, TEXT("LastWonLevel"), 720, 4900);

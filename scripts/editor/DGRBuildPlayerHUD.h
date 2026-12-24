@@ -2638,16 +2638,35 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         }
         UK2Node_CallFunction* ToNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3320, 160);
         DGRBP::Connect(SelG->GetReturnValuePin(), ToNm->FindPin(TEXT("InString")));
-        UK2Node_CallFunction* SendG = DGRBP::AddSelfCall(G, TEXT("SendChoiceHandState"), 3320, 0);
-        DGRBP::Connect(ToNm->GetReturnValuePin(), SendG->FindPin(TEXT("GestureId")));
-        DGRBP::Exec(AfterSE, SendG, AfterSEPin);
+
+        auto* FlushTimer=DGRBP::AddCall(G,UKismetSystemLibrary::StaticClass(),TEXT("K2_SetTimer"),3520,0);
+        FlushTimer->FindPin(TEXT("FunctionName"))->DefaultValue=TEXT("FlushHandHoverState");
+        FlushTimer->FindPin(TEXT("Time"))->DefaultValue=TEXT("0.025");FlushTimer->FindPin(TEXT("bLooping"))->DefaultValue=TEXT("false");
+        DGRBP::Exec(AfterSE,FlushTimer,AfterSEPin);
     };
     AddHandHoverHandler(true,  true);
     AddHandHoverHandler(true,  false);
     AddHandHoverHandler(false, true);
     AddHandHoverHandler(false, false);
 
-    // HandleHandLeftClicked()
+    {
+ auto* HG=DGRBP::RequireEventGraph(WBP,OutErr);if(!HG)return false;
+ auto* Ev=DGRBP::AddCustomEvent(HG,TEXT("FlushHandHoverState"),0,0,14600);
+ auto* Pending=DGRBP::AddVarGet(HG,TEXT("bHandChoicePending"),0,14800);
+ auto* Free=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("Not_PreBool"),200,14800);DGRBP::Connect(Pending->FindPin(TEXT("bHandChoicePending")),Free->FindPin(TEXT("A")));
+ auto* Guard=DGRBP::AddBranch(HG,400,14600);DGRBP::Exec(Ev,Guard);
+ auto* HasMode=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("Greater_IntInt"),200,14900);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("ActiveChoiceMode"),0,14900)->FindPin(TEXT("ActiveChoiceMode")),HasMode->FindPin(TEXT("A")));HasMode->FindPin(TEXT("B"))->DefaultValue=TEXT("0");
+ auto* Allow=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("BooleanAND"),400,14900);DGRBP::Connect(Free->GetReturnValuePin(),Allow->FindPin(TEXT("A")));DGRBP::Connect(HasMode->GetReturnValuePin(),Allow->FindPin(TEXT("B")));DGRBP::Connect(Allow->GetReturnValuePin(),Guard->GetConditionPin());
+ auto Select=[&](UEdGraphPin* Cond,const TCHAR* A,const TCHAR* B){auto* N=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,14800);DGRBP::Connect(Cond,N->FindPin(TEXT("bPickA")));N->FindPin(TEXT("A"))->DefaultValue=A;N->FindPin(TEXT("B"))->DefaultValue=B;return N;};
+ auto* RO=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("GreaterEqual_IntInt"),400,15000);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("ActiveChoiceMode"),200,15000)->FindPin(TEXT("ActiveChoiceMode")),RO->FindPin(TEXT("A")));RO->FindPin(TEXT("B"))->DefaultValue=TEXT("5");
+ auto* R=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15100)->FindPin(TEXT("bHandRightHovered")),TEXT("ChoiceHover_R"),TEXT("ChoiceIdle_Both"));
+ auto* ROnly=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15200)->FindPin(TEXT("bHandRightHovered")),TEXT("ChoiceHover_RightOnly"),TEXT("ChoiceIdle_RightOnly"));
+ auto* Right=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),800,14800);DGRBP::Connect(RO->GetReturnValuePin(),Right->FindPin(TEXT("bPickA")));DGRBP::Connect(ROnly->GetReturnValuePin(),Right->FindPin(TEXT("A")));DGRBP::Connect(R->GetReturnValuePin(),Right->FindPin(TEXT("B")));
+ auto* Final=Select(DGRBP::AddVarGet(HG,TEXT("bHandLeftHovered"),600,15300)->FindPin(TEXT("bHandLeftHovered")),TEXT("ChoiceHover_L"),TEXT("ChoiceIdle_Both"));DGRBP::Connect(Right->GetReturnValuePin(),Final->FindPin(TEXT("B")));
+ auto* Name=DGRBP::AddCall(HG,UKismetStringLibrary::StaticClass(),TEXT("Conv_StringToName"),1000,14800);DGRBP::Connect(Final->GetReturnValuePin(),Name->FindPin(TEXT("InString")));
+ auto* Send=DGRBP::AddSelfCall(HG,TEXT("SendChoiceHandState"),1200,14600);DGRBP::Connect(Name->GetReturnValuePin(),Send->FindPin(TEXT("GestureId")));DGRBP::Exec(Guard,Send,UEdGraphSchema_K2::PN_Then);
+}
+// HandleHandLeftClicked()
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("HandleHandLeftClicked"), Entry);

@@ -54,6 +54,7 @@ inline bool AddDrinkSequenceDuration(UBlueprint* BP, FString& OutErr) {
     UK2Node_FunctionEntry* Entry = nullptr;
     UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetFullDrinkSequenceDuration"), Entry);
     DGRBP::AddLocalVariable(BP, G, TEXT("L_Duration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddLocalVariable(BP,G,TEXT("L_DrinkEnd"),DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float),TEXT("0.0"));
     UEdGraphNode* Prev = Entry;
     for (int32 I = 0; I < 3; ++I) {
         const int32 X = I * 1400;
@@ -88,6 +89,7 @@ inline bool AddDrinkSequenceDuration(UBlueprint* BP, FString& OutErr) {
         DGRBP::Connect(Sum->GetReturnValuePin(), Save->FindPin(TEXT("L_Duration")));
         DGRBP::Exec(Row, Save);
         Prev = Save;
+        if(I==1){auto* End=DGRBP::AddLocalVarSet(G,G,TEXT("L_DrinkEnd"),X+1300,0);DGRBP::Connect(DGRBP::AddLocalVarGet(G,G,TEXT("L_Duration"),X+1250,300)->FindPin(TEXT("L_Duration")),End->FindPin(TEXT("L_DrinkEnd")));DGRBP::Exec(Save,End);Prev=End;}
     }
     auto* Tail = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 4400, 160);
     DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Duration"), 4200, 160)->FindPin(TEXT("L_Duration")), Tail->FindPin(TEXT("A")));
@@ -95,6 +97,8 @@ inline bool AddDrinkSequenceDuration(UBlueprint* BP, FString& OutErr) {
     auto* Result = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 4600, 0);
     if (!Result->FindPin(UEdGraphSchema_K2::PN_Execute)) Result->AllocateDefaultPins();
     auto* Out = Result->CreateUserDefinedPin(TEXT("Duration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+    auto* EndOut=Result->CreateUserDefinedPin(TEXT("DrinkEndDuration"),DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float),EGPD_Input);
+    DGRBP::Connect(DGRBP::AddLocalVarGet(G,G,TEXT("L_DrinkEnd"),4200,300)->FindPin(TEXT("L_DrinkEnd")),EndOut);
     DGRBP::Connect(Tail->GetReturnValuePin(), Out); DGRBP::Exec(Prev, Result);
     return true;
 }

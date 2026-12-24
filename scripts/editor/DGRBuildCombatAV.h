@@ -509,6 +509,26 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
     UEdGraph* EG = DGRBP::RequireEventGraph(GMBP, OutErr);
     if (!EG) return false;
 
+    {
+        auto* React=DGRBP::AddCustomEvent(EG,TEXT("PlayDrinkReactionSpeech"),0,0,16800);
+        auto* BC=DGRBP::AddVarGet(EG,TEXT("BattleCore"),200,17000);
+        auto* Strong=DGRBP::AddVarGet(EG,TEXT("bLastFamDrinkStrong"),400,17000,CoreClass);DGRBP::Connect(BC->FindPin(TEXT("BattleCore")),Strong->FindPin(UEdGraphSchema_K2::PN_Self));
+        auto* Prefix=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,17000);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),Prefix->FindPin(TEXT("bPickA")));Prefix->FindPin(TEXT("A"))->DefaultValue=TEXT("BATTLE_D-HIGH_PHASE000_");Prefix->FindPin(TEXT("B"))->DefaultValue=TEXT("BATTLE_D-LOW_PHASE000_");
+        auto* Level=DGRBP::AddVarGet(EG,TEXT("CurrentLevel"),200,17100);auto* Advanced=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("GreaterEqual_IntInt"),400,17100);DGRBP::Connect(Level->FindPin(TEXT("CurrentLevel")),Advanced->FindPin(TEXT("A")));Advanced->FindPin(TEXT("B"))->DefaultValue=TEXT("5");
+        auto* AdvancedPrefix=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,17200);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),AdvancedPrefix->FindPin(TEXT("bPickA")));AdvancedPrefix->FindPin(TEXT("A"))->DefaultValue=TEXT("BATTLE_D-HIGH_PHASE040_");AdvancedPrefix->FindPin(TEXT("B"))->DefaultValue=TEXT("BATTLE_D-LOW_PHASE040_");
+        auto* P=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),800,17000);DGRBP::Connect(Advanced->GetReturnValuePin(),P->FindPin(TEXT("bPickA")));DGRBP::Connect(AdvancedPrefix->GetReturnValuePin(),P->FindPin(TEXT("A")));DGRBP::Connect(Prefix->GetReturnValuePin(),P->FindPin(TEXT("B")));
+        auto* Count=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),800,17200);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),Count->FindPin(TEXT("bPickA")));Count->FindPin(TEXT("A"))->DefaultValue=TEXT("5");Count->FindPin(TEXT("B"))->DefaultValue=TEXT("4");
+        auto* StrongCount=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),900,17400);DGRBP::Connect(Advanced->GetReturnValuePin(),StrongCount->FindPin(TEXT("bPickA")));StrongCount->FindPin(TEXT("A"))->DefaultValue=TEXT("6");StrongCount->FindPin(TEXT("B"))->DefaultValue=TEXT("5");DGRBP::Connect(StrongCount->GetReturnValuePin(),Count->FindPin(TEXT("A")));
+        auto* Rand=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("RandomInteger"),1000,17200);DGRBP::Connect(Count->GetReturnValuePin(),Rand->FindPin(TEXT("Max")));
+        auto* Times=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("Multiply_IntInt"),1200,17200);DGRBP::Connect(Rand->GetReturnValuePin(),Times->FindPin(TEXT("A")));Times->FindPin(TEXT("B"))->DefaultValue=TEXT("10");
+        auto* Suffix=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Conv_IntToString"),1400,17200);DGRBP::Connect(Times->GetReturnValuePin(),Suffix->FindPin(TEXT("InInt")));
+        auto* Pad=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("LeftPad"),1600,17200);DGRBP::Connect(Suffix->GetReturnValuePin(),Pad->FindPin(TEXT("SourceString")));Pad->FindPin(TEXT("ChCount"))->DefaultValue=TEXT("3");
+        auto* Zero=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Replace"),1800,17200);DGRBP::Connect(Pad->GetReturnValuePin(),Zero->FindPin(TEXT("SourceString")));Zero->FindPin(TEXT("From"))->DefaultValue=TEXT(" ");Zero->FindPin(TEXT("To"))->DefaultValue=TEXT("0");
+        auto* Full=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Concat_StrStr"),2000,17000);DGRBP::Connect(P->GetReturnValuePin(),Full->FindPin(TEXT("A")));DGRBP::Connect(Zero->GetReturnValuePin(),Full->FindPin(TEXT("B")));
+        auto* Name=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Conv_StringToName"),2200,17000);DGRBP::Connect(Full->GetReturnValuePin(),Name->FindPin(TEXT("InString")));
+        auto* Active=DGRBP::AddBranch(EG,2200,16800);DGRBP::Connect(DGRBP::AddVarGet(EG,TEXT("bRoundActive"),2000,16600)->FindPin(TEXT("bRoundActive")),Active->GetConditionPin());DGRBP::Exec(React,Active);
+        Detail::WireCallFemmeSpeak(EG,nullptr,3.0f,2400,16800,Active,UEdGraphSchema_K2::PN_Then,Name->GetReturnValuePin());
+    }
     // 1. Wire Multicast_PlayCombatAudio, Multicast_SyncTrayGlasses, TriggerDelayedPukeyKiss & TriggerDelayedTrickCutIn
     UK2Node_CustomEvent* EvAudio = nullptr;
     UK2Node_CustomEvent* EvTray = nullptr;
@@ -959,7 +979,10 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UEdGraphNode* N3 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction"), false, 4040, Y, N2, TEXT("then_0"));
             UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_CHEERS_PHASE000_000"), 3.0f, 4340, Y, N3);
             // Update Jukebox BGM alcohol phase (0-33 / 34-66 / 67%+)
-            UEdGraphNode* AftJB = Detail::WireUpdateJukeboxAlcoholPhase(G, JBClass, PAPin, PBPin, 4640, Y, N4);
+            auto* EndDur=DGRBP::AddCall(G,CoreClass,TEXT("GetFullDrinkSequenceDuration"),4540,Y-200);
+            DGRBP::Connect(GetCrC->FindPin(TEXT("BattleCore")),EndDur->FindPin(UEdGraphSchema_K2::PN_Self));DGRBP::Exec(N4,EndDur);
+            auto* ReactTimer=DGRBP::AddCall(G,UKismetSystemLibrary::StaticClass(),TEXT("K2_SetTimer"),4740,Y-200);ReactTimer->FindPin(TEXT("FunctionName"))->DefaultValue=TEXT("PlayDrinkReactionSpeech");DGRBP::Connect(EndDur->FindPin(TEXT("DrinkEndDuration")),ReactTimer->FindPin(TEXT("Time")));DGRBP::Exec(EndDur,ReactTimer);
+            UEdGraphNode* AftJB = Detail::WireUpdateJukeboxAlcoholPhase(G, JBClass, PAPin, PBPin, 4640, Y, ReactTimer);
             DGRBP::Exec(AftJB, Epilogue, TEXT("then_0"));
         }
 
@@ -1133,7 +1156,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_CallFunction* WinLineSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3620, Y + 160);
             DGRBP::Connect(IsOK->GetReturnValuePin(), WinLineSel->FindPin(TEXT("bPickA")));
             WinLineSel->FindPin(TEXT("A"))->DefaultValue = TEXT("BATTLE_WIN_PHASE000_000");
-            WinLineSel->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_WIN_PHASE010_030");
+            WinLineSel->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_WIN_PHASE010_000");
             UK2Node_CallFunction* WinLineName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3740, Y + 160);
             DGRBP::Connect(WinLineSel->GetReturnValuePin(), WinLineName->FindPin(TEXT("InString")));
             UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, nullptr, 4.0f, 3860, Y, AftWin, TEXT("then_0"), WinLineName->GetReturnValuePin());

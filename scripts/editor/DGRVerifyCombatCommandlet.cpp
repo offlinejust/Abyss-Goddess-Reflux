@@ -1702,8 +1702,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     AVWN.SetParam<int32>(TEXT("ParamA"), 1);
                     AVWN.SetParam<int32>(TEXT("ParamB"), 0);
                     AVWN.Execute();
-                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE010_030")),
-                          FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_030 (got '%s')"),
+                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE010_000")),
+                          FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_000 (got '%s')"),
                                           *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
                 }
                 // Level 4 & 5 Femme animation routing per CT_MovieSource_Fam_V3 (GAME_LOGIC_SPEC.md §13.1)
@@ -2830,6 +2830,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         Gain.SetParam<FString>(TEXT("PlayerKey"), TEXT("ToastPlayer_TOAST"));
                         Gain.SetParam<int32>(TEXT("DeltaXP"), 100);
                         Gain.SetBool(TEXT("bInHardMode"), false);
+                        SetObjBool(GM,TEXT("bRoundActive"),false);
                         Gain.Execute();
                         const int32 Level = Gain.GetParam<int32>(TEXT("NewLevel"));
                         Check(Level > 1 && GetObjProp<int32>(NotifyBridge, TEXT("LastNotifiedLiverLevel")) == Level,
@@ -2839,10 +2840,24 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         Gain.Execute();
                         Check(GetObjProp<int32>(NotifyBridge, TEXT("LastNotifiedLiverLevel")) == 0,
                               TEXT("XP update without a level increase does not repeat the notification"));
+                        FBPFuncCall Before(GM,TEXT("GetPlayerLiverXP"));Before.SetParam<FString>(TEXT("PlayerKey"),TEXT("ToastPlayer_TOAST"));Before.Execute();const int32 BeforeXP=Before.GetParam<int32>(TEXT("TotalXP"));
+                        SetObjBool(GM,TEXT("bRoundActive"),true);Gain.SetParam<int32>(TEXT("DeltaXP"),100);Gain.Execute();
+                        FBPFuncCall During(GM,TEXT("GetPlayerLiverXP"));During.SetParam<FString>(TEXT("PlayerKey"),TEXT("ToastPlayer_TOAST"));During.Execute();
+                        Check(During.GetParam<int32>(TEXT("TotalXP"))==BeforeXP && GetObjProp<int32>(NotifyBridge,TEXT("LastNotifiedLiverLevel"))==0,TEXT("Active round queues XP without changing level or notifying"));
+                        FBPFuncCall RoundEnd(GM,TEXT("HandleBattleRoundEnded"));RoundEnd.SetParam<int32>(TEXT("Outcome"),2);RoundEnd.SetParam<int32>(TEXT("WonLevel"),1);RoundEnd.Execute();
+                        FBPFuncCall After(GM,TEXT("GetPlayerLiverXP"));After.SetParam<FString>(TEXT("PlayerKey"),TEXT("ToastPlayer_TOAST"));After.Execute();
+                        Check(After.GetParam<int32>(TEXT("TotalXP"))==BeforeXP+100,TEXT("Round completion commits all pending player XP exactly once"));
+
                     }
                 }
             }
 
+            {
+                FBPFuncCall DrinkDuration(Core,TEXT("GetFullDrinkSequenceDuration"));DrinkDuration.Execute();
+                const float End=DrinkDuration.GetParam<float>(TEXT("DrinkEndDuration"));
+                const float Total=DrinkDuration.GetParam<float>(TEXT("Duration"));
+                Check(End>0.f && End<Total,TEXT("Drink speech starts after drinking and before the result reaction ends"));
+            }
             if (FmCls) {
                 AActor* Reaction = World->SpawnActor<AActor>(FmCls);
                 Check(Reaction != nullptr, TEXT("Spawn complete reaction timeline fixture"));
@@ -2897,6 +2912,12 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 }
             }
 
+            {
+                auto* HoldClass=LoadObject<UClass>(nullptr,TEXT("/Game/UI/MainOnscreenHUD/HUD_Hold_Activation.HUD_Hold_Activation_C"));
+                auto* CountFn=HoldClass?HoldClass->FindFunctionByName(TEXT("SetCountDown")):nullptr;
+                auto* Finished=CountFn?CountFn->FindPropertyByName(TEXT("Finished")):nullptr;
+                Check(CountFn && Finished && Finished->HasAnyPropertyFlags(CPF_OutParm),TEXT("Vanilla countdown adapter preserves Finished output ABI"));
+            }
             // Bug #2: W_DGR_LevelUpToast + Client_NotifyLiverLevelUp
             Check(ToastCls != nullptr &&
                   ToastCls->FindPropertyByName(TEXT("Line0")) != nullptr &&
