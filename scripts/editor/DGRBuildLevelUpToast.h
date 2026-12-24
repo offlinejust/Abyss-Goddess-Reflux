@@ -63,6 +63,9 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         TB->SetShadowOffset(FVector2D(1.5f, 1.5f));
         TB->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.90f));
         TB->SetJustification(ETextJustify::Right);
+        FSlateFontInfo DefaultFont=TB->Font;
+        DefaultFont.Size=FCString::Strcmp(Name,TEXT("Line0"))==0?30:24;
+        TB->SetFont(DefaultFont);
         TB->SetVisibility(ESlateVisibility::Collapsed);
         if (UVerticalBoxSlot* VS = Stack->AddChildToVerticalBox(TB)) {
             VS->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 2.0f));
@@ -251,7 +254,7 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         MulStag->FindPin(TEXT("B"))->DefaultValue = TEXT("0.26");
         UK2Node_CallFunction* AddBase = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), CurX + 560, 140);
         DGRBP::Connect(MulStag->GetReturnValuePin(), AddBase->FindPin(TEXT("A")));
-        AddBase->FindPin(TEXT("B"))->DefaultValue = TEXT("3.60");
+        AddBase->FindPin(TEXT("B"))->DefaultValue = TEXT("5.60");
 
         UK2Node_VariableSet* SetActCnt = DGRBP::AddVarSet(G, TEXT("ActiveLineCount"), CurX + 200, 0);
         DGRBP::Connect(GFCnt->FindPin(TEXT("L_Cnt")), SetActCnt->FindPin(TEXT("ActiveLineCount")));
@@ -311,13 +314,13 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         MakeFontHdr->StructType = FSlateFontInfo::StaticStruct();
         MakeFontHdr->AllocateDefaultPins();
         DGRBP::Connect(CastFont->GetCastResultPin(), MakeFontHdr->FindPin(TEXT("FontObject")));
-        if (UEdGraphPin* S = MakeFontHdr->FindPin(TEXT("Size"))) S->DefaultValue = TEXT("22");
+        if (UEdGraphPin* S = MakeFontHdr->FindPin(TEXT("Size"))) S->DefaultValue = TEXT("30");
 
         UK2Node_MakeStruct* MakeFontRow = DGRBP::SpawnNode<UK2Node_MakeStruct>(EG, 1220, 260);
         MakeFontRow->StructType = FSlateFontInfo::StaticStruct();
         MakeFontRow->AllocateDefaultPins();
         DGRBP::Connect(CastFont->GetCastResultPin(), MakeFontRow->FindPin(TEXT("FontObject")));
-        if (UEdGraphPin* S = MakeFontRow->FindPin(TEXT("Size"))) S->DefaultValue = TEXT("16");
+        if (UEdGraphPin* S = MakeFontRow->FindPin(TEXT("Size"))) S->DefaultValue = TEXT("24");
 
         UEdGraphNode* PrevF = CastFont;
         for (int32 i = 0; i < LineVars.Num(); ++i) {
@@ -373,7 +376,7 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         OutBaseM->FindPin(TEXT("B"))->DefaultValue = TEXT("0.14");
         UK2Node_CallFunction* OutBase = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 1740, 900);
         DGRBP::Connect(OutBaseM->GetReturnValuePin(), OutBase->FindPin(TEXT("A")));
-        OutBase->FindPin(TEXT("B"))->DefaultValue = TEXT("3.15"); // 0.35 fade-in + 2.8 hold
+        OutBase->FindPin(TEXT("B"))->DefaultValue = TEXT("5.15"); // 0.35 fade-in + 2.8 hold
 
         UEdGraphNode* PrevAnim = BrDone;
         FName PrevAnimPin = UEdGraphSchema_K2::PN_Else;

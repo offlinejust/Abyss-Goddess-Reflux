@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildDanceTiming.h"
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildFemmeBillboard.h"
@@ -654,6 +655,7 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         TimerG->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CallSync, TimerG);
         DGRBP::Exec(BrAct, TimerG, UEdGraphSchema_K2::PN_Else);
+        if(!DGRDanceTiming::BindClock(BP,EG,TimerG,OutErr))return nullptr;
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;

@@ -4588,14 +4588,20 @@ inline bool AddCoreAndEventGraph(
 
         UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 4020, 1780);
         DGRBP::Connect(CastSub->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
-        AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("50");
+        AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("100100");
         DGRBP::Exec(SetSub, AddVP);
 
         UK2Node_CallFunction* PrintSubFail = DGRBP::AddPrint(EG, TEXT("[DGR_MOD] ERROR: SubtitlesWidget Create/Cast failed"), 3760, 1980, false);
         DGRBP::Exec(CastSub, PrintSubFail, UEdGraphSchema_K2::PN_CastFailed);
 
         UK2Node_ExecutionSequence* AfterSub = DGRBP::AddSequence(EG, 1, 4300, 1600);
-        DGRBP::Exec(BrHasSub, AfterSub, UEdGraphSchema_K2::PN_Then);
+        auto* AttachedSub = DGRBP::AddCall(EG,UUserWidget::StaticClass(),TEXT("IsInViewport"),3900,2000);
+        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")),AttachedSub->FindPin(UEdGraphSchema_K2::PN_Self));
+        auto* BrAttachedSub = DGRBP::AddBranch(EG,4100,2000);
+        DGRBP::Exec(BrHasSub,BrAttachedSub,UEdGraphSchema_K2::PN_Then);DGRBP::Connect(AttachedSub->GetReturnValuePin(),BrAttachedSub->GetConditionPin());
+        auto* ReattachSub = DGRBP::AddCall(EG,UUserWidget::StaticClass(),TEXT("AddToViewport"),4300,2000);
+        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")),ReattachSub->FindPin(UEdGraphSchema_K2::PN_Self));ReattachSub->FindPin(TEXT("ZOrder"))->DefaultValue=TEXT("100100");
+        DGRBP::Exec(BrAttachedSub,AfterSub,UEdGraphSchema_K2::PN_Then);DGRBP::Exec(BrAttachedSub,ReattachSub,UEdGraphSchema_K2::PN_Else);DGRBP::Exec(ReattachSub,AfterSub);
         DGRBP::Exec(AddVP, AfterSub);
 
         // Distance check: local PlayerPawn location vs FemmeBillboard location <= 1850.0 uu (with IsValid guard)

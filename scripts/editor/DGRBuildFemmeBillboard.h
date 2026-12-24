@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildDanceTiming.h"
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildFemmeBackroom.h"
@@ -750,6 +751,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Exec(ClrExRep, CallStand);
     }
 
+    DGRDanceTiming::Variables(BP);
+
     // --- Function: SetCombatMode(bInCombat: bool) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -1475,7 +1478,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
             UK2Node_VariableGet* GetFPS = DGRBP::AddVarGet(EG, TEXT("CurrentFPS"), 1020, -380);
             UK2Node_CallFunction* MulFPS = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1180, -400);
-            DGRBP::Connect(GetEl->FindPin(TEXT("AnimElapsed")), MulFPS->FindPin(TEXT("A")));
+            DGRBP::Connect(DGRDanceTiming::FrameTime(EG,GetEl->FindPin(TEXT("AnimElapsed"))), MulFPS->FindPin(TEXT("A")));
             DGRBP::Connect(GetFPS->FindPin(TEXT("CurrentFPS")), MulFPS->FindPin(TEXT("B")));
             UK2Node_CallFunction* RawFr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1380, -400);
             DGRBP::Connect(MulFPS->GetReturnValuePin(), RawFr->FindPin(TEXT("A")));

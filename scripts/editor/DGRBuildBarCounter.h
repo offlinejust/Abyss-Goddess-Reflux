@@ -2430,6 +2430,14 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
 
             // ALWAYS refresh badge texture/text using logical WantBadge (NOT transient VisNow!) so icons are ready immediately after pour!
             UK2Node_CallFunction* RefB = DGRBP::AddCall(G, BadgeWCls, TEXT("RefreshGlassBadge"), 1860, BY - 40);
+            auto MatchRule = [&](int32 Rule,int32 X){
+                auto* A=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("EqualEqual_IntInt"),X,BY+400); DGRBP::Connect(PTA,A->FindPin(TEXT("A"))); A->FindPin(TEXT("B"))->DefaultValue=FString::FromInt(Rule);
+                auto* B=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("EqualEqual_IntInt"),X,BY+460); DGRBP::Connect(PTB,B->FindPin(TEXT("A"))); B->FindPin(TEXT("B"))->DefaultValue=FString::FromInt(Rule);
+                auto* Either=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("BooleanOR"),X+160,BY+400); DGRBP::Connect(A->GetReturnValuePin(),Either->FindPin(TEXT("A"))); DGRBP::Connect(B->GetReturnValuePin(),Either->FindPin(TEXT("B"))); return Either->GetReturnValuePin();
+            };
+            auto* Twice=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),1400,BY+500);DGRBP::Connect(MatchRule(1,900),Twice->FindPin(TEXT("bPickA")));Twice->FindPin(TEXT("A"))->DefaultValue=TEXT("2");Twice->FindPin(TEXT("B"))->DefaultValue=TEXT("1");
+            auto* Thrice=DGRBP::AddCall(G,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),1600,BY+500);DGRBP::Connect(MatchRule(2,1100),Thrice->FindPin(TEXT("bPickA")));Thrice->FindPin(TEXT("A"))->DefaultValue=TEXT("3");DGRBP::Connect(Twice->GetReturnValuePin(),Thrice->FindPin(TEXT("B")));
+            DGRBP::Connect(Thrice->GetReturnValuePin(),RefB->FindPin(TEXT("RuleAlcoholMult")));
             DGRBP::Connect(CastB->GetCastResultPin(), RefB->FindPin(UEdGraphSchema_K2::PN_Self));
             DGRBP::Connect(WantBadge->GetReturnValuePin(), RefB->FindPin(TEXT("bVisible")));
             DGRBP::Connect(GID->FindPin(TEXT("Item")), RefB->FindPin(TEXT("DrinkID")));

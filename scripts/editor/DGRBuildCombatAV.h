@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildFemmeState.h"
 
 #include "CoreMinimal.h"
 #include "DGRBlueprintBuilder.h"
@@ -778,7 +779,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_IfThenElse* Br = MatchEv(TEXT("UseTrickCard"), Y);
             struct FCardAV { int32 ID; const TCHAR* Gesture; const TCHAR* SE; const TCHAR* Vfx; const TCHAR* Voice; const TCHAR* FamReact; };
             const TArray<FCardAV> Cards = {
-                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),                         TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_000"),         TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),                         TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_000"),         TEXT("None") },
                 { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),                         TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_000"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
                 { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),                         TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_000"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
                 { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"),             TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_000"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
@@ -1185,7 +1186,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 340, 140);
         DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrBC = DGRBP::AddBranch(G, 500, 0);
-        DGRBP::Exec(Entry, BrBC);
+        DGRBP::Exec(DGRFemmeState::Refresh(G, CoreClass, FemmeClass, Entry), BrBC, TEXT("then_0"));
         DGRBP::Connect(ValBC->GetReturnValuePin(), BrBC->GetConditionPin());
 
         UK2Node_VariableGet* GetMap = DGRBP::AddVarGet(G, TEXT("PlayerBridges"), 660, 140);

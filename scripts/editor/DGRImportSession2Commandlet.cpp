@@ -893,11 +893,11 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
         struct FAnimV24Spec { const TCHAR* Id; bool bLoop; float BlendIn; float BlendOut; };
         const TArray<FAnimV24Spec> AnimsV24 = {
             // Choice UI poses (BlendOut=0.0 + bEnableAutoBlendOut=false prevents dipping down during rapid hover toggle)
-            { TEXT("ChoiceIdle_Both"),       true,  0.14f, 0.00f },
-            { TEXT("ChoiceHover_L"),         true,  0.14f, 0.00f },
-            { TEXT("ChoiceHover_R"),         true,  0.14f, 0.00f },
-            { TEXT("ChoiceIdle_RightOnly"),  true,  0.14f, 0.00f },
-            { TEXT("ChoiceHover_RightOnly"), true,  0.14f, 0.00f },
+            { TEXT("ChoiceIdle_Both"),       true,  0.11f, 0.11f },
+            { TEXT("ChoiceHover_L"),         true,  0.11f, 0.11f },
+            { TEXT("ChoiceHover_R"),         true,  0.11f, 0.11f },
+            { TEXT("ChoiceIdle_RightOnly"),  true,  0.11f, 0.11f },
+            { TEXT("ChoiceHover_RightOnly"), true,  0.11f, 0.11f },
             // Holding shots (loop)
             { TEXT("HoldShot"),              true,  0.15f, 0.15f },
             { TEXT("HoldShot_L"),            true,  0.15f, 0.15f },

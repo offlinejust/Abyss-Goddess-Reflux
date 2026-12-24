@@ -825,9 +825,9 @@
     {
       "id": "ChoiceYes_R",
       "fps": 30,
-      "frames_30": 20,
-      "frame_end": 19,
-      "duration_s": 0.65,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
       "loop": false,
       "dgr_ref": "T2DArray_Choise_Yes",
       "dgr_duration_s": 0.625,
@@ -874,12 +874,12 @@
         },
         {
           "name": "snap_peak",
-          "time_s": 0.2,
+          "time_s": 0.35,
           "se_ref": null
         },
         {
           "name": "click_right",
-          "time_s": 0.3,
+          "time_s": 0.38,
           "se_ref": "Bacchus/Audio/SE/ClickRightHand2.wav"
         }
       ],
@@ -1069,9 +1069,9 @@
     {
       "id": "ChoiceYes_RightOnly",
       "fps": 30,
-      "frames_30": 20,
-      "frame_end": 19,
-      "duration_s": 0.65,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
       "loop": false,
       "dgr_ref": "T2DArray_Choise_Yes",
       "dgr_duration_s": 0.625,
@@ -1118,12 +1118,12 @@
         },
         {
           "name": "snap_peak",
-          "time_s": 0.2,
+          "time_s": 0.35,
           "se_ref": null
         },
         {
           "name": "click_right",
-          "time_s": 0.3,
+          "time_s": 0.38,
           "se_ref": "Bacchus/Audio/SE/ClickRightHand2.wav"
         }
       ],

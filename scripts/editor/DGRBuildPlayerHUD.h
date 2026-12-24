@@ -2797,7 +2797,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         UEdGraphNode* PlayC1 = Detail::WirePlayClickSE(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"), 420, 0, BrEn, UEdGraphSchema_K2::PN_Then);
         UK2Node_CallFunction* TmrSE2 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2560, 0);
         TmrSE2->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("PlayDelayedClickRight2");
-        TmrSE2->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.30");
+        TmrSE2->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.38");
         TmrSE2->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
         DGRBP::Exec(PlayC1, TmrSE2, TEXT("then_0"));
 
@@ -2820,7 +2820,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(MPin, Mode->FindPin(TEXT("PendingHandChoiceMode")));
         UK2Node_CallFunction* Finish = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 3620, 0);
         Finish->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("FinishHandRightChoice");
-        Finish->FindPin(TEXT("Time"))->DefaultValue = TEXT("0.80");
+        Finish->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.15");
         Finish->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
         DGRBP::Exec(SendYes, Pending); DGRBP::Exec(Pending, Mode); DGRBP::Exec(Mode, Finish);
     }

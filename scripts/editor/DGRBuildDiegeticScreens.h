@@ -784,6 +784,7 @@ inline UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutEr
         UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("RefreshGlassBadge"), Entry);
         UEdGraphPin* PVis = Entry->CreateUserDefinedPin(TEXT("bVisible"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* PDID = Entry->CreateUserDefinedPin(TEXT("DrinkID"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PMult = Entry->CreateUserDefinedPin(TEXT("RuleAlcoholMult"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
         UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, 200, 0);
         DGRBP::Exec(Entry, BrVis);
@@ -814,7 +815,15 @@ inline UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutEr
         DGRBP::Exec(SetNm, SetID);
 
         // Format alcohol string: "+N" if >= 0 else "-N" (Conv_IntToString already includes '-'); special "??" for dynamic Astaquila (120)
-        UEdGraphPin* AlcPin = Info->FindPin(TEXT("Alcohol"));
+        auto* ScaledAlc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_IntInt"), 1240, 240);
+        DGRBP::Connect(Info->FindPin(TEXT("Alcohol")), ScaledAlc->FindPin(TEXT("A")));
+        auto* SafeMult = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 1100, 300);
+        DGRBP::Connect(PMult, SafeMult->FindPin(TEXT("A"))); SafeMult->FindPin(TEXT("B"))->DefaultValue=TEXT("1");
+        DGRBP::Connect(SafeMult->GetReturnValuePin(), ScaledAlc->FindPin(TEXT("B")));
+        auto* ClampedAlc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Clamp"), 1280, 320);
+        DGRBP::Connect(ScaledAlc->GetReturnValuePin(), ClampedAlc->FindPin(TEXT("Value")));
+        ClampedAlc->FindPin(TEXT("Min"))->DefaultValue=TEXT("-99"); ClampedAlc->FindPin(TEXT("Max"))->DefaultValue=TEXT("99");
+        UEdGraphPin* AlcPin = ClampedAlc->GetReturnValuePin();
         UK2Node_CallFunction* IsPos = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 1420, 120);
         DGRBP::Connect(AlcPin, IsPos->FindPin(TEXT("A")));
         IsPos->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
