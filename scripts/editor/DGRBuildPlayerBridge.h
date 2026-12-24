@@ -52,6 +52,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, true);
     DGRBP::AddVariable(BP, TEXT("RepCurrentLP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("LastNotifiedLiverLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("RepLiverXP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("RepAlcPenalty"),
@@ -79,6 +81,7 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("RepHandCardRanks"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepHandRequiredAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("RepHandCanUse"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""), true, false);
     DGRBP::AddVariable(BP, TEXT("RepPlayerHandLimit"),
@@ -1040,6 +1043,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GMyXP->FindPin(TEXT("RepLiverXP")), CallRef->FindPin(TEXT("LiverXP")));
         DGRBP::Connect(GMyLP->FindPin(TEXT("RepCurrentLP")), CallRef->FindPin(TEXT("CurrentLP")));
         DGRBP::Connect(GMyAlcPen->FindPin(TEXT("RepAlcPenalty")), CallRef->FindPin(TEXT("AlcPenalty")));
+        UK2Node_VariableGet* Souls = DGRBP::AddVarGet(EG, TEXT("RepSoulsCount"), 1500, 3840);
+        DGRBP::Connect(Souls->FindPin(TEXT("RepSoulsCount")), CallRef->FindPin(TEXT("CurrentSouls")));
         DGRBP::Exec(CastGM, CallRef);
     }
 
@@ -1094,7 +1099,7 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     }
 
     // Wire OnRep_HellCoins, OnRep_bParticipatedInWonRound, OnRep_RepLiverXP & OnRep_RepAlcPenalty -> Client_RefreshBarMenuPanel (eliminates RPC-before-property-replication race on remote clients)
-    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound"), TEXT("OnRep_RepLiverXP"), TEXT("OnRep_RepAlcPenalty") }) {
+    for (const TCHAR* RepFn : { TEXT("OnRep_HellCoins"), TEXT("OnRep_bParticipatedInWonRound"), TEXT("OnRep_RepLiverXP"), TEXT("OnRep_RepAlcPenalty"), TEXT("OnRep_RepSoulsCount") }) {
         UK2Node_FunctionEntry* RepEntry = nullptr;
         UEdGraph* RepG = DGRBP::RequireFunctionGraph(BridgeBP, RepFn, RepEntry, OutErr);
         if (!RepG) return false;
@@ -1512,7 +1517,9 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             UK2Node_CallFunction* GetOwn = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("GetOwner"), 180, LY + 140);
             UK2Node_DynamicCast* CastPC = DGRBP::AddCast(EG, APlayerController::StaticClass(), 360, LY);
             DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
-            DGRBP::Exec(EvLvUp, CastPC);
+            UK2Node_VariableSet* LastLevel = DGRBP::AddVarSet(EG, TEXT("LastNotifiedLiverLevel"), 100, LY);
+        DGRBP::Connect(EvLvUp->FindPin(TEXT("NewLevel")), LastLevel->FindPin(TEXT("LastNotifiedLiverLevel")));
+        DGRBP::Exec(EvLvUp, LastLevel); DGRBP::Exec(LastLevel, CastPC);
 
             UK2Node_CallFunction* IsLoc = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("IsLocalController"), 620, LY + 140);
             DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -1535,8 +1542,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             UK2Node_VariableSet* SetTW = DGRBP::AddVarSet(EG, TEXT("LevelUpToastWidget"), 2160, LY - 120);
             DGRBP::Connect(CastTW->GetCastResultPin(), SetTW->FindPin(TEXT("LevelUpToastWidget")));
             UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 2420, LY - 120);
-            DGRBP::Connect(CastTW->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
-            AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("45");
+            DGRBP::Connect(GetTW->FindPin(TEXT("LevelUpToastWidget")), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
+            AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("100000");
             DGRBP::Exec(BrTW, CrTW, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(CrTW, CastTW);
             DGRBP::Exec(CastTW, SetTW);
@@ -1550,7 +1557,13 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
                                         TEXT("OldLP"), TEXT("NewLP"), TEXT("OldSoulCap"), TEXT("NewSoulCap") }) {
                 DGRBP::Connect(EvLvUp->FindPin(PName), ShowT->FindPin(PName));
             }
-            DGRBP::Exec(BrTW, ShowT, UEdGraphSchema_K2::PN_Then);
+            UK2Node_CallFunction* InViewport = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("IsInViewport"), 1500, LY + 260);
+            DGRBP::Connect(GetTW->FindPin(TEXT("LevelUpToastWidget")), InViewport->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_IfThenElse* BrAttached = DGRBP::AddBranch(EG, 1700, LY + 180);
+            DGRBP::Exec(BrTW, BrAttached, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(InViewport->GetReturnValuePin(), BrAttached->GetConditionPin());
+            DGRBP::Exec(BrAttached, ShowT, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(BrAttached, AddVP, UEdGraphSchema_K2::PN_Else);
             DGRBP::Exec(AddVP, ShowT);
         }
     }

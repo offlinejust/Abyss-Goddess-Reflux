@@ -250,7 +250,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
 
     UTextBlock* TxtMeta2 = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtMetaStatsLine2"));
     TxtMeta2->bIsVariable = true;
-    TxtMeta2->SetText(FText::FromString(TEXT("Железная воля: 0 / 0  |  Монеты: 0  |  Души: 3")));
+    TxtMeta2->SetText(FText::FromString(TEXT("Железная воля: 0 / 0  |  Монеты: 0  |  Души: 0/3")));
     TxtMeta2->SetColorAndOpacity(FSlateColor(FLinearColor(0.70f, 0.88f, 1.0f, 1.0f)));
     ApplyFont(TxtMeta2, 13);
     if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(TxtMeta2)) {
@@ -369,6 +369,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
         UEdGraphPin* InCanCash = Entry->CreateUserDefinedPin(TEXT("bCanCashOut"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InLiverXP = Entry->CreateUserDefinedPin(TEXT("LiverXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InSouls = Entry->CreateUserDefinedPin(TEXT("CurrentSouls"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InCurLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InAlcPen = Entry->CreateUserDefinedPin(TEXT("AlcPenalty"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
@@ -585,7 +586,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
 
         UEdGraphPin* IWPart = Cat(Cat(LocStrs->FindPin(TEXT("MetaIWPrefix")), nullptr, IntS(InCurLP, 7600, 420), nullptr, 7740, 420), nullptr, Cat(nullptr, TEXT(" / "), IntS(CalcXP->FindPin(TEXT("MaxLP")), 7740, 480), nullptr, 7880, 480), nullptr, 8020, 420);
         UEdGraphPin* CoinsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaCoinsPrefix")), nullptr, IntS(InCoins, 7880, 540), nullptr, 8020, 540), nullptr, 8160, 540);
-        UEdGraphPin* SoulsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaSoulsPrefix")), nullptr, IntS(CalcXP->FindPin(TEXT("SoulCapacity")), 7880, 600), nullptr, 8020, 600), nullptr, 8160, 600);
+        UEdGraphPin* SoulsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaSoulsPrefix")), nullptr, Cat(IntS(InSouls, 7600, 660), nullptr, Cat(nullptr, TEXT("/"), IntS(CalcXP->FindPin(TEXT("SoulCapacity")), 7880, 600), nullptr, 8020, 660), nullptr, 8100, 660), nullptr, 8020, 600), nullptr, 8160, 600);
         UEdGraphPin* Line2 = Cat(Cat(IWPart, nullptr, CoinsPart, nullptr, 8300, 420), nullptr, SoulsPart, nullptr, 8460, 420);
         SetTxt(TEXT("TxtMetaStatsLine2"), Line2, 8020, 0, S_L1);
     }

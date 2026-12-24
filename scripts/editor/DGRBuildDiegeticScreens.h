@@ -857,47 +857,23 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     T->RootWidget = Root;
 
+    // DGR card textures already contain the complete illustration, frame and rank roses.
+    // Render the original 225:400 face without surrounding menu panels or duplicate labels.
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderOuterFrame"));
-    Outer->SetBrushColor(FLinearColor(0.18f, 0.15f, 0.19f, 0.98f));
-    Outer->SetPadding(FMargin(10.0f));
+    Outer->SetBrushColor(FLinearColor::White);
+    Outer->SetPadding(FMargin(2.0f));
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-        S->SetOffsets(FMargin(4.0f));
+        S->SetOffsets(FMargin(0.0f));
     }
-
-    UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderInner"));
-    Inner->SetBrushColor(FLinearColor(0.075f, 0.065f, 0.080f, 0.98f));
-    Inner->SetPadding(FMargin(12.0f, 10.0f));
-    Outer->SetContent(Inner);
-
-    UVerticalBox* VB = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardVBox"));
-    Inner->SetContent(VB);
-
-    UTextBlock* TxtRank = Detail::MakeText(T, TEXT("TxtCardRank"), TEXT("R1"), 26, FLinearColor(1.0f, 0.84f, 0.32f, 1.0f), NativeFont);
-    TxtRank->SetJustification(ETextJustify::Right);
-    if (UVerticalBoxSlot* RS = VB->AddChildToVerticalBox(TxtRank)) {
-        RS->SetHorizontalAlignment(HAlign_Right);
-        RS->SetPadding(FMargin(0.0f, 0.0f, 2.0f, 4.0f));
-    }
-
-    USizeBox* ArtSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ArtSizeBox"));
-    ArtSB->SetWidthOverride(190.0f);
-    ArtSB->SetHeightOverride(190.0f);
     UImage* ImgArt = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCardArt"));
-    ImgArt->SetBrushSize(FVector2D(190.0f, 190.0f));
-    ArtSB->SetContent(ImgArt);
-    if (UVerticalBoxSlot* AS = VB->AddChildToVerticalBox(ArtSB)) {
-        AS->SetHorizontalAlignment(HAlign_Center);
-        AS->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 8.0f));
-    }
-
-    UTextBlock* TxtName = Detail::MakeText(T, TEXT("TxtCardName"), TEXT(""), 22, FLinearColor(0.98f, 0.95f, 1.0f, 1.0f), NativeFont);
-    TxtName->SetAutoWrapText(true);
-    TxtName->SetJustification(ETextJustify::Center);
-    if (UVerticalBoxSlot* NS = VB->AddChildToVerticalBox(TxtName)) {
-        NS->SetHorizontalAlignment(HAlign_Fill);
-        NS->SetVerticalAlignment(VAlign_Center);
-        NS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    ImgArt->SetBrushSize(FVector2D(225.0f, 400.0f));
+    Outer->SetContent(ImgArt);
+    // Display information lives in the hover tooltip; these fields retain the widget data API.
+    for (const FName Name : { FName(TEXT("TxtCardRank")), FName(TEXT("TxtCardName")) }) {
+        UTextBlock* TB = Detail::MakeText(T, Name, TEXT(""), 22, FLinearColor::White, NativeFont);
+        TB->SetVisibility(ESlateVisibility::Collapsed);
+        Root->AddChildToCanvas(TB);
     }
 
     UBorder* Veil = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderLockedVeil"));
@@ -959,7 +935,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
             return M->FindPin(TBaseStructure<FLinearColor>::Get()->GetFName());
         };
 
-        UEdGraphPin* ColIdle = MakeCol(0.26f, 0.17f, 0.42f, 0.96f, 840, 220);
+        UEdGraphPin* ColIdle = MakeCol(0.0f, 0.0f, 0.0f, 0.0f, 840, 220);
         UEdGraphPin* ColHov  = MakeCol(1.00f, 0.82f, 0.20f, 1.00f, 840, 320);
         UEdGraphPin* ColSel  = MakeCol(1.00f, 0.42f, 0.06f, 1.00f, 840, 420);
         UEdGraphPin* ColDisc = MakeCol(0.95f, 0.14f, 0.18f, 1.00f, 840, 520);

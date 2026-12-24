@@ -1281,7 +1281,11 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(ValSC->GetReturnValuePin(), CanChkSeat->FindPin(TEXT("B")));
         UK2Node_VariableSet* SetSFalse = DGRBP::AddLocalVarSet(G, G, TEXT("L_Seated"), 3560, 0);
         SetSFalse->FindPin(TEXT("L_Seated"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(PushAlcPenAll, SetSFalse);
+        auto* FindSoulsAll = DGRPlayerProgressSSOT::WireMapFind(G, TEXT("PlayerActiveSoulsCountByKey"), FindKAll->FindPin(TEXT("Value")), 4500, 420);
+        auto* PushSoulsAll = DGRBP::AddVarSet(G, TEXT("RepSoulsCount"), 4600, -500, BridgeClass);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Bridge"), 4400, -500)->FindPin(TEXT("L_Bridge")), PushSoulsAll->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindSoulsAll->FindPin(TEXT("Value")), PushSoulsAll->FindPin(TEXT("RepSoulsCount")));
+        DGRBP::Exec(PushAlcPenAll, PushSoulsAll); DGRBP::Exec(PushSoulsAll, SetSFalse);
         DGRBP::Exec(BrHasKAll, SetSFalse, UEdGraphSchema_K2::PN_Else);
         UK2Node_IfThenElse* BrSC = DGRBP::AddBranch(G, 3920, 0);
         DGRBP::Exec(SetSFalse, BrSC);
@@ -1337,12 +1341,15 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(GetH->FindPin(TEXT("Remain")), SetR->FindPin(TEXT("L_Remain")));
         UK2Node_CallArrayFunction* ClrRk = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 6320, -240);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Ranks"), 6180, -120)->FindPin(TEXT("L_Ranks")), ClrRk->FindPin(TEXT("TargetArray")));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_RequiredAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array));
+        auto* ClearRequired = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 6500, -600);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_RequiredAlcohol"), 6300, -600)->FindPin(TEXT("L_RequiredAlcohol")), ClearRequired->FindPin(TEXT("TargetArray")));
         UK2Node_CallArrayFunction* ClrCU = DGRBP::AddArrayCall(G, TEXT("Array_Clear"), 6520, -240);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_CanUse"), 6380, -120)->FindPin(TEXT("L_CanUse")), ClrCU->FindPin(TEXT("TargetArray")));
         UK2Node_VariableSet* InitCI = DGRBP::AddLocalVarSet(G, G, TEXT("L_CardIdx"), 6720, -240);
         InitCI->FindPin(TEXT("L_CardIdx"))->DefaultValue = TEXT("0");
         DGRBP::Exec(SetK, GetH); DGRBP::Exec(GetH, SetC); DGRBP::Exec(SetC, SetS); DGRBP::Exec(SetS, SetR);
-        DGRBP::Exec(SetR, ClrRk); DGRBP::Exec(ClrRk, ClrCU); DGRBP::Exec(ClrCU, InitCI);
+        DGRBP::Exec(SetR, ClrRk); DGRBP::Exec(ClrRk, ClrCU); DGRBP::Exec(ClrCU, ClearRequired); DGRBP::Exec(ClearRequired, InitCI);
 
         // Inner loop over cards: populate L_Ranks (1..4) and L_CanUse (via BattleCore->CanUseTrick)
         UEdGraphPin* CLen = DGRBP::AddArrayCall(G, TEXT("Array_Length"), 6880, -80)->GetReturnValuePin();
@@ -1383,7 +1390,15 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
 
         DGRBP::Exec(BrCard, GetRk, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(GetRk, AddRk); DGRBP::Exec(AddRk, CanUse); DGRBP::Exec(CanUse, AddCU);
-        DGRBP::Exec(AddCU, SetCI); DGRBP::Exec(SetCI, BrCard);
+        auto* Required = DGRBP::AddCall(G, CoreClass, TEXT("GetEffectiveCardRequirement"), 8600, -700);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), Required->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetCID->FindPin(TEXT("Item")), Required->FindPin(TEXT("SkillID")));
+        DGRBP::Connect(GetRk->FindPin(TEXT("Rank")), Required->FindPin(TEXT("Rank")));
+        auto* AddRequired = DGRBP::AddArrayCall(G, TEXT("Array_Add"), 8800, -700);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_RequiredAlcohol"), 8600, -820)->FindPin(TEXT("L_RequiredAlcohol")), AddRequired->FindPin(TEXT("TargetArray")));
+        DGRBP::Connect(Required->FindPin(TEXT("RequiredAlcohol")), AddRequired->FindPin(TEXT("NewItem")));
+        DGRBP::Exec(AddCU, Required); DGRBP::Exec(Required, AddRequired);
+        DGRBP::Exec(AddRequired, SetCI); DGRBP::Exec(SetCI, BrCard);
 
         // Inner loop done -> write all replicated combat HUD fields onto L_Bridge
         UK2Node_VariableSet* PHandC = DGRBP::AddVarSet(G, TEXT("RepHandCards"), 7440, -100, BridgeClass);
@@ -1479,7 +1494,10 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), SetRevOn->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(IncRevOn->GetReturnValuePin(), SetRevOn->FindPin(TEXT("RepCombatHudRevision")));
 
-        DGRBP::Exec(PHandCU, PushPA); DGRBP::Exec(PushPA, GetEffM); DGRBP::Exec(GetEffM, PushPM);
+        auto* PushRequired = DGRBP::AddVarSet(G, TEXT("RepHandRequiredAlcohol"), 8600, -1000, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushRequired->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_RequiredAlcohol"), 8400, -1000)->FindPin(TEXT("L_RequiredAlcohol")), PushRequired->FindPin(TEXT("RepHandRequiredAlcohol")));
+        DGRBP::Exec(PHandCU, PushRequired); DGRBP::Exec(PushRequired, PushPA); DGRBP::Exec(PushPA, GetEffM); DGRBP::Exec(GetEffM, PushPM);
         DGRBP::Exec(PushPM, PushSU); DGRBP::Exec(PushSU, CallCM);
         if (!DGRBP::Exec(CallCM, CallBase) || !DGRBP::Exec(CallBase, CallRC) || !DGRBP::Exec(CallRC, PushRC)) {
             OutErr = TEXT("SyncActivePlayerHUDState: failed to exec-chain GetRerollCostBase/GetRerollCost");

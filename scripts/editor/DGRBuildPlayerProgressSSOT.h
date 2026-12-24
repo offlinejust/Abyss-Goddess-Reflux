@@ -199,13 +199,18 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(SetBrW, SetBrXP);
         DGRBP::Exec(SetBrXP, SetBrLP);
         DGRBP::Exec(SetBrLP, SetBrPen);
+        UK2Node_CallFunction* Souls = WireMapFind(G, TEXT("PlayerActiveSoulsCountByKey"), InKey, 3980, 300);
+        UK2Node_VariableSet* SetSouls = DGRBP::AddVarSet(G, TEXT("RepSoulsCount"), 4200, -80, BridgeClass);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetSouls->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(Souls->FindPin(TEXT("Value")), SetSouls->FindPin(TEXT("RepSoulsCount")));
+        DGRBP::Exec(SetBrPen, SetSouls);
 
         UK2Node_CallFunction* IncI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3400, 120);
         DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), IncI->FindPin(TEXT("A")));
         IncI->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
         UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3560, 0);
         DGRBP::Connect(IncI->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
-        DGRBP::Exec(SetBrPen, SetI);
+        DGRBP::Exec(SetSouls, SetI);
         DGRBP::Exec(BrValidBr, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrMatch, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrLoop);

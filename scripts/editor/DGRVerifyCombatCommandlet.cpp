@@ -2074,9 +2074,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     } else if (WName.StartsWith(TEXT("CardFan"))) {
                         ++CardFanCount;
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
-                              WC->GetDrawSize().Equals(FVector2D(240.0f, 340.0f), 0.1f) &&
+                              WC->GetDrawSize().Equals(FVector2D(225.0f, 400.0f), 0.1f) &&
                               WC->GetManuallyRedraw(),
-                              FString::Printf(TEXT("%s config World/240x340/manualRedraw"), *WName));
+                              FString::Printf(TEXT("%s config World/original DGR 225x400 aspect/manualRedraw"), *WName));
                     } else {
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
                               WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
@@ -2356,10 +2356,15 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                           FMath::IsNearlyEqual(GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining")), 1.0f),
                           TEXT("Drunk hold counts elapsed time exactly once and remains active after 4s"));
-                    TickFemme(1.1f);
+                    const float HoldCycle = GetObjProp<int32>(FmT, TEXT("TotalFrames")) / GetObjProp<float>(FmT, TEXT("CurrentFPS"));
+                    const float HoldEnd = FMath::CeilToFloat(5.0f / HoldCycle) * HoldCycle;
+                    TickFemme(HoldEnd - 4.0f - 0.02f);
+                    Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")),
+                          TEXT("Expired drunk hold preserves its unfinished source cycle"));
+                    TickFemme(0.04f);
                     Check(!GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                           !GetObjProp<bool>(FmT, TEXT("bCombatMode")),
-                          TEXT("Normal defeat returns to standing only after the full drunk hold"));
+                          TEXT("Normal defeat returns to standing only after the full drunk hold and source cycle"));
                 }
 
                 FBPFuncCall Overkill(FmT, TEXT("StartOverkillPukeAndDepart"));
@@ -2801,6 +2806,94 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     }
                     SetObjProp<AActor*>(GM, TEXT("FemmeBillboard"), PrevFm);
                     FmS3->Destroy();
+                }
+            }
+
+            // Exercise XP -> SSOT -> owning bridge notification; never call the toast RPC directly.
+            if (BrCls) {
+                auto* NotifyPS = World->SpawnActor<APlayerState>();
+                auto* NotifyBridge = World->SpawnActor<AActor>(BrCls);
+                Check(NotifyPS && NotifyBridge, TEXT("Spawn liver notification delivery fixtures"));
+                if (NotifyPS && NotifyBridge) {
+                    NotifyPS->SetPlayerName(TEXT("ToastPlayer"));
+                    SetObjProp<UObject*>(NotifyBridge, TEXT("OwnerPlayerState"), NotifyPS);
+                    FBPFuncCall Register(GM, TEXT("RegisterPlayerClientId"));
+                    Register.SetParam<UObject*>(TEXT("InPlayerState"), NotifyPS);
+                    Register.SetParam<FString>(TEXT("InClientGuid"), TEXT("TOAST"));
+                    Register.Execute();
+                    auto* BridgesProp = CastField<FMapProperty>(GMClass->FindPropertyByName(TEXT("PlayerBridges")));
+                    Check(BridgesProp != nullptr, TEXT("Notification owner bridge map exists"));
+                    if (BridgesProp) {
+                        FScriptMapHelper Bridges(BridgesProp, BridgesProp->ContainerPtrToValuePtr<void>(GM));
+                        Bridges.AddPair(&NotifyPS, &NotifyBridge);
+                        FBPFuncCall Gain(GM, TEXT("AddPlayerLiverXP"));
+                        Gain.SetParam<FString>(TEXT("PlayerKey"), TEXT("ToastPlayer_TOAST"));
+                        Gain.SetParam<int32>(TEXT("DeltaXP"), 100);
+                        Gain.SetBool(TEXT("bInHardMode"), false);
+                        Gain.Execute();
+                        const int32 Level = Gain.GetParam<int32>(TEXT("NewLevel"));
+                        Check(Level > 1 && GetObjProp<int32>(NotifyBridge, TEXT("LastNotifiedLiverLevel")) == Level,
+                              TEXT("XP gain crossing a liver level delivers notification through the owning bridge"));
+                        SetObjProp<int32>(NotifyBridge, TEXT("LastNotifiedLiverLevel"), 0);
+                        Gain.SetParam<int32>(TEXT("DeltaXP"), 0);
+                        Gain.Execute();
+                        Check(GetObjProp<int32>(NotifyBridge, TEXT("LastNotifiedLiverLevel")) == 0,
+                              TEXT("XP update without a level increase does not repeat the notification"));
+                    }
+                }
+            }
+
+            if (FmCls) {
+                AActor* Reaction = World->SpawnActor<AActor>(FmCls);
+                Check(Reaction != nullptr, TEXT("Spawn complete reaction timeline fixture"));
+                if (Reaction) {
+                    SetObjBool(Reaction, TEXT("bCombatMode"), true);
+                    SetObjProp<FName>(Reaction, TEXT("CurrentIdleRowName"), FName(TEXT("DA_FamAnim_Idle_A_00")));
+                    FBPFuncCall Apply(Reaction, TEXT("ApplyClipByRowName"));
+                    Apply.SetParam<FName>(TEXT("InRowName"), FName(TEXT("DA_FamAnim_Result_B_01")));
+                    Apply.Execute();
+                    const float Duration = GetObjProp<int32>(Reaction, TEXT("TotalFrames")) / GetObjProp<float>(Reaction, TEXT("CurrentFPS"));
+                    FBPFuncCall Tick(Reaction, TEXT("ReceiveTick"));
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), Duration * 0.65f); Tick.Execute();
+                    FBPFuncCall Idle(Reaction, TEXT("SetIdleClipSoft"));
+                    Idle.SetParam<FName>(TEXT("NewIdleClip"), FName(TEXT("DA_FamAnim_Idle_A_00"))); Idle.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Result_B_01")),
+                          TEXT("Soft idle request preserves the unfinished post-shot reaction"));
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), Duration * 0.40f); Tick.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_00")),
+                          TEXT("Post-shot reaction returns to idle only after a complete source cycle"));
+                    FBPFuncCall Sequence(Reaction, TEXT("Multicast_PlayCombatClipSeqEx"));
+                    Sequence.SetParam<FName>(TEXT("FirstClip"), FName(TEXT("DA_FamAnim_Bow_A_01")));
+                    Sequence.SetParam<FName>(TEXT("QueuedClip"), FName(TEXT("DA_FamAnim_Result_B_01")));
+                    Sequence.SetParam<FName>(TEXT("QueuedClip2"), NAME_None);
+                    Sequence.SetParam<FName>(TEXT("IdleFallback"), FName(TEXT("DA_FamAnim_Idle_A_00")));
+                    Sequence.SetBool(TEXT("bHoldFinal"), true); Sequence.Execute();
+                    const float FirstDuration = GetObjProp<int32>(Reaction, TEXT("TotalFrames")) / GetObjProp<float>(Reaction, TEXT("CurrentFPS"));
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), FirstDuration + 0.05f); Tick.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Result_B_01")),
+                          TEXT("Holding the final pose does not freeze the first clip or skip its queued animation"));
+
+                }
+            }
+
+            UClass* ChoiceHUDClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
+            Check(ChoiceHUDClass != nullptr, TEXT("Load HUD for deferred confirmation input checks"));
+            if (ChoiceHUDClass) {
+                UUserWidget* ChoiceHUD = NewObject<UUserWidget>(World, ChoiceHUDClass);
+                Check(ChoiceHUD && ChoiceHUD->Initialize(), TEXT("Initialize deferred confirmation input fixture"));
+                if (ChoiceHUD) {
+                    SetObjProp<int32>(ChoiceHUD, TEXT("ActiveChoiceMode"), 1);
+                    SetObjBool(ChoiceHUD, TEXT("bHandRightEnabled"), true);
+                    SetObjBool(ChoiceHUD, TEXT("bLastVisible"), true);
+                    SetObjBool(ChoiceHUD, TEXT("bConfirmStopOpen"), true);
+                    FBPFuncCall Click(ChoiceHUD, TEXT("HandleHandRightClicked")); Click.Execute();
+                    Check(GetObjBool(ChoiceHUD, TEXT("bHandChoicePending")) && GetObjBool(ChoiceHUD, TEXT("bConfirmStopOpen")),
+                          TEXT("Confirmation click keeps the menu action pending while the entire gesture plays"));
+                    FBPFuncCall Hover(ChoiceHUD, TEXT("HandleHandRightUnhovered")); Hover.Execute();
+                    Check(GetObjBool(ChoiceHUD, TEXT("bHandChoicePending")), TEXT("Leaving the hand during confirmation cannot cancel its gesture"));
+                    FBPFuncCall Finish(ChoiceHUD, TEXT("FinishHandRightChoice")); Finish.Execute();
+                    Check(!GetObjBool(ChoiceHUD, TEXT("bHandChoicePending")) && !GetObjBool(ChoiceHUD, TEXT("bConfirmStopOpen")),
+                          TEXT("Completing the confirmation gesture commits the pending menu action"));
                 }
             }
 

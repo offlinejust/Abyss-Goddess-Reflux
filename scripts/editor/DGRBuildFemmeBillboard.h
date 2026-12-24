@@ -2,6 +2,7 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildFemmeBackroom.h"
+#include "DGRBuildPlaybackTiming.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -934,30 +935,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(InIdle, SetIdle->FindPin(TEXT("CurrentIdleRowName")));
         DGRBP::Exec(Entry, SetIdle);
 
-        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(G, TEXT("bCombatMode"), 240, 140);
-        UK2Node_VariableGet* GetLp = DGRBP::AddVarGet(G, TEXT("bCurrentLooping"), 240, 200);
-        UK2Node_VariableGet* GetCur = DGRBP::AddVarGet(G, TEXT("CurrentClipRowName"), 240, 260);
-        UK2Node_CallFunction* NeCur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 420, 260);
-        DGRBP::Connect(GetCur->FindPin(TEXT("CurrentClipRowName")), NeCur->FindPin(TEXT("A")));
-        DGRBP::Connect(InIdle, NeCur->FindPin(TEXT("B")));
-        UK2Node_CallFunction* NeNone = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 420, 320);
-        DGRBP::Connect(InIdle, NeNone->FindPin(TEXT("A"))); NeNone->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
-        UK2Node_CallFunction* A1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 600, 160);
-        DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), A1->FindPin(TEXT("A")));
-        DGRBP::Connect(GetLp->FindPin(TEXT("bCurrentLooping")), A1->FindPin(TEXT("B")));
-        UK2Node_CallFunction* A2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 600, 280);
-        DGRBP::Connect(NeCur->GetReturnValuePin(), A2->FindPin(TEXT("A")));
-        DGRBP::Connect(NeNone->GetReturnValuePin(), A2->FindPin(TEXT("B")));
-        UK2Node_CallFunction* CanSwap = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 780, 220);
-        DGRBP::Connect(A1->GetReturnValuePin(), CanSwap->FindPin(TEXT("A")));
-        DGRBP::Connect(A2->GetReturnValuePin(), CanSwap->FindPin(TEXT("B")));
+        // Tick switches a looping reaction at its source cycle boundary, never mid-motion.
 
-        UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 940, 0);
-        DGRBP::Exec(SetIdle, Br);
-        DGRBP::Connect(CanSwap->GetReturnValuePin(), Br->GetConditionPin());
-        UK2Node_CallFunction* CallApp = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1160, -40);
-        DGRBP::Connect(InIdle, CallApp->FindPin(TEXT("InRowName")));
-        DGRBP::Exec(Br, CallApp, UEdGraphSchema_K2::PN_Then);
     }
 
     // --- Function: FinishDefeatSequence() (Bugs #1 & #5) ---
@@ -1529,8 +1508,30 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(GetDefTk->FindPin(TEXT("bDefeatSequenceActive")), DefTickOn->FindPin(TEXT("A")));
             DGRBP::Connect(RemPosTk->GetReturnValuePin(), DefTickOn->FindPin(TEXT("B")));
             UK2Node_IfThenElse* BrDefTk = DGRBP::AddBranch(EG, 2380, -560);
-            DGRBP::Exec(SetFrLoop, BrDefTk);
-            DGRBP::Connect(DefTickOn->GetReturnValuePin(), BrDefTk->GetConditionPin());
+            UEdGraphPin* CycleEnd = DGRPlaybackTiming::CycleBoundary(EG, DeltaPin, 4400, -2400);
+            UEdGraphPin* FinalHeld = DGRPlaybackTiming::IsHeldFinalClip(EG, 5100, -2400);
+            auto* GetIdleTk = DGRBP::AddVarGet(EG, TEXT("CurrentIdleRowName"), 2200, -1000);
+            auto* GetCurrentTk = DGRBP::AddVarGet(EG, TEXT("CurrentClipRowName"), 2200, -940);
+            auto* DifferentIdle = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 2400, -1000);
+            DGRBP::Connect(GetCurrentTk->FindPin(TEXT("CurrentClipRowName")), DifferentIdle->FindPin(TEXT("A")));
+            DGRBP::Connect(GetIdleTk->FindPin(TEXT("CurrentIdleRowName")), DifferentIdle->FindPin(TEXT("B")));
+            auto* NotHeld = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2400, -900);
+            DGRBP::Connect(FinalHeld, NotHeld->FindPin(TEXT("A")));
+            auto* NotDefeat = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2400, -800);
+            DGRBP::Connect(GetDefTk->FindPin(TEXT("bDefeatSequenceActive")), NotDefeat->FindPin(TEXT("A")));
+            auto AndTk = [&](UEdGraphPin* A, UEdGraphPin* B, int32 Y) {
+                auto* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2600, Y);
+                DGRBP::Connect(A, N->FindPin(TEXT("A"))); DGRBP::Connect(B, N->FindPin(TEXT("B")));
+                return N->GetReturnValuePin();
+            };
+            auto* EndReaction = DGRBP::AddBranch(EG, 2800, -1000);
+            DGRBP::Connect(AndTk(AndTk(CycleEnd, DifferentIdle->GetReturnValuePin(), -1200),
+                                AndTk(NotHeld->GetReturnValuePin(), NotDefeat->GetReturnValuePin(), -1100), -1300), EndReaction->GetConditionPin());
+            DGRBP::Exec(SetFrLoop, EndReaction);
+            DGRBP::Exec(EndReaction, BrDefTk, UEdGraphSchema_K2::PN_Else);
+            auto* FinishReaction = DGRBP::AddSelfCall(EG, TEXT("AdvanceCombatClipQueue"), 3000, -1000);
+            DGRBP::Exec(EndReaction, FinishReaction, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(GetDefTk->FindPin(TEXT("bDefeatSequenceActive")), BrDefTk->GetConditionPin());
 
             UK2Node_CallFunction* SubRem = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 2560, -700);
             DGRBP::Connect(GetRemTk->FindPin(TEXT("DefeatHoldRemaining")), SubRem->FindPin(TEXT("A")));
@@ -1541,7 +1542,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(GetRemTk->FindPin(TEXT("DefeatHoldRemaining")), RemDone->FindPin(TEXT("A")));
             RemDone->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
             UK2Node_IfThenElse* BrRemDone = DGRBP::AddBranch(EG, 2860, -620);
-            DGRBP::Connect(RemDone->GetReturnValuePin(), BrRemDone->GetConditionPin());
+            auto* FinishHold = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2800, -780);
+            DGRBP::Connect(RemDone->GetReturnValuePin(), FinishHold->FindPin(TEXT("A")));
+            DGRBP::Connect(CycleEnd, FinishHold->FindPin(TEXT("B")));
+            DGRBP::Connect(FinishHold->GetReturnValuePin(), BrRemDone->GetConditionPin());
             UK2Node_CallFunction* CallFinD = DGRBP::AddSelfCall(EG, TEXT("FinishDefeatSequence"), 3060, -680);
             DGRBP::Exec(BrDefTk, SetRemTk, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(SetRemTk, BrRemDone);
@@ -1590,10 +1594,9 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrLoop, BrEnd, UEdGraphSchema_K2::PN_Else);
             DGRBP::Connect(GeTot->GetReturnValuePin(), BrEnd->GetConditionPin());
 
-            UK2Node_VariableGet* GetHld = DGRBP::AddVarGet(EG, TEXT("bHoldLastFrame"), 2220, -240);
             UK2Node_IfThenElse* BrHld = DGRBP::AddBranch(EG, 2360, -320);
             DGRBP::Exec(BrEnd, BrHld, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Connect(GetHld->FindPin(TEXT("bHoldLastFrame")), BrHld->GetConditionPin());
+            DGRBP::Connect(FinalHeld, BrHld->GetConditionPin());
 
             UK2Node_CallFunction* LastFr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 2480, -220);
             DGRBP::Connect(SafeTot->GetReturnValuePin(), LastFr->FindPin(TEXT("A")));

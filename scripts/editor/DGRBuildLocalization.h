@@ -915,6 +915,7 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("AcceptRuleLabel"),   TEXT("Принять"),                      TEXT("Accept"),                    1750);
         AddLocOut(TEXT("RerollRuleLabel"),   TEXT("Заменить"),                     TEXT("Change"),                    1820);
         AddLocOut(TEXT("HintPhase1"),        TEXT("Запомните стопки: Играть или Замена"), TEXT("Memorize shots: Play or Reroll"), 1890);
+        AddLocOut(TEXT("CardRequiredAlcoholLabel"), TEXT("Требуемое опьянение: "), TEXT("Required intoxication: "), 1950);
         AddLocOut(TEXT("HintPhase3"),        TEXT("Сыграйте карту или перейдите к выбору стопки"), TEXT("Play a card or pick a shot"), 1960);
         AddLocOut(TEXT("HintPhase3Target"),  TEXT("Кликните по стопке на стойке для карты"), TEXT("Click a shot on the counter for the card"), 2030);
         AddLocOut(TEXT("HintPhase4"),        TEXT("Остановите монетку [Space]"),   TEXT("Stop the coin [Space]"),     2100);

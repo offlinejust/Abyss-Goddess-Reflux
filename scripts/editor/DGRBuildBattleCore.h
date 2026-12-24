@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildPlaybackTiming.h"
+#include "DGRBuildCardRequirements.h"
 #include "DGRBuildDeckAndRules.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
@@ -333,6 +335,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_CallFunction* CallUpd = DGRBP::AddSelfCall(RepG, TEXT("OnTableStateUpdated"), 280, 0);
         DGRBP::Exec(RepE, CallUpd);
     }
+
+    if (!DGRPlaybackTiming::AddDrinkSequenceDuration(BP, OutErr)) return nullptr;
 
     // Helper: BumpTableStateRevision()
     {
@@ -1210,6 +1214,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SetI, BrLoop);
     }
 
+    DGRCardRequirements::AddEffectiveRequirement(BP, MathClass);
+
     // -------------------------------------------------------------------------
     // 7. CanUseTrick(HandIndex) -> (bCanUse, FailReason) — ALL 8 checks in strict order
     //    0=OK, 1=InvalidItem, 2=NotSelectable, 3=Sealed, 4=NoTargetGlass,
@@ -1318,29 +1324,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(Br4, CallRank, UEdGraphSchema_K2::PN_Else);
         DGRBP::ExecRowNotFoundWithLog(G, GetSkR, CallRank, 4400, 360);
 
-        UK2Node_CallFunction* CallBase = DGRBP::AddSelfCall(G, TEXT("GetSkillBaseReqAlcohol"), 5260, 0);
-        DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 5100, 100), CallBase->FindPin(TEXT("SkillID")));
-        DGRBP::Connect(CallRank->FindPin(TEXT("Rank")), CallBase->FindPin(TEXT("Rank")));
-        DGRBP::Exec(CallRank, CallBase);
-
-        UK2Node_CallFunction* CallEffM = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 5520, 0);
-        DGRBP::Exec(CallBase, CallEffM);
-
-        UK2Node_CallFunction* CallFog = DGRBP::AddSelfCall(G, TEXT("HasActiveFamTrick"), 5780, 0);
-        CallFog->FindPin(TEXT("TrickID"))->DefaultValue = TEXT("9");
-        DGRBP::Exec(CallEffM, CallFog);
-
-        UK2Node_CallFunction* CallEffReq = DGRBP::AddCall(G, MathClass, TEXT("CalcEffectiveRequiredAlcohol"), 5000, -340);
-        DGRBP::Connect(CallBase->FindPin(TEXT("BaseReq")), CallEffReq->FindPin(TEXT("BaseReq")));
-        CallEffReq->FindPin(TEXT("Mult"))->DefaultValue = TEXT("1.0");
-        DGRBP::Connect(CallBase->FindPin(TEXT("bOffsetFromMax")), CallEffReq->FindPin(TEXT("bOffsetFromAlcoholMax")));
-        DGRBP::Connect(CallEffM->FindPin(TEXT("MaxAlc")), CallEffReq->FindPin(TEXT("PlayerAlcoholMax")));
-        DGRBP::Connect(CallFog->FindPin(TEXT("bActive")), CallEffReq->FindPin(TEXT("bBrainFogActive")));
-        DGRBP::Connect(GetVarPin(G, TEXT("PlayerSoulAlcoholOffset"), 4800, -240), CallEffReq->FindPin(TEXT("SoulOffset")));
-        DGRBP::Exec(CallFog, CallEffReq);
+        UK2Node_CallFunction* CallEffReq = DGRBP::AddSelfCall(G, TEXT("GetEffectiveCardRequirement"), 5260, 0);
+        DGRBP::Connect(GetLocPin(G, TEXT("L_SkillID"), 5100, 100), CallEffReq->FindPin(TEXT("SkillID")));
+        DGRBP::Connect(CallRank->FindPin(TEXT("Rank")), CallEffReq->FindPin(TEXT("Rank")));
+        DGRBP::Exec(CallRank, CallEffReq);
 
         UEdGraphPin* AlcOk = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 5260, -220),
-                                     CallEffReq->GetReturnValuePin(), 5440, -220);
+                                     CallEffReq->FindPin(TEXT("RequiredAlcohol")), 5440, -220);
         UK2Node_IfThenElse* Br5 = DGRBP::AddBranch(G, 5600, -340);
         DGRBP::Exec(CallEffReq, Br5);
         DGRBP::Connect(AlcOk, Br5->GetConditionPin());
@@ -3414,31 +3404,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(SyncHold, SetPh7Hold);
         DGRBP::Exec(SetPh7Hold, Bump7);
 
-        // Compute exact Cheer + Drink + 0.25s tail hold time matching DT_DGR_FamAnims & CT_MovieSource_Fam_V3
-        UEdGraphPin* CurLvlP = GetVarPin(G, TEXT("CurrentLevel"), 1260, YB + 120);
-        UEdGraphPin* CurRndP = GetVarPin(G, TEXT("CurrentRound"), 1260, YB + 180);
-        UEdGraphPin* FBeforeP = GetVarPin(G, TEXT("LastFamAlcBeforeDrink"), 1260, YB + 240);
-        UEdGraphPin* IsStrongP = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("LastFamDelta"), 1260, YB + 300), nullptr, 1440, YB + 300, TEXT("4"));
-
-        UEdGraphPin* IsL2 = MathBin(G, TEXT("EqualEqual_IntInt"), CurLvlP, nullptr, 1440, YB + 120, TEXT("2"));
-        UEdGraphPin* IsL3 = MathBin(G, TEXT("EqualEqual_IntInt"), CurLvlP, nullptr, 1440, YB + 160, TEXT("3"));
-        UEdGraphPin* IsL4 = MathBin(G, TEXT("EqualEqual_IntInt"), CurLvlP, nullptr, 1440, YB + 200, TEXT("4"));
-        UEdGraphPin* IsL5 = MathBin(G, TEXT("EqualEqual_IntInt"), CurLvlP, nullptr, 1440, YB + 240, TEXT("5"));
-        UEdGraphPin* RndMod10 = MathBin(G, TEXT("Percent_IntInt"), CurRndP, nullptr, 1440, YB + 360, TEXT("10"));
-        UEdGraphPin* IsMult10 = MathBin(G, TEXT("EqualEqual_IntInt"), RndMod10, nullptr, 1600, YB + 360, TEXT("0"));
-
-        UEdGraphPin* IsTierC = MathBin(G, TEXT("BooleanOR"), IsL4, MathBin(G, TEXT("BooleanAND"), IsL5, IsMult10, 1740, YB + 260), 1880, YB + 220);
-        UEdGraphPin* TierB_23 = MathBin(G, TEXT("BooleanAND"), MathBin(G, TEXT("BooleanOR"), IsL2, IsL3, 1600, YB + 140),
-                                        MathBin(G, TEXT("GreaterEqual_IntInt"), FBeforeP, nullptr, 1600, YB + 220, TEXT("27")), 1760, YB + 160);
-        UEdGraphPin* TierB_5 = MathBin(G, TEXT("BooleanAND"), IsL5,
-                                       MathBin(G, TEXT("GreaterEqual_IntInt"), FBeforeP, nullptr, 1600, YB + 280, TEXT("36")), 1760, YB + 220);
-        UEdGraphPin* IsTierB = MathBin(G, TEXT("BooleanOR"), TierB_23, TierB_5, 1920, YB + 160);
-
-        UEdGraphPin* DurA = MathSelectFloat(G, IsStrongP, nullptr, nullptr, 2080, YB + 100, TEXT("4.85"), TEXT("4.55"));
-        UEdGraphPin* DurB = MathSelectFloat(G, IsStrongP, nullptr, nullptr, 2080, YB + 180, TEXT("4.45"), TEXT("4.15"));
-        UEdGraphPin* DurC = MathSelectFloat(G, IsStrongP, nullptr, nullptr, 2080, YB + 260, TEXT("5.85"), TEXT("5.05"));
-        UEdGraphPin* DurAB = MathSelectFloat(G, IsTierB, DurB, DurA, 2240, YB + 140);
-        UEdGraphPin* DurBase = MathSelectFloat(G, IsTierC, DurC, DurAB, 2400, YB + 180);
+        // Playback timing includes the full Result reaction, using the same source rows as rendering.
+        UK2Node_CallFunction* SequenceDuration = DGRBP::AddSelfCall(G, TEXT("GetFullDrinkSequenceDuration"), 1300, YB);
+        UEdGraphPin* DurBase = SequenceDuration->FindPin(TEXT("Duration"));
         // v0.24: Add +2.0s hold when PukeyKiss is active so post-drink PukeyKiss gesture finishes before BustCheck
         UEdGraphPin* DurPKAdd = MathSelectFloat(G, GetVarPin(G, TEXT("bPukeyKissActive"), 2380, YB + 260), nullptr, nullptr, 2480, YB + 260, TEXT("2.0"), TEXT("0.0"));
         UK2Node_CallFunction* AddPKDur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 2560, YB + 210);
@@ -3464,7 +3432,8 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         TmrPost->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
 
         UK2Node_CallFunction* CallPost = DGRBP::AddSelfCall(G, TEXT("RunPostCheerPhases"), 3180, YB + 120);
-        DGRBP::Exec(Bump7, SetComp);
+        DGRBP::Exec(Bump7, SequenceDuration);
+        DGRBP::Exec(SequenceDuration, SetComp);
         DGRBP::Exec(SetComp, BrHold);
         DGRBP::Exec(BrHold, TmrPost, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(BrHold, CallPost, UEdGraphSchema_K2::PN_Else);

@@ -1092,7 +1092,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         if (UWidgetComponent* WC = Cast<UWidgetComponent>(CardFanNodes[i]->ComponentTemplate)) {
             WC->SetWidgetSpace(EWidgetSpace::World);
             WC->SetWidgetClass(TSubclassOf<UUserWidget>(Card3DWBP->GeneratedClass.Get()));
-            WC->SetDrawSize(FVector2D(240.0f, 340.0f));
+            WC->SetDrawSize(FVector2D(225.0f, 400.0f));
             WC->SetPivot(FVector2D(0.5f, 0.5f));
             WC->SetDrawAtDesiredSize(false);
             WC->SetManuallyRedraw(true);
