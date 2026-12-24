@@ -17,6 +17,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Fonts/SlateFontInfo.h"
 #include "K2Node_MakeStruct.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -67,7 +68,13 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
 
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
-    RootBorder->SetBrushColor(FLinearColor(0.05f, 0.03f, 0.08f, 0.90f));
+    UTexture2D* DlgBoxTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_DialogueBox.T_DGR_UI_DialogueBox"));
+    if (DlgBoxTex) {
+        RootBorder->SetBrushFromTexture(DlgBoxTex);
+        RootBorder->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
+    } else {
+        RootBorder->SetBrushColor(FLinearColor(0.085f, 0.072f, 0.095f, 0.94f));
+    }
     RootBorder->SetPadding(FMargin(18.0f, 14.0f, 18.0f, 14.0f));
     RootSizeBox->SetContent(RootBorder);
 
@@ -90,7 +97,35 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     UButton* BtnStart = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnStartContinue"));
     BtnStart->bIsVariable = true;
     BtnStart->IsFocusable = true;
-    BtnStart->SetBackgroundColor(FLinearColor(0.45f, 0.14f, 0.65f, 1.0f));
+    BtnStart->SetBackgroundColor(FLinearColor::White);
+    UTexture2D* BtnNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Normal.T_DGR_UI_Btn_Normal"));
+    UTexture2D* BtnHov  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Hovered.T_DGR_UI_Btn_Hovered"));
+    UTexture2D* BtnPrs  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Pressed.T_DGR_UI_Btn_Pressed"));
+    {
+        FButtonStyle StStyle = BtnStart->WidgetStyle;
+        if (BtnNorm && BtnHov && BtnPrs) {
+            StStyle.Normal.SetResourceObject(BtnNorm);
+            StStyle.Normal.DrawAs = ESlateBrushDrawType::Image;
+            StStyle.Normal.TintColor = FSlateColor(FLinearColor::White);
+            StStyle.Hovered.SetResourceObject(BtnHov);
+            StStyle.Hovered.DrawAs = ESlateBrushDrawType::Image;
+            StStyle.Hovered.TintColor = FSlateColor(FLinearColor::White);
+            StStyle.Pressed.SetResourceObject(BtnPrs);
+            StStyle.Pressed.DrawAs = ESlateBrushDrawType::Image;
+            StStyle.Pressed.TintColor = FSlateColor(FLinearColor::White);
+            StStyle.Disabled.SetResourceObject(BtnNorm);
+            StStyle.Disabled.DrawAs = ESlateBrushDrawType::Image;
+            StStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.45f, 0.45f, 0.45f, 0.75f));
+        } else {
+            StStyle.Normal.TintColor   = FSlateColor(FLinearColor(0.14f, 0.12f, 0.14f, 0.98f));
+            StStyle.Hovered.TintColor  = FSlateColor(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
+            StStyle.Pressed.TintColor  = FSlateColor(FLinearColor(0.72f, 0.00f, 0.25f, 1.0f));
+            StStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.09f, 0.08f, 0.10f, 0.85f));
+        }
+        StStyle.NormalPadding = FMargin(14.0f, 8.0f);
+        StStyle.PressedPadding = FMargin(14.0f, 9.0f, 14.0f, 7.0f);
+        BtnStart->SetStyle(StStyle);
+    }
     UTextBlock* StartTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StartContinueText"));
     StartTxt->bIsVariable = true;
     StartTxt->SetText(FText::FromString(TEXT("Начать игру")));
@@ -129,12 +164,22 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     BtnCash->bIsVariable = true;
     BtnCash->IsFocusable = true;
     BtnCash->SetIsEnabled(false);
-    BtnCash->SetBackgroundColor(FLinearColor(0.75f, 0.52f, 0.12f, 1.0f));
+    BtnCash->SetBackgroundColor(FLinearColor::White);
     FButtonStyle CashStyle = BtnCash->WidgetStyle;
-    CashStyle.Normal.TintColor = FSlateColor(FLinearColor(0.78f, 0.52f, 0.12f, 1.0f));
-    CashStyle.Hovered.TintColor = FSlateColor(FLinearColor(0.95f, 0.66f, 0.18f, 1.0f));
-    CashStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.58f, 0.38f, 0.08f, 1.0f));
-    CashStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.16f, 0.13f, 0.22f, 0.92f));
+    if (BtnNorm) {
+        CashStyle.Normal.SetResourceObject(BtnNorm);
+        CashStyle.Normal.DrawAs = ESlateBrushDrawType::Image;
+        CashStyle.Hovered.SetResourceObject(BtnNorm);
+        CashStyle.Hovered.DrawAs = ESlateBrushDrawType::Image;
+        CashStyle.Pressed.SetResourceObject(BtnNorm);
+        CashStyle.Pressed.DrawAs = ESlateBrushDrawType::Image;
+        CashStyle.Disabled.SetResourceObject(BtnNorm);
+        CashStyle.Disabled.DrawAs = ESlateBrushDrawType::Image;
+    }
+    CashStyle.Normal.TintColor = FSlateColor(FLinearColor(0.95f, 0.70f, 0.22f, 1.0f));
+    CashStyle.Hovered.TintColor = FSlateColor(FLinearColor(1.00f, 0.84f, 0.36f, 1.0f));
+    CashStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.72f, 0.50f, 0.14f, 1.0f));
+    CashStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.40f, 0.38f, 0.42f, 0.85f));
     CashStyle.NormalPadding = FMargin(12.0f, 6.0f);
     BtnCash->SetStyle(CashStyle);
     UTextBlock* CashTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CashOutText"));
@@ -151,7 +196,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     // 4b. Player Meta-Stats Block (below Cash Out: Liver Level, XP progress bar, AlcoholMax, HandLimit, Tricks, Iron Will LP, Coins, Souls)
     UBorder* MetaBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MetaStatsBorder"));
     MetaBorder->bIsVariable = true;
-    MetaBorder->SetBrushColor(FLinearColor(0.03f, 0.02f, 0.06f, 0.85f));
+    MetaBorder->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.062f, 0.90f));
     MetaBorder->SetPadding(FMargin(12.0f, 8.0f));
     UVerticalBox* MetaVBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MetaStatsVBox"));
     MetaVBox->bIsVariable = true;
@@ -187,7 +232,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     XPBarSB->SetHeightOverride(12.0f);
     UProgressBar* BarXP = WBP->WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarLiverXP"));
     BarXP->bIsVariable = true;
-    BarXP->SetFillColorAndOpacity(FLinearColor(0.68f, 0.30f, 0.95f, 1.0f));
+    BarXP->SetFillColorAndOpacity(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
     XPBarSB->SetContent(BarXP);
     if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(XPBarSB)) {
         MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));

@@ -93,6 +93,24 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddCustomEventParam(EvNotice, TEXT("Notice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
     DGRBP::AddCustomEvent(
         EG, TEXT("Client_RefreshBarMenuPanel"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1720);
+    // Bug #2: Unobtrusive top-right line-by-line liver level-up toast RPC (declared on skeleton so GM SSOT can call it)
+    {
+        UK2Node_CustomEvent* EvLvUp = DGRBP::AddCustomEvent(
+            EG, TEXT("Client_NotifyLiverLevelUp"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2240);
+        const auto IntT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldLevel"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewLevel"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldAlcMax"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewAlcMax"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldHandLim"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewHandLim"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldTricks"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewTricks"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldLP"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewLP"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("OldSoulCap"), IntT);
+        DGRBP::AddCustomEventParam(EvLvUp, TEXT("NewSoulCap"), IntT);
+    }
     UK2Node_CustomEvent* EvGrant = DGRBP::AddCustomEvent(
         EG, TEXT("Client_GrantCreditsPayout"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 1840);
     DGRBP::AddCustomEventParam(EvGrant, TEXT("CreditsPayout"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
@@ -125,8 +143,9 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
                                  UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                                  UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
+                                 UWidgetBlueprint* LevelUpToastWBP,
                                  UBlueprint* BarOrderMenuStub, FString& OutErr) {
-    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !BarOrderMenuStub) {
+    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !LevelUpToastWBP || !BarOrderMenuStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
@@ -141,10 +160,12 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     UClass* IWClass = IronWillHUD->GeneratedClass;
     UClass* SurClass = SurrenderHUD->GeneratedClass;
     UClass* PHUDClass = PlayerHUDWBP->GeneratedClass;
+    UClass* ToastClass = LevelUpToastWBP->GeneratedClass;
 
     DGRBP::AddVariable(BridgeBP, TEXT("IronWillHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, IWClass));
     DGRBP::AddVariable(BridgeBP, TEXT("SurrenderHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SurClass));
     DGRBP::AddVariable(BridgeBP, TEXT("PlayerHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, PHUDClass));
+    DGRBP::AddVariable(BridgeBP, TEXT("LevelUpToastWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ToastClass));
     DGRBP::AddVariable(BridgeBP, TEXT("bWasSession7HudCursorActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
 
@@ -1185,6 +1206,29 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     AddBridgeRpc(TEXT("Server_StandUp"), TEXT("Server_HandleStandUp"), 5200);
     AddBridgeRpc(TEXT("Server_AcceptSuggestedRule"), TEXT("Server_HandleAcceptSuggestedRule"), 5600);
     AddBridgeRpc(TEXT("Server_RerollSuggestedRule"), TEXT("Server_HandleRerollSuggestedRule"), 6000);
+    // Bug #5: Draw offer choice RPCs
+    AddBridgeRpc(TEXT("Server_DrawRestartRound"), TEXT("Server_HandleDrawRestartRound"), 6080);
+    AddBridgeRpc(TEXT("Server_DrawContinueLater"), TEXT("Server_HandleDrawContinueLater"), 6140);
+
+    // Server_SetChoiceHandState(ChoiceGestureId: FName) — replicates v0.24 choice hand hover/click/idle pose
+    {
+        const int32 BaseY = 6200;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_SetChoiceHandState"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UEdGraphPin* PGest = DGRBP::AddCustomEventParam(EvRpc, TEXT("ChoiceGestureId"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleSetChoiceHandState"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(PGest, CallGM->FindPin(TEXT("ChoiceGestureId")));
+        DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+        UK2Node_CallFunction* LogErr = DGRBP::AddPrint(EG, TEXT("[DGR ERROR] Server_SetChoiceHandState: BP_DGR_GameManager not found"), 900, BaseY + 160, false);
+        DGRBP::Exec(CastGM, LogErr, UEdGraphSchema_K2::PN_CastFailed);
+    }
 
     // Server_UseTrickCard(HandIndex, TargetGlassIdx)
     {
@@ -1452,6 +1496,62 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Exec(LogRefErr, SetLC0);
             DGRBP::Exec(SetLC0, ShowR);
             DGRBP::Exec(BrHasCost, ShowR, UEdGraphSchema_K2::PN_Else);
+        }
+    }
+
+    // 7b. Implement Client_NotifyLiverLevelUp body (Bug #2: lazy-creates W_DGR_LevelUpToast at ZOrder=45)
+    {
+        UK2Node_CustomEvent* EvLvUp = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
+                if (CE->CustomFunctionName == TEXT("Client_NotifyLiverLevelUp")) { EvLvUp = CE; break; }
+            }
+        }
+        if (EvLvUp) {
+            const int32 LY = 9000;
+            UK2Node_CallFunction* GetOwn = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("GetOwner"), 180, LY + 140);
+            UK2Node_DynamicCast* CastPC = DGRBP::AddCast(EG, APlayerController::StaticClass(), 360, LY);
+            DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
+            DGRBP::Exec(EvLvUp, CastPC);
+
+            UK2Node_CallFunction* IsLoc = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("IsLocalController"), 620, LY + 140);
+            DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_IfThenElse* BrLoc = DGRBP::AddBranch(EG, 800, LY);
+            DGRBP::Exec(CastPC, BrLoc);
+            DGRBP::Connect(IsLoc->GetReturnValuePin(), BrLoc->GetConditionPin());
+
+            UK2Node_VariableGet* GetTW = DGRBP::AddVarGet(EG, TEXT("LevelUpToastWidget"), 980, LY + 140);
+            UK2Node_CallFunction* ValTW = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1180, LY + 140);
+            DGRBP::Connect(GetTW->FindPin(TEXT("LevelUpToastWidget")), ValTW->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrTW = DGRBP::AddBranch(EG, 1360, LY);
+            DGRBP::Exec(BrLoc, BrTW, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(ValTW->GetReturnValuePin(), BrTW->GetConditionPin());
+
+            UK2Node_CallFunction* CrTW = DGRBP::AddCall(EG, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 1600, LY - 120);
+            CrTW->FindPin(TEXT("WidgetType"))->DefaultObject = ToastClass;
+            DGRBP::Connect(CastPC->GetCastResultPin(), CrTW->FindPin(TEXT("OwningPlayer")));
+            UK2Node_DynamicCast* CastTW = DGRBP::AddCast(EG, ToastClass, 1900, LY - 120);
+            DGRBP::Connect(CrTW->GetReturnValuePin(), CastTW->GetCastSourcePin());
+            UK2Node_VariableSet* SetTW = DGRBP::AddVarSet(EG, TEXT("LevelUpToastWidget"), 2160, LY - 120);
+            DGRBP::Connect(CastTW->GetCastResultPin(), SetTW->FindPin(TEXT("LevelUpToastWidget")));
+            UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 2420, LY - 120);
+            DGRBP::Connect(CastTW->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
+            AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("45");
+            DGRBP::Exec(BrTW, CrTW, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(CrTW, CastTW);
+            DGRBP::Exec(CastTW, SetTW);
+            DGRBP::Exec(SetTW, AddVP);
+
+            UK2Node_VariableGet* GetTW2 = DGRBP::AddVarGet(EG, TEXT("LevelUpToastWidget"), 2640, LY + 140);
+            UK2Node_CallFunction* ShowT = DGRBP::AddCall(EG, ToastClass, TEXT("ShowLevelUpToast"), 2800, LY);
+            DGRBP::Connect(GetTW2->FindPin(TEXT("LevelUpToastWidget")), ShowT->FindPin(UEdGraphSchema_K2::PN_Self));
+            for (const TCHAR* PName : { TEXT("OldLevel"), TEXT("NewLevel"), TEXT("OldAlcMax"), TEXT("NewAlcMax"),
+                                        TEXT("OldHandLim"), TEXT("NewHandLim"), TEXT("OldTricks"), TEXT("NewTricks"),
+                                        TEXT("OldLP"), TEXT("NewLP"), TEXT("OldSoulCap"), TEXT("NewSoulCap") }) {
+                DGRBP::Connect(EvLvUp->FindPin(PName), ShowT->FindPin(PName));
+            }
+            DGRBP::Exec(BrTW, ShowT, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(AddVP, ShowT);
         }
     }
 

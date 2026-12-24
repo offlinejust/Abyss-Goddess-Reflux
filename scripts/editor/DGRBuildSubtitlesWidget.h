@@ -5,6 +5,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Engine/Texture2D.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SizeBox.h"
@@ -50,7 +51,12 @@ inline UWidgetBlueprint* BuildSubtitlesOverlay(FString& OutErr) {
 
     UBorder* Container = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SubtitleContainer"));
     Container->bIsVariable = true;
-    Container->SetBrushColor(FLinearColor(0.02f, 0.02f, 0.04f, 0.72f));
+    if (UTexture2D* DlgBoxTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_DialogueBox.T_DGR_UI_DialogueBox"))) {
+        Container->SetBrushFromTexture(DlgBoxTex);
+        Container->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.90f));
+    } else {
+        Container->SetBrushColor(FLinearColor(0.085f, 0.072f, 0.082f, 0.88f));
+    }
     Container->SetPadding(FMargin(14.0f, 6.0f, 14.0f, 6.0f));
     Container->SetVisibility(ESlateVisibility::Collapsed);
 

@@ -195,14 +195,14 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     T->RootWidget = Root;
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterFrame"));
-    Outer->SetBrushColor(FLinearColor(0.92f, 0.24f, 0.72f, 1.0f));
+    Outer->SetBrushColor(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
     Outer->SetPadding(FMargin(8.0f));
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
         S->SetOffsets(FMargin(0.0f));
     }
     UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
-    Inner->SetBrushColor(FLinearColor(0.015f, 0.02f, 0.04f, 1.0f));
+    Inner->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.058f, 1.0f));
     Inner->SetPadding(FMargin(16.0f, 18.0f));
     Outer->SetContent(Inner);
 
@@ -222,7 +222,7 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
     USizeBox* AlcSB = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("FamAlcBarSize"));
     AlcSB->SetHeightOverride(48.0f);
     UProgressBar* BarFam = T->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarFamAlcohol"));
-    BarFam->SetFillColorAndOpacity(FLinearColor(0.92f, 0.22f, 0.76f, 1.0f));
+    BarFam->SetFillColorAndOpacity(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
     AlcSB->SetContent(BarFam);
     AddV(AlcSB, 24.0f);
 
@@ -234,7 +234,7 @@ inline UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutEr
 
     UBorder* CoinBox = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BoxCoinIndicator"));
     CoinBox->bIsVariable = true;
-    CoinBox->SetBrushColor(FLinearColor(0.14f, 0.06f, 0.22f, 1.0f));
+    CoinBox->SetBrushColor(FLinearColor(0.11f, 0.095f, 0.115f, 1.0f));
     CoinBox->SetPadding(FMargin(14.0f, 10.0f));
     CoinBox->SetVisibility(ESlateVisibility::Collapsed);
     UHorizontalBox* CoinRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CoinRow"));
@@ -470,7 +470,7 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         S->SetOffsets(FMargin(0.0f));
     }
     UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
-    Inner->SetBrushColor(FLinearColor(0.015f, 0.02f, 0.04f, 1.0f));
+    Inner->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.058f, 1.0f));
     Inner->SetPadding(FMargin(16.0f, 16.0f));
     Outer->SetContent(Inner);
 
@@ -537,7 +537,7 @@ inline UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutE
         for (int32 c = 0; c < 3; ++c) {
             const int32 idx = r * 3 + c;
             UBorder* SlotB = T->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("SlotCard%d"), idx));
-            SlotB->SetBrushColor(FLinearColor(0.08f, 0.06f, 0.14f, 1.0f));
+            SlotB->SetBrushColor(FLinearColor(0.10f, 0.088f, 0.105f, 1.0f));
             SlotB->SetPadding(FMargin(6.0f, 4.0f));
             SlotB->SetVisibility(ESlateVisibility::Collapsed);
             UVerticalBox* CV = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *FString::Printf(TEXT("CardV%d"), idx));
@@ -858,7 +858,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
     T->RootWidget = Root;
 
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderOuterFrame"));
-    Outer->SetBrushColor(FLinearColor(0.24f, 0.16f, 0.36f, 0.96f));
+    Outer->SetBrushColor(FLinearColor(0.18f, 0.15f, 0.19f, 0.98f));
     Outer->SetPadding(FMargin(10.0f));
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
@@ -866,7 +866,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
     }
 
     UBorder* Inner = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderInner"));
-    Inner->SetBrushColor(FLinearColor(0.045f, 0.03f, 0.085f, 0.98f));
+    Inner->SetBrushColor(FLinearColor(0.075f, 0.065f, 0.080f, 0.98f));
     Inner->SetPadding(FMargin(12.0f, 10.0f));
     Outer->SetContent(Inner);
 

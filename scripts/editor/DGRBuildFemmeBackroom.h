@@ -12,7 +12,7 @@
 namespace DGRFemmeBackroom {
 
 // Exact world-space path per SPEC.md §2 (behind rear edge of SM_Bar_2 Y = -738.9)
-static constexpr float CounterHomeX = 2323.0f;
+static constexpr float CounterHomeX = 2312.6f;
 static constexpr float CounterHomeY = -775.4f;
 static constexpr float CounterHomeZ = -693.0f;
 
@@ -119,53 +119,41 @@ inline bool AddBackroomFunctions(UBlueprint* BP, FString& OutErr) {
     }
 
     // 2. StartOverkillPukeAndDepart(WonLevel: int32)
-    //    SPEC.md §4.1 / MOD_DESIGN_DOC.md §3: L1=Puke_00, L2=Puke_01, L3=Puke_02, L4/L5+=Puke_03 (DA_FamAnim_Puke_04)
+    //    Overkill uses full dedicated pukes: L1-L3 = DA_FamAnim_Puke_03 (4.96s), L4+ = DA_FamAnim_Puke_05 (5.50s)
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("StartOverkillPukeAndDepart"), Entry);
         UEdGraphPin* InLvl = Entry->CreateUserDefinedPin(TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
-        UK2Node_CallFunction* Eq2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 180, 140);
-        DGRBP::Connect(InLvl, Eq2->FindPin(TEXT("A"))); Eq2->FindPin(TEXT("B"))->DefaultValue = TEXT("2");
-        UK2Node_CallFunction* Eq3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 180, 220);
-        DGRBP::Connect(InLvl, Eq3->FindPin(TEXT("A"))); Eq3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
-        UK2Node_CallFunction* Ge4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 180, 300);
+        UK2Node_CallFunction* Ge4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 180, 180);
         DGRBP::Connect(InLvl, Ge4->FindPin(TEXT("A"))); Ge4->FindPin(TEXT("B"))->DefaultValue = TEXT("4");
 
-        UK2Node_CallFunction* S2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 380, 140);
-        DGRBP::Connect(Eq2->GetReturnValuePin(), S2->FindPin(TEXT("bPickA")));
-        S2->FindPin(TEXT("A"))->DefaultValue = TEXT("Puke_01");
-        S2->FindPin(TEXT("B"))->DefaultValue = TEXT("Puke_00");
-        UK2Node_CallFunction* S3 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 560, 220);
-        DGRBP::Connect(Eq3->GetReturnValuePin(), S3->FindPin(TEXT("bPickA")));
-        S3->FindPin(TEXT("A"))->DefaultValue = TEXT("Puke_02");
-        DGRBP::Connect(S2->GetReturnValuePin(), S3->FindPin(TEXT("B")));
-        UK2Node_CallFunction* S4 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 740, 300);
-        DGRBP::Connect(Ge4->GetReturnValuePin(), S4->FindPin(TEXT("bPickA")));
-        S4->FindPin(TEXT("A"))->DefaultValue = TEXT("Puke_03");
-        DGRBP::Connect(S3->GetReturnValuePin(), S4->FindPin(TEXT("B")));
-        UK2Node_CallFunction* RowNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 920, 260);
-        DGRBP::Connect(S4->GetReturnValuePin(), RowNm->FindPin(TEXT("InString")));
+        UK2Node_CallFunction* SelOK = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 380, 180);
+        DGRBP::Connect(Ge4->GetReturnValuePin(), SelOK->FindPin(TEXT("bPickA")));
+        SelOK->FindPin(TEXT("A"))->DefaultValue = TEXT("DA_FamAnim_Puke_05");
+        SelOK->FindPin(TEXT("B"))->DefaultValue = TEXT("DA_FamAnim_Puke_03");
+        UK2Node_CallFunction* RowNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 580, 180);
+        DGRBP::Connect(SelOK->GetReturnValuePin(), RowNm->FindPin(TEXT("InString")));
 
         UEdGraphNode* HomeLoc = WireSetLocation(G, CounterHomeX, CounterHomeY, CounterHomeZ, 260, 0, Entry);
         UK2Node_VariableSet* SetRow = DGRBP::AddVarSet(G, TEXT("PendingPukeClipRow"), 520, 0);
         DGRBP::Connect(RowNm->GetReturnValuePin(), SetRow->FindPin(TEXT("PendingPukeClipRow")));
-        UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(G, TEXT("bCombatMode"), 760, 0);
-        SetCM->FindPin(TEXT("bCombatMode"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* SetSeg = DGRBP::AddVarSet(G, TEXT("BackroomMoveSegment"), 980, 0);
+        UK2Node_VariableSet* SetSeg = DGRBP::AddVarSet(G, TEXT("BackroomMoveSegment"), 760, 0);
         SetSeg->FindPin(TEXT("BackroomMoveSegment"))->DefaultValue = TEXT("0");
-        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("BackroomState"), 1220, 0);
+        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("BackroomState"), 1000, 0);
         SetSt->FindPin(TEXT("BackroomState"))->DefaultValue = TEXT("1");
 
         DGRBP::Exec(HomeLoc, SetRow);
-        DGRBP::Exec(SetRow, SetCM);
-        DGRBP::Exec(SetCM, SetSeg);
+        DGRBP::Exec(SetRow, SetSeg);
         DGRBP::Exec(SetSeg, SetSt);
-        UEdGraphNode* AfterCnt = WireBumpTransitionCount(G, 1440, 0, SetSt);
+        UEdGraphNode* AfterCnt = WireBumpTransitionCount(G, 1240, 0, SetSt);
 
-        UK2Node_CallFunction* CallClip = DGRBP::AddSelfCall(G, TEXT("ApplyChooserClip"), 1920, 0);
-        DGRBP::Connect(RowNm->GetReturnValuePin(), CallClip->FindPin(TEXT("InChooserRowName")));
-        DGRBP::Exec(AfterCnt, CallClip);
+        UK2Node_CallFunction* StartDef = DGRBP::AddSelfCall(G, TEXT("Multicast_StartDefeatSequence"), 1720, 0);
+        DGRBP::Connect(RowNm->GetReturnValuePin(), StartDef->FindPin(TEXT("PukeRow")));
+        StartDef->FindPin(TEXT("DrunkHoldRow"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_03");
+        StartDef->FindPin(TEXT("HoldSeconds"))->DefaultValue = TEXT("3.0");
+        StartDef->FindPin(TEXT("bGoBackroomAfter"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(AfterCnt, StartDef);
     }
 
     // 3. ReturnFromBackroom(bEnterCombatOnArrival: bool)
@@ -212,13 +200,24 @@ inline bool AddBackroomFunctions(UBlueprint* BP, FString& OutErr) {
         UEdGraph* G = DGRBP::RequireEmptyFunctionGraph(BP, TEXT("AdvanceAfterPukeFinished"), Entry, OutErr);
         if (!G) return false;
 
-        UK2Node_VariableSet* SetSeg = DGRBP::AddVarSet(G, TEXT("BackroomMoveSegment"), 220, 0);
+        // Clear defeat sequence flags first so SetCombatMode(false) inside OnRep_BackroomState is never blocked
+        UK2Node_VariableSet* ClrDef = DGRBP::AddVarSet(G, TEXT("bDefeatSequenceActive"), 140, 0);
+        ClrDef->FindPin(TEXT("bDefeatSequenceActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrRem = DGRBP::AddVarSet(G, TEXT("DefeatHoldRemaining"), 340, 0);
+        ClrRem->FindPin(TEXT("DefeatHoldRemaining"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* ClrGoBk = DGRBP::AddVarSet(G, TEXT("bGoBackroomAfterDefeat"), 540, 0);
+        ClrGoBk->FindPin(TEXT("bGoBackroomAfterDefeat"))->DefaultValue = TEXT("false");
+
+        UK2Node_VariableSet* SetSeg = DGRBP::AddVarSet(G, TEXT("BackroomMoveSegment"), 760, 0);
         SetSeg->FindPin(TEXT("BackroomMoveSegment"))->DefaultValue = TEXT("0");
-        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("BackroomState"), 460, 0);
+        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("BackroomState"), 1000, 0);
         SetSt->FindPin(TEXT("BackroomState"))->DefaultValue = TEXT("2");
-        DGRBP::Exec(Entry, SetSeg);
+        DGRBP::Exec(Entry, ClrDef);
+        DGRBP::Exec(ClrDef, ClrRem);
+        DGRBP::Exec(ClrRem, ClrGoBk);
+        DGRBP::Exec(ClrGoBk, SetSeg);
         DGRBP::Exec(SetSeg, SetSt);
-        WireBumpTransitionCount(G, 700, 0, SetSt);
+        WireBumpTransitionCount(G, 1240, 0, SetSt);
     }
 
     // 5. TickBackroomMovement(DeltaSeconds: float) — 2-segment walk + SphereTrace detour around SM_Crate_D

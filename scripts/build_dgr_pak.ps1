@@ -66,7 +66,18 @@ foreach ($obsolete in @(
 }
 
 Get-ChildItem -Path $CmdSrcDir -File | Where-Object { $_.Extension -in '.h', '.cpp' } | ForEach-Object {
-    Copy-Item $_.FullName $CmdDstDir -Force
+    $dstPath = Join-Path $CmdDstDir $_.Name
+    $sourceChanged = -not (Test-Path -LiteralPath $dstPath)
+    if (-not $sourceChanged) {
+        $sourceChanged = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne
+                         (Get-FileHash -LiteralPath $dstPath -Algorithm SHA256).Hash
+    }
+    if ($sourceChanged) {
+        Copy-Item -LiteralPath $_.FullName -Destination $dstPath -Force
+        # Restored/previously edited source can be older than its compiled object.
+        # UBT must see changed contents as new input, regardless of the source timestamp.
+        (Get-Item -LiteralPath $dstPath).LastWriteTime = Get-Date
+    }
 }
 
 $IniPath = Join-Path $TemplateDir 'Config\DefaultEngine.ini'
@@ -143,7 +154,14 @@ $RequiredCookedMod = @(
     'UI\W_DGR_ScreenLeft.uasset',
     'UI\W_DGR_ScreenRight.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND1_I_TYPEA.uasset',
-    'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset'
+    'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset',
+    'Art\Meshes\Props\SM_DGR_Prop_Lighter.uasset',
+    'UI\HandChoice\T_DGR_HandObi_Normal_1W_L.uasset',
+    'UI\HandChoice\T_DGR_HandObi_Coin.uasset',
+    'UI\Common\T_DGR_UI_DialogueBox.uasset',
+    'UI\Common\T_DGR_UI_Btn_Normal.uasset',
+    'Animations\FP\1P_DGR_HoldShot_Montage.uasset',
+    'Animations\FP\1P_DGR_ChoiceIdle_Both_Montage.uasset'
 )
 foreach ($rel in $RequiredCookedMod) {
     $u = Join-Path $CookedModDir $rel

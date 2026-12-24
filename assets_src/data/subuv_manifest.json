@@ -1,12 +1,12 @@
 {
   "summary": {
     "fam_mp4_clips": 54,
-    "fam_mp4_frames": 1366,
+    "fam_mp4_frames": 2175,
     "fam_pf_clips": 7,
     "fam_pf_frames": 152,
     "vfx_pf_clips": 28,
-    "vfx_pf_frames": 548,
-    "total_atlas_pages": 92,
+    "vfx_pf_frames": 826,
+    "total_atlas_pages": 98,
     "max_green_fringe_pct": 0.0
   },
   "entries": [
@@ -17,17 +17,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 21,
+      "fps": 24,
+      "total_frames": 34,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_BOW_A.png",
           "asset_name": "T_DGR_SubUV_T_FAM_BOW_A",
-          "cols": 5,
-          "rows": 5,
-          "frame_count": 21,
-          "width": 2560,
-          "height": 2560
+          "cols": 6,
+          "rows": 6,
+          "frame_count": 34,
+          "width": 3072,
+          "height": 3072
         }
       ]
     },
@@ -38,17 +38,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEA.png",
           "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEA",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -59,16 +59,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 4,
+      "fps": 24,
+      "total_frames": 6,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEA_Still.png",
           "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEA_Still",
-          "cols": 2,
+          "cols": 3,
           "rows": 2,
-          "frame_count": 4,
-          "width": 1024,
+          "frame_count": 6,
+          "width": 1536,
           "height": 1024
         }
       ]
@@ -80,17 +80,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 19,
+      "fps": 24,
+      "total_frames": 31,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEB",
-          "cols": 5,
-          "rows": 4,
-          "frame_count": 19,
-          "width": 2560,
-          "height": 2048
+          "cols": 6,
+          "rows": 6,
+          "frame_count": 31,
+          "width": 3072,
+          "height": 3072
         }
       ]
     },
@@ -101,17 +101,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 19,
+      "fps": 24,
+      "total_frames": 31,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEC_01.png",
           "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEC_01",
-          "cols": 5,
-          "rows": 4,
-          "frame_count": 19,
-          "width": 2560,
-          "height": 2048
+          "cols": 6,
+          "rows": 6,
+          "frame_count": 31,
+          "width": 3072,
+          "height": 3072
         }
       ]
     },
@@ -122,17 +122,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 51,
+      "fps": 24,
+      "total_frames": 82,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEC_02.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEC_02",
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEC_02_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEC_02_P0",
           "cols": 8,
-          "rows": 7,
-          "frame_count": 51,
+          "rows": 8,
+          "frame_count": 64,
           "width": 4096,
-          "height": 3584
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_CHEERS_A_TYPEC_02_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_CHEERS_A_TYPEC_02_P1",
+          "cols": 5,
+          "rows": 4,
+          "frame_count": 18,
+          "width": 2560,
+          "height": 2048
         }
       ]
     },
@@ -143,17 +152,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 43,
+      "fps": 24,
+      "total_frames": 69,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_KEY.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_KEY",
-          "cols": 7,
-          "rows": 7,
-          "frame_count": 43,
-          "width": 3584,
-          "height": 3584
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_KEY_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_KEY_P0",
+          "cols": 8,
+          "rows": 8,
+          "frame_count": 64,
+          "width": 4096,
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_KEY_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_KEY_P1",
+          "cols": 3,
+          "rows": 2,
+          "frame_count": 5,
+          "width": 1536,
+          "height": 1024
         }
       ]
     },
@@ -164,17 +182,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 49,
+      "fps": 24,
+      "total_frames": 79,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_01.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_01",
-          "cols": 7,
-          "rows": 7,
-          "frame_count": 49,
-          "width": 3584,
-          "height": 3584
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_01_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_01_P0",
+          "cols": 8,
+          "rows": 8,
+          "frame_count": 64,
+          "width": 4096,
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_01_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_01_P1",
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 15,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -185,17 +212,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 54,
+      "fps": 24,
+      "total_frames": 86,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_02.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_02",
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_02_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_02_P0",
           "cols": 8,
-          "rows": 7,
-          "frame_count": 54,
+          "rows": 8,
+          "frame_count": 64,
           "width": 4096,
-          "height": 3584
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEA_02_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEA_02_P1",
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 22,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -206,17 +242,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 53,
+      "fps": 24,
+      "total_frames": 84,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEC_01.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEC_01",
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEC_01_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEC_01_P0",
           "cols": 8,
-          "rows": 7,
-          "frame_count": 53,
+          "rows": 8,
+          "frame_count": 64,
           "width": 4096,
-          "height": 3584
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEC_01_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEC_01_P1",
+          "cols": 5,
+          "rows": 4,
+          "frame_count": 20,
+          "width": 2560,
+          "height": 2048
         }
       ]
     },
@@ -227,8 +272,8 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 65,
+      "fps": 24,
+      "total_frames": 104,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEC_02_P0.png",
@@ -242,11 +287,11 @@
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_A_TYPEC_02_P1.png",
           "asset_name": "T_DGR_SubUV_T_FAM_DRINK_A_TYPEC_02_P1",
-          "cols": 1,
-          "rows": 1,
-          "frame_count": 1,
-          "width": 512,
-          "height": 512
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 40,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -257,17 +302,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 39,
+      "fps": 24,
+      "total_frames": 63,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_B_TYPEA_01.png",
           "asset_name": "T_DGR_SubUV_T_FAM_DRINK_B_TYPEA_01",
-          "cols": 7,
-          "rows": 6,
-          "frame_count": 39,
-          "width": 3584,
-          "height": 3072
+          "cols": 8,
+          "rows": 8,
+          "frame_count": 63,
+          "width": 4096,
+          "height": 4096
         }
       ]
     },
@@ -278,17 +323,26 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 44,
+      "fps": 24,
+      "total_frames": 70,
       "pages": [
         {
-          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_B_TYPEA_02.png",
-          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_B_TYPEA_02",
-          "cols": 7,
-          "rows": 7,
-          "frame_count": 44,
-          "width": 3584,
-          "height": 3584
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_B_TYPEA_02_P0.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_B_TYPEA_02_P0",
+          "cols": 8,
+          "rows": 8,
+          "frame_count": 64,
+          "width": 4096,
+          "height": 4096
+        },
+        {
+          "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_DRINK_B_TYPEA_02_P1.png",
+          "asset_name": "T_DGR_SubUV_T_FAM_DRINK_B_TYPEA_02_P1",
+          "cols": 3,
+          "rows": 2,
+          "frame_count": 6,
+          "width": 1536,
+          "height": 1024
         }
       ]
     },
@@ -299,17 +353,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_03.png",
           "asset_name": "T_DGR_SubUV_T_FAM_PUKE_A_03",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -320,8 +374,8 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 74,
+      "fps": 24,
+      "total_frames": 119,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_04_P0.png",
@@ -335,11 +389,11 @@
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_04_P1.png",
           "asset_name": "T_DGR_SubUV_T_FAM_PUKE_A_04_P1",
-          "cols": 4,
-          "rows": 3,
-          "frame_count": 10,
-          "width": 2048,
-          "height": 1536
+          "cols": 8,
+          "rows": 7,
+          "frame_count": 55,
+          "width": 4096,
+          "height": 3584
         }
       ]
     },
@@ -350,17 +404,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_05.png",
           "asset_name": "T_DGR_SubUV_T_FAM_PUKE_A_05",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -371,8 +425,8 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 83,
+      "fps": 22,
+      "total_frames": 121,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_06_P0.png",
@@ -386,11 +440,11 @@
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_PUKE_A_06_P1.png",
           "asset_name": "T_DGR_SubUV_T_FAM_PUKE_A_06_P1",
-          "cols": 5,
-          "rows": 4,
-          "frame_count": 19,
-          "width": 2560,
-          "height": 2048
+          "cols": 8,
+          "rows": 8,
+          "frame_count": 57,
+          "width": 4096,
+          "height": 4096
         }
       ]
     },
@@ -401,17 +455,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 8,
+      "fps": 24,
+      "total_frames": 13,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_RESULT_A_TYPEA_02.png",
           "asset_name": "T_DGR_SubUV_T_FAM_RESULT_A_TYPEA_02",
-          "cols": 3,
-          "rows": 3,
-          "frame_count": 8,
-          "width": 1536,
-          "height": 1536
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 13,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -422,17 +476,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 8,
+      "fps": 24,
+      "total_frames": 13,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_RESULT_A_TYPEB_02.png",
           "asset_name": "T_DGR_SubUV_T_FAM_RESULT_A_TYPEB_02",
-          "cols": 3,
-          "rows": 3,
-          "frame_count": 8,
-          "width": 1536,
-          "height": 1536
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 13,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -443,17 +497,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 14,
+      "fps": 24,
+      "total_frames": 23,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_RESULT_A_TYPEC.png",
           "asset_name": "T_DGR_SubUV_T_FAM_RESULT_A_TYPEC",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 14,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 23,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -464,17 +518,17 @@
       "orig_width": 1920,
       "orig_height": 1080,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 26,
+      "fps": 24,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_RULE_CUTIN.png",
           "asset_name": "T_DGR_SubUV_T_FAM_RULE_CUTIN",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -485,17 +539,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 14,
+      "fps": 24,
+      "total_frames": 23,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_SHUFFLE_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_SHUFFLE_A_TYPEB",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 14,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 23,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -506,17 +560,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_01.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_01",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -527,17 +581,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_02.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_02",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -548,17 +602,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_03.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_03",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -569,17 +623,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_04.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_04",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -590,17 +644,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_05.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_05",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -611,17 +665,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_06.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_06",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -632,17 +686,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_07.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_07",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -653,17 +707,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_08.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_08",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -674,17 +728,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_09.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_09",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -695,17 +749,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_10.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_10",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -716,17 +770,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_11.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_11",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -737,17 +791,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_12.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_12",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -758,17 +812,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_13.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_13",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -779,17 +833,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_14.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_14",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -800,17 +854,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_15.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_15",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -821,16 +875,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 1,
+      "fps": 24,
+      "total_frames": 2,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_CLOSE.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_CLOSE",
-          "cols": 1,
+          "cols": 2,
           "rows": 1,
-          "frame_count": 1,
-          "width": 512,
+          "frame_count": 2,
+          "width": 1024,
           "height": 512
         }
       ]
@@ -842,17 +896,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 30,
+      "fps": 24,
+      "total_frames": 48,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEA_MABATAKI.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_MABATAKI",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 30,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 48,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -863,17 +917,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEB",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -884,16 +938,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 8,
+      "fps": 24,
+      "total_frames": 12,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEB_02.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEB_02",
-          "cols": 3,
+          "cols": 4,
           "rows": 3,
-          "frame_count": 8,
-          "width": 1536,
+          "frame_count": 12,
+          "width": 2048,
           "height": 1536
         }
       ]
@@ -905,16 +959,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 4,
+      "fps": 24,
+      "total_frames": 6,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_01.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_01",
-          "cols": 2,
+          "cols": 3,
           "rows": 2,
-          "frame_count": 4,
-          "width": 1024,
+          "frame_count": 6,
+          "width": 1536,
           "height": 1024
         }
       ]
@@ -926,16 +980,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 4,
+      "fps": 24,
+      "total_frames": 6,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_03.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_03",
-          "cols": 2,
+          "cols": 3,
           "rows": 2,
-          "frame_count": 4,
-          "width": 1024,
+          "frame_count": 6,
+          "width": 1536,
           "height": 1024
         }
       ]
@@ -947,17 +1001,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 29,
+      "fps": 24,
+      "total_frames": 47,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_04.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_04",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 29,
-          "width": 3072,
-          "height": 2560
+          "cols": 7,
+          "rows": 7,
+          "frame_count": 47,
+          "width": 3584,
+          "height": 3584
         }
       ]
     },
@@ -968,17 +1022,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_05.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_05",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -989,17 +1043,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 12,
+      "fps": 24,
+      "total_frames": 19,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_06.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_06",
-          "cols": 4,
-          "rows": 3,
-          "frame_count": 12,
-          "width": 2048,
-          "height": 1536
+          "cols": 5,
+          "rows": 4,
+          "frame_count": 19,
+          "width": 2560,
+          "height": 2048
         }
       ]
     },
@@ -1010,17 +1064,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 15,
+      "fps": 24,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_STANDBY_A_TYPEC_07.png",
           "asset_name": "T_DGR_SubUV_T_FAM_STANDBY_A_TYPEC_07",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 2048,
-          "height": 2048
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 2560,
+          "height": 2560
         }
       ]
     },
@@ -1031,17 +1085,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 9,
+      "fps": 24,
+      "total_frames": 14,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_SUGGEST_A_TYPEA.png",
           "asset_name": "T_DGR_SubUV_T_FAM_SUGGEST_A_TYPEA",
-          "cols": 3,
-          "rows": 3,
-          "frame_count": 9,
-          "width": 1536,
-          "height": 1536
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 14,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -1052,17 +1106,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 9,
+      "fps": 24,
+      "total_frames": 14,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_SUGGEST_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_SUGGEST_A_TYPEB",
-          "cols": 3,
-          "rows": 3,
-          "frame_count": 9,
-          "width": 1536,
-          "height": 1536
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 14,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -1073,17 +1127,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 9,
+      "fps": 24,
+      "total_frames": 14,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_SUGGEST_A_TYPEC.png",
           "asset_name": "T_DGR_SubUV_T_FAM_SUGGEST_A_TYPEC",
-          "cols": 3,
-          "rows": 3,
-          "frame_count": 9,
-          "width": 1536,
-          "height": 1536
+          "cols": 4,
+          "rows": 4,
+          "frame_count": 14,
+          "width": 2048,
+          "height": 2048
         }
       ]
     },
@@ -1094,16 +1148,16 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 8,
+      "fps": 24,
+      "total_frames": 12,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_WIN_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_WIN_A_TYPEB",
-          "cols": 3,
+          "cols": 4,
           "rows": 3,
-          "frame_count": 8,
-          "width": 1536,
+          "frame_count": 12,
+          "width": 2048,
           "height": 1536
         }
       ]
@@ -1115,17 +1169,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 5,
+      "fps": 24,
+      "total_frames": 8,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_YES_A_TYPEA.png",
           "asset_name": "T_DGR_SubUV_T_FAM_YES_A_TYPEA",
           "cols": 3,
-          "rows": 2,
-          "frame_count": 5,
+          "rows": 3,
+          "frame_count": 8,
           "width": 1536,
-          "height": 1024
+          "height": 1536
         }
       ]
     },
@@ -1136,17 +1190,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 5,
+      "fps": 24,
+      "total_frames": 8,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_YES_A_TYPEB.png",
           "asset_name": "T_DGR_SubUV_T_FAM_YES_A_TYPEB",
           "cols": 3,
-          "rows": 2,
-          "frame_count": 5,
+          "rows": 3,
+          "frame_count": 8,
           "width": 1536,
-          "height": 1024
+          "height": 1536
         }
       ]
     },
@@ -1157,17 +1211,17 @@
       "orig_width": 2560,
       "orig_height": 1440,
       "tile_size": 512,
-      "fps": 15,
-      "total_frames": 5,
+      "fps": 24,
+      "total_frames": 8,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/fam_mp4/T_FAM_YES_A_TYPEC.png",
           "asset_name": "T_DGR_SubUV_T_FAM_YES_A_TYPEC",
           "cols": 3,
-          "rows": 2,
-          "frame_count": 5,
+          "rows": 3,
+          "frame_count": 8,
           "width": 1536,
-          "height": 1024
+          "height": 1536
         }
       ]
     },
@@ -1331,18 +1385,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/PF_FAM_TRICK_TYPE-BOTTLE.json",
       "orig_width": 720,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_BOTTLE.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1352,18 +1406,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-BOTTLE-BOTTLE.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_BOTTLE_BOTTLE.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE_BOTTLE",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1373,18 +1427,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-BOTTLE-CARD.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_BOTTLE_CARD.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE_CARD",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1394,18 +1448,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-BOTTLE-RULE.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_BOTTLE_RULE.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE_RULE",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1415,18 +1469,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/PF_FAM_TRICK_TYPE-CARD.json",
       "orig_width": 720,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_CARD.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_CARD",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1436,18 +1490,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-CARD-CARD.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_CARD_CARD.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_CARD_CARD",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1457,18 +1511,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/PF_FAM_TRICK_TYPE-RULE.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_RULE.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_RULE",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1478,18 +1532,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-RULE-CARD.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_RULE_CARD.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_RULE_CARD",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1499,18 +1553,18 @@
       "source_path": "Art/Character/Fam/Animation/T_FAM_TRICK/DOUBLE/PF_FAM_TRICK_TYPE-RULE-RULE.json",
       "orig_width": 1280,
       "orig_height": 720,
-      "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 26,
+      "tile_size": 512,
+      "fps": 24.0,
+      "total_frames": 42,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_FAM_TRICK_TYPE_RULE_RULE.png",
           "asset_name": "T_DGR_SubUV_PF_FAM_TRICK_TYPE_RULE_RULE",
-          "cols": 6,
-          "rows": 5,
-          "frame_count": 26,
-          "width": 1536,
-          "height": 1280
+          "cols": 7,
+          "rows": 6,
+          "frame_count": 42,
+          "width": 3584,
+          "height": 3072
         }
       ]
     },
@@ -1542,17 +1596,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1563,17 +1617,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_00_GoldKey.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_00_GoldKey",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1584,17 +1638,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_00_SilverKey.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_00_SilverKey",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1605,17 +1659,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_NormalTrick.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_NormalTrick",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1626,17 +1680,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_050.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_050",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1647,17 +1701,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_060.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_060",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1668,17 +1722,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_070.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_070",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1689,17 +1743,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_080.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_080",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1710,17 +1764,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_090.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_090",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1731,17 +1785,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_100.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_100",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1752,17 +1806,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_01_SpecialTrick_110.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_01_SpecialTrick_110",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1773,17 +1827,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_02_PassiveNormal.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_02_PassiveNormal",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1794,17 +1848,17 @@
       "orig_width": 1116,
       "orig_height": 1116,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 15,
+      "fps": 24.0,
+      "total_frames": 24,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_GHOST_A_02_PassiveSpecial.png",
           "asset_name": "T_DGR_SubUV_PF_GHOST_A_02_PassiveSpecial",
-          "cols": 4,
-          "rows": 4,
-          "frame_count": 15,
-          "width": 1024,
-          "height": 1024
+          "cols": 5,
+          "rows": 5,
+          "frame_count": 24,
+          "width": 1280,
+          "height": 1280
         }
       ]
     },
@@ -1836,17 +1890,17 @@
       "orig_width": 1280,
       "orig_height": 960,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 22,
+      "fps": 24.0,
+      "total_frames": 35,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_TRICKEFFECT_FIRE_A.png",
           "asset_name": "T_DGR_SubUV_PF_TRICKEFFECT_FIRE_A",
-          "cols": 5,
-          "rows": 5,
-          "frame_count": 22,
-          "width": 1280,
-          "height": 1280
+          "cols": 6,
+          "rows": 6,
+          "frame_count": 35,
+          "width": 1536,
+          "height": 1536
         }
       ]
     },
@@ -1857,16 +1911,16 @@
       "orig_width": 1024,
       "orig_height": 768,
       "tile_size": 256,
-      "fps": 15.0,
-      "total_frames": 8,
+      "fps": 24.0,
+      "total_frames": 12,
       "pages": [
         {
           "file": "assets_src/media_build/subuv/vfx_pf/PF_TRICKEFFECT_HAMMER_A.png",
           "asset_name": "T_DGR_SubUV_PF_TRICKEFFECT_HAMMER_A",
-          "cols": 3,
+          "cols": 4,
           "rows": 3,
-          "frame_count": 8,
-          "width": 768,
+          "frame_count": 12,
+          "width": 1024,
           "height": 768
         }
       ]

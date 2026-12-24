@@ -382,12 +382,16 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
 
         UK2Node_CallFunction* CallRst = DGRBP::AddCall(G, VFXClass, TEXT("ResetMaltRockbearerScale"), 660, -40);
         DGRBP::Connect(GetVarPin(G, TEXT("DrinkVFXController"), 480, 120), CallRst->FindPin(UEdGraphSchema_K2::PN_Self));
+        // Bug #6: Also stop & destroy looping shot audio/VFX (BeerEffect_Blackout_heartbeat_Cue, Fuse, BlackLock) on all clients!
+        UK2Node_CallFunction* CallClrVfx = DGRBP::AddCall(G, VFXClass, TEXT("Multicast_ClearShotVFX"), 860, -40);
+        DGRBP::Connect(GetVarPin(G, TEXT("DrinkVFXController"), 680, 120), CallClrVfx->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrV, CallRst, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallRst, CallClrVfx);
 
-        UK2Node_CallFunction* ValC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 980, 120);
-        DGRBP::Connect(GetVarPin(G, TEXT("CoinFlipActor"), 820, 120), ValC->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrC = DGRBP::AddBranch(G, 1160, 0);
-        DGRBP::Exec(CallRst, BrC);
+        UK2Node_CallFunction* ValC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1080, 120);
+        DGRBP::Connect(GetVarPin(G, TEXT("CoinFlipActor"), 920, 120), ValC->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrC = DGRBP::AddBranch(G, 1260, 0);
+        DGRBP::Exec(CallClrVfx, BrC);
         DGRBP::Exec(BrV, BrC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(ValC->GetReturnValuePin(), BrC->GetConditionPin());
 
@@ -535,6 +539,47 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Connect(InI, CallS->FindPin(TEXT("IcepickCount")));
         DGRBP::Connect(InB, CallS->FindPin(TEXT("bIronWillBlocked")));
         DGRBP::Exec(Br, CallS, UEdGraphSchema_K2::PN_Then);
+    }
+    // Bug #7: Split run-scoped Cool Off (0003) vs round-scoped Femme's Blessing (0017) penalty helpers
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SSOT_AddRunAlcPenalty"), Entry);
+        UEdGraphPin* InD = Entry->CreateUserDefinedPin(TEXT("Delta"), IntT, EGPD_Output);
+        UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 200, 120);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 40, 120), ValGM->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 380, 0);
+        DGRBP::Exec(Entry, Br); DGRBP::Connect(ValGM->GetReturnValuePin(), Br->GetConditionPin());
+        UK2Node_CallFunction* CallA = DGRBP::AddCall(G, GMClass, TEXT("AddPlayerRunAlcPenalty"), 620, 0);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 440, 140), CallA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetVarPin(G, TEXT("ActivePlayerKey"), 440, 220), CallA->FindPin(TEXT("PlayerKey")));
+        DGRBP::Connect(InD, CallA->FindPin(TEXT("Delta")));
+        DGRBP::Exec(Br, CallA, UEdGraphSchema_K2::PN_Then);
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SSOT_AddRoundAlcPenalty"), Entry);
+        UEdGraphPin* InD = Entry->CreateUserDefinedPin(TEXT("Delta"), IntT, EGPD_Output);
+        UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 200, 120);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 40, 120), ValGM->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 380, 0);
+        DGRBP::Exec(Entry, Br); DGRBP::Connect(ValGM->GetReturnValuePin(), Br->GetConditionPin());
+        UK2Node_CallFunction* CallA = DGRBP::AddCall(G, GMClass, TEXT("AddPlayerRoundAlcPenalty"), 620, 0);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 440, 140), CallA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetVarPin(G, TEXT("ActivePlayerKey"), 440, 220), CallA->FindPin(TEXT("PlayerKey")));
+        DGRBP::Connect(InD, CallA->FindPin(TEXT("Delta")));
+        DGRBP::Exec(Br, CallA, UEdGraphSchema_K2::PN_Then);
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SSOT_ClearRoundAlcPenalty"), Entry);
+        UK2Node_CallFunction* ValGM = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 200, 120);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 40, 120), ValGM->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 380, 0);
+        DGRBP::Exec(Entry, Br); DGRBP::Connect(ValGM->GetReturnValuePin(), Br->GetConditionPin());
+        UK2Node_CallFunction* CallC = DGRBP::AddCall(G, GMClass, TEXT("ClearPlayerRoundAlcPenalty"), 620, 0);
+        DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 440, 140), CallC->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetVarPin(G, TEXT("ActivePlayerKey"), 440, 220), CallC->FindPin(TEXT("PlayerKey")));
+        DGRBP::Exec(Br, CallC, UEdGraphSchema_K2::PN_Then);
     }
     {
         // SSOT_GetHand() -> (Cards, Sealed, Remain)
@@ -1505,10 +1550,11 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* S9 = SetVarVal(G, TEXT("ActiveFamTrickB"), nullptr, 2340, 0, TEXT("0"));
         UK2Node_VariableSet* S10 = SetVarVal(G, TEXT("SuggestedFamTrickA"), nullptr, 2540, 0, TEXT("0"));
         UK2Node_VariableSet* S11 = SetVarVal(G, TEXT("SuggestedFamTrickB"), nullptr, 2740, 0, TEXT("0"));
-        // Preserve Cool Off (DA_SkillItemV2_0003) AlcoholMax penalty across rounds in the same run (snap12 Item 3)
-        UK2Node_CallFunction* GetPenS = DGRBP::AddSelfCall(G, TEXT("SSOT_GetPenalties"), 2820, 0);
+        // Clear ONLY round-scoped penalties (0017 Femme's Blessing, IcepickCount, bIronWillBlocked);
+        // Cool Off (0003) lives in PlayerRunAlcPenaltyByKey and persists across rounds in the same run (Bug #7).
+        UK2Node_CallFunction* ClrRndP = DGRBP::AddSelfCall(G, TEXT("SSOT_ClearRoundAlcPenalty"), 2820, 0);
         UK2Node_CallFunction* S12 = DGRBP::AddSelfCall(G, TEXT("SSOT_SetPenalties"), 3020, 0);
-        DGRBP::Connect(GetPenS->FindPin(TEXT("Penalty")), S12->FindPin(TEXT("Penalty")));
+        S12->FindPin(TEXT("Penalty"))->DefaultValue = TEXT("0");
         S12->FindPin(TEXT("IcepickCount"))->DefaultValue = TEXT("0");
         S12->FindPin(TEXT("bIronWillBlocked"))->DefaultValue = TEXT("false");
         UK2Node_VariableSet* S15 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 3540, 0, TEXT("0"));
@@ -1534,7 +1580,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(CallRanks, S1);
         DGRBP::Exec(S1, S2); DGRBP::Exec(S2, S3); DGRBP::Exec(S3, CallFMax); DGRBP::Exec(CallFMax, S4);
         DGRBP::Exec(S4, S5); DGRBP::Exec(S5, S6); DGRBP::Exec(S6, S7); DGRBP::Exec(S7, S8);
-        DGRBP::Exec(S8, S9); DGRBP::Exec(S9, S10); DGRBP::Exec(S10, S11); DGRBP::Exec(S11, GetPenS); DGRBP::Exec(GetPenS, S12);
+        DGRBP::Exec(S8, S9); DGRBP::Exec(S9, S10); DGRBP::Exec(S10, S11); DGRBP::Exec(S11, ClrRndP); DGRBP::Exec(ClrRndP, S12);
         DGRBP::Exec(S12, S15); DGRBP::Exec(S15, S16);
         DGRBP::Exec(S16, S17); DGRBP::Exec(S17, S17b); DGRBP::Exec(S17b, S18); DGRBP::Exec(S18, S19); DGRBP::Exec(S19, S20);
         DGRBP::Exec(S20, CallCfgS); DGRBP::Exec(CallCfgS, S21); DGRBP::Exec(S21, CallXP); DGRBP::Exec(CallXP, S23);
@@ -2143,7 +2189,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Exec(SetPhE, CleanIce);
             DGRBP::Exec(CleanIce, BumpBust);
 
-            // 1st/2nd use: Alc -= (R3 ? 10 : 8), RoundAlcoholMaxPenalty += (R0?3 : R1?2 : 1), check immediate bust
+            // 1st/2nd use: Alc -= (R3 ? 10 : 8), RunAlcoholMaxPenalty += (R0?3 : R1?2 : 1) (Bug #7 split), check immediate bust (>=)
             UEdGraphPin* Rk = GetLocPin(G, TEXT("L_Rank"), 1840, Y + 220);
             UEdGraphPin* RedAmt = MathSelectInt(G, MathBin(G, TEXT("GreaterEqual_IntInt"), Rk, nullptr, 2020, Y + 180, TEXT("3")),
                                                 nullptr, nullptr, 2200, Y + 180, TEXT("10"), TEXT("8"));
@@ -2152,18 +2198,15 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             UEdGraphPin* PenAmt = MathSelectInt(G, MathBin(G, TEXT("EqualEqual_IntInt"), Rk, nullptr, 2020, Y + 340, TEXT("0")),
                                                 nullptr, Pen1, 2380, Y + 300, TEXT("3"), nullptr);
             UEdGraphPin* NewPAlc = MathMaxInt(G, MathBin(G, TEXT("Subtract_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 2380, Y + 140), RedAmt, 2560, Y + 140), 0, 2740, Y + 140);
-            UEdGraphPin* NewPen = MathBin(G, TEXT("Add_IntInt"), GetLocPin(G, TEXT("L_Pen"), 2560, Y + 260), PenAmt, 2740, Y + 260);
             UK2Node_VariableSet* SetPA2 = SetVarVal(G, TEXT("PlayerCurrentAlcohol"), NewPAlc, 2960, Y + 100);
-            UK2Node_CallFunction* SetPen = DGRBP::AddSelfCall(G, TEXT("SSOT_SetPenalties"), 3200, Y + 100);
-            DGRBP::Connect(NewPen, SetPen->FindPin(TEXT("Penalty")));
-            DGRBP::Connect(GetLocPin(G, TEXT("L_Ice"), 3040, Y + 260), SetPen->FindPin(TEXT("IcepickCount")));
-            DGRBP::Connect(GetLocPin(G, TEXT("L_Blk"), 3040, Y + 300), SetPen->FindPin(TEXT("bIronWillBlocked")));
+            UK2Node_CallFunction* AddRunP = DGRBP::AddSelfCall(G, TEXT("SSOT_AddRunAlcPenalty"), 3200, Y + 100);
+            DGRBP::Connect(PenAmt, AddRunP->FindPin(TEXT("Delta")));
             UK2Node_CallFunction* CallEM2 = DGRBP::AddSelfCall(G, TEXT("GetEffectivePlayerAlcoholMax"), 3480, Y + 100);
-            UEdGraphPin* BustNow = MathBin(G, TEXT("Greater_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 3680, Y + 220),
+            UEdGraphPin* BustNow = MathBin(G, TEXT("GreaterEqual_IntInt"), GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 3680, Y + 220),
                                            CallEM2->FindPin(TEXT("MaxAlc")), 3860, Y + 220);
             UK2Node_IfThenElse* BrBust = DGRBP::AddBranch(G, 4040, Y + 100);
             DGRBP::Exec(Br3, SetPA2, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(SetPA2, SetPen); DGRBP::Exec(SetPen, CallEM2); DGRBP::Exec(CallEM2, BrBust);
+            DGRBP::Exec(SetPA2, AddRunP); DGRBP::Exec(AddRunP, CallEM2); DGRBP::Exec(CallEM2, BrBust);
             DGRBP::Connect(BustNow, BrBust->GetConditionPin());
 
             UK2Node_VariableSet* SetOutB = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 4280, Y + 60, TEXT("3"));
@@ -2665,7 +2708,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_CallFunction* TmrAcc = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 7300, -140);
         DGRBP::Connect(SelfAcc->FindPin(UEdGraphSchema_K2::PN_Self), TmrAcc->FindPin(TEXT("Object")));
         TmrAcc->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("CompleteAcceptSuggestedRule");
-        TmrAcc->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.85");
+        TmrAcc->FindPin(TEXT("Time"))->DefaultValue = TEXT("2.20");
         TmrAcc->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrHoldA, TmrAcc, UEdGraphSchema_K2::PN_Then);
 
@@ -2751,9 +2794,9 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             const int32 YD = YB - 340;
             UK2Node_VariableSet* D1 = SetVarVal(G, TEXT("PlayerCurrentAlcohol"), nullptr, 4280, YD, TEXT("0"));
             UK2Node_VariableSet* D2 = SetVarVal(G, TEXT("FamCurrentAlcohol"), nullptr, 4480, YD, TEXT("0"));
-            UK2Node_CallFunction* DGetP = DGRBP::AddSelfCall(G, TEXT("SSOT_GetPenalties"), 4580, YD);
+            UK2Node_CallFunction* DClrP = DGRBP::AddSelfCall(G, TEXT("SSOT_ClearRoundAlcPenalty"), 4580, YD);
             UK2Node_CallFunction* D3 = DGRBP::AddSelfCall(G, TEXT("SSOT_SetPenalties"), 4760, YD);
-            DGRBP::Connect(DGetP->FindPin(TEXT("Penalty")), D3->FindPin(TEXT("Penalty")));
+            D3->FindPin(TEXT("Penalty"))->DefaultValue = TEXT("0");
             D3->FindPin(TEXT("IcepickCount"))->DefaultValue = TEXT("0");
             D3->FindPin(TEXT("bIronWillBlocked"))->DefaultValue = TEXT("false");
             UK2Node_CallFunction* DSync = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 4980, YD);
@@ -2774,29 +2817,26 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 6780, YD + 100), CallDrawGM->FindPin(UEdGraphSchema_K2::PN_Self));
             UEdGraphNode* AftDrawAV = WireNotifyAV(G, GMClass, CallDrawGM, TEXT("RoundDraw"), nullptr, nullptr, 7120, YD - 220);
 
-            UK2Node_CallFunction* HoldGt0D = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 7360, YD + 100);
-            DGRBP::Connect(GetVarPin(G, TEXT("CheerHoldSeconds"), 7180, YD + 100), HoldGt0D->FindPin(TEXT("A")));
-            HoldGt0D->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-            UK2Node_IfThenElse* BrHoldD = DGRBP::AddBranch(G, 7500, YD);
-            DGRBP::Connect(HoldGt0D->GetReturnValuePin(), BrHoldD->GetConditionPin());
-            UK2Node_Self* SelfDrw = DGRBP::SpawnNode<UK2Node_Self>(G, 7620, YD - 160);
-            SelfDrw->AllocateDefaultPins();
-            UK2Node_CallFunction* TmrDrw = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 7740, YD - 100);
-            DGRBP::Connect(SelfDrw->FindPin(UEdGraphSchema_K2::PN_Self), TmrDrw->FindPin(TEXT("Object")));
-            TmrDrw->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("DelayedEnterPlayDrinkToBoard");
-            TmrDrw->FindPin(TEXT("Time"))->DefaultValue = TEXT("2.0");
-            TmrDrw->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
-            UK2Node_CallFunction* CallBoard = DGRBP::AddSelfCall(G, TEXT("EnterPlayDrinkToBoard"), 7740, YD + 80);
+            // Bug #5: Enter BattlePhase = 13 (DrawOffer) so Femme stays in drunk Idle_A_03 and presents
+            // "Продолжить позже" / "Начать заново" choice hands instead of auto-restarting after 2.0s!
+            UK2Node_VariableSet* SetPh13 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 7420, YD, TEXT("13"));
+            UK2Node_CallFunction* Bump13 = DGRBP::AddSelfCall(G, TEXT("BumpTableStateRevision"), 7660, YD);
+            UK2Node_CallFunction* ValGMS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7660, YD + 120);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 7520, YD + 120), ValGMS->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrGMS = DGRBP::AddBranch(G, 7880, YD);
+            DGRBP::Connect(ValGMS->GetReturnValuePin(), BrGMS->GetConditionPin());
+            UK2Node_CallFunction* SyncDrawHUD = DGRBP::AddCall(G, GMClass, TEXT("SyncActivePlayerHUDState"), 8100, YD - 40);
+            DGRBP::Connect(GetVarPin(G, TEXT("OwnerGameManager"), 7940, YD + 100), SyncDrawHUD->FindPin(UEdGraphSchema_K2::PN_Self));
 
             DGRBP::Exec(BrBoth, D1, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(D1, D2); DGRBP::Exec(D2, DGetP); DGRBP::Exec(DGetP, D3); DGRBP::Exec(D3, DSync); DGRBP::Exec(DSync, D6);
+            DGRBP::Exec(D1, D2); DGRBP::Exec(D2, DClrP); DGRBP::Exec(DClrP, D3); DGRBP::Exec(D3, DSync); DGRBP::Exec(DSync, D6);
             DGRBP::Exec(D6, D7); DGRBP::Exec(D7, D8); DGRBP::Exec(D8, D9);
-            DGRBP::Exec(D9, D10); DGRBP::Exec(D10, CleanD); DGRBP::Exec(CleanD, BrGMD);
+            DGRBP::Exec(D9, D10); DGRBP::Exec(D10, CleanD); DGRBP::Exec(CleanD, SetPh13);
+            DGRBP::Exec(SetPh13, Bump13); DGRBP::Exec(Bump13, BrGMD);
             DGRBP::Exec(BrGMD, CallDrawGM, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(AftDrawAV, BrHoldD, TEXT("then_0"));
-            DGRBP::Exec(BrGMD, BrHoldD, UEdGraphSchema_K2::PN_Else);
-            DGRBP::Exec(BrHoldD, TmrDrw, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(BrHoldD, CallBoard, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(AftDrawAV, BrGMS, TEXT("then_0"));
+            DGRBP::Exec(BrGMD, BrGMS, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(BrGMS, SyncDrawHUD, UEdGraphSchema_K2::PN_Then);
         }
 
         // STEP 3: BustBartender (L_FBust, already survived 0014 check) -> Victory!
@@ -2817,10 +2857,10 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
 
             UK2Node_VariableSet* V2 = SetVarVal(G, TEXT("LastVictoryReward"), CallRew->FindPin(TEXT("Reward")), 5200, YV);
             UK2Node_VariableSet* V3 = SetVarVal(G, TEXT("bLastIsOverkill"), CallRew->FindPin(TEXT("bIsFamOverkill")), 5460, YV);
-            // Preserve Cool Off penalty across rounds in the same run (snap12 Item 3)
-            UK2Node_CallFunction* VGetP = DGRBP::AddSelfCall(G, TEXT("SSOT_GetPenalties"), 5620, YV);
+            // Clear ONLY round-scoped penalty (0017 Femme's Blessing); preserve Cool Off run penalty (Bug #7)
+            UK2Node_CallFunction* VClrP = DGRBP::AddSelfCall(G, TEXT("SSOT_ClearRoundAlcPenalty"), 5620, YV);
             UK2Node_CallFunction* V4 = DGRBP::AddSelfCall(G, TEXT("SSOT_SetPenalties"), 5800, YV);
-            DGRBP::Connect(VGetP->FindPin(TEXT("Penalty")), V4->FindPin(TEXT("Penalty")));
+            V4->FindPin(TEXT("Penalty"))->DefaultValue = TEXT("0");
             V4->FindPin(TEXT("IcepickCount"))->DefaultValue = TEXT("0");
             V4->FindPin(TEXT("bIronWillBlocked"))->DefaultValue = TEXT("false");
             UK2Node_CallFunction* VSync = DGRBP::AddSelfCall(G, TEXT("SSOT_SyncIntox"), 6040, YV);
@@ -2829,7 +2869,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             VSync->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
             UK2Node_VariableSet* V7 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 6360, YV, TEXT("2"));
             UK2Node_VariableSet* V8 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 6600, YV, TEXT("12"));
-            DGRBP::Exec(CallRew, V2); DGRBP::Exec(V2, V3); DGRBP::Exec(V3, VGetP); DGRBP::Exec(VGetP, V4);
+            DGRBP::Exec(CallRew, V2); DGRBP::Exec(V2, V3); DGRBP::Exec(V3, VClrP); DGRBP::Exec(VClrP, V4);
             DGRBP::Exec(V4, VSync); DGRBP::Exec(VSync, V7); DGRBP::Exec(V7, V8);
 
             // Unlock Astarquila (120) if won with Pukey Kiss (0009)
@@ -3312,16 +3352,12 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(Has17, Br17);
         DGRBP::Connect(Do17, Br17->GetConditionPin());
 
-        UK2Node_CallFunction* GetP17 = DGRBP::AddSelfCall(G, TEXT("SSOT_GetPenalties"), 4900, YC - 40);
-        UEdGraphPin* Pen10 = MathBin(G, TEXT("Add_IntInt"), GetP17->FindPin(TEXT("Penalty")), nullptr, 5120, YC + 120, TEXT("10"));
-        UK2Node_CallFunction* SetP10 = DGRBP::AddSelfCall(G, TEXT("SSOT_SetPenalties"), 5200, YC - 40);
-        DGRBP::Connect(Pen10, SetP10->FindPin(TEXT("Penalty")));
-        DGRBP::Connect(GetP17->FindPin(TEXT("IcepickCount")), SetP10->FindPin(TEXT("IcepickCount")));
-        DGRBP::Connect(GetP17->FindPin(TEXT("bIronWillBlocked")), SetP10->FindPin(TEXT("bIronWillBlocked")));
-        UK2Node_VariableSet* SetT17 = SetLocVal(G, TEXT("L_Triggered17"), nullptr, 5440, YC - 40, TEXT("true"));
-        DGRBP::Exec(Br17, GetP17, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(GetP17, SetP10);
-        DGRBP::Exec(SetP10, SetT17);
+        // Bug #7: Femme's Blessing (0017) adds +10 to ROUND-scoped penalty ONLY (cleared at round end/start!)
+        UK2Node_CallFunction* AddP17 = DGRBP::AddSelfCall(G, TEXT("SSOT_AddRoundAlcPenalty"), 4900, YC - 40);
+        AddP17->FindPin(TEXT("Delta"))->DefaultValue = TEXT("10");
+        UK2Node_VariableSet* SetT17 = SetLocVal(G, TEXT("L_Triggered17"), nullptr, 5200, YC - 40, TEXT("true"));
+        DGRBP::Exec(Br17, AddP17, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(AddP17, SetT17);
 
         // FamRuleGauge update (if LastFamDrinkCount > 0)
         UK2Node_IfThenElse* BrFG = DGRBP::AddBranch(G, 5580, YC);
@@ -3402,7 +3438,13 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UEdGraphPin* DurB = MathSelectFloat(G, IsStrongP, nullptr, nullptr, 2080, YB + 180, TEXT("4.45"), TEXT("4.15"));
         UEdGraphPin* DurC = MathSelectFloat(G, IsStrongP, nullptr, nullptr, 2080, YB + 260, TEXT("5.85"), TEXT("5.05"));
         UEdGraphPin* DurAB = MathSelectFloat(G, IsTierB, DurB, DurA, 2240, YB + 140);
-        UEdGraphPin* DurFinal = MathSelectFloat(G, IsTierC, DurC, DurAB, 2400, YB + 180);
+        UEdGraphPin* DurBase = MathSelectFloat(G, IsTierC, DurC, DurAB, 2400, YB + 180);
+        // v0.24: Add +2.0s hold when PukeyKiss is active so post-drink PukeyKiss gesture finishes before BustCheck
+        UEdGraphPin* DurPKAdd = MathSelectFloat(G, GetVarPin(G, TEXT("bPukeyKissActive"), 2380, YB + 260), nullptr, nullptr, 2480, YB + 260, TEXT("2.0"), TEXT("0.0"));
+        UK2Node_CallFunction* AddPKDur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 2560, YB + 210);
+        DGRBP::Connect(DurBase, AddPKDur->FindPin(TEXT("A")));
+        DGRBP::Connect(DurPKAdd, AddPKDur->FindPin(TEXT("B")));
+        UEdGraphPin* DurFinal = AddPKDur->GetReturnValuePin();
 
         UK2Node_VariableGet* GetHold = DGRBP::AddVarGet(G, TEXT("CheerHoldSeconds"), 2400, YB + 300);
         UK2Node_CallFunction* HoldGt0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 2560, YB + 300);

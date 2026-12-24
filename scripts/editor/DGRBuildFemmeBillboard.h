@@ -312,7 +312,9 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     // SCS Components: Root -> BillboardMesh (Plane) + VfxOverlayPlane (SubUV VFX/Banners) + VoiceAudio (3D AudioComponent)
     USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
     USCS_Node* MeshNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("BillboardMesh"), RootNode);
-    USCS_Node* VfxNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), RootNode);
+    // Bug #3: World-space pivot placed directly in front of the seated dwarf above the bar counter tray (visible to all dwarves)
+    USCS_Node* VfxPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("VfxWorldPivot"), RootNode);
+    USCS_Node* VfxNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), VfxPivotNode);
     USCS_Node* AudioNode = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("VoiceAudio"), RootNode);
 
     if (UStaticMeshComponent* VfxTpl = Cast<UStaticMeshComponent>(VfxNode->ComponentTemplate)) {
@@ -323,9 +325,9 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             FVector(0.0f, 0.0f, -1.0f),
             FVector(1.0f, 0.0f, 0.0f),
             FVector::ZeroVector);
-        VfxTpl->SetRelativeLocation(FVector(4.0f, 0.0f, 134.0f));
+        VfxTpl->SetRelativeLocation(FVector::ZeroVector);
         VfxTpl->SetRelativeRotation(VfxOrientMat.Rotator());
-        VfxTpl->SetRelativeScale3D(FVector(1.6f, 1.6f, 1.0f));
+        VfxTpl->SetRelativeScale3D(FVector(0.68f, 0.68f, 1.0f));
         VfxTpl->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         VfxTpl->SetCastShadow(false);
         VfxTpl->SetVisibility(false);
@@ -376,8 +378,22 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("DA_FamAnim_Idle_A_00"), true, false);
     DGRBP::AddVariable(BP, TEXT("QueuedClipRowName"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"), true, false);
+    DGRBP::AddVariable(BP, TEXT("QueuedClipRowName2"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"), true, false);
     DGRBP::AddVariable(BP, TEXT("bExitCombatOnClipEnd"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bHoldLastFrame"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bDefeatSequenceActive"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("DefeatHoldClipRow"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"), true, false);
+    DGRBP::AddVariable(BP, TEXT("DefeatHoldRemaining"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("bGoBackroomAfterDefeat"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"), true, false);
+    DGRBP::AddVariable(BP, TEXT("IdleBlinkTimer"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"), false, false);
     DGRBP::AddVariable(BP, TEXT("Brightness"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.92"));
 
@@ -739,32 +755,48 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetCombatMode"), Entry);
         UEdGraphPin* InComb = Entry->CreateUserDefinedPin(
             TEXT("bInCombat"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
-        UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(G, TEXT("bCombatMode"), 240, 0);
-        DGRBP::Connect(InComb, SetCM->FindPin(TEXT("bCombatMode")));
-        DGRBP::Exec(Entry, SetCM);
 
-        UK2Node_IfThenElse* BrOff = DGRBP::AddBranch(G, 460, 0);
+        // Bug #1 / #5: Never abort an active defeat/overkill/drunk-hold sequence when EndRoundToSideA calls SetCombatMode(false)!
+        UK2Node_CallFunction* NotComb = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 100, 140);
+        DGRBP::Connect(InComb, NotComb->FindPin(TEXT("A")));
+        UK2Node_VariableGet* GetDefA = DGRBP::AddVarGet(G, TEXT("bDefeatSequenceActive"), 100, 210);
+        UK2Node_CallFunction* BlockExit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 220, 170);
+        DGRBP::Connect(NotComb->GetReturnValuePin(), BlockExit->FindPin(TEXT("A")));
+        DGRBP::Connect(GetDefA->FindPin(TEXT("bDefeatSequenceActive")), BlockExit->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrBlk = DGRBP::AddBranch(G, 260, 0);
+        DGRBP::Exec(Entry, BrBlk);
+        DGRBP::Connect(BlockExit->GetReturnValuePin(), BrBlk->GetConditionPin());
+
+        UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(G, TEXT("bCombatMode"), 460, 0);
+        DGRBP::Connect(InComb, SetCM->FindPin(TEXT("bCombatMode")));
+        DGRBP::Exec(BrBlk, SetCM, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_IfThenElse* BrOff = DGRBP::AddBranch(G, 660, 0);
         DGRBP::Exec(SetCM, BrOff);
         DGRBP::Connect(InComb, BrOff->GetConditionPin());
 
-        // bInCombat == false -> clear queued/exit flags and reset idle & current clip rows cleanly
-        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 680, 140);
+        // bInCombat == false -> clear queued/exit/hold flags and reset idle & current clip rows cleanly
+        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 860, 140);
         ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
-        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 880, 140);
+        UK2Node_VariableSet* ClrQ2 = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName2"), 1040, 140);
+        ClrQ2->FindPin(TEXT("QueuedClipRowName2"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrHld = DGRBP::AddVarSet(G, TEXT("bHoldLastFrame"), 1220, 140);
+        ClrHld->FindPin(TEXT("bHoldLastFrame"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 1400, 140);
         ClrEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
-        UK2Node_VariableSet* RstIdle = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 1080, 140);
+        UK2Node_VariableSet* RstIdle = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 1580, 140);
         RstIdle->FindPin(TEXT("CurrentIdleRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
-        UK2Node_VariableSet* LockR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 1280, 140);
+        UK2Node_VariableSet* LockR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 1760, 140);
         LockR->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* RstCur = DGRBP::AddVarSet(G, TEXT("CurrentClipRowName"), 1460, 140);
+        UK2Node_VariableSet* RstCur = DGRBP::AddVarSet(G, TEXT("CurrentClipRowName"), 1940, 140);
         RstCur->FindPin(TEXT("CurrentClipRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
-        UK2Node_VariableSet* UnlkR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 1660, 140);
+        UK2Node_VariableSet* UnlkR = DGRBP::AddVarSet(G, TEXT("bApplyingClip"), 2120, 140);
         UnlkR->FindPin(TEXT("bApplyingClip"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrOff, ClrQ, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(ClrQ, ClrEx); DGRBP::Exec(ClrEx, RstIdle);
-        DGRBP::Exec(RstIdle, LockR); DGRBP::Exec(LockR, RstCur); DGRBP::Exec(RstCur, UnlkR);
+        DGRBP::Exec(ClrQ, ClrQ2); DGRBP::Exec(ClrQ2, ClrHld); DGRBP::Exec(ClrHld, ClrEx);
+        DGRBP::Exec(ClrEx, RstIdle); DGRBP::Exec(RstIdle, LockR); DGRBP::Exec(LockR, RstCur); DGRBP::Exec(RstCur, UnlkR);
 
-        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bCombatMode"), 1900, 0);
+        UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bCombatMode"), 2340, 0);
         DGRBP::Exec(BrOff, CallRep, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(UnlkR, CallRep);
     }
@@ -928,36 +960,33 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Exec(Br, CallApp, UEdGraphSchema_K2::PN_Then);
     }
 
-    // --- Function: StartNormalDefeatPuke(WonLevel: int32, WonRound: int32) ---
+    // --- Function: FinishDefeatSequence() (Bugs #1 & #5) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("StartNormalDefeatPuke"), Entry);
-        UEdGraphPin* LvlPin = Entry->CreateUserDefinedPin(TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* RndPin = Entry->CreateUserDefinedPin(TEXT("WonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-
-        UK2Node_VariableSet* SetEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 220, 0);
-        SetEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("true");
-        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 420, 0);
-        ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
-        UK2Node_VariableSet* RstI = DGRBP::AddVarSet(G, TEXT("CurrentIdleRowName"), 620, 0);
-        RstI->FindPin(TEXT("CurrentIdleRowName"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
-        UK2Node_CallFunction* SetCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 840, 0);
-        SetCM->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("true");
-
-        UK2Node_CallFunction* ResPuke = DGRBP::AddSelfCall(G, TEXT("ResolveDGRAnimClip"), 840, 180);
-        ResPuke->FindPin(TEXT("Category"))->DefaultValue = TEXT("Puke");
-        DGRBP::Connect(LvlPin, ResPuke->FindPin(TEXT("Level")));
-        ResPuke->FindPin(TEXT("FamAlcohol"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(RndPin, ResPuke->FindPin(TEXT("Round")));
-
-        UK2Node_CallFunction* AppPuke = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1080, 0);
-        DGRBP::Connect(ResPuke->FindPin(TEXT("ClipRowName")), AppPuke->FindPin(TEXT("InRowName")));
-        // Force non-looping so even L5 mod-10 DA_FamAnim_Idle_C_04 plays once and exits combat cleanly
-        UK2Node_VariableSet* NoLoop = DGRBP::AddVarSet(G, TEXT("bCurrentLooping"), 1320, 0);
-        NoLoop->FindPin(TEXT("bCurrentLooping"))->DefaultValue = TEXT("false");
-
-        DGRBP::Exec(Entry, SetEx); DGRBP::Exec(SetEx, ClrQ); DGRBP::Exec(ClrQ, RstI);
-        DGRBP::Exec(RstI, SetCM); DGRBP::Exec(SetCM, AppPuke); DGRBP::Exec(AppPuke, NoLoop);
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("FinishDefeatSequence"), Entry);
+        DGRBP::AddLocalVariable(BP, G, TEXT("L_GoBackroom"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+        UK2Node_VariableGet* GetPendingBackroom = DGRBP::AddVarGet(G, TEXT("bGoBackroomAfterDefeat"), 0, 140);
+        UK2Node_VariableSet* SaveBackroom = DGRBP::AddLocalVarSet(G, G, TEXT("L_GoBackroom"), 100, 0);
+        DGRBP::Connect(GetPendingBackroom->FindPin(TEXT("bGoBackroomAfterDefeat")), SaveBackroom->FindPin(TEXT("L_GoBackroom")));
+        UK2Node_VariableSet* ClrDef = DGRBP::AddVarSet(G, TEXT("bDefeatSequenceActive"), 220, 0);
+        ClrDef->FindPin(TEXT("bDefeatSequenceActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrRem = DGRBP::AddVarSet(G, TEXT("DefeatHoldRemaining"), 440, 0);
+        ClrRem->FindPin(TEXT("DefeatHoldRemaining"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* ClrHRow = DGRBP::AddVarSet(G, TEXT("DefeatHoldClipRow"), 660, 0);
+        ClrHRow->FindPin(TEXT("DefeatHoldClipRow"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrHld = DGRBP::AddVarSet(G, TEXT("bHoldLastFrame"), 880, 0);
+        ClrHld->FindPin(TEXT("bHoldLastFrame"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrGoBk = DGRBP::AddVarSet(G, TEXT("bGoBackroomAfterDefeat"), 1100, 0);
+        ClrGoBk->FindPin(TEXT("bGoBackroomAfterDefeat"))->DefaultValue = TEXT("false");
+        UK2Node_IfThenElse* BrBk = DGRBP::AddBranch(G, 1340, 0);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_GoBackroom"), 1160, 140)->FindPin(TEXT("L_GoBackroom")), BrBk->GetConditionPin());
+        UK2Node_CallFunction* AdvBk = DGRBP::AddSelfCall(G, TEXT("AdvanceAfterPukeFinished"), 1580, -80);
+        UK2Node_CallFunction* ExitCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 1580, 100);
+        ExitCM->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(Entry, SaveBackroom); DGRBP::Exec(SaveBackroom, ClrDef); DGRBP::Exec(ClrDef, ClrRem); DGRBP::Exec(ClrRem, ClrHRow);
+        DGRBP::Exec(ClrHRow, ClrHld); DGRBP::Exec(ClrHld, ClrGoBk); DGRBP::Exec(ClrGoBk, BrBk);
+        DGRBP::Exec(BrBk, AdvBk, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrBk, ExitCM, UEdGraphSchema_K2::PN_Else);
     }
 
     // --- Function: AdvanceCombatClipQueue() ---
@@ -966,46 +995,87 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("AdvanceCombatClipQueue"), Entry);
         DGRBP::AddLocalVariable(BP, G, TEXT("L_Next"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name), TEXT("None"));
 
-        UK2Node_VariableGet* GetBkSt = DGRBP::AddVarGet(G, TEXT("BackroomState"), 180, 140);
-        UK2Node_CallFunction* IsPukeEnd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 360, 140);
+        // 1) Defeat/Overkill sequence: after Puke finishes -> play DrunkHoldClipRow (looping) for DefeatHoldRemaining seconds, else FinishDefeatSequence()
+        UK2Node_VariableGet* GetDefS = DGRBP::AddVarGet(G, TEXT("bDefeatSequenceActive"), 140, 140);
+        UK2Node_IfThenElse* BrDef = DGRBP::AddBranch(G, 300, 0);
+        DGRBP::Exec(Entry, BrDef);
+        DGRBP::Connect(GetDefS->FindPin(TEXT("bDefeatSequenceActive")), BrDef->GetConditionPin());
+        {
+            UK2Node_VariableGet* GetHRow = DGRBP::AddVarGet(G, TEXT("DefeatHoldClipRow"), 460, -240);
+            UK2Node_VariableGet* GetHRem = DGRBP::AddVarGet(G, TEXT("DefeatHoldRemaining"), 460, -180);
+            UK2Node_CallFunction* HasHR = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 640, -240);
+            DGRBP::Connect(GetHRow->FindPin(TEXT("DefeatHoldClipRow")), HasHR->FindPin(TEXT("A")));
+            HasHR->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+            UK2Node_CallFunction* RemGt0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 640, -180);
+            DGRBP::Connect(GetHRem->FindPin(TEXT("DefeatHoldRemaining")), RemGt0->FindPin(TEXT("A")));
+            RemGt0->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* DoHold = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 820, -210);
+            DGRBP::Connect(HasHR->GetReturnValuePin(), DoHold->FindPin(TEXT("A")));
+            DGRBP::Connect(RemGt0->GetReturnValuePin(), DoHold->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrHold = DGRBP::AddBranch(G, 980, -220);
+            DGRBP::Exec(BrDef, BrHold, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(DoHold->GetReturnValuePin(), BrHold->GetConditionPin());
+
+            UK2Node_VariableSet* SaveHR = DGRBP::AddLocalVarSet(G, G, TEXT("L_Next"), 1200, -320);
+            DGRBP::Connect(GetHRow->FindPin(TEXT("DefeatHoldClipRow")), SaveHR->FindPin(TEXT("L_Next")));
+            UK2Node_VariableSet* ClrHR = DGRBP::AddVarSet(G, TEXT("DefeatHoldClipRow"), 1400, -320);
+            ClrHR->FindPin(TEXT("DefeatHoldClipRow"))->DefaultValue = TEXT("None");
+            UK2Node_CallFunction* AppHR = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1620, -320);
+            DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Next"), 1460, -220)->FindPin(TEXT("L_Next")), AppHR->FindPin(TEXT("InRowName")));
+            UK2Node_VariableSet* ForceLoop = DGRBP::AddVarSet(G, TEXT("bCurrentLooping"), 1860, -320);
+            ForceLoop->FindPin(TEXT("bCurrentLooping"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(BrHold, SaveHR, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SaveHR, ClrHR); DGRBP::Exec(ClrHR, AppHR); DGRBP::Exec(AppHR, ForceLoop);
+
+            UK2Node_CallFunction* FinDef = DGRBP::AddSelfCall(G, TEXT("FinishDefeatSequence"), 1200, -140);
+            DGRBP::Exec(BrHold, FinDef, UEdGraphSchema_K2::PN_Else);
+        }
+
+        // 2) Legacy BackroomState == 1 (only if triggered without defeat sequence)
+        UK2Node_VariableGet* GetBkSt = DGRBP::AddVarGet(G, TEXT("BackroomState"), 400, 140);
+        UK2Node_CallFunction* IsPukeEnd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 560, 140);
         DGRBP::Connect(GetBkSt->FindPin(TEXT("BackroomState")), IsPukeEnd->FindPin(TEXT("A")));
         IsPukeEnd->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_IfThenElse* BrBk = DGRBP::AddBranch(G, 540, 0);
-        DGRBP::Exec(Entry, BrBk);
+        UK2Node_IfThenElse* BrBk = DGRBP::AddBranch(G, 720, 40);
+        DGRBP::Exec(BrDef, BrBk, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(IsPukeEnd->GetReturnValuePin(), BrBk->GetConditionPin());
-        UK2Node_CallFunction* AdvBk = DGRBP::AddSelfCall(G, TEXT("AdvanceAfterPukeFinished"), 760, -120);
+        UK2Node_CallFunction* AdvBk = DGRBP::AddSelfCall(G, TEXT("AdvanceAfterPukeFinished"), 960, 0);
         DGRBP::Exec(BrBk, AdvBk, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableGet* GetEx = DGRBP::AddVarGet(G, TEXT("bExitCombatOnClipEnd"), 540, 220);
-        UK2Node_IfThenElse* BrEx = DGRBP::AddBranch(G, 760, 80);
+        UK2Node_VariableGet* GetEx = DGRBP::AddVarGet(G, TEXT("bExitCombatOnClipEnd"), 720, 220);
+        UK2Node_IfThenElse* BrEx = DGRBP::AddBranch(G, 940, 120);
         DGRBP::Exec(BrBk, BrEx, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GetEx->FindPin(TEXT("bExitCombatOnClipEnd")), BrEx->GetConditionPin());
-        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 980, -60);
+        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(G, TEXT("bExitCombatOnClipEnd"), 1180, 60);
         ClrEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
-        UK2Node_CallFunction* ExitCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 1200, -60);
+        UK2Node_CallFunction* ExitCM = DGRBP::AddSelfCall(G, TEXT("SetCombatMode"), 1400, 60);
         ExitCM->FindPin(TEXT("bInCombat"))->DefaultValue = TEXT("false");
         DGRBP::Exec(BrEx, ClrEx, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(ClrEx, ExitCM);
 
-        UK2Node_VariableGet* GetQ = DGRBP::AddVarGet(G, TEXT("QueuedClipRowName"), 760, 320);
-        UK2Node_CallFunction* HasQ = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 940, 320);
+        // 3) 2-slot queue: shift QueuedClipRowName2 -> QueuedClipRowName on dequeue (supports Cheer -> Drink -> Result!)
+        UK2Node_VariableGet* GetQ = DGRBP::AddVarGet(G, TEXT("QueuedClipRowName"), 940, 320);
+        UK2Node_CallFunction* HasQ = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 1120, 320);
         DGRBP::Connect(GetQ->FindPin(TEXT("QueuedClipRowName")), HasQ->FindPin(TEXT("A")));
         HasQ->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
-        UK2Node_IfThenElse* BrQ = DGRBP::AddBranch(G, 1120, 200);
+        UK2Node_IfThenElse* BrQ = DGRBP::AddBranch(G, 1300, 220);
         DGRBP::Exec(BrEx, BrQ, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(HasQ->GetReturnValuePin(), BrQ->GetConditionPin());
 
-        UK2Node_VariableSet* SaveQ = DGRBP::AddLocalVarSet(G, G, TEXT("L_Next"), 1340, 120);
+        UK2Node_VariableSet* SaveQ = DGRBP::AddLocalVarSet(G, G, TEXT("L_Next"), 1520, 180);
         DGRBP::Connect(GetQ->FindPin(TEXT("QueuedClipRowName")), SaveQ->FindPin(TEXT("L_Next")));
-        UK2Node_VariableSet* ClrQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 1540, 120);
-        ClrQ->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
-        UK2Node_CallFunction* AppQ = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1760, 120);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Next"), 1580, 220)->FindPin(TEXT("L_Next")), AppQ->FindPin(TEXT("InRowName")));
+        UK2Node_VariableGet* GetQ2 = DGRBP::AddVarGet(G, TEXT("QueuedClipRowName2"), 1520, 280);
+        UK2Node_VariableSet* ShiftQ = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName"), 1720, 180);
+        DGRBP::Connect(GetQ2->FindPin(TEXT("QueuedClipRowName2")), ShiftQ->FindPin(TEXT("QueuedClipRowName")));
+        UK2Node_VariableSet* ClrQ2 = DGRBP::AddVarSet(G, TEXT("QueuedClipRowName2"), 1940, 180);
+        ClrQ2->FindPin(TEXT("QueuedClipRowName2"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* AppQ = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 2160, 180);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_Next"), 2000, 280)->FindPin(TEXT("L_Next")), AppQ->FindPin(TEXT("InRowName")));
         DGRBP::Exec(BrQ, SaveQ, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SaveQ, ClrQ); DGRBP::Exec(ClrQ, AppQ);
+        DGRBP::Exec(SaveQ, ShiftQ); DGRBP::Exec(ShiftQ, ClrQ2); DGRBP::Exec(ClrQ2, AppQ);
 
-        UK2Node_VariableGet* GetIdle = DGRBP::AddVarGet(G, TEXT("CurrentIdleRowName"), 1180, 420);
-        UK2Node_CallFunction* BackIdle = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1380, 320);
+        UK2Node_VariableGet* GetIdle = DGRBP::AddVarGet(G, TEXT("CurrentIdleRowName"), 1360, 420);
+        UK2Node_CallFunction* BackIdle = DGRBP::AddSelfCall(G, TEXT("ApplyClipByRowName"), 1560, 340);
         DGRBP::Connect(GetIdle->FindPin(TEXT("CurrentIdleRowName")), BackIdle->FindPin(TEXT("InRowName")));
         DGRBP::Exec(BrQ, BackIdle, UEdGraphSchema_K2::PN_Else);
     }
@@ -1307,13 +1377,28 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(DelFin->GetDelegateOutPin(), BindFin->GetDelegatePin());
         DGRBP::Exec(BindEnv, BindFin);
 
+        // Place VfxWorldPivot in absolute world space directly in front of the seated dwarf (Bug #3)
+        UK2Node_VariableGet* GetVfxPiv = DGRBP::AddVarGet(EG, TEXT("VfxWorldPivot"), 2860, 260);
+        UK2Node_CallFunction* SetAbs = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetAbsolute"), 2900, 180);
+        DGRBP::Connect(GetVfxPiv->FindPin(TEXT("VfxWorldPivot")), SetAbs->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetAbs->FindPin(TEXT("bNewAbsoluteLocation"))->DefaultValue = TEXT("true");
+        SetAbs->FindPin(TEXT("bNewAbsoluteRotation"))->DefaultValue = TEXT("true");
+        SetAbs->FindPin(TEXT("bNewAbsoluteScale"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BindFin, SetAbs);
+        UK2Node_CallFunction* SetPivLoc = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetWorldLocation"), 3080, 180);
+        DGRBP::Connect(GetVfxPiv->FindPin(TEXT("VfxWorldPivot")), SetPivLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+        SetPivLoc->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("2312.6,-632.0,-568.0");
+        SetPivLoc->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
+        SetPivLoc->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(SetAbs, SetPivLoc);
+
         // Sync initial pose: standing T_FAM_STAND outside combat, SubUV clip if already in combat (Late Join)
         UK2Node_VariableGet* GetVfxPlane = DGRBP::AddVarGet(EG, TEXT("VfxOverlayPlane"), 2860, 120);
         UK2Node_CallFunction* CreateVfxMID = DGRBP::AddCall(EG, UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), 2900, 0);
         DGRBP::Connect(GetVfxPlane->FindPin(TEXT("VfxOverlayPlane")), CreateVfxMID->FindPin(UEdGraphSchema_K2::PN_Self));
         CreateVfxMID->FindPin(TEXT("ElementIndex"))->DefaultValue = TEXT("0");
         CreateVfxMID->FindPin(TEXT("SourceMaterial"))->DefaultObject = SubUVMat;
-        DGRBP::Exec(BindFin, CreateVfxMID);
+        DGRBP::Exec(SetPivLoc, CreateVfxMID);
         UK2Node_VariableSet* SetVfxMID = DGRBP::AddVarSet(EG, TEXT("VfxOverlayMID"), 3040, 0);
         DGRBP::Connect(CreateVfxMID->GetReturnValuePin(), SetVfxMID->FindPin(TEXT("VfxOverlayMID")));
         DGRBP::Exec(CreateVfxMID, SetVfxMID);
@@ -1371,6 +1456,24 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             UK2Node_CallFunction* SetRot = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_SetActorRotation"), 2080, -840);
             DGRBP::Connect(MkRot->GetReturnValuePin(), SetRot->FindPin(TEXT("NewRotation")));
             DGRBP::Exec(BrCam, SetRot, UEdGraphSchema_K2::PN_Then);
+
+            // Also orient VfxWorldPivot toward local camera (every dwarf sees trick cut-in face-on!)
+            UK2Node_VariableGet* GPivT = DGRBP::AddVarGet(EG, TEXT("VfxWorldPivot"), 2320, -700);
+            UK2Node_CallFunction* PivLoc = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"), 2460, -700);
+            DGRBP::Connect(GPivT->FindPin(TEXT("VfxWorldPivot")), PivLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* PivLook = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FindLookAtRotation"), 2680, -680);
+            DGRBP::Connect(PivLoc->GetReturnValuePin(), PivLook->FindPin(TEXT("Start")));
+            DGRBP::Connect(CamLoc->GetReturnValuePin(), PivLook->FindPin(TEXT("Target")));
+            UK2Node_CallFunction* PivBrk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BreakRotator"), 2880, -680);
+            DGRBP::Connect(PivLook->GetReturnValuePin(), PivBrk->FindPin(TEXT("InRot")));
+            UK2Node_CallFunction* PivMk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), 3080, -680);
+            DGRBP::Connect(PivBrk->FindPin(TEXT("Yaw")), PivMk->FindPin(TEXT("Yaw")));
+            UK2Node_CallFunction* SetPivRot = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetWorldRotation"), 3300, -840);
+            DGRBP::Connect(GPivT->FindPin(TEXT("VfxWorldPivot")), SetPivRot->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(PivMk->GetReturnValuePin(), SetPivRot->FindPin(TEXT("NewRotation")));
+            SetPivRot->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
+            SetPivRot->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(SetRot, SetPivRot);
         }
 
         // --- Branch 1: Advance SubUV frame (only when TotalFrames > 1; standing pose has TotalFrames == 1) ---
@@ -1393,7 +1496,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
             UK2Node_VariableGet* GetFPS = DGRBP::AddVarGet(EG, TEXT("CurrentFPS"), 1020, -380);
             UK2Node_CallFunction* MulFPS = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1180, -400);
-            DGRBP::Connect(AddEl->GetReturnValuePin(), MulFPS->FindPin(TEXT("A")));
+            DGRBP::Connect(GetEl->FindPin(TEXT("AnimElapsed")), MulFPS->FindPin(TEXT("A")));
             DGRBP::Connect(GetFPS->FindPin(TEXT("CurrentFPS")), MulFPS->FindPin(TEXT("B")));
             UK2Node_CallFunction* RawFr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1380, -400);
             DGRBP::Connect(MulFPS->GetReturnValuePin(), RawFr->FindPin(TEXT("A")));
@@ -1408,7 +1511,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(SetEl, BrLoop);
             DGRBP::Connect(GetLoop->FindPin(TEXT("bCurrentLooping")), BrLoop->GetConditionPin());
 
-            // Looping: CurrentFrameIdx = RawFr % SafeTot
+            // Looping: CurrentFrameIdx = RawFr % SafeTot (+ defeat hold countdown + living idle blink)
             UK2Node_CallFunction* ModFr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Percent_IntInt"), 1940, -420);
             DGRBP::Connect(RawFr->GetReturnValuePin(), ModFr->FindPin(TEXT("A")));
             DGRBP::Connect(SafeTot->GetReturnValuePin(), ModFr->FindPin(TEXT("B")));
@@ -1416,7 +1519,70 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Connect(ModFr->GetReturnValuePin(), SetFrLoop->FindPin(TEXT("CurrentFrameIdx")));
             DGRBP::Exec(BrLoop, SetFrLoop, UEdGraphSchema_K2::PN_Then);
 
-            // Non-looping: if RawFr >= SafeTot -> return to DefaultIdleRowName; else CurrentFrameIdx = RawFr
+            // Defeat hold countdown while looping drunk/win hold clip
+            UK2Node_VariableGet* GetDefTk = DGRBP::AddVarGet(EG, TEXT("bDefeatSequenceActive"), 2120, -680);
+            UK2Node_VariableGet* GetRemTk = DGRBP::AddVarGet(EG, TEXT("DefeatHoldRemaining"), 2120, -620);
+            UK2Node_CallFunction* RemPosTk = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 2260, -620);
+            DGRBP::Connect(GetRemTk->FindPin(TEXT("DefeatHoldRemaining")), RemPosTk->FindPin(TEXT("A")));
+            RemPosTk->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* DefTickOn = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2380, -650);
+            DGRBP::Connect(GetDefTk->FindPin(TEXT("bDefeatSequenceActive")), DefTickOn->FindPin(TEXT("A")));
+            DGRBP::Connect(RemPosTk->GetReturnValuePin(), DefTickOn->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrDefTk = DGRBP::AddBranch(EG, 2380, -560);
+            DGRBP::Exec(SetFrLoop, BrDefTk);
+            DGRBP::Connect(DefTickOn->GetReturnValuePin(), BrDefTk->GetConditionPin());
+
+            UK2Node_CallFunction* SubRem = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), 2560, -700);
+            DGRBP::Connect(GetRemTk->FindPin(TEXT("DefeatHoldRemaining")), SubRem->FindPin(TEXT("A")));
+            DGRBP::Connect(DeltaPin, SubRem->FindPin(TEXT("B")));
+            UK2Node_VariableSet* SetRemTk = DGRBP::AddVarSet(EG, TEXT("DefeatHoldRemaining"), 2640, -620);
+            DGRBP::Connect(SubRem->GetReturnValuePin(), SetRemTk->FindPin(TEXT("DefeatHoldRemaining")));
+            UK2Node_CallFunction* RemDone = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 2800, -700);
+            DGRBP::Connect(GetRemTk->FindPin(TEXT("DefeatHoldRemaining")), RemDone->FindPin(TEXT("A")));
+            RemDone->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
+            UK2Node_IfThenElse* BrRemDone = DGRBP::AddBranch(EG, 2860, -620);
+            DGRBP::Connect(RemDone->GetReturnValuePin(), BrRemDone->GetConditionPin());
+            UK2Node_CallFunction* CallFinD = DGRBP::AddSelfCall(EG, TEXT("FinishDefeatSequence"), 3060, -680);
+            DGRBP::Exec(BrDefTk, SetRemTk, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SetRemTk, BrRemDone);
+            DGRBP::Exec(BrRemDone, CallFinD, UEdGraphSchema_K2::PN_Then);
+
+            // Living idle blink: when in Idle_A_00 (not defeat), every 4.2s blink once (DA_FamAnim_STANDBY_A_TYPEA_MABATAKI)
+            UK2Node_VariableGet* GetCMBl = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 2400, -490);
+            UK2Node_VariableGet* GetCurBl = DGRBP::AddVarGet(EG, TEXT("CurrentClipRowName"), 2400, -430);
+            UK2Node_CallFunction* IsIdleA0 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_NameName"), 2560, -430);
+            DGRBP::Connect(GetCurBl->FindPin(TEXT("CurrentClipRowName")), IsIdleA0->FindPin(TEXT("A")));
+            IsIdleA0->FindPin(TEXT("B"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_00");
+            UK2Node_CallFunction* CanBlink = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 2720, -460);
+            DGRBP::Connect(GetCMBl->FindPin(TEXT("bCombatMode")), CanBlink->FindPin(TEXT("A")));
+            DGRBP::Connect(IsIdleA0->GetReturnValuePin(), CanBlink->FindPin(TEXT("B")));
+            UK2Node_IfThenElse* BrCanBl = DGRBP::AddBranch(EG, 2600, -520);
+            DGRBP::Exec(BrDefTk, BrCanBl, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Connect(CanBlink->GetReturnValuePin(), BrCanBl->GetConditionPin());
+
+            UK2Node_VariableGet* GBlT = DGRBP::AddVarGet(EG, TEXT("IdleBlinkTimer"), 2740, -400);
+            UK2Node_CallFunction* AddBlT = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 2860, -400);
+            DGRBP::Connect(GBlT->FindPin(TEXT("IdleBlinkTimer")), AddBlT->FindPin(TEXT("A")));
+            DGRBP::Connect(DeltaPin, AddBlT->FindPin(TEXT("B")));
+            UK2Node_VariableSet* SetBlT = DGRBP::AddVarSet(EG, TEXT("IdleBlinkTimer"), 2880, -480);
+            DGRBP::Connect(AddBlT->GetReturnValuePin(), SetBlT->FindPin(TEXT("IdleBlinkTimer")));
+            UK2Node_CallFunction* BlGe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 3020, -400);
+            DGRBP::Connect(GBlT->FindPin(TEXT("IdleBlinkTimer")), BlGe->FindPin(TEXT("A")));
+            BlGe->FindPin(TEXT("B"))->DefaultValue = TEXT("4.2");
+            UK2Node_IfThenElse* BrDoBl = DGRBP::AddBranch(EG, 3080, -480);
+            DGRBP::Connect(BlGe->GetReturnValuePin(), BrDoBl->GetConditionPin());
+            UK2Node_VariableSet* RstBlT = DGRBP::AddVarSet(EG, TEXT("IdleBlinkTimer"), 3240, -560);
+            RstBlT->FindPin(TEXT("IdleBlinkTimer"))->DefaultValue = TEXT("0.0");
+            UK2Node_CallFunction* AppBl = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 3420, -560);
+            AppBl->FindPin(TEXT("InRowName"))->DefaultValue = TEXT("DA_FamAnim_STANDBY_A_TYPEA_MABATAKI");
+            UK2Node_VariableSet* NoLpBl = DGRBP::AddVarSet(EG, TEXT("bCurrentLooping"), 3620, -560);
+            NoLpBl->FindPin(TEXT("bCurrentLooping"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(BrCanBl, SetBlT, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(SetBlT, BrDoBl);
+            DGRBP::Exec(BrDoBl, RstBlT, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(RstBlT, AppBl); DGRBP::Exec(AppBl, NoLpBl);
+
+            // Non-looping: if RawFr >= SafeTot -> freeze on last frame if bHoldLastFrame, else AdvanceCombatClipQueue()
             UK2Node_CallFunction* GeTot = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 1940, -280);
             DGRBP::Connect(RawFr->GetReturnValuePin(), GeTot->FindPin(TEXT("A")));
             DGRBP::Connect(SafeTot->GetReturnValuePin(), GeTot->FindPin(TEXT("B")));
@@ -1424,8 +1590,20 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             DGRBP::Exec(BrLoop, BrEnd, UEdGraphSchema_K2::PN_Else);
             DGRBP::Connect(GeTot->GetReturnValuePin(), BrEnd->GetConditionPin());
 
-            UK2Node_CallFunction* AdvQueue = DGRBP::AddSelfCall(EG, TEXT("AdvanceCombatClipQueue"), 2380, -360);
-            DGRBP::Exec(BrEnd, AdvQueue, UEdGraphSchema_K2::PN_Then);
+            UK2Node_VariableGet* GetHld = DGRBP::AddVarGet(EG, TEXT("bHoldLastFrame"), 2220, -240);
+            UK2Node_IfThenElse* BrHld = DGRBP::AddBranch(EG, 2360, -320);
+            DGRBP::Exec(BrEnd, BrHld, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(GetHld->FindPin(TEXT("bHoldLastFrame")), BrHld->GetConditionPin());
+
+            UK2Node_CallFunction* LastFr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 2480, -220);
+            DGRBP::Connect(SafeTot->GetReturnValuePin(), LastFr->FindPin(TEXT("A")));
+            LastFr->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+            UK2Node_VariableSet* SetFrHold = DGRBP::AddVarSet(EG, TEXT("CurrentFrameIdx"), 2600, -280);
+            DGRBP::Connect(LastFr->GetReturnValuePin(), SetFrHold->FindPin(TEXT("CurrentFrameIdx")));
+            DGRBP::Exec(BrHld, SetFrHold, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_CallFunction* AdvQueue = DGRBP::AddSelfCall(EG, TEXT("AdvanceCombatClipQueue"), 2560, -380);
+            DGRBP::Exec(BrHld, AdvQueue, UEdGraphSchema_K2::PN_Else);
 
             UK2Node_VariableSet* SetFrOne = DGRBP::AddVarSet(EG, TEXT("CurrentFrameIdx"), 2400, -440);
             DGRBP::Connect(RawFr->GetReturnValuePin(), SetFrOne->FindPin(TEXT("CurrentFrameIdx")));
@@ -1436,7 +1614,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             UK2Node_CallFunction* ValidMID = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2940, -360);
             DGRBP::Connect(GetMID->FindPin(TEXT("BillboardMID")), ValidMID->FindPin(TEXT("Object")));
             UK2Node_IfThenElse* BrMID = DGRBP::AddBranch(EG, 3120, -520);
-            DGRBP::Exec(SetFrLoop, BrMID);
+            DGRBP::Exec(BrRemDone, BrMID, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(BrCanBl, BrMID, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(BrDoBl, BrMID, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(SetFrHold, BrMID);
             DGRBP::Exec(SetFrOne, BrMID);
             DGRBP::Connect(ValidMID->GetReturnValuePin(), BrMID->GetConditionPin());
 
@@ -1687,7 +1868,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
             UK2Node_VariableGet* GetVFPS = DGRBP::AddVarGet(EG, TEXT("VfxFPS"), 1380, VY + 100);
             UK2Node_CallFunction* MulV = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1540, VY + 100);
-            DGRBP::Connect(AddEl->GetReturnValuePin(), MulV->FindPin(TEXT("A")));
+            DGRBP::Connect(GetVEl->FindPin(TEXT("VfxElapsed")), MulV->FindPin(TEXT("A")));
             DGRBP::Connect(GetVFPS->FindPin(TEXT("VfxFPS")), MulV->FindPin(TEXT("B")));
             UK2Node_CallFunction* FlV = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 1720, VY + 100);
             DGRBP::Connect(MulV->GetReturnValuePin(), FlV->FindPin(TEXT("A")));
@@ -1744,7 +1925,9 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::AddLocalVariable(BP, FG, TEXT("L_Cols"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
         DGRBP::AddLocalVariable(BP, FG, TEXT("L_Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
         DGRBP::AddLocalVariable(BP, FG, TEXT("L_Frames"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
-        DGRBP::AddLocalVariable(BP, FG, TEXT("L_FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("15.0"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("24.0"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_OrigW"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("720"));
+        DGRBP::AddLocalVariable(BP, FG, TEXT("L_OrigH"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("720"));
 
         UK2Node_GetDataTableRow* GetFB = DGRBP::AddGetDataTableRow(FG, FlipbooksDT, 240, 0);
         DGRBP::Connect(InRow, GetFB->GetRowNamePin());
@@ -1758,6 +1941,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraphPin* PRows = DGRBP::FindStructPin(BrkFB, TEXT("Rows"));
         UEdGraphPin* PFrames = DGRBP::FindStructPin(BrkFB, TEXT("FrameCount"));
         UEdGraphPin* PFPS = DGRBP::FindStructPin(BrkFB, TEXT("FPS"));
+        UEdGraphPin* POrigW = DGRBP::FindStructPin(BrkFB, TEXT("OrigWidth"));
+        UEdGraphPin* POrigH = DGRBP::FindStructPin(BrkFB, TEXT("OrigHeight"));
         if (!PAtlas || !PCols || !PRows || !PFrames || !PFPS) {
             OutErr = TEXT("Missing expected fields on ST_DGR_Flipbooks");
             return nullptr;
@@ -1775,22 +1960,27 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(PFrames, SetFr->FindPin(TEXT("L_Frames")));
         UK2Node_VariableSet* SetFPS = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_FPS"), 1960, 0);
         DGRBP::Connect(PFPS, SetFPS->FindPin(TEXT("L_FPS")));
+        UK2Node_VariableSet* SetOW = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_OrigW"), 2120, 0);
+        if (POrigW) DGRBP::Connect(POrigW, SetOW->FindPin(TEXT("L_OrigW")));
+        UK2Node_VariableSet* SetOH = DGRBP::AddLocalVarSet(FG, FG, TEXT("L_OrigH"), 2260, 0);
+        if (POrigH) DGRBP::Connect(POrigH, SetOH->FindPin(TEXT("L_OrigH")));
 
         DGRBP::Exec(GetFB, SetF, GetFB->GetThenPin()->PinName);
         DGRBP::Exec(SetF, SetA); DGRBP::Exec(SetA, SetC); DGRBP::Exec(SetC, SetR);
         DGRBP::Exec(SetR, SetFr); DGRBP::Exec(SetFr, SetFPS);
+        DGRBP::Exec(SetFPS, SetOW); DGRBP::Exec(SetOW, SetOH);
 
         UK2Node_FunctionResult* Res = nullptr;
         for (UEdGraphNode* N : FG->Nodes) {
             if (UK2Node_FunctionResult* Existing = Cast<UK2Node_FunctionResult>(N)) {
                 Res = Existing;
-                Res->NodePosX = 2240;
+                Res->NodePosX = 2500;
                 Res->NodePosY = 0;
                 break;
             }
         }
         if (!Res) {
-            Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(FG, 2240, 0);
+            Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(FG, 2500, 0);
             if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
         }
         UEdGraphPin* OutFound = Res->CreateUserDefinedPin(TEXT("bFound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Input);
@@ -1799,15 +1989,19 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         UEdGraphPin* OutRows = Res->CreateUserDefinedPin(TEXT("Rows"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         UEdGraphPin* OutFrames = Res->CreateUserDefinedPin(TEXT("FrameCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         UEdGraphPin* OutFPS = Res->CreateUserDefinedPin(TEXT("FPS"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Input);
+        UEdGraphPin* OutOW = Res->CreateUserDefinedPin(TEXT("OrigWidth"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
+        UEdGraphPin* OutOH = Res->CreateUserDefinedPin(TEXT("OrigHeight"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
 
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Found"), 2040, 120)->FindPin(TEXT("L_Found")), OutFound);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Atlas"), 2040, 180)->FindPin(TEXT("L_Atlas")), OutAtlas);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Cols"), 2040, 240)->FindPin(TEXT("L_Cols")), OutCols);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Rows"), 2040, 300)->FindPin(TEXT("L_Rows")), OutRows);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Frames"), 2040, 360)->FindPin(TEXT("L_Frames")), OutFrames);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_FPS"), 2040, 420)->FindPin(TEXT("L_FPS")), OutFPS);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Found"), 2320, 120)->FindPin(TEXT("L_Found")), OutFound);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Atlas"), 2320, 180)->FindPin(TEXT("L_Atlas")), OutAtlas);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Cols"), 2320, 240)->FindPin(TEXT("L_Cols")), OutCols);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Rows"), 2320, 300)->FindPin(TEXT("L_Rows")), OutRows);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_Frames"), 2320, 360)->FindPin(TEXT("L_Frames")), OutFrames);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_FPS"), 2320, 420)->FindPin(TEXT("L_FPS")), OutFPS);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_OrigW"), 2320, 480)->FindPin(TEXT("L_OrigW")), OutOW);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(FG, FG, TEXT("L_OrigH"), 2320, 540)->FindPin(TEXT("L_OrigH")), OutOH);
 
-        DGRBP::Exec(SetFPS, Res);
+        DGRBP::Exec(SetOH, Res);
         DGRBP::ExecRowNotFoundWithLog(FG, GetFB, Res, 1500, 340);
     }
 
@@ -1892,11 +2086,39 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         SetM0->FindPin(TEXT("Value"))->DefaultValue = TEXT("0.0");
         DGRBP::Exec(SetFr0, SetM0);
 
+        // Bug #3: Apply true source aspect ratio from OrigWidth / OrigHeight (e.g. 1280x720 -> 1.778:1, 720x720 -> 1:1, 1024x768 -> 1.333:1)
+        UK2Node_CallFunction* SafeOH = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Max"), 4740, 220);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("OrigHeight")), SafeOH->FindPin(TEXT("A")));
+        SafeOH->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_CallFunction* OWF = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4860, 180);
+        DGRBP::Connect(GetInfo->FindPin(TEXT("OrigWidth")), OWF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* OHF = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 4860, 240);
+        DGRBP::Connect(SafeOH->GetReturnValuePin(), OHF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* AspDiv = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), 5000, 200);
+        DGRBP::Connect(OWF->GetReturnValuePin(), AspDiv->FindPin(TEXT("A")));
+        DGRBP::Connect(OHF->GetReturnValuePin(), AspDiv->FindPin(TEXT("B")));
+        UK2Node_CallFunction* AspClmp = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 5140, 200);
+        DGRBP::Connect(AspDiv->GetReturnValuePin(), AspClmp->FindPin(TEXT("Value")));
+        AspClmp->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.5");
+        AspClmp->FindPin(TEXT("Max"))->DefaultValue = TEXT("2.5");
+        UK2Node_CallFunction* ScX = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 5280, 200);
+        DGRBP::Connect(AspClmp->GetReturnValuePin(), ScX->FindPin(TEXT("A")));
+        ScX->FindPin(TEXT("B"))->DefaultValue = TEXT("0.68");
+        UK2Node_CallFunction* MkVfxSc = DGRBP::AddCall(FG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), 5420, 200);
+        DGRBP::Connect(ScX->GetReturnValuePin(), MkVfxSc->FindPin(TEXT("X")));
+        MkVfxSc->FindPin(TEXT("Y"))->DefaultValue = TEXT("0.68");
+        MkVfxSc->FindPin(TEXT("Z"))->DefaultValue = TEXT("1.0");
+
         UK2Node_VariableGet* GetVP = DGRBP::AddVarGet(FG, TEXT("VfxOverlayPlane"), 4840, 120);
-        UK2Node_CallFunction* ShowVP = DGRBP::AddCall(FG, USceneComponent::StaticClass(), TEXT("SetVisibility"), 4920, -40);
+        UK2Node_CallFunction* SetVfxSc = DGRBP::AddCall(FG, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), 4920, -40);
+        DGRBP::Connect(GetVP->FindPin(TEXT("VfxOverlayPlane")), SetVfxSc->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(MkVfxSc->GetReturnValuePin(), SetVfxSc->FindPin(TEXT("NewScale3D")));
+        DGRBP::Exec(SetM0, SetVfxSc);
+
+        UK2Node_CallFunction* ShowVP = DGRBP::AddCall(FG, USceneComponent::StaticClass(), TEXT("SetVisibility"), 5200, -40);
         DGRBP::Connect(GetVP->FindPin(TEXT("VfxOverlayPlane")), ShowVP->FindPin(UEdGraphSchema_K2::PN_Self));
         ShowVP->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(SetM0, ShowVP);
+        DGRBP::Exec(SetVfxSc, ShowVP);
 
         UK2Node_CallFunction* PrTexFail = DGRBP::AddPrint(FG, TEXT("[DGR_MOD] ERROR: PlayVfxFlipbook texture load failed"), 3480, 260, false);
         DGRBP::Exec(CastTex, PrTexFail, UEdGraphSchema_K2::PN_CastFailed);
@@ -1941,19 +2163,148 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(ExitPin, SetEx->FindPin(TEXT("bExitCombatOnClipEnd")));
         DGRBP::Exec(SetQ, SetEx);
 
-        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 980, 1880);
-        UK2Node_CallFunction* FirstNe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 980, 1940);
+        UK2Node_VariableSet* ClrQ2 = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName2"), 1120, 1740);
+        ClrQ2->FindPin(TEXT("QueuedClipRowName2"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrHld = DGRBP::AddVarSet(EG, TEXT("bHoldLastFrame"), 1260, 1740);
+        ClrHld->FindPin(TEXT("bHoldLastFrame"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(SetEx, ClrQ2); DGRBP::Exec(ClrQ2, ClrHld);
+
+        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 1260, 1880);
+        UK2Node_CallFunction* FirstNe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 1260, 1940);
         DGRBP::Connect(FirstPin, FirstNe->FindPin(TEXT("A"))); FirstNe->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
-        UK2Node_CallFunction* CanPlay = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1160, 1900);
+        UK2Node_CallFunction* CanPlay = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1420, 1900);
         DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), CanPlay->FindPin(TEXT("A")));
         DGRBP::Connect(FirstNe->GetReturnValuePin(), CanPlay->FindPin(TEXT("B")));
-        UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(EG, 1280, 1740);
-        DGRBP::Exec(SetEx, BrPlay);
+        UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(EG, 1520, 1740);
+        DGRBP::Exec(ClrHld, BrPlay);
         DGRBP::Connect(CanPlay->GetReturnValuePin(), BrPlay->GetConditionPin());
 
-        UK2Node_CallFunction* AppFirst = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 1500, 1700);
+        UK2Node_CallFunction* AppFirst = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 1740, 1700);
         DGRBP::Connect(FirstPin, AppFirst->FindPin(TEXT("InRowName")));
         DGRBP::Exec(BrPlay, AppFirst, UEdGraphSchema_K2::PN_Then);
+    }
+
+    // Multicast_PlayCombatClipSeqEx(FirstClip, QueuedClip, QueuedClip2, IdleFallback, bHoldFinal)
+    // Supports 3-clip chains (Cheer -> Drink -> Result) and holding final pose (Suggest / SuggestYes).
+    {
+        UK2Node_CustomEvent* EvSeqEx = DGRBP::AddCustomEvent(
+            EG, TEXT("Multicast_PlayCombatClipSeqEx"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 2120);
+        UEdGraphPin* FirstPin = DGRBP::AddCustomEventParam(EvSeqEx, TEXT("FirstClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* Q1Pin    = DGRBP::AddCustomEventParam(EvSeqEx, TEXT("QueuedClip"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* Q2Pin    = DGRBP::AddCustomEventParam(EvSeqEx, TEXT("QueuedClip2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* IdlePin  = DGRBP::AddCustomEventParam(EvSeqEx, TEXT("IdleFallback"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* HoldPin  = DGRBP::AddCustomEventParam(EvSeqEx, TEXT("bHoldFinal"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+
+        UK2Node_CallFunction* IdleNe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 220, 2260);
+        DGRBP::Connect(IdlePin, IdleNe->FindPin(TEXT("A"))); IdleNe->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_IfThenElse* BrIdle = DGRBP::AddBranch(EG, 380, 2120);
+        DGRBP::Exec(EvSeqEx, BrIdle); DGRBP::Connect(IdleNe->GetReturnValuePin(), BrIdle->GetConditionPin());
+        UK2Node_VariableSet* SetIdle = DGRBP::AddVarSet(EG, TEXT("CurrentIdleRowName"), 560, 2060);
+        DGRBP::Connect(IdlePin, SetIdle->FindPin(TEXT("CurrentIdleRowName")));
+        DGRBP::Exec(BrIdle, SetIdle, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableSet* SetQ1 = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName"), 780, 2120);
+        DGRBP::Connect(Q1Pin, SetQ1->FindPin(TEXT("QueuedClipRowName")));
+        UK2Node_VariableSet* SetQ2 = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName2"), 980, 2120);
+        DGRBP::Connect(Q2Pin, SetQ2->FindPin(TEXT("QueuedClipRowName2")));
+        UK2Node_VariableSet* SetEx = DGRBP::AddVarSet(EG, TEXT("bExitCombatOnClipEnd"), 1180, 2120);
+        SetEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* SetHld = DGRBP::AddVarSet(EG, TEXT("bHoldLastFrame"), 1380, 2120);
+        DGRBP::Connect(HoldPin, SetHld->FindPin(TEXT("bHoldLastFrame")));
+        DGRBP::Exec(SetIdle, SetQ1); DGRBP::Exec(BrIdle, SetQ1, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(SetQ1, SetQ2); DGRBP::Exec(SetQ2, SetEx); DGRBP::Exec(SetEx, SetHld);
+
+        UK2Node_VariableGet* GetCM = DGRBP::AddVarGet(EG, TEXT("bCombatMode"), 1380, 2260);
+        UK2Node_CallFunction* FirstNe = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_NameName"), 1380, 2320);
+        DGRBP::Connect(FirstPin, FirstNe->FindPin(TEXT("A"))); FirstNe->FindPin(TEXT("B"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* CanPlay = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 2280);
+        DGRBP::Connect(GetCM->FindPin(TEXT("bCombatMode")), CanPlay->FindPin(TEXT("A")));
+        DGRBP::Connect(FirstNe->GetReturnValuePin(), CanPlay->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(EG, 1660, 2120);
+        DGRBP::Exec(SetHld, BrPlay); DGRBP::Connect(CanPlay->GetReturnValuePin(), BrPlay->GetConditionPin());
+        UK2Node_CallFunction* AppFirst = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 1880, 2080);
+        DGRBP::Connect(FirstPin, AppFirst->FindPin(TEXT("InRowName")));
+        DGRBP::Exec(BrPlay, AppFirst, UEdGraphSchema_K2::PN_Then);
+    }
+
+    // Multicast_StartDefeatSequence(PukeRow, DrunkHoldRow, HoldSeconds, bGoBackroomAfter) — Bugs #1 & #5
+    {
+        UK2Node_CustomEvent* EvDef = DGRBP::AddCustomEvent(
+            EG, TEXT("Multicast_StartDefeatSequence"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 2520);
+        UEdGraphPin* PukePin = DGRBP::AddCustomEventParam(EvDef, TEXT("PukeRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* HoldRowPin = DGRBP::AddCustomEventParam(EvDef, TEXT("DrunkHoldRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+        UEdGraphPin* HoldSecPin = DGRBP::AddCustomEventParam(EvDef, TEXT("HoldSeconds"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float));
+        UEdGraphPin* GoBkPin = DGRBP::AddCustomEventParam(EvDef, TEXT("bGoBackroomAfter"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+
+        UK2Node_VariableSet* SetDef = DGRBP::AddVarSet(EG, TEXT("bDefeatSequenceActive"), 260, 2520);
+        SetDef->FindPin(TEXT("bDefeatSequenceActive"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* SetCM = DGRBP::AddVarSet(EG, TEXT("bCombatMode"), 460, 2520);
+        SetCM->FindPin(TEXT("bCombatMode"))->DefaultValue = TEXT("true");
+        UK2Node_VariableSet* ClrEx = DGRBP::AddVarSet(EG, TEXT("bExitCombatOnClipEnd"), 660, 2520);
+        ClrEx->FindPin(TEXT("bExitCombatOnClipEnd"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrH = DGRBP::AddVarSet(EG, TEXT("bHoldLastFrame"), 860, 2520);
+        ClrH->FindPin(TEXT("bHoldLastFrame"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* ClrQ1 = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName"), 1060, 2520);
+        ClrQ1->FindPin(TEXT("QueuedClipRowName"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* ClrQ2 = DGRBP::AddVarSet(EG, TEXT("QueuedClipRowName2"), 1260, 2520);
+        ClrQ2->FindPin(TEXT("QueuedClipRowName2"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* SetHR = DGRBP::AddVarSet(EG, TEXT("DefeatHoldClipRow"), 1460, 2520);
+        DGRBP::Connect(HoldRowPin, SetHR->FindPin(TEXT("DefeatHoldClipRow")));
+        UK2Node_VariableSet* SetHS = DGRBP::AddVarSet(EG, TEXT("DefeatHoldRemaining"), 1660, 2520);
+        DGRBP::Connect(HoldSecPin, SetHS->FindPin(TEXT("DefeatHoldRemaining")));
+        UK2Node_VariableSet* SetGB = DGRBP::AddVarSet(EG, TEXT("bGoBackroomAfterDefeat"), 1860, 2520);
+        DGRBP::Connect(GoBkPin, SetGB->FindPin(TEXT("bGoBackroomAfterDefeat")));
+        UK2Node_CallFunction* AppP = DGRBP::AddSelfCall(EG, TEXT("ApplyClipByRowName"), 2080, 2520);
+        DGRBP::Connect(PukePin, AppP->FindPin(TEXT("InRowName")));
+        UK2Node_VariableSet* NoLp = DGRBP::AddVarSet(EG, TEXT("bCurrentLooping"), 2300, 2520);
+        NoLp->FindPin(TEXT("bCurrentLooping"))->DefaultValue = TEXT("false");
+
+        DGRBP::Exec(EvDef, SetDef); DGRBP::Exec(SetDef, SetCM); DGRBP::Exec(SetCM, ClrEx);
+        DGRBP::Exec(ClrEx, ClrH); DGRBP::Exec(ClrH, ClrQ1); DGRBP::Exec(ClrQ1, ClrQ2);
+        DGRBP::Exec(ClrQ2, SetHR); DGRBP::Exec(SetHR, SetHS); DGRBP::Exec(SetHS, SetGB);
+        DGRBP::Exec(SetGB, AppP); DGRBP::Exec(AppP, NoLp);
+    }
+
+    // Multicast_CancelDefeatSequence() — called at start of new round so fresh combat always cancels lingering hold
+    {
+        UK2Node_CustomEvent* EvCnl = DGRBP::AddCustomEvent(
+            EG, TEXT("Multicast_CancelDefeatSequence"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 2860);
+        UK2Node_VariableSet* C1 = DGRBP::AddVarSet(EG, TEXT("bDefeatSequenceActive"), 260, 2860);
+        C1->FindPin(TEXT("bDefeatSequenceActive"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* C2 = DGRBP::AddVarSet(EG, TEXT("DefeatHoldRemaining"), 480, 2860);
+        C2->FindPin(TEXT("DefeatHoldRemaining"))->DefaultValue = TEXT("0.0");
+        UK2Node_VariableSet* C3 = DGRBP::AddVarSet(EG, TEXT("DefeatHoldClipRow"), 700, 2860);
+        C3->FindPin(TEXT("DefeatHoldClipRow"))->DefaultValue = TEXT("None");
+        UK2Node_VariableSet* C4 = DGRBP::AddVarSet(EG, TEXT("bGoBackroomAfterDefeat"), 920, 2860);
+        C4->FindPin(TEXT("bGoBackroomAfterDefeat"))->DefaultValue = TEXT("false");
+        UK2Node_VariableSet* C5 = DGRBP::AddVarSet(EG, TEXT("bHoldLastFrame"), 1140, 2860);
+        C5->FindPin(TEXT("bHoldLastFrame"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(EvCnl, C1); DGRBP::Exec(C1, C2); DGRBP::Exec(C2, C3); DGRBP::Exec(C3, C4); DGRBP::Exec(C4, C5);
+    }
+
+    // --- Function: StartNormalDefeatPuke(WonLevel: int32, WonRound: int32) ---
+    // Placed after Multicast_StartDefeatSequence declaration so AddSelfCall resolves all pins.
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("StartNormalDefeatPuke"), Entry);
+        UEdGraphPin* LvlPin = Entry->CreateUserDefinedPin(TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* RndPin = Entry->CreateUserDefinedPin(TEXT("WonRound"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+
+        UK2Node_CallFunction* ResPuke = DGRBP::AddSelfCall(G, TEXT("ResolveDGRAnimClip"), 220, 140);
+        ResPuke->FindPin(TEXT("Category"))->DefaultValue = TEXT("Puke");
+        DGRBP::Connect(LvlPin, ResPuke->FindPin(TEXT("Level")));
+        ResPuke->FindPin(TEXT("FamAlcohol"))->DefaultValue = TEXT("0");
+        DGRBP::Connect(RndPin, ResPuke->FindPin(TEXT("Round")));
+
+        // Bugs #1 & #5: Play full defeat Puke, then hold drunk Idle_A_03 for 5.0s uninterrupted by EndRoundToSideA
+        UK2Node_CallFunction* StartDef = DGRBP::AddSelfCall(G, TEXT("Multicast_StartDefeatSequence"), 500, 0);
+        DGRBP::Connect(ResPuke->FindPin(TEXT("ClipRowName")), StartDef->FindPin(TEXT("PukeRow")));
+        StartDef->FindPin(TEXT("DrunkHoldRow"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_03");
+        StartDef->FindPin(TEXT("HoldSeconds"))->DefaultValue = TEXT("5.0");
+        StartDef->FindPin(TEXT("bGoBackroomAfter"))->DefaultValue = TEXT("false");
+
+        if (!DGRBP::RequireExec(Entry, StartDef, OutErr, UEdGraphSchema_K2::PN_Then,
+                               TEXT("StartNormalDefeatPuke -> Multicast_StartDefeatSequence"))) return nullptr;
     }
 
     if (!DGRFemmeBackroom::AddBackroomFunctions(BP, OutErr)) return nullptr;

@@ -908,7 +908,7 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("FemmeSpeakerName"),  TEXT("Фемм"),                         TEXT("Femme"),                     1260);
         AddLocOut(TEXT("PlayBoardLabel"),    TEXT("Играть"),                       TEXT("Play"),                      1330);
         AddLocOut(TEXT("RerollBoardLabel"),  TEXT("Замена"),                       TEXT("Reroll"),                    1400);
-        AddLocOut(TEXT("PickShotLabel"),     TEXT("К выбору стопки"),              TEXT("Pick a Shot"),               1470);
+        AddLocOut(TEXT("PickShotLabel"),     TEXT("Сыграть"),                      TEXT("Pick a Shot"),               1470);
         AddLocOut(TEXT("StandUpLabel"),      TEXT("Встать [ESC]"),                 TEXT("Stand Up [ESC]"),            1540);
         AddLocOut(TEXT("StopGameLabel"),     TEXT("Завершить"),                    TEXT("Stop Game"),                 1610);
         AddLocOut(TEXT("StopCoinLabel"),     TEXT("Остановить [Space]"),           TEXT("Stop [Space]"),              1680);
@@ -935,6 +935,40 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         AddLocOut(TEXT("MetaSoulsPrefix"),   TEXT("Души: "),                       TEXT("Souls: "),                   3150);
         AddLocOut(TEXT("HandLimitExceeded"), TEXT("Превышен лимит руки"),          TEXT("Hand Size Limit Exceeded"),  3220);
         AddLocOut(TEXT("DiscardBtn"),        TEXT("Сбросить"),                     TEXT("Discard"),                   3290);
+        // Bug #5: Draw offer choice labels
+        AddLocOut(TEXT("DrawRestartLabel"),      TEXT("Начать заново"),             TEXT("Restart Round"),             3360);
+        AddLocOut(TEXT("DrawContinueLaterLabel"),TEXT("Продолжить позже"),          TEXT("Continue Later"),            3430);
+        AddLocOut(TEXT("HintPhase13"),           TEXT("Ничья! Начать раунд заново или продолжить позже?"), TEXT("Draw! Restart round or continue later?"), 3500);
+        DGRBP::Exec(Entry, Res);
+    }
+
+    // 9. GetLevelUpToastStrings(CultureOverride: FString) -> unobtrusive top-right level-up toast labels (Bug #2)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("GetLevelUpToastStrings"), Entry);
+        UEdGraphPin* InCult = Entry->CreateUserDefinedPin(TEXT("CultureOverride"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Output);
+
+        UK2Node_CallFunction* ResLoc = DGRBP::AddSelfCall(G, TEXT("ResolveDGRLocale"), 180, 120);
+        DGRBP::Connect(InCult, ResLoc->FindPin(TEXT("InCulture")));
+        UK2Node_CallFunction* IsRu = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StriStri"), 380, 120);
+        DGRBP::Connect(ResLoc->FindPin(TEXT("LocaleColumn")), IsRu->FindPin(TEXT("A")));
+        IsRu->FindPin(TEXT("B"))->DefaultValue = TEXT("ru");
+
+        UK2Node_FunctionResult* Res = Detail::MakeResult(G, 1020, 0);
+        auto AddLocOut = [&](const TCHAR* PinName, const TCHAR* RuVal, const TCHAR* EnVal, int32 Y) {
+            UK2Node_CallFunction* Sel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 640, Y);
+            DGRBP::Connect(IsRu->GetReturnValuePin(), Sel->FindPin(TEXT("bPickA")));
+            Sel->FindPin(TEXT("A"))->DefaultValue = RuVal;
+            Sel->FindPin(TEXT("B"))->DefaultValue = EnVal;
+            UEdGraphPin* OP = Res->CreateUserDefinedPin(PinName, DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), EGPD_Input);
+            DGRBP::Connect(Sel->GetReturnValuePin(), OP);
+        };
+        AddLocOut(TEXT("HeaderPrefix"),   TEXT("ПОВЫШЕНИЕ УРОВНЯ: "), TEXT("LEVEL UP: "),          0);
+        AddLocOut(TEXT("AlcMaxLabel"),    TEXT("Предел опьянения: "), TEXT("Max Intoxication: "),  70);
+        AddLocOut(TEXT("HandLimitLabel"), TEXT("Лимит руки: "),       TEXT("Hand Limit: "),        140);
+        AddLocOut(TEXT("TricksLabel"),    TEXT("Трюки: "),            TEXT("Tricks: "),            210);
+        AddLocOut(TEXT("IronWillLabel"),  TEXT("Железная воля: "),    TEXT("Iron Will: "),         280);
+        AddLocOut(TEXT("SoulCapLabel"),   TEXT("Вместимость душ: "),  TEXT("Soul Capacity: "),     350);
         DGRBP::Exec(Entry, Res);
     }
 

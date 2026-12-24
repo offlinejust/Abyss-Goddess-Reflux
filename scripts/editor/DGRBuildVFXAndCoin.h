@@ -69,6 +69,8 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UParticleSystemComponent::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("ActiveNiagaraComp"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UNiagaraComponent::StaticClass()));
+    DGRBP::AddVariable(BP, TEXT("ActiveAudioComp"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UAudioComponent::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("ActiveBlackLockMID"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, UMaterialInstanceDynamic::StaticClass()));
     DGRBP::AddVariable(BP, TEXT("bBlackLockPPActive"),
@@ -190,6 +192,24 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
 
         UK2Node_VariableSet* ClrMID = DGRBP::AddVarSet(G, TEXT("ActiveBlackLockMID"), 3440, -60);
         DGRBP::Exec(ClrBL, ClrMID);
+
+        // 4) Stop & destroy ActiveAudioComp (prevents looping BeerEffect_Blackout_heartbeat_Cue / Fuse / BlackLock ambience from leaking forever)
+        UK2Node_VariableGet* GetA = DGRBP::AddVarGet(G, TEXT("ActiveAudioComp"), 3660, 140);
+        UK2Node_CallFunction* ValA = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3860, 140);
+        DGRBP::Connect(GetA->FindPin(TEXT("ActiveAudioComp")), ValA->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrA = DGRBP::AddBranch(G, 4040, 0);
+        DGRBP::Exec(BrBL, BrA, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(ClrMID, BrA);
+        DGRBP::Connect(ValA->GetReturnValuePin(), BrA->GetConditionPin());
+
+        UK2Node_CallFunction* StopA = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("Stop"), 4280, -60);
+        DGRBP::Connect(GetA->FindPin(TEXT("ActiveAudioComp")), StopA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(BrA, StopA, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* DestA = DGRBP::AddCall(G, UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), 4520, -60);
+        DGRBP::Connect(GetA->FindPin(TEXT("ActiveAudioComp")), DestA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(StopA, DestA);
+        UK2Node_VariableSet* ClrA = DGRBP::AddVarSet(G, TEXT("ActiveAudioComp"), 4780, -60);
+        DGRBP::Exec(DestA, ClrA);
     }
 
     // --- EventGraph: Multicast_PlayDrinkVFX, Multicast_PlayShrinkSFX, ResetMaltRockbearerScale, TriggerDrinkVFX ---
@@ -207,6 +227,19 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
         EG, TEXT("Multicast_PlayShrinkSFX"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 2600);
     UEdGraphPin* ShrinkTarget = DGRBP::AddCustomEventParam(
         EvMCShrink, TEXT("TargetChar"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()));
+
+    UK2Node_CustomEvent* EvMCClear = DGRBP::AddCustomEvent(
+        EG, TEXT("Multicast_ClearShotVFX"), FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable, 0, 3200);
+    {
+        UK2Node_Self* SelfClr = DGRBP::SpawnNode<UK2Node_Self>(EG, 260, 3320);
+        SelfClr->AllocateDefaultPins();
+        UK2Node_CallFunction* ClrT = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), 360, 3200);
+        DGRBP::Connect(SelfClr->FindPin(UEdGraphSchema_K2::PN_Self), ClrT->FindPin(TEXT("Object")));
+        ClrT->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("OnShotVFXExpired");
+        UK2Node_CallFunction* CallClr = DGRBP::AddSelfCall(EG, TEXT("ClearLocalShotVFX"), 660, 3200);
+        DGRBP::Exec(EvMCClear, ClrT);
+        DGRBP::Exec(ClrT, CallClr);
+    }
 
     UK2Node_CustomEvent* EvResetScale = DGRBP::AddCustomEvent(EG, TEXT("ResetMaltRockbearerScale"), 0, 0, 3100);
     UK2Node_CustomEvent* EvClearTimer = DGRBP::AddCustomEvent(EG, TEXT("OnShotVFXExpired"), 0, 0, 3600);
@@ -501,16 +534,22 @@ inline UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FStrin
             DGRBP::Connect(Ld->GetReturnValuePin(), CastSnd->GetCastSourcePin());
             DGRBP::Exec(Ld, CastSnd);
 
-            UK2Node_CallFunction* GetLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 3140, 1520);
-            DGRBP::Connect(MCTarget, GetLoc->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_CallFunction* PlayS = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), 3440, 1360);
-            DGRBP::Connect(CastSnd->GetCastResultPin(), PlayS->FindPin(TEXT("Sound")));
-            DGRBP::Connect(GetLoc->GetReturnValuePin(), PlayS->FindPin(TEXT("Location")));
-            DGRBP::Exec(CastSnd, PlayS);
+            UK2Node_CallFunction* GetRoot = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetRootComponent"), 3140, 1520);
+            DGRBP::Connect(MCTarget, GetRoot->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* SpawnS = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("SpawnSoundAttached"), 3440, 1360);
+            DGRBP::Connect(CastSnd->GetCastResultPin(), SpawnS->FindPin(TEXT("Sound")));
+            DGRBP::Connect(GetRoot->GetReturnValuePin(), SpawnS->FindPin(TEXT("AttachToComponent")));
+            if (UEdGraphPin* PStop = SpawnS->FindPin(TEXT("bStopWhenAttachedToDestroyed"))) PStop->DefaultValue = TEXT("true");
+            if (UEdGraphPin* PAuto = SpawnS->FindPin(TEXT("bAutoDestroy"))) PAuto->DefaultValue = TEXT("true");
+            DGRBP::Exec(CastSnd, SpawnS);
 
-            UK2Node_VariableSet* SetOk = DGRBP::AddVarSet(EG, TEXT("LastSFXAssetLoaded"), 3760, 1360);
+            UK2Node_VariableSet* SetActA = DGRBP::AddVarSet(EG, TEXT("ActiveAudioComp"), 3740, 1360);
+            DGRBP::Connect(SpawnS->GetReturnValuePin(), SetActA->FindPin(TEXT("ActiveAudioComp")));
+            DGRBP::Exec(SpawnS, SetActA);
+
+            UK2Node_VariableSet* SetOk = DGRBP::AddVarSet(EG, TEXT("LastSFXAssetLoaded"), 4000, 1360);
             SetOk->FindPin(TEXT("LastSFXAssetLoaded"))->DefaultValue = TEXT("true");
-            DGRBP::Exec(PlayS, SetOk);
+            DGRBP::Exec(SetActA, SetOk);
         }
 
         // [4] Auto-cleanup timer (8s for most, 10s for Burning Love 90)

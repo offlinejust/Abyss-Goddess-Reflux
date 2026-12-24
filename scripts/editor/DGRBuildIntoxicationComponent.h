@@ -1119,9 +1119,9 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         DGRBP::Connect(InMax, EffMax->FindPin(TEXT("A")));
         EffMax->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
 
-        UK2Node_VariableSet* SetMax = DGRBP::AddVarSet(G, TEXT("DGRPlayerAlcoholMax"), 440, 0);
-        DGRBP::Connect(EffMax->GetReturnValuePin(), SetMax->FindPin(TEXT("DGRPlayerAlcoholMax")));
-        DGRBP::Exec(Entry, SetMax);
+        // NOTE (Bug #7): Do NOT overwrite DGRPlayerAlcoholMax with penalized EffMax here!
+        // DGRPlayerAlcoholMax holds the unpenalized BASE limit (for Variant A beer scaling & Iron Will/Wake99)
+        // and is updated exclusively via SetDGRBaseAlcoholMax().
 
         // Compute non-bust TargetPct = Clamp(Round((float(InAlc) / float(EffMax)) * 100.0), 0, 99)
         UK2Node_CallFunction* AlcF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 440, 220);
@@ -1148,7 +1148,7 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
 
         UK2Node_VariableSet* SetLTgt = DGRBP::AddLocalVarSet(G, G, TEXT("L_TargetPct"), 1580, 0);
         DGRBP::Connect(SelTgt->GetReturnValuePin(), SetLTgt->FindPin(TEXT("L_TargetPct")));
-        DGRBP::Exec(SetMax, SetLTgt);
+        DGRBP::Exec(Entry, SetLTgt);
 
         UK2Node_VariableSet* SetLast = DGRBP::AddVarSet(G, TEXT("DGRLastKnownPct"), 1840, 0);
         DGRBP::Connect(SelTgt->GetReturnValuePin(), SetLast->FindPin(TEXT("DGRLastKnownPct")));
@@ -1240,16 +1240,46 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         UK2Node_CallFunction* Rnd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Round"), 960, 40);
         DGRBP::Connect(Mul->GetReturnValuePin(), Rnd->FindPin(TEXT("A")));
 
-        UK2Node_CallFunction* Clmp = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Clamp"), 1140, 40);
+        // Bug #7 fix: when DRG IntoxPct < 100, never round 99% up to AlcoholMax (which would instant-bust!).
+        UK2Node_CallFunction* IsLt100 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 960, -80);
+        DGRBP::Connect(GetExact->FindPin(TEXT("Percent")), IsLt100->FindPin(TEXT("A")));
+        IsLt100->FindPin(TEXT("B"))->DefaultValue = TEXT("100");
+        UK2Node_CallFunction* MaxMinus1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), 960, 140);
+        DGRBP::Connect(EffMax->GetReturnValuePin(), MaxMinus1->FindPin(TEXT("A")));
+        MaxMinus1->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_CallFunction* SafeCap = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 1080, 140);
+        DGRBP::Connect(MaxMinus1->GetReturnValuePin(), SafeCap->FindPin(TEXT("A")));
+        SafeCap->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* UpperLim = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 1140, -20);
+        DGRBP::Connect(IsLt100->GetReturnValuePin(), UpperLim->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(SafeCap->GetReturnValuePin(), UpperLim->FindPin(TEXT("A")));
+        DGRBP::Connect(EffMax->GetReturnValuePin(), UpperLim->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* Clmp = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Clamp"), 1260, 40);
         DGRBP::Connect(Rnd->GetReturnValuePin(), Clmp->FindPin(TEXT("Value")));
         Clmp->FindPin(TEXT("Min"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(EffMax->GetReturnValuePin(), Clmp->FindPin(TEXT("Max")));
+        DGRBP::Connect(UpperLim->GetReturnValuePin(), Clmp->FindPin(TEXT("Max")));
 
-        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 1380, 0);
+        UK2Node_FunctionResult* Res = DGRBP::SpawnNode<UK2Node_FunctionResult>(G, 1460, 0);
         if (!Res->FindPin(UEdGraphSchema_K2::PN_Execute)) Res->AllocateDefaultPins();
         UEdGraphPin* OutAlc = Res->CreateUserDefinedPin(TEXT("CurrentAlcohol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Input);
         DGRBP::Connect(Clmp->GetReturnValuePin(), OutAlc);
         DGRBP::Exec(Entry, Res);
+    }
+
+    // -----------------------------------------------------------------------
+    // 10b. Function: SetDGRBaseAlcoholMax(BaseAlcoholMax) — sets unpenalized base limit for Option A beer scaling
+    // -----------------------------------------------------------------------
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetDGRBaseAlcoholMax"), Entry);
+        UEdGraphPin* InBase = Entry->CreateUserDefinedPin(TEXT("BaseAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UK2Node_CallFunction* SafeBase = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 220, 120);
+        DGRBP::Connect(InBase, SafeBase->FindPin(TEXT("A")));
+        SafeBase->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetBase = DGRBP::AddVarSet(G, TEXT("DGRPlayerAlcoholMax"), 420, 0);
+        DGRBP::Connect(SafeBase->GetReturnValuePin(), SetBase->FindPin(TEXT("DGRPlayerAlcoholMax")));
+        DGRBP::Exec(Entry, SetBase);
     }
 
     // -----------------------------------------------------------------------

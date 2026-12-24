@@ -11,6 +11,7 @@
 #include "DGRBuildGameManager.h"
 #include "DGRBuildIntoxicationComponent.h"
 #include "DGRBuildJukeboxController.h"
+#include "DGRBuildLevelUpToast.h"
 #include "DGRBuildLocalization.h"
 #include "DGRBuildPassedOutHUDs.h"
 #include "DGRBuildPassedOutState.h"
@@ -138,8 +139,13 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
 
+    UWidgetBlueprint* LocRef = nullptr;
+    (void)LocRef;
     UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
     if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* LevelUpToastWBP = DGRLevelUpToast::BuildLevelUpToastWidget(LocBP, Err);
+    if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* ScreenLeftWBP = DGRScreens::BuildScreenLeftWidget(LocBP, Err);
     if (!ScreenLeftWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenLeftWidget failed: %s"), *Err); return 1; }
@@ -211,7 +217,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     }
 
     if (!DGRPlayerBridge::FinalizePlayerBridge(
-            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, BarOrderMenuStub, Err)) {
+            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, BarOrderMenuStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
         return 1;
     }

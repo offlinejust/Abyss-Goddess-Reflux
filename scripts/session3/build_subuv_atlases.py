@@ -229,7 +229,7 @@ def pack_frames_to_pages(frames: list[Image.Image], base_name: str, out_dir: Pat
     return pages_meta
 
 
-def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) -> tuple[dict, dict]:
+def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 24) -> tuple[dict, dict]:
     stem = mp4_path.stem
     probe = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -237,10 +237,14 @@ def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) 
         "-of", "json", str(mp4_path)
     ], text=True))["streams"][0]
     w, h = int(probe["width"]), int(probe["height"])
+    dur_s = float(probe.get("duration") or 0.0)
+    eff_fps = target_fps
+    if dur_s > 0.0 and dur_s * eff_fps > 124.0:
+        eff_fps = max(15, int(124.0 // dur_s))
 
     cmd = [
         "ffmpeg", "-v", "error", "-i", str(mp4_path),
-        "-vf", f"fps={target_fps}",
+        "-vf", f"fps={eff_fps}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
     ]
     raw = subprocess.check_output(cmd)
@@ -269,7 +273,7 @@ def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) 
         "orig_width": w,
         "orig_height": h,
         "tile_size": tile_size,
-        "fps": target_fps,
+        "fps": eff_fps,
         "total_frames": n_frames,
         "pages": pages,
     }
@@ -493,7 +497,15 @@ def main():
 
         print(f"[SubUV] Processing {len(COMBAT_VFX_PF)} combat VFX/Soul/Banner PaperFlipbooks...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-            futs = [ex.submit(process_vfx_pf, e, 256, 15.0) for e in COMBAT_VFX_PF]
+            futs = [
+                ex.submit(
+                    process_vfx_pf,
+                    e,
+                    512 if e[0] == "FamTrickBanner" else 256,
+                    24.0,
+                )
+                for e in COMBAT_VFX_PF
+            ]
             for fut in concurrent.futures.as_completed(futs):
                 m = fut.result()
                 manifest_entries.append(m)

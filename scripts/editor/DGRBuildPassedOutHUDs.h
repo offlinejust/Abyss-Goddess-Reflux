@@ -16,6 +16,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "FSDGameState.h"
 #include "Fonts/SlateFontInfo.h"
 #include "GameFramework/Actor.h"
@@ -71,7 +72,12 @@ inline UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
 
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
-    RootBorder->SetBrushColor(FLinearColor(0.22f, 0.04f, 0.04f, 0.90f));
+    if (UTexture2D* DlgBoxTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_DialogueBox.T_DGR_UI_DialogueBox"))) {
+        RootBorder->SetBrushFromTexture(DlgBoxTex);
+        RootBorder->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
+    } else {
+        RootBorder->SetBrushColor(FLinearColor(0.09f, 0.075f, 0.085f, 0.94f));
+    }
     RootBorder->SetPadding(FMargin(16.0f, 12.0f, 16.0f, 12.0f));
     if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(RootBorder)) {
         Slot->SetAnchors(FAnchors(0.5f, 0.72f, 0.5f, 0.72f));
@@ -106,7 +112,33 @@ inline UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
 
     UButton* BtnAct = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_ActivateIronWill"));
     BtnAct->bIsVariable = true;
-    BtnAct->SetBackgroundColor(FLinearColor(0.75f, 0.18f, 0.10f, 1.0f));
+    BtnAct->SetBackgroundColor(FLinearColor::White);
+    {
+        FButtonStyle AStyle = BtnAct->WidgetStyle;
+        UTexture2D* BtnNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Normal.T_DGR_UI_Btn_Normal"));
+        UTexture2D* BtnHov  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Hovered.T_DGR_UI_Btn_Hovered"));
+        UTexture2D* BtnPrs  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Pressed.T_DGR_UI_Btn_Pressed"));
+        if (BtnNorm && BtnHov && BtnPrs) {
+            AStyle.Normal.SetResourceObject(BtnHov);
+            AStyle.Normal.DrawAs = ESlateBrushDrawType::Image;
+            AStyle.Normal.TintColor = FSlateColor(FLinearColor::White);
+            AStyle.Hovered.SetResourceObject(BtnHov);
+            AStyle.Hovered.DrawAs = ESlateBrushDrawType::Image;
+            AStyle.Hovered.TintColor = FSlateColor(FLinearColor(1.0f, 0.25f, 0.50f, 1.0f));
+            AStyle.Pressed.SetResourceObject(BtnPrs);
+            AStyle.Pressed.DrawAs = ESlateBrushDrawType::Image;
+            AStyle.Pressed.TintColor = FSlateColor(FLinearColor::White);
+            AStyle.Disabled.SetResourceObject(BtnNorm);
+            AStyle.Disabled.DrawAs = ESlateBrushDrawType::Image;
+            AStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.45f, 0.45f, 0.45f, 0.75f));
+        } else {
+            AStyle.Normal.TintColor   = FSlateColor(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
+            AStyle.Hovered.TintColor  = FSlateColor(FLinearColor(1.00f, 0.22f, 0.48f, 1.0f));
+            AStyle.Pressed.TintColor  = FSlateColor(FLinearColor(0.72f, 0.00f, 0.25f, 1.0f));
+            AStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.09f, 0.08f, 0.10f, 0.85f));
+        }
+        BtnAct->SetStyle(AStyle);
+    }
     UTextBlock* TxtBtn = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_ActivateBtn"));
     TxtBtn->SetText(FText::FromString(TEXT("ACTIVATE IRON WILL")));
     ApplyFont(TxtBtn, 16);
@@ -284,7 +316,12 @@ inline UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
 
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
     RootBorder->bIsVariable = true;
-    RootBorder->SetBrushColor(FLinearColor(0.08f, 0.06f, 0.12f, 0.88f));
+    if (UTexture2D* DlgBoxTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_DialogueBox.T_DGR_UI_DialogueBox"))) {
+        RootBorder->SetBrushFromTexture(DlgBoxTex);
+        RootBorder->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
+    } else {
+        RootBorder->SetBrushColor(FLinearColor(0.085f, 0.072f, 0.085f, 0.94f));
+    }
     RootBorder->SetPadding(FMargin(14.0f, 10.0f, 14.0f, 10.0f));
     if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(RootBorder)) {
         Slot->SetAnchors(FAnchors(0.5f, 0.87f, 0.5f, 0.87f));
@@ -305,7 +342,32 @@ inline UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
 
     UButton* BtnSur = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_Surrender"));
     BtnSur->bIsVariable = true;
-    BtnSur->SetBackgroundColor(FLinearColor(0.45f, 0.12f, 0.18f, 1.0f));
+    BtnSur->SetBackgroundColor(FLinearColor::White);
+    {
+        FButtonStyle SStyle = BtnSur->WidgetStyle;
+        UTexture2D* BtnNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Normal.T_DGR_UI_Btn_Normal"));
+        UTexture2D* BtnHov  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Hovered.T_DGR_UI_Btn_Hovered"));
+        UTexture2D* BtnPrs  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Pressed.T_DGR_UI_Btn_Pressed"));
+        if (BtnNorm && BtnHov && BtnPrs) {
+            SStyle.Normal.SetResourceObject(BtnNorm);
+            SStyle.Normal.DrawAs = ESlateBrushDrawType::Image;
+            SStyle.Normal.TintColor = FSlateColor(FLinearColor::White);
+            SStyle.Hovered.SetResourceObject(BtnHov);
+            SStyle.Hovered.DrawAs = ESlateBrushDrawType::Image;
+            SStyle.Hovered.TintColor = FSlateColor(FLinearColor::White);
+            SStyle.Pressed.SetResourceObject(BtnPrs);
+            SStyle.Pressed.DrawAs = ESlateBrushDrawType::Image;
+            SStyle.Pressed.TintColor = FSlateColor(FLinearColor::White);
+            SStyle.Disabled.SetResourceObject(BtnNorm);
+            SStyle.Disabled.DrawAs = ESlateBrushDrawType::Image;
+            SStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.45f, 0.45f, 0.45f, 0.75f));
+        } else {
+            SStyle.Normal.TintColor  = FSlateColor(FLinearColor(0.14f, 0.12f, 0.14f, 0.98f));
+            SStyle.Hovered.TintColor = FSlateColor(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
+            SStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.72f, 0.00f, 0.25f, 1.0f));
+        }
+        BtnSur->SetStyle(SStyle);
+    }
     UTextBlock* TxtBtn = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_SurrenderBtn"));
     TxtBtn->SetText(FText::FromString(TEXT("СДАТЬСЯ")));
     ApplyFont(TxtBtn, 16);

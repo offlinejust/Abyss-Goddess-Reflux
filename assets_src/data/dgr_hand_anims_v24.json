@@ -1,0 +1,2242 @@
+{
+  "schema_version": 2,
+  "fps": 30,
+  "coordinate_system": "UE4_LH_Zup_cm_via_Y_mirror",
+  "camera_1p": {
+    "attach_bone": "Dwarf_Camera_Attach",
+    "aspect": "16:9",
+    "horizontal_fov_deg": 88.0,
+    "bp_player_character_fpmesh_scale": [
+      0.6,
+      0.6,
+      0.6
+    ],
+    "bp_player_character_fpmesh_loc": [
+      -10.0,
+      0.0,
+      -75.99101
+    ],
+    "bp_player_character_fpmesh_rot": [
+      0.0,
+      -90.0,
+      0.0
+    ]
+  },
+  "shot_glass_socket": {
+    "socket_name": "Dwarf_HandR_AttachSocket",
+    "socket_name_l": "Dwarf_HandL_AttachSocket",
+    "bone_name": "Dwarf_HandR_Attach",
+    "bone_name_l": "Dwarf_HandL_Attach",
+    "ue4_relative_location": [
+      0.0,
+      0.0,
+      -6.2
+    ],
+    "ue4_relative_rotation_pyr": [
+      0.0,
+      0.0,
+      180.0
+    ],
+    "ue4_relative_scale": [
+      0.95,
+      0.95,
+      0.95
+    ],
+    "source": "scripts/editor/DGRBuildSeatAndHands.h (v0.24 updated scale 0.95)",
+    "mesh_bounds_z": [
+      -8.0,
+      0.0
+    ]
+  },
+  "props": [
+    {
+      "id": "SM_DGR_Prop_Bell",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Bell.fbx"
+    },
+    {
+      "id": "SM_DGR_Prop_Hammer",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Hammer.fbx"
+    },
+    {
+      "id": "SM_DGR_Prop_Icepick",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Icepick.fbx"
+    },
+    {
+      "id": "SM_DGR_Prop_Lighter",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Lighter.fbx"
+    },
+    {
+      "id": "SM_DGR_Prop_Pistol",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Pistol.fbx"
+    },
+    {
+      "id": "SM_DGR_Prop_Syringe",
+      "fbx": "assets_src/fbx/props_v24/SM_DGR_Prop_Syringe.fbx"
+    },
+    {
+      "id": "SK_DGR_ShotGlass",
+      "fbx": "assets_src/fbx/meshes/SK_DGR_ShotGlass.fbx",
+      "reused": true
+    },
+    {
+      "id": "SM_DGR_Coin",
+      "fbx": "assets_src/fbx/meshes/SM_DGR_Coin.fbx",
+      "reused": true
+    }
+  ],
+  "clips": [
+    {
+      "id": "HoldShot",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "T2DArray_Player_WaitCheer",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 1,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "Hold (0.00s)",
+          "mirror_x": false
+        },
+        {
+          "frame_30": 8,
+          "ref_slice": 0,
+          "label": "Breath Up (0.27s)",
+          "mirror_x": false
+        },
+        {
+          "frame_30": 15,
+          "ref_slice": 0,
+          "label": "Mid (0.50s)",
+          "mirror_x": false
+        },
+        {
+          "frame_30": 23,
+          "ref_slice": 0,
+          "label": "Breath Dn (0.77s)",
+          "mirror_x": false
+        },
+        {
+          "frame_30": 30,
+          "ref_slice": 0,
+          "label": "Loop End (1.00s)",
+          "mirror_x": false
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_HoldShot.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_HoldShot.fbx",
+      "compare_png": "assets_src/previews/animations_v24/HoldShot_compare.png"
+    },
+    {
+      "id": "Cheer",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": false,
+      "dgr_ref": "T2DArray_Player_Cheer",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 7,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "s0 Start (0.00s)"
+        },
+        {
+          "frame_30": 4,
+          "ref_slice": 1,
+          "label": "s1 Lift (0.13s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_slice": 2,
+          "label": "s2 Rise (0.27s)"
+        },
+        {
+          "frame_30": 11,
+          "ref_slice": 3,
+          "label": "s3 Approach (0.37s)"
+        },
+        {
+          "frame_30": 14,
+          "ref_slice": 4,
+          "label": "s4 Reach (0.47s)"
+        },
+        {
+          "frame_30": 16,
+          "ref_slice": 5,
+          "label": "s5 Clink (0.53s)"
+        },
+        {
+          "frame_30": 24,
+          "ref_slice": 6,
+          "label": "s6 Hold (0.80s)"
+        }
+      ],
+      "tp_peak_frame": 16,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "toast_peak",
+          "time_s": 0.542,
+          "se_ref": "Bacchus/Audio/SE/CheersReaction.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Cheer.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Cheer.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Cheer_compare.png"
+    },
+    {
+      "id": "Drink",
+      "fps": 30,
+      "frames_30": 45,
+      "frame_end": 44,
+      "duration_s": 1.4667,
+      "loop": false,
+      "dgr_ref": "T2DArray_Player_Drink",
+      "dgr_duration_s": 1.4583,
+      "dgr_slices": 12,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "s0 Mouth (0.00s)"
+        },
+        {
+          "frame_30": 6,
+          "ref_slice": 2,
+          "label": "s2 Drain Start (0.20s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_slice": 3,
+          "label": "s3 Half Empty (0.33s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_slice": 4,
+          "label": "s4 Empty (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_slice": 6,
+          "label": "s6 Peak Tilt (0.77s)"
+        },
+        {
+          "frame_30": 30,
+          "ref_slice": 8,
+          "label": "s8 Lower (1.00s)"
+        },
+        {
+          "frame_30": 38,
+          "ref_slice": 10,
+          "label": "s10 Exit (1.27s)"
+        },
+        {
+          "frame_30": 44,
+          "ref_slice": 11,
+          "label": "s11 Gone (1.47s)"
+        }
+      ],
+      "tp_peak_frame": 23,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.4667
+          ],
+          "liquid_drain_window": [
+            0.208,
+            0.5
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "drink_start",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/Drinking.wav"
+        },
+        {
+          "name": "liquid_drain_start",
+          "time_s": 0.208,
+          "se_ref": null
+        },
+        {
+          "name": "liquid_drain",
+          "time_s": 0.5,
+          "se_ref": null
+        },
+        {
+          "name": "drink_end",
+          "time_s": 1.333,
+          "se_ref": null
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Drink.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Drink.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Drink_compare.png"
+    },
+    {
+      "id": "HoldShot_L",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "T2DArray_Player_WaitCheer",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 1,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "Hold (0.00s)",
+          "mirror_x": true
+        },
+        {
+          "frame_30": 8,
+          "ref_slice": 0,
+          "label": "Breath Up (0.27s)",
+          "mirror_x": true
+        },
+        {
+          "frame_30": 15,
+          "ref_slice": 0,
+          "label": "Mid (0.50s)",
+          "mirror_x": true
+        },
+        {
+          "frame_30": 23,
+          "ref_slice": 0,
+          "label": "Breath Dn (0.77s)",
+          "mirror_x": true
+        },
+        {
+          "frame_30": 30,
+          "ref_slice": 0,
+          "label": "Loop End (1.00s)",
+          "mirror_x": true
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandL_AttachSocket",
+          "bone": "Dwarf_HandL_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_HoldShot_L.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_HoldShot_L.fbx",
+      "compare_png": "assets_src/previews/animations_v24/HoldShot_L_compare.png"
+    },
+    {
+      "id": "HoldShot_Both",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "T2DArray_Player_WaitCheer",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 1,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "Hold Both (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_slice": 0,
+          "label": "Breath Up (0.27s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_slice": 0,
+          "label": "Mid (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_slice": 0,
+          "label": "Breath Dn (0.77s)"
+        },
+        {
+          "frame_30": 30,
+          "ref_slice": 0,
+          "label": "Loop End (1.00s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandL_AttachSocket",
+          "bone": "Dwarf_HandL_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_HoldShot_Both.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_HoldShot_Both.fbx",
+      "compare_png": "assets_src/previews/animations_v24/HoldShot_Both_compare.png"
+    },
+    {
+      "id": "Cheer_Both",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": false,
+      "dgr_ref": "T2DArray_Player_Cheer",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 7,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "s0 Start (0.00s)"
+        },
+        {
+          "frame_30": 4,
+          "ref_slice": 1,
+          "label": "s1 Lift (0.13s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_slice": 2,
+          "label": "s2 Rise (0.27s)"
+        },
+        {
+          "frame_30": 11,
+          "ref_slice": 3,
+          "label": "s3 Approach (0.37s)"
+        },
+        {
+          "frame_30": 14,
+          "ref_slice": 4,
+          "label": "s4 Reach (0.47s)"
+        },
+        {
+          "frame_30": 16,
+          "ref_slice": 5,
+          "label": "s5 Clink (0.53s)"
+        },
+        {
+          "frame_30": 24,
+          "ref_slice": 6,
+          "label": "s6 Hold (0.80s)"
+        }
+      ],
+      "tp_peak_frame": 16,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandL_AttachSocket",
+          "bone": "Dwarf_HandL_Attach",
+          "visible_window": [
+            0.0,
+            1.0
+          ],
+          "liquid_fill": [
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "toast_peak",
+          "time_s": 0.542,
+          "se_ref": "Bacchus/Audio/SE/CheersReaction.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Cheer_Both.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Cheer_Both.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Cheer_Both_compare.png"
+    },
+    {
+      "id": "Drink_Both",
+      "fps": 30,
+      "frames_30": 45,
+      "frame_end": 44,
+      "duration_s": 1.4667,
+      "loop": false,
+      "dgr_ref": "T2DArray_Player_Drink",
+      "dgr_duration_s": 1.4583,
+      "dgr_slices": 12,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_slice": 0,
+          "label": "s0 Mouth (0.00s)"
+        },
+        {
+          "frame_30": 6,
+          "ref_slice": 2,
+          "label": "s2 Drain Start (0.20s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_slice": 3,
+          "label": "s3 Half Empty (0.33s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_slice": 4,
+          "label": "s4 Empty (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_slice": 6,
+          "label": "s6 Peak Tilt (0.77s)"
+        },
+        {
+          "frame_30": 30,
+          "ref_slice": 8,
+          "label": "s8 Lower (1.00s)"
+        },
+        {
+          "frame_30": 38,
+          "ref_slice": 10,
+          "label": "s10 Exit (1.27s)"
+        },
+        {
+          "frame_30": 44,
+          "ref_slice": 11,
+          "label": "s11 Gone (1.47s)"
+        }
+      ],
+      "tp_peak_frame": 23,
+      "props": [
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "visible_window": [
+            0.0,
+            1.4667
+          ],
+          "liquid_drain_window": [
+            0.208,
+            0.5
+          ]
+        },
+        {
+          "id": "SK_DGR_ShotGlass",
+          "socket": "Dwarf_HandL_AttachSocket",
+          "bone": "Dwarf_HandL_Attach",
+          "visible_window": [
+            0.0,
+            1.4667
+          ],
+          "liquid_drain_window": [
+            0.208,
+            0.5
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "drink_start",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/Drinking.wav"
+        },
+        {
+          "name": "drink_start_l",
+          "time_s": 0.02,
+          "se_ref": "Bacchus/Audio/SE/Drinking.wav"
+        },
+        {
+          "name": "liquid_drain_start",
+          "time_s": 0.208,
+          "se_ref": null
+        },
+        {
+          "name": "liquid_drain",
+          "time_s": 0.5,
+          "se_ref": null
+        },
+        {
+          "name": "drink_end",
+          "time_s": 1.333,
+          "se_ref": null
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Drink_Both.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Drink_Both.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Drink_Both_compare.png"
+    },
+    {
+      "id": "ChoiceEnter",
+      "fps": 30,
+      "frames_30": 16,
+      "frame_end": 15,
+      "duration_s": 0.5,
+      "loop": false,
+      "dgr_ref": "FadeIn_INST",
+      "dgr_duration_s": 0.5,
+      "dgr_slices": 1,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Start Below (0.00s)"
+        },
+        {
+          "frame_30": 5,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Rise (0.17s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Almost (0.33s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Idle Arrived (0.50s)"
+        }
+      ],
+      "tp_peak_frame": 15,
+      "props": [],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceEnter.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceEnter.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceEnter_compare.png"
+    },
+    {
+      "id": "ChoiceIdle_Both",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "T2DArray_Choise_Wait",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 4,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Idle (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Breath Up (0.27s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Mid (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Breath Dn (0.77s)"
+        },
+        {
+          "frame_30": 30,
+          "ref_path": "assets_src/reference/dgr_choice/choice_idle.png",
+          "label": "Loop End (1.00s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceIdle_Both.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceIdle_Both.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceIdle_Both_compare.png"
+    },
+    {
+      "id": "ChoiceHover_L",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "Focus_HandLeft_INST",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 4,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_left.png",
+          "label": "Hover (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_left.png",
+          "label": "Hover Peak (0.27s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_left.png",
+          "label": "Mid (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_left.png",
+          "label": "Hover Low (0.77s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [],
+      "markers": [
+        {
+          "name": "hover_se",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/FocusHand.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceHover_L.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceHover_L.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceHover_L_compare.png"
+    },
+    {
+      "id": "ChoiceHover_R",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "Focus_HandRight_INST",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 4,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Hover (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Hover Peak (0.27s)"
+        },
+        {
+          "frame_30": 15,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Mid (0.50s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Hover Low (0.77s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [],
+      "markers": [
+        {
+          "name": "hover_se",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/FocusHand.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceHover_R.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceHover_R.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceHover_R_compare.png"
+    },
+    {
+      "id": "ChoiceYes_R",
+      "fps": 30,
+      "frames_30": 20,
+      "frame_end": 19,
+      "duration_s": 0.65,
+      "loop": false,
+      "dgr_ref": "T2DArray_Choise_Yes",
+      "dgr_duration_s": 0.625,
+      "dgr_slices": 5,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_00.png",
+          "label": "s0 Ready (0.00s)"
+        },
+        {
+          "frame_30": 3,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_01.png",
+          "label": "s1 Charge (0.10s)"
+        },
+        {
+          "frame_30": 4,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_02.png",
+          "label": "s2 Release (0.13s)"
+        },
+        {
+          "frame_30": 6,
+          "ref_path": "assets_src/reference/dgr_choice/choice_click_yes.png",
+          "label": "s3 Snap Peak (0.20s)"
+        },
+        {
+          "frame_30": 12,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_04.png",
+          "label": "s4 Hold (0.40s)"
+        },
+        {
+          "frame_30": 19,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_04.png",
+          "label": "End (0.63s)"
+        }
+      ],
+      "tp_peak_frame": 6,
+      "props": [],
+      "markers": [
+        {
+          "name": "click_hand",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/ClickHand.wav"
+        },
+        {
+          "name": "snap_peak",
+          "time_s": 0.2,
+          "se_ref": null
+        },
+        {
+          "name": "click_right",
+          "time_s": 0.3,
+          "se_ref": "Bacchus/Audio/SE/ClickRightHand2.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceYes_R.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceYes_R.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceYes_R_compare.png"
+    },
+    {
+      "id": "ChoiceNo_L",
+      "fps": 30,
+      "frames_30": 41,
+      "frame_end": 40,
+      "duration_s": 1.3333,
+      "loop": false,
+      "dgr_ref": "T2DArray_Choise_No",
+      "dgr_duration_s": 1.3333,
+      "dgr_slices": 6,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_00.png",
+          "label": "s0 Right (0.00s)"
+        },
+        {
+          "frame_30": 11,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_02.png",
+          "label": "s2 Left (0.37s)"
+        },
+        {
+          "frame_30": 20,
+          "ref_path": "assets_src/reference/dgr_choice/choice_click_no.png",
+          "label": "s4 Right2 (0.67s)"
+        },
+        {
+          "frame_30": 29,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_02.png",
+          "label": "s2 Left2 (0.97s)"
+        },
+        {
+          "frame_30": 40,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_05.png",
+          "label": "s5 End (1.33s)"
+        }
+      ],
+      "tp_peak_frame": 20,
+      "props": [],
+      "markers": [
+        {
+          "name": "click_hand",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/ClickHand.wav"
+        },
+        {
+          "name": "click_left",
+          "time_s": 0.25,
+          "se_ref": "Bacchus/Audio/SE/ClickLeftHand2.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceNo_L.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceNo_L.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceNo_L_compare.png"
+    },
+    {
+      "id": "ChoiceNo_Loop_L",
+      "fps": 30,
+      "frames_30": 41,
+      "frame_end": 40,
+      "duration_s": 1.3333,
+      "loop": false,
+      "dgr_ref": "T2DArray_Choise_No",
+      "dgr_duration_s": 1.3333,
+      "dgr_slices": 6,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_00.png",
+          "label": "s0 Right (0.00s)"
+        },
+        {
+          "frame_30": 11,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_02.png",
+          "label": "s2 Left (0.37s)"
+        },
+        {
+          "frame_30": 20,
+          "ref_path": "assets_src/reference/dgr_choice/choice_click_no.png",
+          "label": "s4 Right2 (0.67s)"
+        },
+        {
+          "frame_30": 29,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_02.png",
+          "label": "s2 Left2 (0.97s)"
+        },
+        {
+          "frame_30": 40,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_No/slice_05.png",
+          "label": "s5 End (1.33s)"
+        }
+      ],
+      "tp_peak_frame": 20,
+      "props": [],
+      "markers": [
+        {
+          "name": "click_hand",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/ClickHand.wav"
+        },
+        {
+          "name": "click_left",
+          "time_s": 0.25,
+          "se_ref": "Bacchus/Audio/SE/ClickLeftHand2.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceNo_Loop_L.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceNo_Loop_L.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceNo_Loop_L_compare.png"
+    },
+    {
+      "id": "ChoiceIdle_RightOnly",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "WB_ChoiseHandItem_Right",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 4,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_right_only.png",
+          "label": "Idle R (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/reference/dgr_choice/choice_right_only.png",
+          "label": "Breath Up (0.27s)"
+        },
+        {
+          "frame_30": 23,
+          "ref_path": "assets_src/reference/dgr_choice/choice_right_only.png",
+          "label": "Breath Dn (0.77s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [],
+      "markers": [],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceIdle_RightOnly.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceIdle_RightOnly.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceIdle_RightOnly_compare.png"
+    },
+    {
+      "id": "ChoiceHover_RightOnly",
+      "fps": 30,
+      "frames_30": 31,
+      "frame_end": 30,
+      "duration_s": 1.0,
+      "loop": true,
+      "dgr_ref": "WB_ChoiseHandItem_Right_Focus",
+      "dgr_duration_s": 1.0,
+      "dgr_slices": 4,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Hover R (0.00s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/reference/dgr_choice/choice_hover_right.png",
+          "label": "Hover Peak (0.27s)"
+        }
+      ],
+      "tp_peak_frame": 8,
+      "props": [],
+      "markers": [
+        {
+          "name": "hover_se",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/FocusHand.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceHover_RightOnly.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceHover_RightOnly.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceHover_RightOnly_compare.png"
+    },
+    {
+      "id": "ChoiceYes_RightOnly",
+      "fps": 30,
+      "frames_30": 20,
+      "frame_end": 19,
+      "duration_s": 0.65,
+      "loop": false,
+      "dgr_ref": "T2DArray_Choise_Yes",
+      "dgr_duration_s": 0.625,
+      "dgr_slices": 5,
+      "compare_rows": [
+        {
+          "frame_30": 0,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_00.png",
+          "label": "s0 Ready (0.00s)"
+        },
+        {
+          "frame_30": 3,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_01.png",
+          "label": "s1 Charge (0.10s)"
+        },
+        {
+          "frame_30": 4,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_02.png",
+          "label": "s2 Release (0.13s)"
+        },
+        {
+          "frame_30": 6,
+          "ref_path": "assets_src/reference/dgr_choice/choice_click_yes.png",
+          "label": "s3 Snap Peak (0.20s)"
+        },
+        {
+          "frame_30": 12,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_04.png",
+          "label": "s4 Hold (0.40s)"
+        },
+        {
+          "frame_30": 19,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T2DArray_Choise_Yes/slice_04.png",
+          "label": "End (0.63s)"
+        }
+      ],
+      "tp_peak_frame": 6,
+      "props": [],
+      "markers": [
+        {
+          "name": "click_hand",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/ClickHand.wav"
+        },
+        {
+          "name": "snap_peak",
+          "time_s": 0.2,
+          "se_ref": null
+        },
+        {
+          "name": "click_right",
+          "time_s": 0.3,
+          "se_ref": "Bacchus/Audio/SE/ClickRightHand2.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_ChoiceYes_RightOnly.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_ChoiceYes_RightOnly.fbx",
+      "compare_png": "assets_src/previews/animations_v24/ChoiceYes_RightOnly_compare.png"
+    },
+    {
+      "id": "Trick_Check",
+      "fps": 30,
+      "frames_30": 48,
+      "frame_end": 47,
+      "duration_s": 1.5667,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_LIGHTER_A",
+      "dgr_duration_s": 3.375,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_LIGHTER_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Lighter (0.05s)"
+        },
+        {
+          "frame_30": 7,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_LIGHTER_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Thumb Ready (0.24s)"
+        },
+        {
+          "frame_30": 11,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_LIGHTER_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Spark / Ignite (0.36s)"
+        },
+        {
+          "frame_30": 18,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_LIGHTER_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Flame Lit (0.60s)"
+        },
+        {
+          "frame_30": 36,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_LIGHTER_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Flame (1.20s)"
+        }
+      ],
+      "tp_peak_frame": 24,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Lighter",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.6,
+          "visible_window": [
+            0.0,
+            1.57
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "ignite",
+          "time_s": 0.36,
+          "se_ref": "Bacchus/Audio/SE/Trick_Lighter.wav"
+        },
+        {
+          "name": "ignite_fx",
+          "time_s": 0.42,
+          "se_ref": "Bacchus/Audio/SE/Trick_Check_Ignite.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_Check.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_Check.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_Check_compare.png"
+    },
+    {
+      "id": "Trick_TwoHand",
+      "fps": 30,
+      "frames_30": 55,
+      "frame_end": 54,
+      "duration_s": 1.8,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_TWOHAND_A",
+      "dgr_duration_s": 5.958,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 6,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_TWOHAND_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "R Open Only (0.20s)"
+        },
+        {
+          "frame_30": 56,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_TWOHAND_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "L Rising (1.85s)"
+        },
+        {
+          "frame_30": 66,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_TWOHAND_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Both Open (2.20s)"
+        },
+        {
+          "frame_30": 82,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_TWOHAND_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Start Clench (2.75s)"
+        },
+        {
+          "frame_30": 94,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_TWOHAND_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Both Fists (3.15s)"
+        }
+      ],
+      "tp_peak_frame": 42,
+      "props": [],
+      "markers": [
+        {
+          "name": "clench",
+          "time_s": 1.05,
+          "se_ref": "Bacchus/Audio/SE/Trick_TwoHand.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_TwoHand.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_TwoHand.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_TwoHand_compare.png"
+    },
+    {
+      "id": "Trick_CoolOff",
+      "fps": 30,
+      "frames_30": 46,
+      "frame_end": 45,
+      "duration_s": 1.5,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_ICEPICK_A",
+      "dgr_duration_s": 3.375,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_ICEPICK_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Aim Icepick (0.05s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_ICEPICK_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Steady (0.32s)"
+        },
+        {
+          "frame_30": 20,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_ICEPICK_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Pull Back (0.65s)"
+        },
+        {
+          "frame_30": 24,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_ICEPICK_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Wind-up (0.80s)"
+        },
+        {
+          "frame_30": 28,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_ICEPICK_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Stab Palm (0.95s)"
+        }
+      ],
+      "tp_peak_frame": 28,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Icepick",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "visible_window": [
+            0.0,
+            1.5
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "impact_flash",
+          "time_s": 0.92,
+          "se_ref": "Bacchus/Audio/SE/Trick_IcePick.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_CoolOff.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_CoolOff.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_CoolOff_compare.png"
+    },
+    {
+      "id": "Trick_DemonBlessing",
+      "fps": 30,
+      "frames_30": 58,
+      "frame_end": 57,
+      "duration_s": 1.9,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_PRAY_A",
+      "dgr_duration_s": 4.125,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 6,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hands Wide (0.20s)"
+        },
+        {
+          "frame_30": 36,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Draw Together (1.20s)"
+        },
+        {
+          "frame_30": 46,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Clasp Palms (1.55s)"
+        },
+        {
+          "frame_30": 57,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Prayer (1.90s)"
+        },
+        {
+          "frame_30": 84,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Steady Prayer (2.80s)"
+        }
+      ],
+      "tp_peak_frame": 60,
+      "props": [],
+      "markers": [
+        {
+          "name": "pray_clasp",
+          "time_s": 1.5,
+          "se_ref": "Bacchus/Audio/SE/Trick_DemonBlessing.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_DemonBlessing.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_DemonBlessing.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_DemonBlessing_compare.png"
+    },
+    {
+      "id": "Trick_MadnessBell",
+      "fps": 30,
+      "frames_30": 54,
+      "frame_end": 53,
+      "duration_s": 1.7667,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_BELL_A",
+      "dgr_duration_s": 3.375,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_BELL_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Bell (0.05s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_BELL_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Pre-Swing (0.28s)"
+        },
+        {
+          "frame_30": 16,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_BELL_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Swing Ring (0.54s)"
+        },
+        {
+          "frame_30": 24,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_BELL_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Follow Back (0.80s)"
+        },
+        {
+          "frame_30": 39,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_BELL_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Settle (1.30s)"
+        }
+      ],
+      "tp_peak_frame": 32,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Bell",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "visible_window": [
+            0.0,
+            2.6
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "ring",
+          "time_s": 0.9,
+          "se_ref": "Bacchus/Audio/SE/Trick_Bell.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_MadnessBell.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_MadnessBell.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_MadnessBell_compare.png"
+    },
+    {
+      "id": "Trick_Breakthrough",
+      "fps": 30,
+      "frames_30": 54,
+      "frame_end": 53,
+      "duration_s": 1.7667,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_HAMMER_A",
+      "dgr_duration_s": 3.375,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_HAMMER_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Gavel (0.05s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_HAMMER_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Steady (0.32s)"
+        },
+        {
+          "frame_30": 21,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_HAMMER_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Start Raise (0.70s)"
+        },
+        {
+          "frame_30": 34,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_HAMMER_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Smash Down (1.15s)"
+        },
+        {
+          "frame_30": 41,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_HAMMER_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Impact Follow (1.38s)"
+        }
+      ],
+      "tp_peak_frame": 35,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Hammer",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "visible_window": [
+            0.0,
+            2.6
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "shatter_impact",
+          "time_s": 2.0,
+          "se_ref": "Bacchus/Audio/SE/Trick_Hammer.wav"
+        },
+        {
+          "name": "glass_shatter",
+          "time_s": 2.4,
+          "se_ref": "Bacchus/Audio/SE/Trick_Breakthrough_Shatter.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_Breakthrough.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_Breakthrough.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_Breakthrough_compare.png"
+    },
+    {
+      "id": "Trick_Doping",
+      "fps": 30,
+      "frames_30": 52,
+      "frame_end": 51,
+      "duration_s": 1.7,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_DOPING_A",
+      "dgr_duration_s": 4.167,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_DOPING_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Up-Left (0.05s)"
+        },
+        {
+          "frame_30": 9,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_DOPING_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Steady (0.30s)"
+        },
+        {
+          "frame_30": 18,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_DOPING_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Flip Open (0.60s)"
+        },
+        {
+          "frame_30": 25,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_DOPING_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Inverted (0.84s)"
+        },
+        {
+          "frame_30": 38,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_DOPING_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Jab Down (1.28s)"
+        }
+      ],
+      "tp_peak_frame": 38,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Syringe",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "visible_window": [
+            0.0,
+            2.4
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "inject",
+          "time_s": 1.5,
+          "se_ref": "Bacchus/Audio/SE/Trick_Doping.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_Doping.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_Doping.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_Doping_compare.png"
+    },
+    {
+      "id": "Trick_HeavenHell",
+      "fps": 30,
+      "frames_30": 38,
+      "frame_end": 37,
+      "duration_s": 1.2333,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_COINTOSS_A_01",
+      "dgr_duration_s": 1.25,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 3,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_COINTOSS_A_01/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Coin Ready (0.10s)"
+        },
+        {
+          "frame_30": 16,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_COINTOSS_A_01/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Coin (0.55s)"
+        },
+        {
+          "frame_30": 27,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_COINTOSS_A_01/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Flick Launch (0.90s)"
+        },
+        {
+          "frame_30": 30,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_COINTOSS_A_01/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Thumbs Up (1.00s)"
+        },
+        {
+          "frame_30": 36,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_COINTOSS_A_01/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Thumb (1.20s)"
+        }
+      ],
+      "tp_peak_frame": 27,
+      "props": [
+        {
+          "id": "SM_DGR_Coin",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 0.55,
+          "visible_window": [
+            0.0,
+            0.95
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "coin_launch",
+          "time_s": 0.75,
+          "se_ref": null
+        },
+        {
+          "name": "cointoss_se",
+          "time_s": 0.9,
+          "se_ref": "Bacchus/Audio/SE/Cointoss.wav"
+        },
+        {
+          "name": "thumbs_up",
+          "time_s": 1.0,
+          "se_ref": null
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_HeavenHell.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_HeavenHell.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_HeavenHell_compare.png"
+    },
+    {
+      "id": "Trick_PukeyKiss",
+      "fps": 30,
+      "frames_30": 54,
+      "frame_end": 53,
+      "duration_s": 1.7667,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_PUKEYKISS_A",
+      "dgr_duration_s": 12.25,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PUKEYKISS_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hands Reach (0.08s)"
+        },
+        {
+          "frame_30": 8,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PUKEYKISS_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Extend Out (0.25s)"
+        },
+        {
+          "frame_30": 24,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PUKEYKISS_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Embrace Hold (0.80s)"
+        },
+        {
+          "frame_30": 39,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PUKEYKISS_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Pull Close (1.30s)"
+        },
+        {
+          "frame_30": 54,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PUKEYKISS_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Lower (1.80s)"
+        }
+      ],
+      "tp_peak_frame": 16,
+      "props": [],
+      "markers": [
+        {
+          "name": "reach_start",
+          "time_s": 0.0,
+          "se_ref": "Bacchus/Audio/SE/T_PLAYER_PUKEYKISS_A_SE.wav"
+        },
+        {
+          "name": "embrace",
+          "time_s": 0.75,
+          "se_ref": null
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_PukeyKiss.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_PukeyKiss.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_PukeyKiss_compare.png"
+    },
+    {
+      "id": "Trick_ResetShot",
+      "fps": 30,
+      "frames_30": 64,
+      "frame_end": 63,
+      "duration_s": 2.1,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_RESETSHOT_A",
+      "dgr_duration_s": 5.958,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 2,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_RESETSHOT_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Aim Up-Left (0.05s)"
+        },
+        {
+          "frame_30": 10,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_RESETSHOT_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Steady Aim (0.35s)"
+        },
+        {
+          "frame_30": 21,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_RESETSHOT_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Sweep Right (0.70s)"
+        },
+        {
+          "frame_30": 33,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_RESETSHOT_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Aim Right (1.10s)"
+        },
+        {
+          "frame_30": 55,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_RESETSHOT_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Gunshot Recoil (1.82s)"
+        }
+      ],
+      "tp_peak_frame": 55,
+      "props": [
+        {
+          "id": "SM_DGR_Prop_Pistol",
+          "socket": "Dwarf_HandR_AttachSocket",
+          "bone": "Dwarf_HandR_Attach",
+          "loc": [
+            0,
+            0,
+            0
+          ],
+          "rot_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0,
+          "visible_window": [
+            0.0,
+            2.1
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "name": "gunshot",
+          "time_s": 1.82,
+          "se_ref": "Bacchus/Audio/SE/Trick_ResetShot.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_Trick_ResetShot.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_Trick_ResetShot.fbx",
+      "compare_png": "assets_src/previews/animations_v24/Trick_ResetShot_compare.png"
+    },
+    {
+      "id": "PraySoul",
+      "fps": 30,
+      "frames_30": 58,
+      "frame_end": 57,
+      "duration_s": 1.9,
+      "loop": false,
+      "dgr_ref": "T_PLAYER_PRAY_SOUL_A",
+      "dgr_duration_s": 4.125,
+      "ref_crop_box": [
+        192,
+        198,
+        2370,
+        1244
+      ],
+      "compare_rows": [
+        {
+          "frame_30": 6,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_SOUL_A/ref_00.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hands Wide (0.20s)"
+        },
+        {
+          "frame_30": 36,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_SOUL_A/ref_01.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Move Inward (1.20s)"
+        },
+        {
+          "frame_30": 48,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_SOUL_A/ref_02.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Clasp Interlace (1.60s)"
+        },
+        {
+          "frame_30": 58,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_SOUL_A/ref_03.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Hold Prayer (1.95s)"
+        },
+        {
+          "frame_30": 84,
+          "ref_path": "assets_src/media_build/dgr_hand_refs/T_PLAYER_PRAY_SOUL_A/ref_04.png",
+          "crop_box": [
+            192,
+            198,
+            2370,
+            1244
+          ],
+          "label": "Steady Prayer (2.80s)"
+        }
+      ],
+      "tp_peak_frame": 60,
+      "props": [],
+      "markers": [
+        {
+          "name": "pray_clasp",
+          "time_s": 1.6,
+          "se_ref": "Bacchus/Audio/SE/Soul_Confess.wav"
+        }
+      ],
+      "fbx_1p": "assets_src/fbx/animations_v24/1P_DGR_PraySoul.fbx",
+      "fbx_3p": "assets_src/fbx/animations_v24/3P_DGR_PraySoul.fbx",
+      "compare_png": "assets_src/previews/animations_v24/PraySoul_compare.png"
+    }
+  ]
+}
