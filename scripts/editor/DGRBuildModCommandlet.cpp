@@ -6,7 +6,9 @@
 #include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildModules.h"
+#include "DGRK2SoulActors.h"
 #include "DGRK2SoulCatalog.h"
+#include "DGRK2SoulReplaceHUD.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -165,6 +167,15 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
 
+    UBlueprint* SoulActorBP = DGRK2::BuildSoulActorBlueprint(SoulCatalogBP, BattleMathBP, Err);
+    if (!SoulActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulActorBlueprint failed: %s"), *Err); return 1; }
+
+    UBlueprint* RabbitActorBP = DGRK2::BuildRabbitActorBlueprint(Err);
+    if (!RabbitActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildRabbitActorBlueprint failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* SoulReplaceWBP = DGRK2::BuildSoulReplaceHUDSkeleton(SoulCatalogBP, Err);
+    if (!SoulReplaceWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulReplaceHUDSkeleton failed: %s"), *Err); return 1; }
+
     UWidgetBlueprint* LevelUpToastWBP = DGRModTU::BuildLevelUpToastWidget(LocBP, Err);
     if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
 
@@ -257,6 +268,11 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     if (!DGRModTU::FinalizeSurrenderHUD(SurrenderWBP, BridgeBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSurrenderHUD failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRK2::FinalizeSoulReplaceHUD(SoulReplaceWBP, BridgeBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSoulReplaceHUD failed: %s"), *Err);
         return 1;
     }
 
