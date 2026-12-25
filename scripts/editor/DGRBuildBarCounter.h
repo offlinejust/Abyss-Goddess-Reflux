@@ -1,7 +1,6 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildCardFan.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildSession5Stubs.h"
 
@@ -909,10 +908,10 @@ inline UMaterialInterface* BuildShotGlassEmptyMaterial(FString& OutErr) {
 
 inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub,
                                     UWidgetBlueprint* ScreenLeftWBP, UWidgetBlueprint* ScreenRightWBP,
-                                    UWidgetBlueprint* GlassBadgeWBP, UWidgetBlueprint* Card3DWBP, UBlueprint* LocBP,
+                                    UWidgetBlueprint* GlassBadgeWBP, UBlueprint* LocBP,
                                     FString& OutErr) {
-    if (!ScreenLeftWBP || !ScreenRightWBP || !GlassBadgeWBP || !Card3DWBP || !LocBP) {
-        OutErr = TEXT("Null ScreenLeftWBP/ScreenRightWBP/GlassBadgeWBP/Card3DWBP/LocBP passed to BuildBarCounter");
+    if (!ScreenLeftWBP || !ScreenRightWBP || !GlassBadgeWBP || !LocBP) {
+        OutErr = TEXT("Null ScreenLeftWBP/ScreenRightWBP/GlassBadgeWBP/LocBP passed to BuildBarCounter");
         return nullptr;
     }
     UStaticMesh* BaseSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"), OutErr);
@@ -936,8 +935,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
 
     UMaterialInterface* RingMat = BuildShotRingMaterial(OutErr);
     UMaterialInterface* EmptyGlassMat = BuildShotGlassEmptyMaterial(OutErr);
-    UMaterialInterface* Card3DMat = DGRCardFan::BuildCard3DMaterial(OutErr);
-    if (!RingMat || !EmptyGlassMat || !Card3DMat) {
+    if (!RingMat || !EmptyGlassMat) {
         return nullptr;
     }
 
@@ -977,11 +975,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         EyeBallNodes[i]  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeBall%d"), i), EyeSockNodes[i]);
         EyeUpperNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeUpperLid%d"), i), EyeSockNodes[i]);
         EyeLowerNodes[i] = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("EyeLowerLid%d"), i), EyeSockNodes[i]);
-    }
-    USCS_Node* CardFanRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("CardFanRoot"), RootNode);
-    USCS_Node* CardFanNodes[10];
-    for (int32 i = 0; i < 10; ++i) {
-        CardFanNodes[i] = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), *FString::Printf(TEXT("CardFan%d"), i), CardFanRootNode);
     }
 
     // LeftScreenPivot is on player's left (+X_local = World -X), RightScreenPivot on player's right (-X_local = World +X)
@@ -1086,30 +1079,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         SetupEyePart(EyeUpperNodes[i], EyeLidUpperSM);
         SetupEyePart(EyeLowerNodes[i], EyeLidLowerSM);
     }
-    // In-world 3D right-palm card fan (dynamically camera-locked in ReceiveTick; default fallback transform for headless)
-    if (USceneComponent* CFR = Cast<USceneComponent>(CardFanRootNode->ComponentTemplate)) {
-        CFR->SetRelativeLocation(FVector(-26.0f, -88.0f, 108.0f));
-        CFR->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-    }
-    for (int32 i = 0; i < 10; ++i) {
-        if (UWidgetComponent* WC = Cast<UWidgetComponent>(CardFanNodes[i]->ComponentTemplate)) {
-            WC->SetWidgetSpace(EWidgetSpace::World);
-            WC->SetWidgetClass(TSubclassOf<UUserWidget>(Card3DWBP->GeneratedClass.Get()));
-            WC->SetDrawSize(FVector2D(225.0f, 400.0f));
-            WC->SetPivot(FVector2D(0.5f, 0.5f));
-            WC->SetDrawAtDesiredSize(false);
-            WC->SetManuallyRedraw(true);
-            WC->SetTwoSided(true);
-            WC->SetBlendMode(EWidgetBlendMode::Transparent);
-            WC->SetMaterial(0, Card3DMat);
-            WC->SetTranslucentSortPriority(10 + i);
-            WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            WC->SetCastShadow(false);
-            WC->SetVisibility(false);
-            WC->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(0.0312f));
-        }
-    }
     if (USceneComponent* LSP = Cast<USceneComponent>(LeftScreenPivotNode->ComponentTemplate)) {
         LSP->SetRelativeLocation(FVector(112.0f, 0.0f, 34.0f));
         LSP->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
@@ -1206,26 +1175,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     DGRBP::AddVariable(BP, TEXT("bWantBadgeVis0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("bWantBadgeVis1"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(BP, TEXT("bWantBadgeVis2"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
-    // 3D curved card fan state
-    DGRBP::AddVariable(BP, TEXT("FanHandCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-    DGRBP::AddVariable(BP, TEXT("FanBattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-    DGRBP::AddVariable(BP, TEXT("FanHasSeated"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
-    DGRBP::AddVariable(BP, TEXT("LocalHoveredCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
-    DGRBP::AddVariable(BP, TEXT("LocalSelectedCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
-    DGRBP::AddVariable(BP, TEXT("DiscardMarkedMask"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-    DGRBP::AddVariable(BP, TEXT("CardFanRevealAlpha"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
-    DGRBP::AddVariable(BP, TEXT("FanCardCoinCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
-    DGRBP::AddVariable(BP, TEXT("FanCanAffordCardCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("true"));
-    DGRBP::AddVariable(BP, TEXT("CardLaunchIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
-    DGRBP::AddVariable(BP, TEXT("CardLaunchTimer"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
-    DGRBP::AddVariable(BP, TEXT("bCardFanForceHidden"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
-    DGRBP::AddVariable(BP, TEXT("CardFanScaleUnit"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("40.0"));
-    DGRBP::AddVariable(BP, TEXT("CardFanPickRadius"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("6.6"));
-    for (int32 i = 0; i < 10; ++i) {
-        DGRBP::AddVariable(BP, *FString::Printf(TEXT("CardPopAlpha%d"), i), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
-    }
-    DGRBP::AddVariable(BP, TEXT("FanCardCanUse"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""));
-    DGRBP::AddVariable(BP, TEXT("FanCardSealed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), TEXT(""));
 
     // --- Function: HideVanillaBarMesh() ---
     {
@@ -1838,7 +1787,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Exec(BrRedraw, UpdL, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(UpdL, UpdR);
 
-            // When returning to Side A, hide ShotRing0..2, GlassBadge0..2 & CardFan0..9 immediately and clear desired badge flags
+            // When returning to Side A, hide ShotRing0..2 & GlassBadge0..2 immediately and clear desired badge flags
             UEdGraphNode* HideTail = BrRedraw;
             FName HidePin = UEdGraphSchema_K2::PN_Else;
             for (int32 i = 0; i < 3; ++i) {
@@ -1857,15 +1806,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
                 HB->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
                 DGRBP::Exec(HR, HB);
                 HideTail = HB;
-                HidePin = UEdGraphSchema_K2::PN_Then;
-            }
-            for (int32 i = 0; i < 10; ++i) {
-                const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
-                UK2Node_CallFunction* HCF = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 3700 + i * 160, 120);
-                DGRBP::Connect(DGRBP::AddVarGet(G, *CFN, 3620 + i * 160, 220)->FindPin(*CFN), HCF->FindPin(UEdGraphSchema_K2::PN_Self));
-                HCF->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
-                DGRBP::Exec(HideTail, HCF, HidePin);
-                HideTail = HCF;
                 HidePin = UEdGraphSchema_K2::PN_Then;
             }
 
@@ -2028,244 +1968,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         }
     }
 
-    // --- Functions: SetCardDiscardMask(Mask), TriggerCardLaunch(CardIdx), UpdateCardFanVisuals(HoveredIdx, SelectedIdx) & RefreshCardFanData(...) ---
-    {
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetCardDiscardMask"), Entry);
-        UEdGraphPin* PMask = Entry->CreateUserDefinedPin(TEXT("Mask"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UK2Node_VariableSet* SetM = DGRBP::AddVarSet(G, TEXT("DiscardMarkedMask"), 220, 0);
-        DGRBP::Connect(PMask, SetM->FindPin(TEXT("DiscardMarkedMask")));
-        DGRBP::Exec(Entry, SetM);
-    }
-    {
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("TriggerCardLaunch"), Entry);
-        UEdGraphPin* PIdx = Entry->CreateUserDefinedPin(TEXT("CardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UK2Node_VariableSet* SetLI = DGRBP::AddVarSet(G, TEXT("CardLaunchIdx"), 220, 0);
-        DGRBP::Connect(PIdx, SetLI->FindPin(TEXT("CardLaunchIdx")));
-        UK2Node_VariableSet* SetLT = DGRBP::AddVarSet(G, TEXT("CardLaunchTimer"), 440, 0);
-        SetLT->FindPin(TEXT("CardLaunchTimer"))->DefaultValue = TEXT("0.30");
-        DGRBP::Exec(Entry, SetLI);
-        DGRBP::Exec(SetLI, SetLT);
-    }
-    {
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetCardFanForceHidden"), Entry);
-        UEdGraphPin* PHid = Entry->CreateUserDefinedPin(TEXT("bHidden"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
-        UK2Node_VariableSet* SetFH = DGRBP::AddVarSet(G, TEXT("bCardFanForceHidden"), 220, 0);
-        DGRBP::Connect(PHid, SetFH->FindPin(TEXT("bCardFanForceHidden")));
-        DGRBP::Exec(Entry, SetFH);
-    }
-    {
-        UClass* CardWCls = Card3DWBP->GeneratedClass;
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("UpdateCardFanVisuals"), Entry);
-        UEdGraphPin* PHov = Entry->CreateUserDefinedPin(TEXT("HoveredIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* PSel = Entry->CreateUserDefinedPin(TEXT("SelectedIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-
-        UK2Node_VariableSet* SetH = DGRBP::AddVarSet(G, TEXT("LocalHoveredCardIdx"), 200, 0);
-        DGRBP::Connect(PHov, SetH->FindPin(TEXT("LocalHoveredCardIdx")));
-        UK2Node_VariableSet* SetS = DGRBP::AddVarSet(G, TEXT("LocalSelectedCardIdx"), 420, 0);
-        DGRBP::Connect(PSel, SetS->FindPin(TEXT("LocalSelectedCardIdx")));
-        DGRBP::Exec(Entry, SetH);
-        DGRBP::Exec(SetH, SetS);
-
-        UEdGraphNode* Prev = SetS;
-        FName PPin = UEdGraphSchema_K2::PN_Then;
-        for (int32 i = 0; i < 10; ++i) {
-            const int32 CX = 640 + i * 740;
-            const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
-            UK2Node_CallFunction* Less = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), CX - 80, 140);
-            Less->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanHandCount"), CX - 220, 140)->FindPin(TEXT("FanHandCount")), Less->FindPin(TEXT("B")));
-            UK2Node_IfThenElse* BrVis = DGRBP::AddBranch(G, CX, 0);
-            DGRBP::Exec(Prev, BrVis, PPin);
-            DGRBP::Connect(Less->GetReturnValuePin(), BrVis->GetConditionPin());
-
-            UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(G, *CFN, CX + 120, 120);
-            UK2Node_CallFunction* GetUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), CX + 220, 120);
-            DGRBP::Connect(GetCF->FindPin(*CFN), GetUO->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_DynamicCast* CastC = DGRBP::AddCast(G, CardWCls, CX + 240, -60);
-            DGRBP::Connect(GetUO->GetReturnValuePin(), CastC->GetCastSourcePin());
-            DGRBP::Exec(BrVis, CastC, UEdGraphSchema_K2::PN_Then);
-
-            UK2Node_CallArrayFunction* GetCU = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CX + 160, 220);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCardCanUse"), CX + 40, 220)->FindPin(TEXT("FanCardCanUse")), GetCU->FindPin(TEXT("TargetArray")));
-            GetCU->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallArrayFunction* GetSd = DGRBP::AddArrayCall(G, TEXT("Array_Get"), CX + 160, 280);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCardSealed"), CX + 40, 280)->FindPin(TEXT("FanCardSealed")), GetSd->FindPin(TEXT("TargetArray")));
-            GetSd->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallFunction* NotSd = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), CX + 300, 280);
-            DGRBP::Connect(GetSd->FindPin(TEXT("Item")), NotSd->FindPin(TEXT("A")));
-            UK2Node_CallFunction* CanEn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), CX + 420, 240);
-            DGRBP::Connect(GetCU->FindPin(TEXT("Item")), CanEn->FindPin(TEXT("A")));
-            DGRBP::Connect(NotSd->GetReturnValuePin(), CanEn->FindPin(TEXT("B")));
-
-            UK2Node_CallFunction* IsH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX + 320, 360);
-            DGRBP::Connect(PHov, IsH->FindPin(TEXT("A"))); IsH->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallFunction* IsS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX + 320, 420);
-            DGRBP::Connect(PSel, IsS->FindPin(TEXT("A"))); IsS->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-
-            UK2Node_CallFunction* MaskBit = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("And_IntInt"), CX + 320, 480);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("DiscardMarkedMask"), CX + 160, 480)->FindPin(TEXT("DiscardMarkedMask")), MaskBit->FindPin(TEXT("A")));
-            MaskBit->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(1 << i);
-            UK2Node_CallFunction* IsM = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_IntInt"), CX + 460, 480);
-            DGRBP::Connect(MaskBit->GetReturnValuePin(), IsM->FindPin(TEXT("A")));
-            IsM->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-
-            UK2Node_CallFunction* SetMk = DGRBP::AddCall(G, CardWCls, TEXT("SetCardDiscardMarked"), CX + 380, -60);
-            DGRBP::Connect(CastC->GetCastResultPin(), SetMk->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(IsM->GetReturnValuePin(), SetMk->FindPin(TEXT("bMarked")));
-            DGRBP::Exec(CastC, SetMk);
-
-            UK2Node_CallFunction* SetCC = DGRBP::AddCall(G, CardWCls, TEXT("SetCardCoinCost"), CX + 440, -60);
-            DGRBP::Connect(CastC->GetCastResultPin(), SetCC->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCardCoinCost"), CX + 340, -180)->FindPin(TEXT("FanCardCoinCost")), SetCC->FindPin(TEXT("InCost")));
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("FanCanAffordCardCost"), CX + 340, -130)->FindPin(TEXT("FanCanAffordCardCost")), SetCC->FindPin(TEXT("bInCanAfford")));
-            DGRBP::Exec(SetMk, SetCC);
-
-            UK2Node_CallFunction* SetHl = DGRBP::AddCall(G, CardWCls, TEXT("SetCardHighlight"), CX + 520, -60);
-            DGRBP::Connect(CastC->GetCastResultPin(), SetHl->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(CanEn->GetReturnValuePin(), SetHl->FindPin(TEXT("bEnabled")));
-            DGRBP::Connect(IsH->GetReturnValuePin(), SetHl->FindPin(TEXT("bHovered")));
-            DGRBP::Connect(IsS->GetReturnValuePin(), SetHl->FindPin(TEXT("bSelected")));
-            DGRBP::Exec(SetCC, SetHl);
-
-            UK2Node_CallFunction* Redr = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), CX + 640, -60);
-            DGRBP::Connect(GetCF->FindPin(*CFN), Redr->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Exec(SetHl, Redr);
-
-            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, CX + 700, 0);
-            DGRBP::Exec(Redr, Merge);
-            DGRBP::Exec(CastC, Merge, UEdGraphSchema_K2::PN_CastFailed);
-            DGRBP::Exec(BrVis, Merge, UEdGraphSchema_K2::PN_Else);
-            Prev = Merge;
-            PPin = TEXT("then_0");
-        }
-    }
-    {
-        UClass* CardWCls = Card3DWBP->GeneratedClass;
-        UClass* LocCls = LocBP->GeneratedClass;
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("RefreshCardFanData"), Entry);
-        UEdGraphPin* PCards = Entry->CreateUserDefinedPin(TEXT("Cards"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
-        UEdGraphPin* PRanks = Entry->CreateUserDefinedPin(TEXT("Ranks"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int, nullptr, EPinContainerType::Array), EGPD_Output);
-        UEdGraphPin* PCanU = Entry->CreateUserDefinedPin(TEXT("CanUse"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), EGPD_Output);
-        UEdGraphPin* PSeal = Entry->CreateUserDefinedPin(TEXT("Sealed"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean, nullptr, EPinContainerType::Array), EGPD_Output);
-        UEdGraphPin* PPhase = Entry->CreateUserDefinedPin(TEXT("BattlePhase"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* PSeat = Entry->CreateUserDefinedPin(TEXT("bHasSeated"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
-        UEdGraphPin* PCoinCost = Entry->CreateUserDefinedPin(TEXT("InCardCoinCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
-        UEdGraphPin* PCanAff = Entry->CreateUserDefinedPin(TEXT("bInCanAffordCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
-
-        auto ArrLenP = [&](UEdGraphPin* Arr, int32 OX, int32 OY) {
-            UK2Node_CallArrayFunction* L = DGRBP::AddArrayCall(G, TEXT("Array_Length"), OX, OY);
-            DGRBP::Connect(Arr, L->FindPin(TEXT("TargetArray")));
-            return L->GetReturnValuePin();
-        };
-        auto MinI = [&](UEdGraphPin* A, UEdGraphPin* B, int32 OX, int32 OY) {
-            UK2Node_CallFunction* M = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Min"), OX, OY);
-            DGRBP::Connect(A, M->FindPin(TEXT("A"))); DGRBP::Connect(B, M->FindPin(TEXT("B")));
-            return M->GetReturnValuePin();
-        };
-        UEdGraphPin* CntPin = MinI(
-            ArrLenP(PCards, 160, 180),
-            MinI(ArrLenP(PRanks, 160, 230), MinI(ArrLenP(PCanU, 160, 280), ArrLenP(PSeal, 160, 330), 290, 300), 410, 250),
-            530, 200);
-        UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("FanHandCount"), 240, 0);
-        DGRBP::Connect(CntPin, SetCnt->FindPin(TEXT("FanHandCount")));
-        UK2Node_VariableSet* SetPh = DGRBP::AddVarSet(G, TEXT("FanBattlePhase"), 440, 0);
-        DGRBP::Connect(PPhase, SetPh->FindPin(TEXT("FanBattlePhase")));
-        UK2Node_VariableSet* SetSt = DGRBP::AddVarSet(G, TEXT("FanHasSeated"), 640, 0);
-        DGRBP::Connect(PSeat, SetSt->FindPin(TEXT("FanHasSeated")));
-        UK2Node_VariableSet* SetCU = DGRBP::AddVarSet(G, TEXT("FanCardCanUse"), 840, 0);
-        DGRBP::Connect(PCanU, SetCU->FindPin(TEXT("FanCardCanUse")));
-        UK2Node_VariableSet* SetSd = DGRBP::AddVarSet(G, TEXT("FanCardSealed"), 1040, 0);
-        DGRBP::Connect(PSeal, SetSd->FindPin(TEXT("FanCardSealed")));
-        UK2Node_VariableSet* SetFCC = DGRBP::AddVarSet(G, TEXT("FanCardCoinCost"), 1240, 0);
-        DGRBP::Connect(PCoinCost, SetFCC->FindPin(TEXT("FanCardCoinCost")));
-        UK2Node_VariableSet* SetFCA = DGRBP::AddVarSet(G, TEXT("FanCanAffordCardCost"), 1440, 0);
-        DGRBP::Connect(PCanAff, SetFCA->FindPin(TEXT("FanCanAffordCardCost")));
-        DGRBP::Exec(Entry, SetCnt); DGRBP::Exec(SetCnt, SetPh); DGRBP::Exec(SetPh, SetSt);
-        DGRBP::Exec(SetSt, SetCU); DGRBP::Exec(SetCU, SetSd);
-        DGRBP::Exec(SetSd, SetFCC); DGRBP::Exec(SetFCC, SetFCA);
-
-        UEdGraphNode* Prev = SetFCA;
-        FName PPin = UEdGraphSchema_K2::PN_Then;
-        for (int32 i = 0; i < 10; ++i) {
-            const int32 CY = 460 + i * 360;
-            const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
-            UK2Node_CallFunction* Less = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), 200, CY + 120);
-            Less->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
-            DGRBP::Connect(CntPin, Less->FindPin(TEXT("B")));
-            UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, 360, CY);
-            DGRBP::Exec(Prev, Br, PPin);
-            DGRBP::Connect(Less->GetReturnValuePin(), Br->GetConditionPin());
-
-            UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(G, *CFN, 480, CY + 180);
-            UK2Node_CallFunction* HideC = DGRBP::AddCall(G, USceneComponent::StaticClass(), TEXT("SetVisibility"), 600, CY + 120);
-            DGRBP::Connect(GetCF->FindPin(*CFN), HideC->FindPin(UEdGraphSchema_K2::PN_Self));
-            HideC->FindPin(TEXT("bNewVisibility"))->DefaultValue = TEXT("false");
-            DGRBP::Exec(Br, HideC, UEdGraphSchema_K2::PN_Else);
-
-            UK2Node_CallArrayFunction* GC = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY - 120);
-            DGRBP::Connect(PCards, GC->FindPin(TEXT("TargetArray"))); GC->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallArrayFunction* GR = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY - 60);
-            DGRBP::Connect(PRanks, GR->FindPin(TEXT("TargetArray"))); GR->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallArrayFunction* GU = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY);
-            DGRBP::Connect(PCanU, GU->FindPin(TEXT("TargetArray"))); GU->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallArrayFunction* GS = DGRBP::AddArrayCall(G, TEXT("Array_Get"), 620, CY + 60);
-            DGRBP::Connect(PSeal, GS->FindPin(TEXT("TargetArray"))); GS->FindPin(TEXT("Index"))->DefaultValue = FString::FromInt(i);
-
-            UK2Node_CallFunction* NotS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 760, CY + 60);
-            DGRBP::Connect(GS->FindPin(TEXT("Item")), NotS->FindPin(TEXT("A")));
-            UK2Node_CallFunction* EnC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 890, CY + 30);
-            DGRBP::Connect(GU->FindPin(TEXT("Item")), EnC->FindPin(TEXT("A")));
-            DGRBP::Connect(NotS->GetReturnValuePin(), EnC->FindPin(TEXT("B")));
-
-            UK2Node_CallFunction* Info = DGRBP::AddCall(G, LocCls, TEXT("GetSkillCardDisplayInfo"), 900, CY - 100);
-            DGRBP::Connect(GC->FindPin(TEXT("Item")), Info->FindPin(TEXT("SkillID")));
-            DGRBP::Connect(GR->FindPin(TEXT("Item")), Info->FindPin(TEXT("Rank")));
-            Info->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
-            DGRBP::Exec(Br, Info, UEdGraphSchema_K2::PN_Then);
-
-            UK2Node_CallFunction* GetUO = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"), 1180, CY + 120);
-            DGRBP::Connect(GetCF->FindPin(*CFN), GetUO->FindPin(UEdGraphSchema_K2::PN_Self));
-            UK2Node_DynamicCast* CastC = DGRBP::AddCast(G, CardWCls, 1200, CY - 80);
-            DGRBP::Connect(GetUO->GetReturnValuePin(), CastC->GetCastSourcePin());
-            DGRBP::Exec(Info, CastC);
-
-            UK2Node_CallFunction* IsH = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1360, CY + 120);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("LocalHoveredCardIdx"), 1220, CY + 120)->FindPin(TEXT("LocalHoveredCardIdx")), IsH->FindPin(TEXT("A")));
-            IsH->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-            UK2Node_CallFunction* IsS = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1360, CY + 180);
-            DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("LocalSelectedCardIdx"), 1220, CY + 180)->FindPin(TEXT("LocalSelectedCardIdx")), IsS->FindPin(TEXT("A")));
-            IsS->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-
-            UK2Node_CallFunction* SetDat = DGRBP::AddCall(G, CardWCls, TEXT("SetCardVisualData"), 1480, CY - 80);
-            DGRBP::Connect(CastC->GetCastResultPin(), SetDat->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Connect(Info->FindPin(TEXT("Name")), SetDat->FindPin(TEXT("InName")));
-            DGRBP::Connect(GR->FindPin(TEXT("Item")), SetDat->FindPin(TEXT("InRank")));
-            DGRBP::Connect(Info->FindPin(TEXT("IconPath")), SetDat->FindPin(TEXT("InIconPath")));
-            DGRBP::Connect(EnC->GetReturnValuePin(), SetDat->FindPin(TEXT("bInEnabled")));
-            DGRBP::Connect(IsH->GetReturnValuePin(), SetDat->FindPin(TEXT("bInHovered")));
-            DGRBP::Connect(IsS->GetReturnValuePin(), SetDat->FindPin(TEXT("bInSelected")));
-            DGRBP::Connect(PCoinCost, SetDat->FindPin(TEXT("InCoinCost")));
-            DGRBP::Connect(PCanAff, SetDat->FindPin(TEXT("bInCanAfford")));
-            DGRBP::Exec(CastC, SetDat);
-
-            UK2Node_CallFunction* Redr = DGRBP::AddCall(G, UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"), 1760, CY - 80);
-            DGRBP::Connect(GetCF->FindPin(*CFN), Redr->FindPin(UEdGraphSchema_K2::PN_Self));
-            DGRBP::Exec(SetDat, Redr);
-
-            UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, 2000, CY);
-            DGRBP::Exec(Redr, Merge);
-            DGRBP::Exec(CastC, Merge, UEdGraphSchema_K2::PN_CastFailed);
-            DGRBP::Exec(HideC, Merge);
-            Prev = Merge;
-            PPin = TEXT("then_0");
-        }
-    }
-
     // --- Function: RefreshDiegeticScreens(...) (event-driven render update for 3D screens, badges & candelabra eyes) ---
     {
         UClass* LeftWCls = ScreenLeftWBP->GeneratedClass;
@@ -2309,35 +2011,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         UK2Node_VariableSet* SetGaugeRep = DGRBP::AddVarSet(G, TEXT("RepFamRuleGauge"), 720, 0);
         DGRBP::Connect(PGauge, SetGaugeRep->FindPin(TEXT("RepFamRuleGauge")));
         DGRBP::Exec(SetCnt, SetGaugeRep);
-
-        // Keep card fan visibility state strictly synced with seated player & battle phase (Item 8: no leftover floating card!)
-        UK2Node_VariableSet* SetFanSeat = DGRBP::AddVarSet(G, TEXT("FanHasSeated"), 940, 0);
-        DGRBP::Connect(PHas, SetFanSeat->FindPin(TEXT("FanHasSeated")));
-        UK2Node_VariableSet* SetFanPh = DGRBP::AddVarSet(G, TEXT("FanBattlePhase"), 1160, 0);
-        DGRBP::Connect(PPhase, SetFanPh->FindPin(TEXT("FanBattlePhase")));
-        DGRBP::Exec(SetGaugeRep, SetFanSeat);
-        DGRBP::Exec(SetFanSeat, SetFanPh);
-
-        UK2Node_CallFunction* IsP3Fan = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 1340, 160);
-        DGRBP::Connect(PPhase, IsP3Fan->FindPin(TEXT("A")));
-        IsP3Fan->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
-        UK2Node_CallFunction* FanKeep = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1480, 140);
-        DGRBP::Connect(PHas, FanKeep->FindPin(TEXT("A")));
-        DGRBP::Connect(IsP3Fan->GetReturnValuePin(), FanKeep->FindPin(TEXT("B")));
-        UK2Node_IfThenElse* BrFanClr = DGRBP::AddBranch(G, 1380, 0);
-        DGRBP::Exec(SetFanPh, BrFanClr);
-        DGRBP::Connect(FanKeep->GetReturnValuePin(), BrFanClr->GetConditionPin());
-        UK2Node_VariableSet* ClrHovCard = DGRBP::AddVarSet(G, TEXT("LocalHoveredCardIdx"), 1540, 100);
-        ClrHovCard->FindPin(TEXT("LocalHoveredCardIdx"))->DefaultValue = TEXT("-1");
-        UK2Node_VariableSet* ClrSelCard = DGRBP::AddVarSet(G, TEXT("LocalSelectedCardIdx"), 1660, 100);
-        ClrSelCard->FindPin(TEXT("LocalSelectedCardIdx"))->DefaultValue = TEXT("-1");
-        DGRBP::Exec(BrFanClr, ClrHovCard, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Exec(ClrHovCard, ClrSelCard);
-        UK2Node_ExecutionSequence* MergeFan = DGRBP::AddSequence(G, 1, 1740, 0);
-        DGRBP::Exec(BrFanClr, MergeFan, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(ClrSelCard, MergeFan);
-        UEdGraphNode* Tail = MergeFan;
-        FName TailPin = TEXT("then_0");
+        UEdGraphNode* Tail = SetGaugeRep;
+        FName TailPin = UEdGraphSchema_K2::PN_Then;
 
         // Left screen
         UK2Node_VariableGet* GetLW = DGRBP::AddVarGet(G, TEXT("LeftScreenWidget"), 1760, 140);
@@ -2607,10 +2282,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         ClrTk1->FindPin(TEXT("GlassTaken1"))->DefaultValue = TEXT("false");
         UK2Node_VariableSet* ClrTk2 = DGRBP::AddVarSet(G, TEXT("GlassTaken2"), 260, 320);
         ClrTk2->FindPin(TEXT("GlassTaken2"))->DefaultValue = TEXT("false");
-        UK2Node_VariableSet* ClrFan = DGRBP::AddVarSet(G, TEXT("FanHandCount"), 260, 380);
-        ClrFan->FindPin(TEXT("FanHandCount"))->DefaultValue = TEXT("0");
-        UK2Node_VariableSet* ClrMask = DGRBP::AddVarSet(G, TEXT("DiscardMarkedMask"), 260, 440);
-        ClrMask->FindPin(TEXT("DiscardMarkedMask"))->DefaultValue = TEXT("0");
         UK2Node_VariableSet* SetSide = DGRBP::AddVarSet(G, TEXT("bIsSideB"), 400, 0);
         SetSide->FindPin(TEXT("bIsSideB"))->DefaultValue = TEXT("false");
         DGRBP::Exec(Entry, ClrHov);
@@ -2619,9 +2290,7 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         DGRBP::Exec(ClrShuf, ClrTk0);
         DGRBP::Exec(ClrTk0, ClrTk1);
         DGRBP::Exec(ClrTk1, ClrTk2);
-        DGRBP::Exec(ClrTk2, ClrFan);
-        DGRBP::Exec(ClrFan, ClrMask);
-        DGRBP::Exec(ClrMask, SetSide);
+        DGRBP::Exec(ClrTk2, SetSide);
 
         UK2Node_CallFunction* CallRep = DGRBP::AddSelfCall(G, TEXT("OnRep_bIsSideB"), 540, 0);
         DGRBP::Exec(SetSide, CallRep);
@@ -3153,13 +2822,6 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             DGRBP::Connect(ShowBdg->GetReturnValuePin(), SetBdgV->FindPin(TEXT("bNewVisibility")));
             DGRBP::Exec(SetRV, SetBdgV);
             CurAnim = SetBdgV;
-        }
-
-        // --- Animate 3D Right-Palm Camera-Locked Card Fan (DGRBuildCardFan.h) ---
-        {
-            const int32 FXB = 10200;
-            CurAnim = DGRCardFan::WireCardFanTick(EG, DeltaPin, ClampSh->GetReturnValuePin(), GetSide->FindPin(TEXT("bIsSideB")), CurAnim, FXB, OutErr);
-            if (!CurAnim) return nullptr;
         }
     }
 

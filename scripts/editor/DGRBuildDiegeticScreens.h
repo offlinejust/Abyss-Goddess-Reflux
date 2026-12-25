@@ -1134,9 +1134,10 @@ inline void AddDiegeticSyncSkeletonOnGM(UBlueprint* GMBP) {
 }
 
 inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UBlueprint* SeatCtrlBP,
-                                     UBlueprint* CoreBP, UBlueprint* CoinBP, FString& OutErr) {
+                                     UBlueprint* ShotGlassBP, UBlueprint* CoreBP, UBlueprint* CoinBP, FString& OutErr) {
     UClass* CounterClass = CounterBP->GeneratedClass;
     UClass* SeatClass = SeatCtrlBP->GeneratedClass;
+    UClass* ShotClass = ShotGlassBP->GeneratedClass;
     UClass* CoreClass = CoreBP->GeneratedClass;
     UClass* CoinClass = CoinBP->GeneratedClass;
 
@@ -1191,6 +1192,30 @@ inline bool FinalizeDiegeticSyncOnGM(UBlueprint* GMBP, UBlueprint* CounterBP, UB
         DGRBP::Connect(GetCrPin(TEXT("BoardGlassOpened"), 680, 1320), CallRef->FindPin(TEXT("BoardGlassOpened")));
         DGRBP::Connect(GetCrPin(TEXT("BoardGlassBroken"), 680, 1370), CallRef->FindPin(TEXT("BoardGlassBroken")));
         DGRBP::Exec(Br, CallRef, UEdGraphSchema_K2::PN_Then);
+
+        // Also sync 1P/3P left-hand 3D card fan on SeatController->ShotGlassItem for ALL clients (host, seated & 3P spectators!)
+        UK2Node_VariableGet* GetSeatH = DGRBP::AddVarGet(G, TEXT("SeatController"), 1240, 160);
+        UK2Node_CallFunction* ValSeatH = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1420, 160);
+        DGRBP::Connect(GetSeatH->FindPin(TEXT("SeatController")), ValSeatH->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSeatH = DGRBP::AddBranch(G, 1560, 0);
+        DGRBP::Exec(CallRef, BrSeatH);
+        DGRBP::Connect(ValSeatH->GetReturnValuePin(), BrSeatH->GetConditionPin());
+
+        UK2Node_VariableGet* GetShotH = DGRBP::AddVarGet(G, TEXT("ShotGlassItem"), 1760, 160, SeatClass);
+        DGRBP::Connect(GetSeatH->FindPin(TEXT("SeatController")), GetShotH->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValShotH = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1960, 160);
+        DGRBP::Connect(GetShotH->FindPin(TEXT("ShotGlassItem")), ValShotH->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrShotH = DGRBP::AddBranch(G, 2120, 0);
+        DGRBP::Exec(BrSeatH, BrShotH, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValShotH->GetReturnValuePin(), BrShotH->GetConditionPin());
+
+        UK2Node_CallFunction* CallHandCards = DGRBP::AddCall(G, ShotClass, TEXT("RefreshHandCards"), 2380, 0);
+        DGRBP::Connect(GetShotH->FindPin(TEXT("ShotGlassItem")), CallHandCards->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RepActiveHandCards"), 2160, 260)->FindPin(TEXT("RepActiveHandCards")), CallHandCards->FindPin(TEXT("Cards")));
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("RepActiveHandRanks"), 2160, 320)->FindPin(TEXT("RepActiveHandRanks")), CallHandCards->FindPin(TEXT("Ranks")));
+        DGRBP::Connect(GetCrPin(TEXT("BattlePhase"), 2160, 380), CallHandCards->FindPin(TEXT("BattlePhase")));
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bRepHasSeatedPlayer"), 2160, 440)->FindPin(TEXT("bRepHasSeatedPlayer")), CallHandCards->FindPin(TEXT("bHasSeated")));
+        DGRBP::Exec(BrShotH, CallHandCards, UEdGraphSchema_K2::PN_Then);
     }
 
     // B. SyncDiegeticScreenState() (Authority)

@@ -100,9 +100,18 @@ inline UBlueprint* CreateGameManagerSkeleton(
         USCS_Node* SfxNode = DGRBP::AddSCSComponent(GMBP, UAudioComponent::StaticClass(), SfxCompName, GMRootNode);
         if (UAudioComponent* AC = Cast<UAudioComponent>(SfxNode->ComponentTemplate)) {
             AC->bAutoActivate = false;
-            AC->VolumeMultiplier = 1.0f;
+            AC->VolumeMultiplier = 2.0f;
             if (SfxSoundClass) AC->SoundClassOverride = SfxSoundClass;
             if (GenericAtten) AC->AttenuationSettings = GenericAtten;
+            // Bar-local 3D attenuation (no LPF muffling, generous 1200cm full-volume sphere around counter)
+            AC->bOverrideAttenuation = true;
+            AC->AttenuationOverrides.bAttenuate = true;
+            AC->AttenuationOverrides.bSpatialize = true;
+            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+            AC->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(1200.0f, 1200.0f, 1200.0f);
+            AC->AttenuationOverrides.FalloffDistance = 2400.0f;
+            AC->AttenuationOverrides.bAttenuateWithLPF = false;
         }
     }
     DGRBP::AddVariable(GMBP, TEXT("bUseCombatSfxB"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
@@ -5624,7 +5633,7 @@ inline bool FinalizeGameManager(
     }
     DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass);
     if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
-    if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
+    if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);

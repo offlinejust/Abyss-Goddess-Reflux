@@ -1906,14 +1906,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         {
             UClass* ScrLCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenLeft.W_DGR_ScreenLeft_C"));
             UClass* ScrRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenRight.W_DGR_ScreenRight_C"));
-            UClass* Card3DCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_Card3D.W_DGR_Card3D_C"));
             Check(ScrLCls != nullptr && ScrLCls->FindFunctionByName(TEXT("RefreshLeftScreen")) != nullptr,
                   TEXT("Loaded W_DGR_ScreenLeft_C with RefreshLeftScreen"));
             Check(ScrRCls != nullptr && ScrRCls->FindFunctionByName(TEXT("RefreshRightScreen")) != nullptr,
                   TEXT("Loaded W_DGR_ScreenRight_C with RefreshRightScreen"));
-            Check(Card3DCls != nullptr && Card3DCls->FindFunctionByName(TEXT("SetCardVisualData")) != nullptr &&
-                  Card3DCls->FindFunctionByName(TEXT("SetCardHighlight")) != nullptr,
-                  TEXT("Loaded W_DGR_Card3D_C with SetCardVisualData/SetCardHighlight"));
             if (UWidgetBlueprintGeneratedClass* RWGC = Cast<UWidgetBlueprintGeneratedClass>(ScrRCls)) {
                 bool HasCoinBox = false, HasIWBox = false, HasIWIcon = false;
                 bool CoinClipOk = false, CoinScaleOk = false, IWBlueOk = false;
@@ -2069,11 +2065,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned close to dwarf (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
                 }
 
-                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges + 10 3D CardFans)
+                // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges; 3D cards moved to ITM_DGR_ShotGlass_Item)
                 TArray<UWidgetComponent*> WComps;
                 if (BC23) BC23->GetComponents<UWidgetComponent>(WComps);
-                Check(WComps.Num() == 15, FString::Printf(TEXT("BP_DGR_BarCounter has 15 UWidgetComponents (got %d)"), WComps.Num()));
-                int32 CardFanCount = 0;
+                Check(WComps.Num() == 5, FString::Printf(TEXT("BP_DGR_BarCounter has 5 UWidgetComponents (got %d)"), WComps.Num()));
                 for (UWidgetComponent* WC : WComps) {
                     const FString WName = WC->GetName();
                     if (WName.StartsWith(TEXT("GlassBadge"))) {
@@ -2084,12 +2079,6 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                               FString::Printf(TEXT("%s config World/256x256/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetRelativeRotation().Yaw));
-                    } else if (WName.StartsWith(TEXT("CardFan"))) {
-                        ++CardFanCount;
-                        Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
-                              WC->GetDrawSize().Equals(FVector2D(225.0f, 400.0f), 0.1f) &&
-                              WC->GetManuallyRedraw(),
-                              FString::Printf(TEXT("%s config World/original DGR 225x400 aspect/manualRedraw"), *WName));
                     } else {
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
                               WC->GetDrawSize().Equals(FVector2D(512.0f, 512.0f), 0.1f) &&
@@ -2100,11 +2089,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                               WC->GetManuallyRedraw() ? 1 : 0, WC->GetRelativeRotation().Yaw));
                     }
                 }
-                Check(CardFanCount == 10, FString::Printf(TEXT("snap12 Item 4: BP_DGR_BarCounter has 10 CardFan0..9 components (got %d)"), CardFanCount));
-                // Verify snap.7/snap.12 BarCounter functions: eyeballs, chaos shuffle, empty refill, taken glasses, card fan, discard mask
+                // Verify BarCounter functions: eyeballs, chaos shuffle, empty refill, taken glasses
                 for (const TCHAR* BCFn : { TEXT("TriggerChaosShuffle"), TEXT("TriggerGlassRefill"),
-                                           TEXT("SetGlassesTaken"), TEXT("RefreshCardFanData"),
-                                           TEXT("UpdateCardFanVisuals"), TEXT("SetCardDiscardMask") }) {
+                                           TEXT("SetGlassesTaken") }) {
                     Check(BCCls23->FindFunctionByName(FName(BCFn)) != nullptr,
                           FString::Printf(TEXT("BP_DGR_BarCounter has function %s"), BCFn));
                 }
@@ -3121,111 +3108,100 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(FireRu == TEXT("Огонь."),
                       FString::Printf(TEXT("v24s9 Item 2: BATTLE_TRICK_CHECK_020 RU='%s' (expected 'Огонь.')"), *FireRu));
             }
-            // Item 3 & 4: W_DGR_Card3D hover-only coin cost badge + right-hand CardFanRoot + RepTrickUseCoinCost
+            // v24s15 Item 4: Real 3D Left-Hand Card Fan on ITM_DGR_ShotGlass_Item (1P UFirstPersonStaticMeshComponent + 3P UStaticMeshComponent, real depth test!)
             Check(BrCls && BrCls->FindPropertyByName(TEXT("RepTrickUseCoinCost")) != nullptr,
-                  TEXT("v24s9 Item 3: BP_DGR_PlayerBridge declares RepTrickUseCoinCost"));
-            if (UClass* Card3DCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_Card3D.W_DGR_Card3D_C"))) {
-                UUserWidget* C3D = NewObject<UUserWidget>(World, Card3DCls);
-                if (C3D && C3D->Initialize()) {
-                    UWidget* CostBadge = C3D->WidgetTree ? C3D->WidgetTree->FindWidget(TEXT("BorderCoinCost")) : nullptr;
-                    Check(CostBadge != nullptr &&
-                          C3D->WidgetTree->FindWidget(TEXT("ImgCoinCostIcon")) != nullptr &&
-                          C3D->WidgetTree->FindWidget(TEXT("TxtCoinCost")) != nullptr,
-                          TEXT("v24s9 Item 3: W_DGR_Card3D has BorderCoinCost, ImgCoinCostIcon, TxtCoinCost"));
-                    if (CostBadge) {
-                        FBPFuncCall SetCost(C3D, TEXT("SetCardCoinCost"));
-                        SetCost.SetParam<int32>(TEXT("InCost"), 10);
-                        SetCost.SetBool(TEXT("bInCanAfford"), false);
-                        SetCost.Execute();
-                        FBPFuncCall HlIdle(C3D, TEXT("SetCardHighlight"));
-                        HlIdle.SetBool(TEXT("bEnabled"), false);
-                        HlIdle.SetBool(TEXT("bHovered"), false);
-                        HlIdle.SetBool(TEXT("bSelected"), false);
-                        HlIdle.Execute();
-                        const bool bHiddenIdle = (CostBadge->GetVisibility() == ESlateVisibility::Collapsed);
-                        FBPFuncCall HlHov(C3D, TEXT("SetCardHighlight"));
-                        HlHov.SetBool(TEXT("bEnabled"), false);
-                        HlHov.SetBool(TEXT("bHovered"), true);
-                        HlHov.SetBool(TEXT("bSelected"), false);
-                        HlHov.Execute();
-                        const bool bShownHov = (CostBadge->GetVisibility() == ESlateVisibility::HitTestInvisible);
-                        FBPFuncCall SetFree(C3D, TEXT("SetCardCoinCost"));
-                        SetFree.SetParam<int32>(TEXT("InCost"), 0);
-                        SetFree.SetBool(TEXT("bInCanAfford"), true);
-                        SetFree.Execute();
-                        HlHov.Execute();
-                        const bool bHiddenFree = (CostBadge->GetVisibility() == ESlateVisibility::Collapsed);
-                        Check(bHiddenIdle && bShownHov && bHiddenFree,
-                              FString::Printf(TEXT("v24s9 Item 3/4b: Card coin badge hover-only (idle=%d hov=%d free=%d)"),
-                                              bHiddenIdle ? 1 : 0, bShownHov ? 1 : 0, bHiddenFree ? 1 : 0));
-                    }
-                }
-            }
-            UClass* Bar9 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BarCounter.BP_DGR_BarCounter_C"));
-            Check(Bar9 != nullptr, TEXT("v24s10: Loaded BP_DGR_BarCounter_C"));
-            if (Bar9) {
-                Check(Bar9->FindFunctionByName(TEXT("TriggerCardLaunch")) != nullptr &&
-                      Bar9->FindFunctionByName(TEXT("SetCardFanForceHidden")) != nullptr &&
-                      Bar9->FindPropertyByName(TEXT("FanCardCoinCost")) != nullptr &&
-                      Bar9->FindPropertyByName(TEXT("CardLaunchTimer")) != nullptr &&
-                      Bar9->FindPropertyByName(TEXT("bCardFanForceHidden")) != nullptr &&
-                      Bar9->FindPropertyByName(TEXT("CardFanPickRadius")) != nullptr,
-                      TEXT("v24s10: BP_DGR_BarCounter declares card fan palm/force-hide API"));
-                UMaterial* CardMat10 = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_Card3D.M_DGR_Card3D"));
-                Check(CardMat10 != nullptr && CardMat10->BlendMode == BLEND_Translucent && CardMat10->bDisableDepthTest,
-                      TEXT("v24s10: M_DGR_Card3D is Translucent with bDisableDepthTest=true (never clips through hand)"));
-                FActorSpawnParameters SP9;
-                SP9.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                if (AActor* B9A = World->SpawnActor<AActor>(Bar9, FVector::ZeroVector, FRotator::ZeroRotator, SP9)) {
-                    USceneComponent* CFR9 = nullptr;
-                    USceneComponent* CF0 = nullptr;
-                    USceneComponent* CF1 = nullptr;
-                    for (UActorComponent* AC : B9A->GetComponents()) {
+                  TEXT("v24s15: BP_DGR_PlayerBridge declares RepTrickUseCoinCost"));
+            UMaterial* CardMat15 = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_CardMesh.M_DGR_CardMesh"));
+            Check(CardMat15 != nullptr && CardMat15->BlendMode == BLEND_Masked && !CardMat15->bDisableDepthTest,
+                  TEXT("v24s15 Item 4: M_DGR_CardMesh is Masked with bDisableDepthTest=false (thumb occludes lower front of fan)"));
+            UClass* Shot15Cls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Items/ITM_DGR_ShotGlass_Item.ITM_DGR_ShotGlass_Item_C"));
+            Check(Shot15Cls != nullptr, TEXT("v24s15 Item 4: Loaded ITM_DGR_ShotGlass_Item_C"));
+            if (Shot15Cls) {
+                Check(Shot15Cls->FindFunctionByName(TEXT("RefreshHandCards")) != nullptr &&
+                      Shot15Cls->FindFunctionByName(TEXT("UpdateCardFanHighlights")) != nullptr &&
+                      Shot15Cls->FindFunctionByName(TEXT("TriggerCardLaunch")) != nullptr &&
+                      Shot15Cls->FindFunctionByName(TEXT("SetCardFanForceHidden")) != nullptr &&
+                      Shot15Cls->FindFunctionByName(TEXT("SetCardDiscardMask")) != nullptr &&
+                      Shot15Cls->FindPropertyByName(TEXT("bCardFanForceHidden")) != nullptr &&
+                      Shot15Cls->FindPropertyByName(TEXT("CardFanRevealAlpha")) != nullptr,
+                      TEXT("v24s15 Item 4: ITM_DGR_ShotGlass_Item declares full 1P/3P left-hand card fan API"));
+                FActorSpawnParameters SP15;
+                SP15.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                if (AActor* ShotA = World->SpawnActor<AActor>(Shot15Cls, FVector::ZeroVector, FRotator::ZeroRotator, SP15)) {
+                    USceneComponent* FPRoot = nullptr;
+                    USceneComponent* TPRoot = nullptr;
+                    USceneComponent* FP0 = nullptr;
+                    USceneComponent* FP1 = nullptr;
+                    USceneComponent* TP0 = nullptr;
+                    USceneComponent* TP1 = nullptr;
+                    int32 FPCount = 0, TPCount = 0;
+                    for (UActorComponent* AC : ShotA->GetComponents()) {
                         if (!AC) continue;
-                        if (AC->GetName().Contains(TEXT("CardFanRoot"))) CFR9 = Cast<USceneComponent>(AC);
-                        else if (AC->GetName().Contains(TEXT("CardFan0"))) CF0 = Cast<USceneComponent>(AC);
-                        else if (AC->GetName().Contains(TEXT("CardFan1"))) CF1 = Cast<USceneComponent>(AC);
-                    }
-                    Check(CFR9 != nullptr && CF0 != nullptr && CF1 != nullptr && CFR9->GetRelativeLocation().X < -15.0f,
-                          FString::Printf(TEXT("v24s10: CardFanRoot & CardFan0/1 present (X=%.1f)"),
-                                          CFR9 ? CFR9->GetRelativeLocation().X : 0.0f));
-                    if (CF0 && CF1) {
-                        SetObjBool(B9A, TEXT("bIsSideB"), true);
-                        SetObjBool(B9A, TEXT("FanHasSeated"), true);
-                        SetObjProp<int32>(B9A, TEXT("FanBattlePhase"), 3);
-                        SetObjProp<int32>(B9A, TEXT("FanHandCount"), 2);
-                        SetObjProp<float>(B9A, TEXT("CardFanRevealAlpha"), 1.0f);
-                        SetObjProp<float>(B9A, TEXT("ShuffleTimer"), 0.0f);
-                        FBPFuncCall TickFan(B9A, TEXT("ReceiveTick"));
-                        TickFan.SetParam<float>(TEXT("DeltaSeconds"), 0.016f);
-                        TickFan.Execute();
-                        const FVector L0 = CF0->GetRelativeLocation();
-                        const FVector L1 = CF1->GetRelativeLocation();
-                        const FRotator R0 = CF0->GetRelativeRotation();
-                        const FRotator R1 = CF1->GetRelativeRotation();
-                        // Left card (0): +Y_root (viewer left), Roll > 0 (top tilts LEFT -> \/ fan)
-                        // Right card (1): -Y_root (viewer right), Roll < 0 (top tilts RIGHT -> \/ fan)
-                        Check(L0.Y > 1.0f && L1.Y < -1.0f && R0.Roll > 2.0f && R1.Roll < -2.0f &&
-                              FMath::IsNearlyZero(R0.Pitch, 0.1f) && FMath::IsNearlyZero(R0.Yaw, 0.1f),
-                              FString::Printf(TEXT("v24s10: Card fan is true \\/ camera-facing (L0.Y=%.2f R0.Roll=%.2f L1.Y=%.2f R1.Roll=%.2f)"),
-                                              L0.Y, R0.Roll, L1.Y, R1.Roll));
-                        const float OpenX0 = L0.X;
-                        const float OpenZ0 = L0.Z;
-                        FBPFuncCall HideFan(B9A, TEXT("SetCardFanForceHidden"));
-                        HideFan.SetBool(TEXT("bHidden"), true);
-                        HideFan.Execute();
-                        for (int32 s = 0; s < 5; ++s) {
-                            FBPFuncCall TStep(B9A, TEXT("ReceiveTick"));
-                            TStep.SetParam<float>(TEXT("DeltaSeconds"), 0.04f);
-                            TStep.Execute();
+                        const FString N = AC->GetName();
+                        if (N.Contains(TEXT("FPCardFanRoot"))) FPRoot = Cast<USceneComponent>(AC);
+                        else if (N.Contains(TEXT("TPCardFanRoot"))) TPRoot = Cast<USceneComponent>(AC);
+                        else if (N.StartsWith(TEXT("FPCard"))) {
+                            ++FPCount;
+                            if (N == TEXT("FPCard0")) FP0 = Cast<USceneComponent>(AC);
+                            else if (N == TEXT("FPCard1")) FP1 = Cast<USceneComponent>(AC);
+                        } else if (N.StartsWith(TEXT("TPCard"))) {
+                            ++TPCount;
+                            if (N == TEXT("TPCard0")) TP0 = Cast<USceneComponent>(AC);
+                            else if (N == TEXT("TPCard1")) TP1 = Cast<USceneComponent>(AC);
                         }
-                        const float RetractAlpha = GetObjProp<float>(B9A, TEXT("CardFanRevealAlpha"), 1.0f);
-                        const FVector RetL0 = CF0->GetRelativeLocation();
-                        const float RetDX = RetL0.X - OpenX0;
-                        const float RetDZ = RetL0.Z - OpenZ0;
-                        Check(RetractAlpha < 0.25f && RetDX > 15.0f && RetDX > FMath::Abs(RetDZ) * 1.5f,
-                              FString::Printf(TEXT("v24s12 Item 2b: Force-hide pulls predominantly toward dwarf (+X > 1.5*|dZ|) (alpha=%.2f dX=%.2f dZ=%.2f)"),
-                                              RetractAlpha, RetDX, RetDZ));
+                    }
+                    Check(FPRoot != nullptr && TPRoot != nullptr && FPCount == 10 && TPCount == 10,
+                          FString::Printf(TEXT("v24s15 Item 4: ITM_DGR_ShotGlass_Item has FPCard0..9 (%d) & TPCard0..9 (%d)"), FPCount, TPCount));
+                    if (FP0 && FP1 && TP0 && TP1) {
+                        UPrimitiveComponent* FP0P = Cast<UPrimitiveComponent>(FP0);
+                        UPrimitiveComponent* TP0P = Cast<UPrimitiveComponent>(TP0);
+                        Check(FP0P && FP0P->bOnlyOwnerSee && !FP0P->bOwnerNoSee && TP0P && !TP0P->bOnlyOwnerSee && TP0P->bOwnerNoSee,
+                              TEXT("v24s15 Item 4: FPCard0 is OnlyOwnerSee and TPCard0 is OwnerNoSee (3P multiplayer visible!)"));
+                        // Tick fan open with 2 cards (AttachedCharacter simulated via transient concrete APlayerCharacter subclass so ShowFan=true)
+                        UBlueprint* DummyCharBP15 = FKismetEditorUtilities::CreateBlueprint(
+                            APlayerCharacter::StaticClass(), GetTransientPackage(), TEXT("BP_DGR_VerifyCardFanChar15"),
+                            BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+                        if (DummyCharBP15) FKismetEditorUtilities::CompileBlueprint(DummyCharBP15);
+                        UClass* DummyCharCls15 = DummyCharBP15 ? DummyCharBP15->GeneratedClass.Get() : nullptr;
+                        APlayerCharacter* DummyChar = DummyCharCls15
+                            ? World->SpawnActor<APlayerCharacter>(DummyCharCls15, FVector::ZeroVector, FRotator::ZeroRotator, SP15)
+                            : nullptr;
+                        Check(DummyChar != nullptr, TEXT("v24s15 Item 4: Spawn transient APlayerCharacter for card fan tick verification"));
+                        if (DummyChar) {
+                            SetObjProp<UObject*>(ShotA, TEXT("AttachedCharacter"), DummyChar);
+                            SetObjBool(ShotA, TEXT("FanHasSeated"), true);
+                            SetObjProp<int32>(ShotA, TEXT("FanBattlePhase"), 3);
+                            SetObjProp<int32>(ShotA, TEXT("FanHandCount"), 2);
+                            SetObjProp<float>(ShotA, TEXT("CardFanRevealAlpha"), 1.0f);
+                            FBPFuncCall TickFan(ShotA, TEXT("ReceiveTick"));
+                            TickFan.SetParam<float>(TEXT("DeltaSeconds"), 0.016f);
+                            TickFan.Execute();
+                            const FVector L0 = FP0->GetRelativeLocation();
+                            const FVector L1 = FP1->GetRelativeLocation();
+                            const FRotator R0 = FP0->GetRelativeRotation();
+                            const FRotator R1 = FP1->GetRelativeRotation();
+                            const FVector T0 = TP0->GetRelativeLocation();
+                            // Inside FPCardFanRoot (+X=Right, +Y=Down, +Z=Front): Card0 left (X<0, Yaw<0), Card1 right (X>0, Yaw>0)
+                            Check(L0.X < -1.0f && L1.X > 1.0f && R0.Yaw < -2.0f && R1.Yaw > 2.0f &&
+                                  L0.Equals(T0, 0.05f),
+                                  FString::Printf(TEXT("v24s15 Item 4: In-hand \\/ fan synced FP==TP (L0.X=%.2f R0.Yaw=%.2f L1.X=%.2f R1.Yaw=%.2f)"),
+                                                  L0.X, R0.Yaw, L1.X, R1.Yaw));
+                            const float OpenY0 = L0.Y;
+                            FBPFuncCall HideFan(ShotA, TEXT("SetCardFanForceHidden"));
+                            HideFan.SetBool(TEXT("bHidden"), true);
+                            HideFan.Execute();
+                            for (int32 s = 0; s < 5; ++s) {
+                                FBPFuncCall TStep(ShotA, TEXT("ReceiveTick"));
+                                TStep.SetParam<float>(TEXT("DeltaSeconds"), 0.04f);
+                                TStep.Execute();
+                            }
+                            const float RetractAlpha = GetObjProp<float>(ShotA, TEXT("CardFanRevealAlpha"), 1.0f);
+                            const float RetY0 = FP0->GetRelativeLocation().Y;
+                            Check(RetractAlpha < 0.25f && (RetY0 - OpenY0) > 8.0f,
+                                  FString::Printf(TEXT("v24s15 Item 4: Force-hide retracts fan into left wrist (+Y) (alpha=%.2f dY=%.2f)"),
+                                                  RetractAlpha, RetY0 - OpenY0));
+                            DummyChar->Destroy();
+                        }
                     }
                 }
             }
@@ -3356,8 +3332,15 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         }
                         const FString ScSA = (SfxA && SfxA->SoundClassOverride) ? SfxA->SoundClassOverride->GetName() : TEXT("None");
                         const FString ScSB = (SfxB && SfxB->SoundClassOverride) ? SfxB->SoundClassOverride->GetName() : TEXT("None");
-                        Check(SfxA && SfxB && ScSA == TEXT("SFX") && ScSB == TEXT("SFX"),
-                              FString::Printf(TEXT("v24s11 Audit: GM CombatSfxAudioA/B use SFX SoundClass (%s/%s)"), *ScSA, *ScSB));
+                        Check(SfxA && SfxB && ScSA == TEXT("SFX") && ScSB == TEXT("SFX") &&
+                              FMath::IsNearlyEqual(SfxA->VolumeMultiplier, 2.0f, 0.05f) &&
+                              SfxA->bOverrideAttenuation &&
+                              FMath::IsNearlyEqual(SfxA->AttenuationOverrides.AttenuationShapeExtents.X, 1200.0f, 1.0f) &&
+                              !SfxA->AttenuationOverrides.bAttenuateWithLPF,
+                              FString::Printf(TEXT("v24s15 Item 5: GM CombatSfxAudioA/B SC=%s/%s Vol=%.2f Rad=%.1f LPF=%d"),
+                                              *ScSA, *ScSB, SfxA ? SfxA->VolumeMultiplier : -1.0f,
+                                              SfxA ? SfxA->AttenuationOverrides.AttenuationShapeExtents.X : -1.0f,
+                                              SfxA && SfxA->AttenuationOverrides.bAttenuateWithLPF ? 1 : 0));
                         if (USoundBase* LvlSe = LoadObject<USoundBase>(nullptr, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_LevelUp.SW_DGR_LevelUp"))) {
                             const FString SeSc = LvlSe->SoundClassObject ? LvlSe->SoundClassObject->GetName() : TEXT("None");
                             Check(SeSc == TEXT("SFX"),
@@ -3407,13 +3390,18 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     }
                 }
 
-                // 5. v24s12/s14: Stacked FemmeNativeSubtitle + NativeHUDSubtitles, bNoGestureLock, 512px FamTrickBanner,
-                //    LeftHand_Cards montage, LastVoiceDuration, and seamless subtitle resume API
-                if (UClass* Hud12Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
-                    Check(Hud12Cls->FindPropertyByName(TEXT("NativeHUDSubtitles")) != nullptr &&
-                          Hud12Cls->FindPropertyByName(TEXT("FemmeNativeSubtitle")) != nullptr &&
-                          Hud12Cls->FindPropertyByName(TEXT("bNoGestureLock")) != nullptr,
-                          TEXT("v24s14 Item 1/4: W_DGR_PlayerHUD embeds NativeHUDSubtitles + stacked FemmeNativeSubtitle & bNoGestureLock"));
+                // 5. v24s15: Separate top-center FemmeNativeSubtitle + bottom-center DwarfNativeSubtitle (direct CommunicationComponent binding),
+                //    bLastHandHasCards, bNoGestureLock, 512px FamTrickBanner, LeftHand_Cards montage, LastVoiceDuration, and seamless subtitle resume API
+                if (UClass* Hud15Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
+                    Check(Hud15Cls->FindPropertyByName(TEXT("NativeHUDSubtitles")) == nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("FemmeNativeSubtitle")) != nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("DwarfNativeSubtitle")) != nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("bLastHandHasCards")) != nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("bDwarfSubBound")) != nullptr &&
+                          Hud15Cls->FindFunctionByName(TEXT("EnsureDwarfSubtitleBound")) != nullptr &&
+                          Hud15Cls->FindFunctionByName(TEXT("SyncShotGlassCardHighlights")) != nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("bNoGestureLock")) != nullptr,
+                          TEXT("v24s15 Item 1/3: W_DGR_PlayerHUD has separate FemmeNativeSubtitle + DwarfNativeSubtitle, EnsureDwarfSubtitleBound & bLastHandHasCards"));
                 }
                 if (UClass* GM14Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
                     Check(GM14Cls->FindFunctionByName(TEXT("ResumeActiveFemmeSubtitle")) != nullptr &&

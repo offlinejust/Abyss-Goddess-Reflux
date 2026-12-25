@@ -76,7 +76,9 @@ UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
     DGRBP::Exec(GetGM, BrExist);
     DGRBP::Connect(ValGM->GetReturnValuePin(), BrExist->GetConditionPin());
 
-    UK2Node_SpawnActorFromClass* SpawnGM = DGRBP::AddSpawnActor(EG, GMClass, 1420, -80);
+    // Spawn BP_DGR_GameManager directly at the Abyss Bar counter so 3D combat/trick SFX (CombatSfxAudioA/B) are centered on the game!
+    UK2Node_SpawnActorFromClass* SpawnGM = DGRBP::AddSpawnActor(
+        EG, GMClass, 1420, -80, FVector(2312.6f, -565.0f, -530.0f), FRotator::ZeroRotator);
     DGRBP::Exec(BrExist, SpawnGM, UEdGraphSchema_K2::PN_Else);
 
     UK2Node_CallFunction* PrintAuth = DGRBP::AddPrint(
@@ -163,16 +165,14 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* JukeboxCtrlBP = DGRJukebox::BuildJukeboxController(JukeboxStub, Err);
     if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
 
-    UBlueprint* ShotGlassBP = DGRSeatHands::BuildShotGlassItemBlueprint(Err);
+    UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
+    if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
+
+    UBlueprint* ShotGlassBP = DGRSeatHands::BuildShotGlassItemBlueprint(LocBP, Err);
     if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
 
     UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* LocRef = nullptr;
-    (void)LocRef;
-    UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
-    if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* LevelUpToastWBP = DGRLevelUpToast::BuildLevelUpToastWidget(LocBP, Err);
     if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
@@ -186,11 +186,8 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* GlassBadgeWBP = DGRScreens::BuildGlassBadgeWidget(LocBP, Err);
     if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* Card3DWBP = DGRScreens::BuildCard3DWidget(LocBP, Err);
-    if (!Card3DWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCard3DWidget failed: %s"), *Err); return 1; }
-
     UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(
-        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, Card3DWBP, LocBP, Err);
+        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
@@ -252,7 +249,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, LocBP, Err)) {
+    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
         return 1;
     }

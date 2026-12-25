@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildCardFan.h"
 #include "DGRBuildSession5Stubs.h"
 
 #include "Animation/AnimInstance.h"
@@ -46,7 +47,7 @@ namespace DGRSeatHands {
 //    on both FPMesh (OnlyOwnerSee) and 3P Mesh (OwnerNoSee) without DrinkableItem
 //    input conflicts (LMB/V/G).
 // ---------------------------------------------------------------------------
-inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
+inline UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/Items"),
         TEXT("ITM_DGR_ShotGlass_Item"),
@@ -143,6 +144,11 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         TPP->SetVisibility(false, true);
     }
     RootNode->AddChildNode(TPPropNode);
+
+    // 1P & 3P Left-Hand 3D Card Fan attached physically to Dwarf_ArmLHand (real depth test, visible to all dwarfs in 3P)
+    if (!DGRCardFan::AddHandCardFanSCS(BP, RootNode, OutErr)) {
+        return nullptr;
+    }
 
     DGRBP::AddVariable(BP, TEXT("AttachedCharacter"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()),
@@ -257,6 +263,14 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         FCur = WireVisPin(GetTPL->FindPin(TEXT("TPShotMeshL")), nullptr, TEXT("false"), 3760, 420, FCur);
         FCur = WireVisPin(GetFPP->FindPin(TEXT("FPPropMesh")), nullptr, TEXT("false"), 4040, 420, FCur);
         FCur = WireVisPin(GetTPP->FindPin(TEXT("TPPropMesh")), nullptr, TEXT("false"), 4320, 420, FCur);
+
+        // Attach/detach 1P & 3P left-hand 3D card fan to Dwarf_ArmLHand
+        DGRCardFan::WireHandCardFanAttach(
+            G,
+            GetFPMesh->GetReturnValuePin(),
+            GetTPMesh->FindPin(TEXT("Mesh")),
+            GetRoot->FindPin(TEXT("Root")),
+            Cur, FCur, 6460);
     }
 
     // Wire OnRep_AttachedCharacter, OnRep_bShotGlassVisible & OnRep_bLeftShotVisible -> SyncAttachmentAndVisibility
@@ -486,13 +500,21 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         DGRBP::Exec(HFP, HTP);
     }
 
-    // EventGraph: ReceiveBeginPlay -> SyncAttachmentAndVisibility (Late Join safety)
+    // Hand card fan functions (RefreshHandCards, UpdateCardFanHighlights, SetCardDiscardMask, TriggerCardLaunch, SetCardFanForceHidden)
+    if (!DGRCardFan::AddHandCardFanFunctions(BP, LocBP, OutErr)) {
+        return nullptr;
+    }
+
+    // EventGraph: ReceiveBeginPlay -> SyncAttachmentAndVisibility (Late Join safety) + ReceiveTick -> Hand Card Fan animation
     {
         UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
-    if (!EG) return nullptr;
+        if (!EG) return nullptr;
         UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
         UK2Node_CallFunction* CallSync = DGRBP::AddSelfCall(EG, TEXT("SyncAttachmentAndVisibility"), 280, 0);
         DGRBP::Exec(BeginPlay, CallSync);
+        if (!DGRCardFan::WireHandCardFanTick(EG, 420, OutErr)) {
+            return nullptr;
+        }
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
@@ -501,7 +523,8 @@ inline UBlueprint* BuildShotGlassItemBlueprint(FString& OutErr) {
         CDO->SetReplicates(true);
         CDO->bAlwaysRelevant = true;
         CDO->SetReplicatingMovement(false);
-        CDO->PrimaryActorTick.bCanEverTick = false;
+        CDO->PrimaryActorTick.bCanEverTick = true;
+        CDO->PrimaryActorTick.bStartWithTickEnabled = true;
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
