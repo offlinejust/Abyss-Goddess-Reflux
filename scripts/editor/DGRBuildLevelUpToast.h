@@ -273,7 +273,7 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         DGRBP::Exec(SetEl, SetLastL);
         DGRBP::Exec(SetLastL, SetOn);
 
-        // Soft level-up chime (SW_DGR_LevelUp @ 0.45 volume)
+        // Soft level-up chime (SW_DGR_LevelUp @ 0.45 volume; SW_DGR_* SE SoundWaves carry SoundClassObject=SFX)
         UK2Node_CallFunction* MkS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), CurX + 1120, 160);
         MkS->FindPin(TEXT("PathString"))->DefaultValue = TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_LevelUp.SW_DGR_LevelUp");
         UK2Node_CallFunction* CvS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), CurX + 1340, 160);

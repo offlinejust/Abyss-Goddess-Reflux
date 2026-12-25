@@ -5,12 +5,16 @@
 #include "BarMenuWidget.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/AudioComponent.h"
+#include "Components/CanvasPanel.h"
 #include "Components/SphereComponent.h"
+#include "Components/TextBlock.h"
 #include "DrinkableActor.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "InstantUsable.h"
+#include "PlayerCharacter.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
 #include "SpaceRigBar.h"
@@ -231,6 +235,119 @@ inline UBlueprint* GetOrCreatePlayerControllerSpaceRigStub(FString& OutErr) {
 
     if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
     return BP;
+}
+
+// Vanilla stub for /Game/UI/MainOnscreenHUD/Subtitles/UI_Subtitle
+// NOT packaged into mod .pak; resolves to vanilla FSD UI_Subtitle_C at runtime.
+inline UWidgetBlueprint* GetOrCreateUISubtitleStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/MainOnscreenHUD/Subtitles/UI_Subtitle.UI_Subtitle");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindFunctionByName(TEXT("ShoutStart")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleSender")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleText"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BaseBP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/UI/MainOnscreenHUD/Subtitles"),
+        TEXT("UI_Subtitle"),
+        UUserWidget::StaticClass(),
+        UWidgetBlueprint::StaticClass(),
+        UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree) {
+        OutErr = TEXT("Failed to create UI_Subtitle stub");
+        return nullptr;
+    }
+
+    UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    WBP->WidgetTree->RootWidget = Root;
+    UTextBlock* SenderTB = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SubtitleSender"));
+    SenderTB->bIsVariable = true;
+    Root->AddChildToCanvas(SenderTB);
+    UTextBlock* TextTB = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SubtitleText"));
+    TextTB->bIsVariable = true;
+    Root->AddChildToCanvas(TextTB);
+
+    // Function ShoutStart(InSender: APlayerCharacter*, InText: FText, InDuration: float)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("ShoutStart"), Entry);
+        Entry->CreateUserDefinedPin(TEXT("InSender"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), EGPD_Output);
+        UEdGraphPin* InTextPin = Entry->CreateUserDefinedPin(TEXT("InText"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Text), EGPD_Output);
+        Entry->CreateUserDefinedPin(TEXT("InDuration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
+
+        UK2Node_VariableGet* GetTxt = DGRBP::AddVarGet(G, TEXT("SubtitleText"), 220, 120);
+        UK2Node_CallFunction* SetTxt = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetText"), 440, 0);
+        DGRBP::Connect(GetTxt->FindPin(TEXT("SubtitleText")), SetTxt->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InTextPin, SetTxt->FindPin(TEXT("InText")));
+        DGRBP::Exec(Entry, SetTxt);
+
+        UK2Node_CallFunction* SetVis = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 720, 0);
+        SetVis->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("HitTestInvisible");
+        DGRBP::Exec(SetTxt, SetVis);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    return WBP;
+}
+
+// Vanilla stub for /Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles
+// NOT packaged into mod .pak; resolves to vanilla FSD HUD_Subtitles_C at runtime.
+inline UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
+    if (!UISubtitleStub || !UISubtitleStub->GeneratedClass) {
+        OutErr = TEXT("Null UISubtitleStub passed to GetOrCreateHUDSubtitlesStub");
+        return nullptr;
+    }
+    const FString FullPath = TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleShout")) &&
+            Existing->GeneratedClass->FindFunctionByName(TEXT("OnSubtitleShoutStart"))) {
+            return Existing;
+        }
+    }
+
+    UBlueprint* BaseBP = DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/UI/MainOnscreenHUD/Subtitles"),
+        TEXT("HUD_Subtitles"),
+        UUserWidget::StaticClass(),
+        UWidgetBlueprint::StaticClass(),
+        UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree) {
+        OutErr = TEXT("Failed to create HUD_Subtitles stub");
+        return nullptr;
+    }
+
+    UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    WBP->WidgetTree->RootWidget = Root;
+    UUserWidget* SubChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
+        TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("SubtitleShout"));
+    if (SubChild) {
+        SubChild->bIsVariable = true;
+        Root->AddChildToCanvas(SubChild);
+    }
+
+    // Function OnSubtitleShoutStart(InSender, InText, InDuration)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("OnSubtitleShoutStart"), Entry);
+        UEdGraphPin* InSenderPin = Entry->CreateUserDefinedPin(TEXT("InSender"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, APlayerCharacter::StaticClass()), EGPD_Output);
+        UEdGraphPin* InTextPin = Entry->CreateUserDefinedPin(TEXT("InText"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Text), EGPD_Output);
+        UEdGraphPin* InDurPin = Entry->CreateUserDefinedPin(TEXT("InDuration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), EGPD_Output);
+
+        UK2Node_VariableGet* GetSub = DGRBP::AddVarGet(G, TEXT("SubtitleShout"), 220, 140);
+        UK2Node_CallFunction* CallStart = DGRBP::AddCall(G, UISubtitleStub->GeneratedClass, TEXT("ShoutStart"), 480, 0);
+        DGRBP::Connect(GetSub->FindPin(TEXT("SubtitleShout")), CallStart->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InSenderPin, CallStart->FindPin(TEXT("InSender")));
+        DGRBP::Connect(InTextPin, CallStart->FindPin(TEXT("InText")));
+        DGRBP::Connect(InDurPin, CallStart->FindPin(TEXT("InDuration")));
+        DGRBP::Exec(Entry, CallStart);
+    }
+
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    return WBP;
 }
 
 } // namespace DGRStubs

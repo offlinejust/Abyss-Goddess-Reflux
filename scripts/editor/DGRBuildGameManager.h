@@ -5,6 +5,8 @@
 #include "DGRBuildPlayerProgressSSOT.h"
 #include "DGRBuildCombatAV.h"
 #include "DGRBuildDiegeticScreens.h"
+#include "DGRBuildFemmeBillboard.h"
+#include "DGRBuildNativeSubtitles.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -89,7 +91,21 @@ inline UBlueprint* CreateGameManagerSkeleton(
     UClass* IntoxClass = IntoxBP->GeneratedClass;
     (void)BattleMathBP;
 
-    DGRBP::AddSCSComponent(GMBP, USceneComponent::StaticClass(), TEXT("Root"));
+    USCS_Node* GMRootNode = DGRBP::AddSCSComponent(GMBP, USceneComponent::StaticClass(), TEXT("Root"));
+    // 2-channel 3D combat SFX pool routed through DRG's SFX SoundClass + GenericSoundAttenuation
+    USoundClass* SfxSoundClass = DGRBP::GetOrCreateVanillaSfxSoundClass();
+    USoundAttenuation* GenericAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
+    for (const TCHAR* SfxCompName : { TEXT("CombatSfxAudioA"), TEXT("CombatSfxAudioB") }) {
+        USCS_Node* SfxNode = DGRBP::AddSCSComponent(GMBP, UAudioComponent::StaticClass(), SfxCompName, GMRootNode);
+        if (UAudioComponent* AC = Cast<UAudioComponent>(SfxNode->ComponentTemplate)) {
+            AC->bAutoActivate = false;
+            AC->VolumeMultiplier = 1.0f;
+            if (SfxSoundClass) AC->SoundClassOverride = SfxSoundClass;
+            if (GenericAtten) AC->AttenuationSettings = GenericAtten;
+        }
+    }
+    DGRBP::AddVariable(GMBP, TEXT("bUseCombatSfxB"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
 
     // --- Variables: Session 4 ---
     // Member variables
@@ -4560,97 +4576,48 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Connect(McClipRowPin, CallPlayVoice->FindPin(TEXT("OptionalClipRow")));
         DGRBP::Exec(BrFB, CallPlayVoice, UEdGraphSchema_K2::PN_Then);
 
-        // Local subtitles within bar hearing radius (<= 1850 uu)
-        UK2Node_CallFunction* GetPC0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), 1920, 1760);
-        GetPC0->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* ValidPC = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2160, 1760);
-        DGRBP::Connect(GetPC0->GetReturnValuePin(), ValidPC->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrPC = DGRBP::AddBranch(EG, 2360, 1600);
-        DGRBP::Exec(CallPlayVoice, BrPC);
-        DGRBP::Connect(ValidPC->GetReturnValuePin(), BrPC->GetConditionPin());
-
-        // Lazy create SubtitlesWidget if not valid
-        UK2Node_VariableGet* GetSub1 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 2560, 1760);
-        UK2Node_CallFunction* ValidSub = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2740, 1760);
-        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")), ValidSub->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrHasSub = DGRBP::AddBranch(EG, 2940, 1600);
-        DGRBP::Exec(BrPC, BrHasSub, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Connect(ValidSub->GetReturnValuePin(), BrHasSub->GetConditionPin());
-
-        UK2Node_CallFunction* CreateSub = DGRBP::AddCall(EG, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 3180, 1780);
-        CreateSub->FindPin(TEXT("WidgetType"))->DefaultObject = SubtitlesClass;
-        DGRBP::Connect(GetPC0->GetReturnValuePin(), CreateSub->FindPin(TEXT("OwningPlayer")));
-        DGRBP::Exec(BrHasSub, CreateSub, UEdGraphSchema_K2::PN_Else);
-
-        UK2Node_DynamicCast* CastSub = DGRBP::AddCast(EG, SubtitlesClass, 3480, 1780);
-        DGRBP::Connect(CreateSub->GetReturnValuePin(), CastSub->GetCastSourcePin());
-        DGRBP::Exec(CreateSub, CastSub);
-
-        UK2Node_VariableSet* SetSub = DGRBP::AddVarSet(EG, TEXT("SubtitlesWidget"), 3760, 1780);
-        DGRBP::Connect(CastSub->GetCastResultPin(), SetSub->FindPin(TEXT("SubtitlesWidget")));
-        DGRBP::Exec(CastSub, SetSub);
-
-        UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 4020, 1780);
-        DGRBP::Connect(CastSub->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
-        AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("100100");
-        DGRBP::Exec(SetSub, AddVP);
-
-        UK2Node_CallFunction* PrintSubFail = DGRBP::AddPrint(EG, TEXT("[DGR_MOD] ERROR: SubtitlesWidget Create/Cast failed"), 3760, 1980, false);
-        DGRBP::Exec(CastSub, PrintSubFail, UEdGraphSchema_K2::PN_CastFailed);
-
-        UK2Node_ExecutionSequence* AfterSub = DGRBP::AddSequence(EG, 1, 4300, 1600);
-        auto* AttachedSub = DGRBP::AddCall(EG,UUserWidget::StaticClass(),TEXT("IsInViewport"),3900,2000);
-        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")),AttachedSub->FindPin(UEdGraphSchema_K2::PN_Self));
-        auto* BrAttachedSub = DGRBP::AddBranch(EG,4100,2000);
-        DGRBP::Exec(BrHasSub,BrAttachedSub,UEdGraphSchema_K2::PN_Then);DGRBP::Connect(AttachedSub->GetReturnValuePin(),BrAttachedSub->GetConditionPin());
-        auto* ReattachSub = DGRBP::AddCall(EG,UUserWidget::StaticClass(),TEXT("AddToViewport"),4300,2000);
-        DGRBP::Connect(GetSub1->FindPin(TEXT("SubtitlesWidget")),ReattachSub->FindPin(UEdGraphSchema_K2::PN_Self));ReattachSub->FindPin(TEXT("ZOrder"))->DefaultValue=TEXT("100100");
-        DGRBP::Exec(BrAttachedSub,AfterSub,UEdGraphSchema_K2::PN_Then);DGRBP::Exec(BrAttachedSub,ReattachSub,UEdGraphSchema_K2::PN_Else);DGRBP::Exec(ReattachSub,AfterSub);
-        DGRBP::Exec(AddVP, AfterSub);
-
-        // Distance check: local PlayerPawn location vs FemmeBillboard location <= 1850.0 uu (with IsValid guard)
-        UK2Node_CallFunction* GetPawn0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerPawn"), 4480, 1780);
+        // Local native DRG subtitles within bar hearing radius (<= 1850 uu)
+        // Routes directly into vanilla HUD_Subtitles / UI_Subtitle (never spawns custom overlapping overlay!)
+        UK2Node_CallFunction* GetPawn0 = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetPlayerPawn"), 2020, 1780);
         GetPawn0->FindPin(TEXT("PlayerIndex"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* ValidPawn0 = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4660, 1720);
+        UK2Node_CallFunction* ValidPawn0 = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2260, 1720);
         DGRBP::Connect(GetPawn0->GetReturnValuePin(), ValidPawn0->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrValidPawn = DGRBP::AddBranch(EG, 4860, 1600);
-        DGRBP::Exec(AfterSub, BrValidPawn);
+        UK2Node_IfThenElse* BrValidPawn = DGRBP::AddBranch(EG, 2460, 1600);
+        DGRBP::Exec(CallPlayVoice, BrValidPawn);
         DGRBP::Connect(ValidPawn0->GetReturnValuePin(), BrValidPawn->GetConditionPin());
 
-        UK2Node_CallFunction* PawnLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4980, 1780);
+        UK2Node_CallFunction* PawnLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 2680, 1780);
         DGRBP::Connect(GetPawn0->GetReturnValuePin(), PawnLoc->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* FbLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 4980, 1880);
+        UK2Node_CallFunction* FbLoc = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("K2_GetActorLocation"), 2680, 1880);
         DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), FbLoc->FindPin(UEdGraphSchema_K2::PN_Self));
 
-        UK2Node_CallFunction* Dist = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 5240, 1820);
+        UK2Node_CallFunction* Dist = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), 2940, 1820);
         DGRBP::Connect(PawnLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v1")));
         DGRBP::Connect(FbLoc->GetReturnValuePin(), Dist->FindPin(TEXT("v2")));
 
-        UK2Node_CallFunction* InRange = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 5460, 1820);
+        UK2Node_CallFunction* InRange = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), 3160, 1820);
         DGRBP::Connect(Dist->GetReturnValuePin(), InRange->FindPin(TEXT("A")));
         InRange->FindPin(TEXT("B"))->DefaultValue = TEXT("1850.0");
 
-        UK2Node_IfThenElse* BrRange = DGRBP::AddBranch(EG, 5660, 1600);
+        UK2Node_IfThenElse* BrRange = DGRBP::AddBranch(EG, 3360, 1600);
         DGRBP::Exec(BrValidPawn, BrRange, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(InRange->GetReturnValuePin(), BrRange->GetConditionPin());
 
-        // BPFL_DGR_Localization::GetBattleOrBarText + FemmeSpeakerName -> AddSubtitleLine(Speaker, Text, Duration)
-        UK2Node_VariableGet* GetSub2 = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 5880, 1760);
-        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, LocClass, TEXT("GetBattleOrBarText"), 5940, 1600);
+        // BPFL_DGR_Localization::GetBattleOrBarText + FemmeSpeakerName -> DispatchNativeFemmeSubtitle(Speaker, Text, Duration)
+        UK2Node_CallFunction* GetLocTxt = DGRBP::AddCall(EG, LocClass, TEXT("GetBattleOrBarText"), 3620, 1600);
         DGRBP::Connect(McLocRowPin, GetLocTxt->FindPin(TEXT("RowName")));
         GetLocTxt->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(BrRange, GetLocTxt, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_CallFunction* GetSpkStrs = DGRBP::AddCall(EG, LocClass, TEXT("GetBarMenuStrings"), 6140, 1600);
+        UK2Node_CallFunction* GetSpkStrs = DGRBP::AddCall(EG, LocClass, TEXT("GetBarMenuStrings"), 3860, 1600);
         GetSpkStrs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(GetLocTxt, GetSpkStrs);
 
-        UK2Node_CallFunction* AddLine = DGRBP::AddCall(EG, SubtitlesClass, TEXT("AddSubtitleLine"), 6380, 1600);
-        DGRBP::Connect(GetSub2->FindPin(TEXT("SubtitlesWidget")), AddLine->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(GetSpkStrs->FindPin(TEXT("FemmeSpeakerName")), AddLine->FindPin(TEXT("InSpeaker")));
-        DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), AddLine->FindPin(TEXT("InText")));
-        DGRBP::Connect(McDurPin, AddLine->FindPin(TEXT("InDuration")));
-        DGRBP::Exec(GetSpkStrs, AddLine);
+        UK2Node_CallFunction* CallNativeSub = DGRBP::AddSelfCall(EG, TEXT("DispatchNativeFemmeSubtitle"), 4140, 1600);
+        DGRBP::Connect(GetSpkStrs->FindPin(TEXT("FemmeSpeakerName")), CallNativeSub->FindPin(TEXT("InSpeaker")));
+        DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), CallNativeSub->FindPin(TEXT("InText")));
+        DGRBP::Connect(McDurPin, CallNativeSub->FindPin(TEXT("InDuration")));
+        DGRBP::Exec(GetSpkStrs, CallNativeSub);
     }
 
     // Body: HandleTipJarUsed -> TipReactionCount++ -> Multicast_FemmeSpeak(BAR_F_NEXTBATTLE_PHASE000_040, None, 4.5)
@@ -5560,10 +5527,11 @@ inline bool FinalizeGameManager(
     UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP, UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP,
-    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP, FString& OutErr) {
+    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
+    UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
     if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
         !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
-        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP) {
+        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !HUDSubtitlesStub || !UISubtitleStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizeGameManager");
         return false;
     }
@@ -5627,21 +5595,15 @@ inline bool FinalizeGameManager(
     }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
+    if (!DGRNativeSubtitles::AddNativeSubtitleHelpers(GMBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, IntoxClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
-    // Body of Multicast_ClearSubtitles: if IsValid(SubtitlesWidget) -> ClearSubtitles()
+    // Body of Multicast_ClearSubtitles: clear vanilla HUD_Subtitles::SubtitleShout
     {
-        UK2Node_VariableGet* GetSubClr = DGRBP::AddVarGet(EG, TEXT("SubtitlesWidget"), 260, 4020);
-        UK2Node_CallFunction* ValSubClr = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 460, 4020);
-        DGRBP::Connect(GetSubClr->FindPin(TEXT("SubtitlesWidget")), ValSubClr->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrSubClr = DGRBP::AddBranch(EG, 640, 3900);
-        DGRBP::Exec(EvClearSubs, BrSubClr);
-        DGRBP::Connect(ValSubClr->GetReturnValuePin(), BrSubClr->GetConditionPin());
-        UK2Node_CallFunction* CallClrSub = DGRBP::AddCall(EG, SubtitlesClass, TEXT("ClearSubtitles"), 900, 3900);
-        DGRBP::Connect(GetSubClr->FindPin(TEXT("SubtitlesWidget")), CallClrSub->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Exec(BrSubClr, CallClrSub, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* CallClrNative = DGRBP::AddSelfCall(EG, TEXT("ClearNativeFemmeSubtitle"), 260, 3900);
+        DGRBP::Exec(EvClearSubs, CallClrNative);
     }
     DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass);
     if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;

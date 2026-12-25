@@ -328,7 +328,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(SetWasT, SetCurT);
         DGRBP::Exec(SetCurT, SetModeUI);
 
-        // Interactive == false: only drop mouse cursor if NOT seated at the DGR counter (protect W_DGR_PlayerHUD cursor!)
+        // Interactive == false: drop Session7 cursor flag, and ONLY hide mouse cursor / restore GameOnly
+        // when NOT seated at DGR counter AND no vanilla DRG window (ESC menu, Settings, Bar Order Menu) is open!
         UK2Node_VariableGet* GetWas2 = DGRBP::AddVarGet(G, TEXT("bWasSession7HudCursorActive"), 6960, 160);
         UK2Node_VariableGet* GetSeatGuard = DGRBP::AddVarGet(G, TEXT("RepIsSeatedAtCounter"), 6960, 220);
         UK2Node_CallFunction* NotSeated = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 7080, 220);
@@ -342,14 +343,29 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
 
         UK2Node_VariableSet* SetWasF = DGRBP::AddVarSet(G, TEXT("bWasSession7HudCursorActive"), 7420, 140);
         SetWasF->FindPin(TEXT("bWasSession7HudCursorActive"))->DefaultValue = TEXT("false");
-        UK2Node_VariableSet* SetCurF = DGRBP::AddVarSet(G, TEXT("bShowMouseCursor"), 7700, 140, APlayerController::StaticClass());
+        DGRBP::Exec(BrWasOff, SetWasF, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_CallFunction* GetWmS7 = DGRBP::AddCall(G, UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"), 7660, 240);
+        UK2Node_CallFunction* ValWmS7 = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 7880, 240);
+        DGRBP::Connect(GetWmS7->GetReturnValuePin(), ValWmS7->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrValWmS7 = DGRBP::AddBranch(G, 7980, 140);
+        DGRBP::Exec(SetWasF, BrValWmS7);
+        DGRBP::Connect(ValWmS7->GetReturnValuePin(), BrValWmS7->GetConditionPin());
+
+        UK2Node_CallFunction* AnyWinS7 = DGRBP::AddCall(G, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen"), 8180, 240);
+        DGRBP::Connect(GetWmS7->GetReturnValuePin(), AnyWinS7->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrAnyWinS7 = DGRBP::AddBranch(G, 8300, 140);
+        DGRBP::Exec(BrValWmS7, BrAnyWinS7, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(AnyWinS7->GetReturnValuePin(), BrAnyWinS7->GetConditionPin());
+
+        UK2Node_VariableSet* SetCurF = DGRBP::AddVarSet(G, TEXT("bShowMouseCursor"), 8580, 140, APlayerController::StaticClass());
         DGRBP::Connect(CastPC->GetCastResultPin(), SetCurF->FindPin(UEdGraphSchema_K2::PN_Self));
         SetCurF->FindPin(TEXT("bShowMouseCursor"))->DefaultValue = TEXT("false");
-        UK2Node_CallFunction* SetModeG = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), 7980, 140);
+        UK2Node_CallFunction* SetModeG = DGRBP::AddCall(G, UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), 8860, 140);
         DGRBP::Connect(CastPC->GetCastResultPin(), SetModeG->FindPin(TEXT("PlayerController")));
 
-        DGRBP::Exec(BrWasOff, SetWasF, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(SetWasF, SetCurF);
+        DGRBP::Exec(BrAnyWinS7, SetCurF, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrValWmS7, SetCurF, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetCurF, SetModeG);
     }
 

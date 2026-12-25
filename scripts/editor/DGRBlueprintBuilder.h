@@ -36,7 +36,10 @@
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/KismetTextLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/TextBlock.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -596,6 +599,23 @@ inline UK2Node_DynamicCast* AddSoftLoadObject(UEdGraph* Graph, UEdGraphPin* Path
     Connect(LoadBlk->GetReturnValuePin(), CastObj->GetCastSourcePin());
     Exec(LoadBlk, CastObj);
     return CastObj;
+}
+
+inline USoundClass* GetOrCreateVanillaSfxSoundClass() {
+    const FString FullPath = TEXT("/Game/Audio/SoundControl/SoundClasses/SFX.SFX");
+    if (USoundClass* Existing = LoadObject<USoundClass>(nullptr, *FullPath)) {
+        return Existing;
+    }
+    UPackage* Pkg = CreatePackage(TEXT("/Game/Audio/SoundControl/SoundClasses/SFX"));
+    if (!Pkg) return nullptr;
+    USoundClass* Obj = NewObject<USoundClass>(Pkg, TEXT("SFX"), RF_Public | RF_Standalone);
+    if (!Obj) return nullptr;
+    FAssetRegistryModule::AssetCreated(Obj);
+    Pkg->MarkPackageDirty();
+    const FString File = FPackageName::LongPackageNameToFilename(Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+    UPackage::SavePackage(Pkg, Obj, RF_Public | RF_Standalone, *File, GError, nullptr, false, true, SAVE_NoError);
+    return Obj;
 }
 
 inline UEdGraphNode* AddPlaySound2DByPath(UEdGraph* Graph, UEdGraphPin* PathStrPin, int32 X, int32 Y,

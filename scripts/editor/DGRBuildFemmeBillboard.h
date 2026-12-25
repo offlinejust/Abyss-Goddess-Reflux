@@ -357,19 +357,16 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     USoundClass* SpeakDwarfClass = Cast<USoundClass>(GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("SpeakDwarf"), USoundClass::StaticClass()));
-    USoundAttenuation* StereoAtten = Cast<USoundAttenuation>(GetOrCreateVanillaStubAsset(
-        TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("StereoGenericSoundAttenuation"), USoundAttenuation::StaticClass()));
+    USoundAttenuation* SpeakAtten = Cast<USoundAttenuation>(GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("SpeakAttenation"), USoundAttenuation::StaticClass()));
 
     if (UAudioComponent* AudioTpl = Cast<UAudioComponent>(AudioNode->ComponentTemplate)) {
         AudioTpl->bAutoActivate = false;
         AudioTpl->SetRelativeLocation(FVector(0.0f, 0.0f, 155.0f));
         AudioTpl->SoundClassOverride = SpeakDwarfClass;
-        AudioTpl->AttenuationSettings = StereoAtten;
-        AudioTpl->bOverrideAttenuation = true;
-        AudioTpl->VolumeMultiplier = 2.0f;
-        AudioTpl->AttenuationOverrides.bAttenuate = true;
-        AudioTpl->AttenuationOverrides.AttenuationShapeExtents = FVector(1600.0f);
-        AudioTpl->AttenuationOverrides.FalloffDistance = 2600.0f;
+        AudioTpl->AttenuationSettings = SpeakAtten;
+        AudioTpl->bOverrideAttenuation = false;
+        AudioTpl->VolumeMultiplier = 1.0f;
     }
 
     // Member variables
@@ -1377,10 +1374,10 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Connect(MaxPeak->GetReturnValuePin(), SetPeak->FindPin(TEXT("PeakEnvelopeValue")));
         DGRBP::Exec(SetCnt, SetPeak);
 
-        // >= 0.025 -> 2 (Large), >= 0.002 -> 1 (Small), else 0 (Closed) — calibrated for SpeakDwarf + StereoGenericSoundAttenuation
+        // >= 0.015 -> 2 (Large), >= 0.0015 -> 1 (Small), else 0 (Closed) — calibrated for SpeakDwarf + SpeakAttenation @ VolumeMultiplier=1.0
         UK2Node_CallFunction* GeLarge = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 980, 740);
         DGRBP::Connect(EnvValPin, GeLarge->FindPin(TEXT("A")));
-        GeLarge->FindPin(TEXT("B"))->DefaultValue = TEXT("0.025");
+        GeLarge->FindPin(TEXT("B"))->DefaultValue = TEXT("0.015");
         UK2Node_IfThenElse* BrLarge = DGRBP::AddBranch(EG, 1180, 620);
         DGRBP::Exec(SetPeak, BrLarge);
         DGRBP::Connect(GeLarge->GetReturnValuePin(), BrLarge->GetConditionPin());
@@ -1391,7 +1388,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
         UK2Node_CallFunction* GeSmall = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), 1420, 820);
         DGRBP::Connect(EnvValPin, GeSmall->FindPin(TEXT("A")));
-        GeSmall->FindPin(TEXT("B"))->DefaultValue = TEXT("0.002");
+        GeSmall->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0015");
         UK2Node_IfThenElse* BrSmall = DGRBP::AddBranch(EG, 1640, 720);
         DGRBP::Exec(BrLarge, BrSmall, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(GeSmall->GetReturnValuePin(), BrSmall->GetConditionPin());

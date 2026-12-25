@@ -33,8 +33,8 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         return nullptr;
     }
 
-    USoundClass* MusicJukeboxClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("Music_JukeBox"), USoundClass::StaticClass()));
+    USoundClass* MusicClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("Music"), USoundClass::StaticClass()));
     USoundAttenuation* GenericAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
 
@@ -52,15 +52,17 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     auto ConfigureBgmAudio = [&](USCS_Node* Node) {
         if (UAudioComponent* AC = Cast<UAudioComponent>(Node->ComponentTemplate)) {
             AC->bAutoActivate = false;
-            AC->VolumeMultiplier = 4.5f;
-            if (MusicJukeboxClass) AC->SoundClassOverride = MusicJukeboxClass;
+            AC->VolumeMultiplier = 1.0f;
+            if (MusicClass) AC->SoundClassOverride = MusicClass;
             if (GenericAtten) AC->AttenuationSettings = GenericAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
-            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
-            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(1600.0f, 1600.0f, 1600.0f);
-            AC->AttenuationOverrides.FalloffDistance = 2600.0f;
-            AC->AttenuationOverrides.bAttenuateWithLPF = false;
+            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(500.0f, 0.0f, 0.0f);
+            AC->AttenuationOverrides.FalloffDistance = 1800.0f;
+            AC->AttenuationOverrides.bAttenuateWithLPF = true;
+            AC->AttenuationOverrides.LPFRadiusMin = 500.0f;
+            AC->AttenuationOverrides.LPFRadiusMax = 1000.0f;
         }
     };
     ConfigureBgmAudio(BgmANode);
@@ -238,7 +240,8 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(GetJB2->FindPin(TEXT("VanillaJukebox")), CallStopJB->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrAuth, CallStopJB, UEdGraphSchema_K2::PN_Then);
 
-        // Lock == false: ONLY re-enable DanceSphere when vanilla jukebox music is actually playing (prevents phantom dancing in silence!)
+        // Lock == false: UNCONDITIONALLY re-enable DanceSphere overlap events so vanilla BP_JukeBox::UpdateCurrentMusic
+        // can re-enable dancing whenever a player turns the Jukebox on; set CollisionEnabled=QueryOnly iff vanilla music is currently playing.
         UK2Node_CallFunction* CuePlay = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("IsPlaying"), 3360, 260);
         DGRBP::Connect(GetCue->FindPin(TEXT("JukeBox_Random_Cue")), CuePlay->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_VariableGet* GetIdxU = DGRBP::AddVarGet(G, TEXT("MusicIndex"), 3360, 340, JukeboxClass);
@@ -252,7 +255,7 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
 
         UK2Node_CallFunction* SetGenOn = DGRBP::AddCall(G, UPrimitiveComponent::StaticClass(), TEXT("SetGenerateOverlapEvents"), 3460, 140);
         DGRBP::Connect(GetDS->FindPin(TEXT("DanceSphere")), SetGenOn->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(MusicOn->GetReturnValuePin(), SetGenOn->FindPin(TEXT("bInGenerateOverlapEvents")));
+        SetGenOn->FindPin(TEXT("bInGenerateOverlapEvents"))->DefaultValue = TEXT("true");
         DGRBP::Exec(BrLock, SetGenOn, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_IfThenElse* BrMusOn = DGRBP::AddBranch(G, 3760, 140);
@@ -294,39 +297,11 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(IsAct->GetReturnValuePin(), CallLock->FindPin(TEXT("bLock")));
         DGRBP::Exec(SetSC, CallLock);
 
-        // Respect SetupDisableJukeboxMusic / Music volume (UFSDGameUserSettings::GetVolume(Music) > 0.001)
-        DGRBP::AddLocalVariable(BP, G, TEXT("L_HasVol"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
-        UK2Node_VariableSet* InitHasVol = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasVol"), 760, 0);
-        InitHasVol->FindPin(TEXT("L_HasVol"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(CallLock, InitHasVol);
-
-        UK2Node_CallFunction* GetSettings = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"), 840, 220);
-        UK2Node_CallFunction* ValSettings = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1040, 220);
-        DGRBP::Connect(GetSettings->GetReturnValuePin(), ValSettings->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrSet = DGRBP::AddBranch(G, 1140, 0);
-        DGRBP::Exec(InitHasVol, BrSet);
-        DGRBP::Connect(ValSettings->GetReturnValuePin(), BrSet->GetConditionPin());
-
-        UK2Node_CallFunction* GetMusVol = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"), 1160, 220);
-        DGRBP::Connect(GetSettings->GetReturnValuePin(), GetMusVol->FindPin(UEdGraphSchema_K2::PN_Self));
-        GetMusVol->FindPin(TEXT("volumeType"))->DefaultValue = TEXT("Music");
-
-        UK2Node_CallFunction* HasVol = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 1360, 220);
-        DGRBP::Connect(GetMusVol->GetReturnValuePin(), HasVol->FindPin(TEXT("A")));
-        HasVol->FindPin(TEXT("B"))->DefaultValue = TEXT("0.001");
-
-        UK2Node_VariableSet* SetHasVol = DGRBP::AddLocalVarSet(G, G, TEXT("L_HasVol"), 1360, -100);
-        DGRBP::Connect(HasVol->GetReturnValuePin(), SetHasVol->FindPin(TEXT("L_HasVol")));
-        DGRBP::Exec(BrSet, SetHasVol, UEdGraphSchema_K2::PN_Then);
-
-        UK2Node_CallFunction* ShouldPlay = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1540, 160);
-        DGRBP::Connect(IsAct->GetReturnValuePin(), ShouldPlay->FindPin(TEXT("A")));
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_HasVol"), 1420, 140)->FindPin(TEXT("L_HasVol")), ShouldPlay->FindPin(TEXT("B")));
-
+        // BgmAudioA/B use SoundClassOverride = /Game/Audio/SoundControl/SoundClasses/Music (DRG's Music slider),
+        // so UE4 scales/mutes BGM dynamically in real time as the Music slider changes — even mid-round!
         UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(G, 1740, 0);
-        DGRBP::Exec(SetHasVol, BrPlay);
-        DGRBP::Exec(BrSet, BrPlay, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Connect(ShouldPlay->GetReturnValuePin(), BrPlay->GetConditionPin());
+        DGRBP::Exec(CallLock, BrPlay);
+        DGRBP::Connect(IsAct->GetReturnValuePin(), BrPlay->GetConditionPin());
 
         // FALSE: FadeOut both channels and clear CurrentTrackPath
         {

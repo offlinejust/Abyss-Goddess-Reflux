@@ -3,9 +3,11 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/AudioComponent.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
@@ -14,11 +16,14 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerState.h"
+#include "InstantUsable.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Materials/Material.h"
 #include "Misc/OutputDevice.h"
 #include "PlayerCharacter.h"
 #include "SingleUsableComponent.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundClass.h"
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
 #include "WindowWidget.h"
@@ -3251,6 +3256,149 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 UFunction* CancelFn = NativeHoldCls->FindFunctionByName(TEXT("CancelCountDown"));
                 Check(CancelFn && CancelFn->FindPropertyByName(TEXT("HideCountDown")) != nullptr,
                       TEXT("v24s9 Item 5: HUD_Hold_Activation::CancelCountDown has HideCountDown ABI param"));
+            }
+
+            // v0.24.0-snap.11 checks: Native DRG subtitles, Femme voice & BGM SoundClass/volume, Jukebox dancing restore, Intox IgnoreMovement restore, SFX SoundClass
+            {
+                FActorSpawnParameters SP11;
+                SP11.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+                // 1. Femme VoiceAudio: SpeakDwarf + SpeakAttenation + bOverrideAttenuation=false + VolumeMultiplier=1.0
+                if (UClass* Fem11Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"))) {
+                    if (AActor* Fem11 = World->SpawnActor<AActor>(Fem11Cls, FVector::ZeroVector, FRotator::ZeroRotator, SP11)) {
+                        UAudioComponent* VoiceAC = nullptr;
+                        for (UActorComponent* C : Fem11->GetComponents()) {
+                            if (C && C->GetName().Contains(TEXT("VoiceAudio"))) VoiceAC = Cast<UAudioComponent>(C);
+                        }
+                        const FString ScName = (VoiceAC && VoiceAC->SoundClassOverride) ? VoiceAC->SoundClassOverride->GetName() : TEXT("None");
+                        const FString AttName = (VoiceAC && VoiceAC->AttenuationSettings) ? VoiceAC->AttenuationSettings->GetName() : TEXT("None");
+                        Check(VoiceAC != nullptr && ScName == TEXT("SpeakDwarf") && AttName == TEXT("SpeakAttenation") &&
+                              !VoiceAC->bOverrideAttenuation && FMath::IsNearlyEqual(VoiceAC->VolumeMultiplier, 1.0f, 0.001f),
+                              FString::Printf(TEXT("v24s11 Item 2: Femme VoiceAudio SC=%s Att=%s Ovr=%d Vol=%.2f"),
+                                              *ScName, *AttName, (VoiceAC && VoiceAC->bOverrideAttenuation) ? 1 : 0,
+                                              VoiceAC ? VoiceAC->VolumeMultiplier : -1.0f));
+                    }
+                }
+
+                // 2. JukeboxController BgmAudioA/B: Music SoundClass (Music slider!), Vol=1.0, NaturalSound 500 + DanceSphere overlap restore
+                if (UClass* JbCtrl11Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_JukeboxController.BP_DGR_JukeboxController_C"))) {
+                    if (AActor* JbCtrl11 = World->SpawnActor<AActor>(JbCtrl11Cls, FVector::ZeroVector, FRotator::ZeroRotator, SP11)) {
+                        UAudioComponent* BgmA = nullptr;
+                        UAudioComponent* BgmB = nullptr;
+                        for (UActorComponent* C : JbCtrl11->GetComponents()) {
+                            if (!C) continue;
+                            if (C->GetName().Contains(TEXT("BgmAudioA"))) BgmA = Cast<UAudioComponent>(C);
+                            else if (C->GetName().Contains(TEXT("BgmAudioB"))) BgmB = Cast<UAudioComponent>(C);
+                        }
+                        const FString ScA = (BgmA && BgmA->SoundClassOverride) ? BgmA->SoundClassOverride->GetName() : TEXT("None");
+                        const FString ScB = (BgmB && BgmB->SoundClassOverride) ? BgmB->SoundClassOverride->GetName() : TEXT("None");
+                        Check(BgmA && BgmB && ScA == TEXT("Music") && ScB == TEXT("Music") &&
+                              FMath::IsNearlyEqual(BgmA->VolumeMultiplier, 1.0f, 0.001f) &&
+                              FMath::IsNearlyEqual(BgmB->VolumeMultiplier, 1.0f, 0.001f) &&
+                              BgmA->AttenuationOverrides.DistanceAlgorithm == EAttenuationDistanceModel::NaturalSound &&
+                              FMath::IsNearlyEqual(BgmA->AttenuationOverrides.AttenuationShapeExtents.X, 500.0f, 1.0f),
+                              FString::Printf(TEXT("v24s11 Item 3: BgmAudio SC=%s/%s Vol=%.2f/%.2f Rad=%.1f"),
+                                              *ScA, *ScB, BgmA ? BgmA->VolumeMultiplier : -1.0f, BgmB ? BgmB->VolumeMultiplier : -1.0f,
+                                              BgmA ? BgmA->AttenuationOverrides.AttenuationShapeExtents.X : -1.0f));
+
+                        // Test ApplyVanillaJukeboxLock(true) -> (false) while silent restores DanceSphere overlap generation!
+                        if (UClass* VanJbCls = LoadClass<AActor>(nullptr, TEXT("/Game/Art/Environments/ShipTesting/BP_JukeBox.BP_JukeBox_C"))) {
+                            if (AActor* VanJb = World->SpawnActor<AActor>(VanJbCls, FVector::ZeroVector, FRotator::ZeroRotator, SP11)) {
+                                UInstantUsable* IU = NewObject<UInstantUsable>(VanJb, TEXT("TestIU"));
+                                USphereComponent* DS = NewObject<USphereComponent>(VanJb, TEXT("TestDS"));
+                                UAudioComponent* JCue = NewObject<UAudioComponent>(VanJb, TEXT("TestCue"));
+                                DS->SetGenerateOverlapEvents(true);
+                                DS->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+                                SetObjProp<UObject*>(VanJb, TEXT("InstantUsable"), IU);
+                                SetObjProp<UObject*>(VanJb, TEXT("DanceSphere"), DS);
+                                SetObjProp<UObject*>(VanJb, TEXT("JukeBox_Random_Cue"), JCue);
+                                SetObjProp<int32>(VanJb, TEXT("MusicIndex"), -1);
+                                SetObjProp<UObject*>(JbCtrl11, TEXT("VanillaJukebox"), VanJb);
+
+                                FBPFuncCall LockOn(JbCtrl11, TEXT("ApplyVanillaJukeboxLock"));
+                                LockOn.SetBool(TEXT("bLock"), true);
+                                LockOn.Execute();
+                                const bool bLockedOff = !DS->GetGenerateOverlapEvents() &&
+                                                        DS->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+
+                                FBPFuncCall LockOff(JbCtrl11, TEXT("ApplyVanillaJukeboxLock"));
+                                LockOff.SetBool(TEXT("bLock"), false);
+                                LockOff.Execute();
+                                const bool bUnlockedOverlap = DS->GetGenerateOverlapEvents() &&
+                                                              DS->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+                                Check(bLockedOff && bUnlockedOverlap,
+                                      FString::Printf(TEXT("v24s11 Item 4: Jukebox unlock restores DanceSphere overlap generation while silent (lockedOff=%d unlockedOverlap=%d)"),
+                                                      bLockedOff ? 1 : 0, bUnlockedOverlap ? 1 : 0));
+                            }
+                        }
+                    }
+                }
+
+                // 3. GameManager native subtitles + CombatSfxAudioA/B SFX SoundClass
+                if (UClass* GM11Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
+                    Check(GM11Cls->FindFunctionByName(TEXT("DispatchNativeFemmeSubtitle")) != nullptr &&
+                          GM11Cls->FindFunctionByName(TEXT("ClearNativeFemmeSubtitle")) != nullptr,
+                          TEXT("v24s11 Item 1: BP_DGR_GameManager declares DispatchNativeFemmeSubtitle & ClearNativeFemmeSubtitle"));
+                    if (AActor* GM11 = World->SpawnActor<AActor>(GM11Cls, FVector::ZeroVector, FRotator::ZeroRotator, SP11)) {
+                        UAudioComponent* SfxA = nullptr;
+                        UAudioComponent* SfxB = nullptr;
+                        for (UActorComponent* C : GM11->GetComponents()) {
+                            if (!C) continue;
+                            if (C->GetName().Contains(TEXT("CombatSfxAudioA"))) SfxA = Cast<UAudioComponent>(C);
+                            else if (C->GetName().Contains(TEXT("CombatSfxAudioB"))) SfxB = Cast<UAudioComponent>(C);
+                        }
+                        const FString ScSA = (SfxA && SfxA->SoundClassOverride) ? SfxA->SoundClassOverride->GetName() : TEXT("None");
+                        const FString ScSB = (SfxB && SfxB->SoundClassOverride) ? SfxB->SoundClassOverride->GetName() : TEXT("None");
+                        Check(SfxA && SfxB && ScSA == TEXT("SFX") && ScSB == TEXT("SFX"),
+                              FString::Printf(TEXT("v24s11 Audit: GM CombatSfxAudioA/B use SFX SoundClass (%s/%s)"), *ScSA, *ScSB));
+                        if (USoundBase* LvlSe = LoadObject<USoundBase>(nullptr, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_LevelUp.SW_DGR_LevelUp"))) {
+                            const FString SeSc = LvlSe->SoundClassObject ? LvlSe->SoundClassObject->GetName() : TEXT("None");
+                            Check(SeSc == TEXT("SFX"),
+                                  FString::Printf(TEXT("v24s11 Audit: SW_DGR_LevelUp SoundClassObject=%s (expected SFX)"), *SeSc));
+                        }
+
+                        // Safe headless invocation (zero Accessed None, and legacy custom SubtitlesWidget stays null!)
+                        FBPFuncCall DispSub(GM11, TEXT("DispatchNativeFemmeSubtitle"));
+                        DispSub.SetParam<FString>(TEXT("InSpeaker"), FString(TEXT("Фемм")));
+                        DispSub.SetParam<FString>(TEXT("InText"), FString(TEXT("Тест субтитров")));
+                        DispSub.SetParam<float>(TEXT("InDuration"), 3.0f);
+                        DispSub.Execute();
+                        FBPFuncCall ClrSub(GM11, TEXT("ClearNativeFemmeSubtitle"));
+                        ClrSub.Execute();
+                        Check(GetObjProp<UObject*>(GM11, TEXT("SubtitlesWidget")) == nullptr,
+                              TEXT("v24s11 Item 1: Legacy custom SubtitlesWidget is never spawned"));
+                    }
+                }
+                if (UClass* HUDSubCls = LoadClass<UObject>(nullptr, TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles_C"))) {
+                    Check(HUDSubCls->FindPropertyByName(TEXT("SubtitleShout")) != nullptr &&
+                          HUDSubCls->FindFunctionByName(TEXT("OnSubtitleShoutStart")) != nullptr,
+                          TEXT("v24s11 Item 1: Vanilla HUD_Subtitles stub has SubtitleShout & OnSubtitleShoutStart"));
+                }
+                if (UClass* UISubCls = LoadClass<UObject>(nullptr, TEXT("/Game/UI/MainOnscreenHUD/Subtitles/UI_Subtitle.UI_Subtitle_C"))) {
+                    Check(UISubCls->FindPropertyByName(TEXT("SubtitleSender")) != nullptr &&
+                          UISubCls->FindPropertyByName(TEXT("SubtitleText")) != nullptr &&
+                          UISubCls->FindFunctionByName(TEXT("ShoutStart")) != nullptr,
+                          TEXT("v24s11 Item 1: Vanilla UI_Subtitle stub has SubtitleSender, SubtitleText & ShoutStart"));
+                }
+
+                // 4. Audit fix: BP_IntoxicationComponent::OnRep_bAtDGRCounter(false) restores IgnoreMovement=false
+                if (UClass* Intox11Cls = LoadClass<UActorComponent>(nullptr, TEXT("/Game/GameElements/Bar/BP_IntoxicationComponent.BP_IntoxicationComponent_C"))) {
+                    if (AActor* Host11 = World->SpawnActor<AActor>(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP11)) {
+                        if (UActorComponent* IC11 = NewObject<UActorComponent>(Host11, Intox11Cls)) {
+                            SetObjBool(IC11, TEXT("bAtDGRCounter"), true);
+                            FBPFuncCall RepOn(IC11, TEXT("OnRep_bAtDGRCounter"));
+                            RepOn.Execute();
+                            const bool bIgnOn = GetObjProp<bool>(IC11, TEXT("IgnoreMovement"), false);
+                            SetObjBool(IC11, TEXT("bAtDGRCounter"), false);
+                            FBPFuncCall RepOff(IC11, TEXT("OnRep_bAtDGRCounter"));
+                            RepOff.Execute();
+                            const bool bIgnOff = GetObjProp<bool>(IC11, TEXT("IgnoreMovement"), true);
+                            Check(bIgnOn && !bIgnOff,
+                                  FString::Printf(TEXT("v24s11 Audit: OnRep_bAtDGRCounter restores IgnoreMovement (atCounter=%d offCounter=%d)"),
+                                                  bIgnOn ? 1 : 0, bIgnOff ? 1 : 0));
+                        }
+                    }
+                }
             }
         }
     }

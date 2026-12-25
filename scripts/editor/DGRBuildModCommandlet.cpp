@@ -23,10 +23,14 @@
 #include "DGRBuildSubtitlesWidget.h"
 #include "DGRBuildVFXAndCoin.h"
 
+#include "AssetRegistryModule.h"
 #include "FindInBlueprintManager.h"
 #include "GameFramework/SaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundWave.h"
+#include "UObject/SavePackage.h"
 #include "WidgetBlueprint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRBuildMod, Log, All);
@@ -116,6 +120,32 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!JukeboxStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateJukeboxStub failed: %s"), *Err); return 1; }
     UBlueprint* PCStubBP = DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err);
     if (!PCStubBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreatePlayerControllerSpaceRigStub failed: %s"), *Err); return 1; }
+    UWidgetBlueprint* UISubtitleStub = DGRStubs::GetOrCreateUISubtitleStub(Err);
+    if (!UISubtitleStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateUISubtitleStub failed: %s"), *Err); return 1; }
+    UWidgetBlueprint* HUDSubtitlesStub = DGRStubs::GetOrCreateHUDSubtitlesStub(UISubtitleStub, Err);
+    if (!HUDSubtitlesStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateHUDSubtitlesStub failed: %s"), *Err); return 1; }
+
+    // Ensure all DGR SE SoundWaves carry vanilla SFX SoundClassObject so DRG's SFX volume slider regulates every 2D/3D SE
+    if (USoundClass* SfxCls = DGRBP::GetOrCreateVanillaSfxSoundClass()) {
+        FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+        TArray<FAssetData> SeAssets;
+        ARM.Get().GetAssetsByPath(FName(TEXT("/Game/DGR_Mod/Audio/SE")), SeAssets, true);
+        int32 UpdatedSeCount = 0;
+        for (const FAssetData& AD : SeAssets) {
+            if (USoundWave* SW = Cast<USoundWave>(AD.GetAsset())) {
+                if (SW->SoundClassObject != SfxCls) {
+                    SW->SoundClassObject = SfxCls;
+                    UPackage* Pkg = SW->GetOutermost();
+                    Pkg->MarkPackageDirty();
+                    const FString File = FPackageName::LongPackageNameToFilename(
+                        Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+                    UPackage::SavePackage(Pkg, SW, RF_Public | RF_Standalone, *File, GError, nullptr, false, true, SAVE_NoError);
+                    ++UpdatedSeCount;
+                }
+            }
+        }
+        UE_LOG(LogDGRBuildMod, Display, TEXT("SE SoundClassObject=SFX audit: checked=%d updated=%d"), SeAssets.Num(), UpdatedSeCount);
+    }
 
     // 2. Build leaf Blueprints (zero circular dependencies)
     UBlueprint* SaveBP = BuildClientIdSave(Err);
@@ -211,7 +241,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!DGRGameManager::FinalizeGameManager(
             GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
             SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
-            IntoxBP, PassedOutBP, LocBP, Err)) {
+            IntoxBP, PassedOutBP, LocBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
         return 1;
     }

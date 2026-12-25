@@ -1046,7 +1046,9 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         DGRBP::Exec(T_Yaw, T_Pitch);
         DGRBP::Exec(T_Pitch, T_Shout);
 
-        // False branch (vanilla restored)
+        // False branch (vanilla restored: also reset IgnoreMovement=false so vanilla drunk walking stagger resumes!)
+        UK2Node_VariableSet* F_IgnM = DGRBP::AddVarSet(G, TEXT("IgnoreMovement"), 360, 140);
+        F_IgnM->FindPin(TEXT("IgnoreMovement"))->DefaultValue = TEXT("false");
         UK2Node_VariableSet* F_Yaw = DGRBP::AddVarSet(G, TEXT("DrunkenYawNoiseStrength"), 600, 140);
         F_Yaw->FindPin(TEXT("DrunkenYawNoiseStrength"))->DefaultValue = TEXT("0.5");
         UK2Node_VariableSet* F_Pitch = DGRBP::AddVarSet(G, TEXT("DrunkenPitchNoiseStrength"), 880, 140);
@@ -1054,7 +1056,8 @@ inline UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         UK2Node_VariableSet* F_Shout = DGRBP::AddVarSet(G, TEXT("BeginShoutIntoxicationLimit"), 1160, 140);
         F_Shout->FindPin(TEXT("BeginShoutIntoxicationLimit"))->DefaultValue = TEXT("0.5");
 
-        DGRBP::Exec(BrAtC, F_Yaw, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrAtC, F_IgnM, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(F_IgnM, F_Yaw);
         DGRBP::Exec(F_Yaw, F_Pitch);
         DGRBP::Exec(F_Pitch, F_Shout);
     }

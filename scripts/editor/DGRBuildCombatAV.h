@@ -3,6 +3,7 @@
 #include "DGRBuildFemmeState.h"
 
 #include "CoreMinimal.h"
+#include "Components/AudioComponent.h"
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlayerProgressSSOT.h"
 #include "Engine/Blueprint.h"
@@ -696,7 +697,51 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(Is2DPin, Br2D->GetConditionPin());
 
         DGRBP::AddPlaySound2DByPath(EG, PathPin, 780, 7460, Br2D, UEdGraphSchema_K2::PN_Then);
-        DGRBP::AddPlaySoundAtLocationByPath(EG, PathPin, FVector(2312.6f, -693.6f, -600.0f), 780, 7740, Br2D, UEdGraphSchema_K2::PN_Else);
+        // 3D bar combat SFX: play on alternating CombatSfxAudioA/B (SoundClassOverride=SFX, GenericSoundAttenuation) at bar counter
+        {
+            UK2Node_CallFunction* Len3 = DGRBP::AddCall(EG, UKismetStringLibrary::StaticClass(), TEXT("Len"), 780, 7880);
+            DGRBP::Connect(PathPin, Len3->FindPin(TEXT("S")));
+            UK2Node_CallFunction* Gt3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 940, 7880);
+            DGRBP::Connect(Len3->GetReturnValuePin(), Gt3->FindPin(TEXT("A")));
+            Gt3->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+            UK2Node_IfThenElse* Br3 = DGRBP::AddBranch(EG, 1100, 7740);
+            DGRBP::Exec(Br2D, Br3, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Connect(Gt3->GetReturnValuePin(), Br3->GetConditionPin());
+
+            UK2Node_DynamicCast* CastSW3 = DGRBP::AddSoftLoadObject(EG, PathPin, USoundWave::StaticClass(), 1300, 7740, Br3, UEdGraphSchema_K2::PN_Then);
+
+            UK2Node_VariableGet* GetUseB = DGRBP::AddVarGet(EG, TEXT("bUseCombatSfxB"), 2160, 7880);
+            UK2Node_CallFunction* FlipB = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 2340, 7880);
+            DGRBP::Connect(GetUseB->FindPin(TEXT("bUseCombatSfxB")), FlipB->FindPin(TEXT("A")));
+            UK2Node_VariableSet* SetUseB = DGRBP::AddVarSet(EG, TEXT("bUseCombatSfxB"), 2340, 7740);
+            DGRBP::Connect(FlipB->GetReturnValuePin(), SetUseB->FindPin(TEXT("bUseCombatSfxB")));
+            DGRBP::Exec(CastSW3, SetUseB);
+
+            UK2Node_IfThenElse* BrSfxB = DGRBP::AddBranch(EG, 2600, 7740);
+            DGRBP::Exec(SetUseB, BrSfxB);
+            DGRBP::Connect(FlipB->GetReturnValuePin(), BrSfxB->GetConditionPin());
+
+            auto WireSfxSlot = [&](const TCHAR* CompName, int32 Y, FName BranchPin) {
+                UK2Node_VariableGet* GetAC = DGRBP::AddVarGet(EG, CompName, 2820, Y + 100);
+                UK2Node_CallFunction* SetLoc = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetWorldLocation"), 2860, Y);
+                DGRBP::Connect(GetAC->FindPin(CompName), SetLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+                SetLoc->FindPin(TEXT("NewLocation"))->DefaultValue = TEXT("2312.6,-693.6,-600.0");
+                SetLoc->FindPin(TEXT("bSweep"))->DefaultValue = TEXT("false");
+                SetLoc->FindPin(TEXT("bTeleport"))->DefaultValue = TEXT("true");
+                DGRBP::Exec(BrSfxB, SetLoc, BranchPin);
+
+                UK2Node_CallFunction* SetSnd = DGRBP::AddCall(EG, UAudioComponent::StaticClass(), TEXT("SetSound"), 3160, Y);
+                DGRBP::Connect(GetAC->FindPin(CompName), SetSnd->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Connect(CastSW3->GetCastResultPin(), SetSnd->FindPin(TEXT("NewSound")));
+                DGRBP::Exec(SetLoc, SetSnd);
+
+                UK2Node_CallFunction* PlayAC = DGRBP::AddCall(EG, UAudioComponent::StaticClass(), TEXT("Play"), 3440, Y);
+                DGRBP::Connect(GetAC->FindPin(CompName), PlayAC->FindPin(UEdGraphSchema_K2::PN_Self));
+                DGRBP::Exec(SetSnd, PlayAC);
+            };
+            WireSfxSlot(TEXT("CombatSfxAudioB"), 7640, UEdGraphSchema_K2::PN_Then);
+            WireSfxSlot(TEXT("CombatSfxAudioA"), 7840, UEdGraphSchema_K2::PN_Else);
+        }
     }
 
     {
