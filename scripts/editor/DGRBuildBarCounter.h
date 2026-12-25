@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "DGRBuildCardFan.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildSession5Stubs.h"
 
@@ -935,7 +936,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
 
     UMaterialInterface* RingMat = BuildShotRingMaterial(OutErr);
     UMaterialInterface* EmptyGlassMat = BuildShotGlassEmptyMaterial(OutErr);
-    if (!RingMat || !EmptyGlassMat) {
+    UMaterialInterface* Card3DMat = DGRCardFan::BuildCard3DMaterial(OutErr);
+    if (!RingMat || !EmptyGlassMat || !Card3DMat) {
         return nullptr;
     }
 
@@ -1084,10 +1086,10 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         SetupEyePart(EyeUpperNodes[i], EyeLidUpperSM);
         SetupEyePart(EyeLowerNodes[i], EyeLidLowerSM);
     }
-    // In-world 3D curved card fan positioned by the seated dwarf's right hand (negative X = right, clear of 1P hand)
+    // In-world 3D right-palm card fan (dynamically camera-locked in ReceiveTick; default fallback transform for headless)
     if (USceneComponent* CFR = Cast<USceneComponent>(CardFanRootNode->ComponentTemplate)) {
-        CFR->SetRelativeLocation(FVector(-22.0f, -74.0f, 104.0f));
-        CFR->SetRelativeRotation(FRotator(0.0f, -12.0f, 0.0f));
+        CFR->SetRelativeLocation(FVector(-26.0f, -88.0f, 108.0f));
+        CFR->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
     }
     for (int32 i = 0; i < 10; ++i) {
         if (UWidgetComponent* WC = Cast<UWidgetComponent>(CardFanNodes[i]->ComponentTemplate)) {
@@ -1099,11 +1101,13 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             WC->SetManuallyRedraw(true);
             WC->SetTwoSided(true);
             WC->SetBlendMode(EWidgetBlendMode::Transparent);
+            WC->SetMaterial(0, Card3DMat);
+            WC->SetTranslucentSortPriority(10 + i);
             WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             WC->SetCastShadow(false);
             WC->SetVisibility(false);
-            WC->SetRelativeRotation(FRotator(20.0f, -90.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(0.036f));
+            WC->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
+            WC->SetRelativeScale3D(FVector(0.0312f));
         }
     }
     if (USceneComponent* LSP = Cast<USceneComponent>(LeftScreenPivotNode->ComponentTemplate)) {
@@ -1214,6 +1218,9 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
     DGRBP::AddVariable(BP, TEXT("FanCanAffordCardCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("true"));
     DGRBP::AddVariable(BP, TEXT("CardLaunchIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
     DGRBP::AddVariable(BP, TEXT("CardLaunchTimer"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
+    DGRBP::AddVariable(BP, TEXT("bCardFanForceHidden"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("CardFanScaleUnit"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("40.0"));
+    DGRBP::AddVariable(BP, TEXT("CardFanPickRadius"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("6.6"));
     for (int32 i = 0; i < 10; ++i) {
         DGRBP::AddVariable(BP, *FString::Printf(TEXT("CardPopAlpha%d"), i), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
     }
@@ -2040,6 +2047,14 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         SetLT->FindPin(TEXT("CardLaunchTimer"))->DefaultValue = TEXT("0.30");
         DGRBP::Exec(Entry, SetLI);
         DGRBP::Exec(SetLI, SetLT);
+    }
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SetCardFanForceHidden"), Entry);
+        UEdGraphPin* PHid = Entry->CreateUserDefinedPin(TEXT("bHidden"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UK2Node_VariableSet* SetFH = DGRBP::AddVarSet(G, TEXT("bCardFanForceHidden"), 220, 0);
+        DGRBP::Connect(PHid, SetFH->FindPin(TEXT("bCardFanForceHidden")));
+        DGRBP::Exec(Entry, SetFH);
     }
     {
         UClass* CardWCls = Card3DWBP->GeneratedClass;
@@ -3140,239 +3155,10 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
             CurAnim = SetBdgV;
         }
 
-        // --- Animate 3D Curved Card Fan in front of seated dwarf (Phase 3 only!) ---
+        // --- Animate 3D Right-Palm Camera-Locked Card Fan (DGRBuildCardFan.h) ---
         {
             const int32 FXB = 10200;
-            UK2Node_CallFunction* IsP3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), FXB, 560);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanBattlePhase"), FXB - 140, 560)->FindPin(TEXT("FanBattlePhase")), IsP3->FindPin(TEXT("A")));
-            IsP3->FindPin(TEXT("B"))->DefaultValue = TEXT("3");
-            UK2Node_CallFunction* HasCards = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), FXB, 620);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), FXB - 140, 620)->FindPin(TEXT("FanHandCount")), HasCards->FindPin(TEXT("A")));
-            HasCards->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-            UK2Node_CallFunction* ShufDone = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("LessEqual_FloatFloat"), FXB, 680);
-            DGRBP::Connect(ClampSh->GetReturnValuePin(), ShufDone->FindPin(TEXT("A")));
-            ShufDone->FindPin(TEXT("B"))->DefaultValue = TEXT("0.22");
-            UK2Node_CallFunction* F1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 140, 580);
-            DGRBP::Connect(GetSide->FindPin(TEXT("bIsSideB")), F1->FindPin(TEXT("A")));
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHasSeated"), FXB, 500)->FindPin(TEXT("FanHasSeated")), F1->FindPin(TEXT("B")));
-            UK2Node_CallFunction* F2 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 140, 640);
-            DGRBP::Connect(IsP3->GetReturnValuePin(), F2->FindPin(TEXT("A")));
-            DGRBP::Connect(HasCards->GetReturnValuePin(), F2->FindPin(TEXT("B")));
-            UK2Node_CallFunction* F3 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 260, 610);
-            DGRBP::Connect(F1->GetReturnValuePin(), F3->FindPin(TEXT("A")));
-            DGRBP::Connect(F2->GetReturnValuePin(), F3->FindPin(TEXT("B")));
-            UK2Node_CallFunction* ShowFan = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 380, 640);
-            DGRBP::Connect(F3->GetReturnValuePin(), ShowFan->FindPin(TEXT("A")));
-            DGRBP::Connect(ShufDone->GetReturnValuePin(), ShowFan->FindPin(TEXT("B")));
-
-            UK2Node_CallFunction* FanTgt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), FXB + 500, 640);
-            DGRBP::Connect(ShowFan->GetReturnValuePin(), FanTgt->FindPin(TEXT("bPickA")));
-            FanTgt->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0"); FanTgt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-            UK2Node_CallFunction* FanInt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), FXB + 480, 480);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("CardFanRevealAlpha"), FXB + 340, 480)->FindPin(TEXT("CardFanRevealAlpha")), FanInt->FindPin(TEXT("Current")));
-            DGRBP::Connect(FanTgt->GetReturnValuePin(), FanInt->FindPin(TEXT("Target")));
-            DGRBP::Connect(DeltaPin, FanInt->FindPin(TEXT("DeltaTime")));
-            FanInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("9.0");
-            UK2Node_VariableSet* SetFanA = DGRBP::AddVarSet(EG, TEXT("CardFanRevealAlpha"), FXB + 480, 360);
-            DGRBP::Connect(FanInt->GetReturnValuePin(), SetFanA->FindPin(TEXT("CardFanRevealAlpha")));
-            DGRBP::Exec(CurAnim, SetFanA);
-
-            // Tick CardLaunchTimer (short upward pull-out pulse on instant-use card click)
-            UK2Node_CallFunction* DecLT = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_FloatFloat"), FXB + 520, 260);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("CardLaunchTimer"), FXB + 380, 260)->FindPin(TEXT("CardLaunchTimer")), DecLT->FindPin(TEXT("A")));
-            DGRBP::Connect(DeltaPin, DecLT->FindPin(TEXT("B")));
-            UK2Node_CallFunction* ClampLT = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FMax"), FXB + 640, 260);
-            DGRBP::Connect(DecLT->GetReturnValuePin(), ClampLT->FindPin(TEXT("A")));
-            ClampLT->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-            UK2Node_VariableSet* SetLT = DGRBP::AddVarSet(EG, TEXT("CardLaunchTimer"), FXB + 620, 360);
-            DGRBP::Connect(ClampLT->GetReturnValuePin(), SetLT->FindPin(TEXT("CardLaunchTimer")));
-            DGRBP::Exec(SetFanA, SetLT);
-            CurAnim = SetLT;
-
-            // Two-stage deck enter/exit animation:
-            // Stage 1 (0.00 -> 0.42): rise rapidly from below/off-screen near dwarf's right wrist as a collapsed stack
-            // Stage 2 (0.38 -> 1.00): unfold smoothly into a fan; reverse order on exit (fold -> drop off-screen)
-            auto FBinStage = [&](const TCHAR* Fn, UEdGraphPin* A, const TCHAR* DefA, UEdGraphPin* B, const TCHAR* DefB, int32 OX, int32 OY) {
-                UK2Node_CallFunction* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), Fn, OX, OY);
-                if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else N->FindPin(TEXT("A"))->DefaultValue = DefA;
-                if (B) DGRBP::Connect(B, N->FindPin(TEXT("B"))); else N->FindPin(TEXT("B"))->DefaultValue = DefB;
-                return N->GetReturnValuePin();
-            };
-            UK2Node_CallFunction* LiftClp = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), FXB + 620, 560);
-            DGRBP::Connect(FBinStage(TEXT("Divide_FloatFloat"), FanInt->GetReturnValuePin(), nullptr, nullptr, TEXT("0.42"), FXB + 500, 560), LiftClp->FindPin(TEXT("Value")));
-            LiftClp->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
-            LiftClp->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
-            // EaseOutQuad: t * (2 - t)
-            UEdGraphPin* LiftEase = FBinStage(TEXT("Multiply_FloatFloat"), LiftClp->GetReturnValuePin(), nullptr,
-                FBinStage(TEXT("Subtract_FloatFloat"), nullptr, TEXT("2.0"), LiftClp->GetReturnValuePin(), nullptr, FXB + 740, 580), nullptr, FXB + 860, 560);
-
-            UK2Node_CallFunction* SprClp = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), FXB + 620, 640);
-            DGRBP::Connect(FBinStage(TEXT("Divide_FloatFloat"),
-                FBinStage(TEXT("Subtract_FloatFloat"), FanInt->GetReturnValuePin(), nullptr, nullptr, TEXT("0.38"), FXB + 460, 640), nullptr,
-                nullptr, TEXT("0.62"), FXB + 540, 640), SprClp->FindPin(TEXT("Value")));
-            SprClp->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
-            SprClp->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
-            UEdGraphPin* SpreadEase = FBinStage(TEXT("Multiply_FloatFloat"), SprClp->GetReturnValuePin(), nullptr,
-                FBinStage(TEXT("Subtract_FloatFloat"), nullptr, TEXT("2.0"), SprClp->GetReturnValuePin(), nullptr, FXB + 740, 660), nullptr, FXB + 860, 640);
-
-            UK2Node_CallFunction* LaunchAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), FXB + 760, 260);
-            DGRBP::Connect(ClampLT->GetReturnValuePin(), LaunchAct->FindPin(TEXT("A")));
-            LaunchAct->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-
-            UK2Node_CallFunction* NMinus1 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), FXB + 640, 740);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), FXB + 500, 740)->FindPin(TEXT("FanHandCount")), NMinus1->FindPin(TEXT("A")));
-            NMinus1->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-            UK2Node_CallFunction* NMinus1F = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), FXB + 760, 740);
-            DGRBP::Connect(NMinus1->GetReturnValuePin(), NMinus1F->FindPin(TEXT("InInt")));
-            UK2Node_CallFunction* HalfCnt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), FXB + 880, 740);
-            DGRBP::Connect(NMinus1F->GetReturnValuePin(), HalfCnt->FindPin(TEXT("A")));
-            HalfCnt->FindPin(TEXT("B"))->DefaultValue = TEXT("0.5");
-
-            UK2Node_CallFunction* TightFan = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), FXB + 640, 820);
-            DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), FXB + 500, 820)->FindPin(TEXT("FanHandCount")), TightFan->FindPin(TEXT("A")));
-            TightFan->FindPin(TEXT("B"))->DefaultValue = TEXT("6");
-            UK2Node_CallFunction* StepXNode = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), FXB + 780, 820);
-            DGRBP::Connect(TightFan->GetReturnValuePin(), StepXNode->FindPin(TEXT("bPickA")));
-            StepXNode->FindPin(TEXT("A"))->DefaultValue = TEXT("-5.0");
-            StepXNode->FindPin(TEXT("B"))->DefaultValue = TEXT("-7.2");
-
-            for (int32 i = 0; i < 10; ++i) {
-                const int32 CX = FXB + 960 + i * 860;
-                const FString CFN = FString::Printf(TEXT("CardFan%d"), i);
-                const FString PopN = FString::Printf(TEXT("CardPopAlpha%d"), i);
-
-                UK2Node_CallFunction* InHand = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Less_IntInt"), CX, 560);
-                InHand->FindPin(TEXT("A"))->DefaultValue = FString::FromInt(i);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("FanHandCount"), CX - 140, 560)->FindPin(TEXT("FanHandCount")), InHand->FindPin(TEXT("B")));
-                UK2Node_CallFunction* RevVis = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), CX, 620);
-                DGRBP::Connect(FanInt->GetReturnValuePin(), RevVis->FindPin(TEXT("A")));
-                RevVis->FindPin(TEXT("B"))->DefaultValue = TEXT("0.04");
-                UK2Node_CallFunction* CVis = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), CX + 130, 590);
-                DGRBP::Connect(InHand->GetReturnValuePin(), CVis->FindPin(TEXT("A")));
-                DGRBP::Connect(RevVis->GetReturnValuePin(), CVis->FindPin(TEXT("B")));
-
-                UK2Node_CallFunction* IsSel = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX, 680);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("LocalSelectedCardIdx"), CX - 140, 680)->FindPin(TEXT("LocalSelectedCardIdx")), IsSel->FindPin(TEXT("A")));
-                IsSel->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-                UK2Node_CallFunction* IsHov = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX, 740);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("LocalHoveredCardIdx"), CX - 140, 740)->FindPin(TEXT("LocalHoveredCardIdx")), IsHov->FindPin(TEXT("A")));
-                IsHov->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-                UK2Node_CallFunction* EqLaunch = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), CX, 860);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("CardLaunchIdx"), CX - 140, 860)->FindPin(TEXT("CardLaunchIdx")), EqLaunch->FindPin(TEXT("A")));
-                EqLaunch->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(i);
-                UK2Node_CallFunction* IsLaunched = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), CX + 140, 860);
-                DGRBP::Connect(LaunchAct->GetReturnValuePin(), IsLaunched->FindPin(TEXT("A")));
-                DGRBP::Connect(EqLaunch->GetReturnValuePin(), IsLaunched->FindPin(TEXT("B")));
-
-                UK2Node_CallFunction* TickMaskAnd = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("And_IntInt"), CX, 800);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("DiscardMarkedMask"), CX - 140, 800)->FindPin(TEXT("DiscardMarkedMask")), TickMaskAnd->FindPin(TEXT("A")));
-                TickMaskAnd->FindPin(TEXT("B"))->DefaultValue = FString::FromInt(1 << i);
-                UK2Node_CallFunction* IsMarked = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("NotEqual_IntInt"), CX + 140, 800);
-                DGRBP::Connect(TickMaskAnd->GetReturnValuePin(), IsMarked->FindPin(TEXT("A")));
-                IsMarked->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-                UK2Node_CallFunction* IsSelOrMarked = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), CX + 140, 680);
-                DGRBP::Connect(IsSel->GetReturnValuePin(), IsSelOrMarked->FindPin(TEXT("A")));
-                DGRBP::Connect(IsMarked->GetReturnValuePin(), IsSelOrMarked->FindPin(TEXT("B")));
-
-                UK2Node_CallFunction* PopH = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 140, 740);
-                DGRBP::Connect(IsHov->GetReturnValuePin(), PopH->FindPin(TEXT("bPickA")));
-                PopH->FindPin(TEXT("A"))->DefaultValue = TEXT("0.55"); PopH->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-                UK2Node_CallFunction* PopSM = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 260, 700);
-                DGRBP::Connect(IsSelOrMarked->GetReturnValuePin(), PopSM->FindPin(TEXT("bPickA")));
-                PopSM->FindPin(TEXT("A"))->DefaultValue = TEXT("1.0");
-                DGRBP::Connect(PopH->GetReturnValuePin(), PopSM->FindPin(TEXT("B")));
-                UK2Node_CallFunction* PopTgt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 260, 760);
-                DGRBP::Connect(IsLaunched->GetReturnValuePin(), PopTgt->FindPin(TEXT("bPickA")));
-                PopTgt->FindPin(TEXT("A"))->DefaultValue = TEXT("1.40");
-                DGRBP::Connect(PopSM->GetReturnValuePin(), PopTgt->FindPin(TEXT("B")));
-
-                UK2Node_CallFunction* PopInt = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), CX + 160, 480);
-                DGRBP::Connect(DGRBP::AddVarGet(EG, *PopN, CX + 20, 480)->FindPin(*PopN), PopInt->FindPin(TEXT("Current")));
-                DGRBP::Connect(PopTgt->GetReturnValuePin(), PopInt->FindPin(TEXT("Target")));
-                DGRBP::Connect(DeltaPin, PopInt->FindPin(TEXT("DeltaTime")));
-                PopInt->FindPin(TEXT("InterpSpeed"))->DefaultValue = TEXT("15.0");
-                UK2Node_VariableSet* SetPop = DGRBP::AddVarSet(EG, *PopN, CX + 120, 360);
-                DGRBP::Connect(PopInt->GetReturnValuePin(), SetPop->FindPin(*PopN));
-                DGRBP::Exec(CurAnim, SetPop);
-
-                // Offset = i - (FanHandCount - 1) * 0.5
-                auto FBinC = [&](const TCHAR* Fn, UEdGraphPin* A, const TCHAR* DefA, UEdGraphPin* B, const TCHAR* DefB, int32 OX, int32 OY) {
-                    UK2Node_CallFunction* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), Fn, OX, OY);
-                    if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else N->FindPin(TEXT("A"))->DefaultValue = DefA;
-                    if (B) DGRBP::Connect(B, N->FindPin(TEXT("B"))); else N->FindPin(TEXT("B"))->DefaultValue = DefB;
-                    return N->GetReturnValuePin();
-                };
-                UEdGraphPin* Off = FBinC(TEXT("Subtract_FloatFloat"), nullptr, *FString::SanitizeFloat(float(i)), HalfCnt->GetReturnValuePin(), nullptr, CX + 340, 820);
-                UEdGraphPin* InvLift = FBinC(TEXT("Subtract_FloatFloat"), nullptr, TEXT("1.0"), LiftEase, nullptr, CX + 340, 1020);
-                // X = Offset * StepX * SpreadEase + (1 - LiftEase) * -8.0 (rises from right wrist, then spreads into fan)
-                UEdGraphPin* CXSpread = FBinC(TEXT("Multiply_FloatFloat"),
-                    FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, StepXNode->GetReturnValuePin(), nullptr, CX + 480, 820), nullptr,
-                    SpreadEase, nullptr, CX + 580, 820);
-                UEdGraphPin* CXLoc = FBinC(TEXT("Add_FloatFloat"), CXSpread, nullptr,
-                    FBinC(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-8.0"), CX + 480, 855), nullptr, CX + 680, 820);
-                // Y = Abs(Offset)*0.6*SpreadEase - Pop*5.0 (convex fan + slide cleanly forward on hover/select)
-                UK2Node_CallFunction* AbsOff = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Abs"), CX + 340, 880);
-                DGRBP::Connect(Off, AbsOff->FindPin(TEXT("A")));
-                UEdGraphPin* CYFan = FBinC(TEXT("Multiply_FloatFloat"),
-                    FBinC(TEXT("Multiply_FloatFloat"), AbsOff->GetReturnValuePin(), nullptr, nullptr, TEXT("0.6"), CX + 460, 880), nullptr,
-                    SpreadEase, nullptr, CX + 540, 880);
-                UEdGraphPin* CYLoc = FBinC(TEXT("Subtract_FloatFloat"), CYFan, nullptr,
-                    FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("5.0"), CX + 460, 930), nullptr, CX + 640, 880);
-                // Z = -Offset*Offset*0.55*SpreadEase + Pop*8.5 + (bMarked ? 6.5 : 0.0) - (1-LiftEase)*28.0
-                UK2Node_CallFunction* MarkLift = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), CX + 460, 1020);
-                DGRBP::Connect(IsMarked->GetReturnValuePin(), MarkLift->FindPin(TEXT("bPickA")));
-                MarkLift->FindPin(TEXT("A"))->DefaultValue = TEXT("6.5");
-                MarkLift->FindPin(TEXT("B"))->DefaultValue = TEXT("0.0");
-                UEdGraphPin* ZArc = FBinC(TEXT("Multiply_FloatFloat"),
-                    FBinC(TEXT("Multiply_FloatFloat"), FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, Off, nullptr, CX + 340, 960), nullptr, nullptr, TEXT("-0.55"), CX + 460, 960), nullptr,
-                    SpreadEase, nullptr, CX + 540, 960);
-                UEdGraphPin* ZHide = FBinC(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-28.0"), CX + 460, 1060);
-                UEdGraphPin* ZBase = FBinC(TEXT("Add_FloatFloat"),
-                    FBinC(TEXT("Add_FloatFloat"), ZArc, nullptr, FBinC(TEXT("Multiply_FloatFloat"), PopInt->GetReturnValuePin(), nullptr, nullptr, TEXT("8.5"), CX + 580, 960), nullptr, CX + 660, 960), nullptr,
-                    ZHide, nullptr, CX + 740, 990);
-                UEdGraphPin* CZLoc = FBinC(TEXT("Add_FloatFloat"), ZBase, nullptr, MarkLift->GetReturnValuePin(), nullptr, CX + 820, 990);
-                // Roll = Offset * 8.0 * SpreadEase * (1 - Min(Pop,1) * 0.85)
-                UK2Node_CallFunction* PopClp = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), CX + 380, 1130);
-                DGRBP::Connect(PopInt->GetReturnValuePin(), PopClp->FindPin(TEXT("Value")));
-                PopClp->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
-                PopClp->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
-                UEdGraphPin* CRoll = FBinC(TEXT("Multiply_FloatFloat"),
-                    FBinC(TEXT("Multiply_FloatFloat"), FBinC(TEXT("Multiply_FloatFloat"), Off, nullptr, nullptr, TEXT("8.0"), CX + 460, 1080), nullptr, SpreadEase, nullptr, CX + 540, 1080), nullptr,
-                    FBinC(TEXT("Subtract_FloatFloat"), nullptr, TEXT("1.0"), FBinC(TEXT("Multiply_FloatFloat"), PopClp->GetReturnValuePin(), nullptr, nullptr, TEXT("0.85"), CX + 520, 1130), nullptr, CX + 620, 1130), nullptr, CX + 720, 1080);
-                // Scale = 0.036 * (1 + Pop * 0.22)
-                UEdGraphPin* CScl = FBinC(TEXT("Multiply_FloatFloat"), nullptr, TEXT("0.036"), FBinC(TEXT("Add_FloatFloat"), nullptr, TEXT("1.0"), FBinC(TEXT("Multiply_FloatFloat"), PopClp->GetReturnValuePin(), nullptr, nullptr, TEXT("0.22"), CX + 580, 1190), nullptr, CX + 680, 1190), nullptr, CX + 760, 1190);
-
-                UK2Node_CallFunction* MkCLoc = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), CX + 620, 480);
-                DGRBP::Connect(CXLoc, MkCLoc->FindPin(TEXT("X")));
-                DGRBP::Connect(CYLoc, MkCLoc->FindPin(TEXT("Y")));
-                DGRBP::Connect(CZLoc, MkCLoc->FindPin(TEXT("Z")));
-                UK2Node_CallFunction* MkCRot = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), CX + 620, 560);
-                DGRBP::Connect(CRoll, MkCRot->FindPin(TEXT("Roll")));
-                MkCRot->FindPin(TEXT("Pitch"))->DefaultValue = TEXT("20.0");
-                MkCRot->FindPin(TEXT("Yaw"))->DefaultValue = TEXT("-90.0");
-                UK2Node_CallFunction* MkCScl = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), CX + 620, 640);
-                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("X")));
-                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("Y")));
-                DGRBP::Connect(CScl, MkCScl->FindPin(TEXT("Z")));
-
-                UK2Node_VariableGet* GetCF = DGRBP::AddVarGet(EG, *CFN, CX + 280, 260);
-                UK2Node_CallFunction* SetCV = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetVisibility"), CX + 300, 360);
-                DGRBP::Connect(GetCF->FindPin(*CFN), SetCV->FindPin(UEdGraphSchema_K2::PN_Self));
-                DGRBP::Connect(CVis->GetReturnValuePin(), SetCV->FindPin(TEXT("bNewVisibility")));
-                DGRBP::Exec(SetPop, SetCV);
-
-                UK2Node_CallFunction* SetCX = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), CX + 480, 360);
-                DGRBP::Connect(GetCF->FindPin(*CFN), SetCX->FindPin(UEdGraphSchema_K2::PN_Self));
-                DGRBP::Connect(MkCLoc->GetReturnValuePin(), SetCX->FindPin(TEXT("NewLocation")));
-                DGRBP::Connect(MkCRot->GetReturnValuePin(), SetCX->FindPin(TEXT("NewRotation")));
-                DGRBP::Exec(SetCV, SetCX);
-
-                UK2Node_CallFunction* SetCS = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), CX + 680, 360);
-                DGRBP::Connect(GetCF->FindPin(*CFN), SetCS->FindPin(UEdGraphSchema_K2::PN_Self));
-                DGRBP::Connect(MkCScl->GetReturnValuePin(), SetCS->FindPin(TEXT("NewScale3D")));
-                DGRBP::Exec(SetCX, SetCS);
-                CurAnim = SetCS;
-            }
+            CurAnim = DGRCardFan::WireCardFanTick(EG, DeltaPin, ClampSh->GetReturnValuePin(), GetSide->FindPin(TEXT("bIsSideB")), CurAnim, FXB);
         }
     }
 

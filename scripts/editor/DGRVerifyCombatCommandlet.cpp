@@ -15,6 +15,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Materials/Material.h"
 #include "Misc/OutputDevice.h"
 #include "PlayerCharacter.h"
 #include "SingleUsableComponent.h"
@@ -3154,22 +3155,75 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     }
                 }
             }
-            if (UClass* Bar9 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Actors/BP_DGR_BarCounter.BP_DGR_BarCounter_C"))) {
+            UClass* Bar9 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BarCounter.BP_DGR_BarCounter_C"));
+            Check(Bar9 != nullptr, TEXT("v24s10: Loaded BP_DGR_BarCounter_C"));
+            if (Bar9) {
                 Check(Bar9->FindFunctionByName(TEXT("TriggerCardLaunch")) != nullptr &&
+                      Bar9->FindFunctionByName(TEXT("SetCardFanForceHidden")) != nullptr &&
                       Bar9->FindPropertyByName(TEXT("FanCardCoinCost")) != nullptr &&
-                      Bar9->FindPropertyByName(TEXT("CardLaunchTimer")) != nullptr,
-                      TEXT("v24s9 Item 4: BP_DGR_BarCounter declares TriggerCardLaunch, FanCardCoinCost, CardLaunchTimer"));
+                      Bar9->FindPropertyByName(TEXT("CardLaunchTimer")) != nullptr &&
+                      Bar9->FindPropertyByName(TEXT("bCardFanForceHidden")) != nullptr &&
+                      Bar9->FindPropertyByName(TEXT("CardFanPickRadius")) != nullptr,
+                      TEXT("v24s10: BP_DGR_BarCounter declares card fan palm/force-hide API"));
+                UMaterial* CardMat10 = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_Card3D.M_DGR_Card3D"));
+                Check(CardMat10 != nullptr && CardMat10->BlendMode == BLEND_Translucent && CardMat10->bDisableDepthTest,
+                      TEXT("v24s10: M_DGR_Card3D is Translucent with bDisableDepthTest=true (never clips through hand)"));
                 FActorSpawnParameters SP9;
                 SP9.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
                 if (AActor* B9A = World->SpawnActor<AActor>(Bar9, FVector::ZeroVector, FRotator::ZeroRotator, SP9)) {
                     USceneComponent* CFR9 = nullptr;
+                    USceneComponent* CF0 = nullptr;
+                    USceneComponent* CF1 = nullptr;
                     for (UActorComponent* AC : B9A->GetComponents()) {
-                        if (AC && AC->GetName().Contains(TEXT("CardFanRoot"))) { CFR9 = Cast<USceneComponent>(AC); break; }
+                        if (!AC) continue;
+                        if (AC->GetName().Contains(TEXT("CardFanRoot"))) CFR9 = Cast<USceneComponent>(AC);
+                        else if (AC->GetName().Contains(TEXT("CardFan0"))) CF0 = Cast<USceneComponent>(AC);
+                        else if (AC->GetName().Contains(TEXT("CardFan1"))) CF1 = Cast<USceneComponent>(AC);
                     }
-                    Check(CFR9 != nullptr && CFR9->GetRelativeLocation().X < -15.0f,
-                          FString::Printf(TEXT("v24s9 Item 4: CardFanRoot positioned by right hand (X=%.1f < -15.0)"),
+                    Check(CFR9 != nullptr && CF0 != nullptr && CF1 != nullptr && CFR9->GetRelativeLocation().X < -15.0f,
+                          FString::Printf(TEXT("v24s10: CardFanRoot & CardFan0/1 present (X=%.1f)"),
                                           CFR9 ? CFR9->GetRelativeLocation().X : 0.0f));
+                    if (CF0 && CF1) {
+                        SetObjBool(B9A, TEXT("bIsSideB"), true);
+                        SetObjBool(B9A, TEXT("FanHasSeated"), true);
+                        SetObjProp<int32>(B9A, TEXT("FanBattlePhase"), 3);
+                        SetObjProp<int32>(B9A, TEXT("FanHandCount"), 2);
+                        SetObjProp<float>(B9A, TEXT("CardFanRevealAlpha"), 1.0f);
+                        SetObjProp<float>(B9A, TEXT("ShuffleTimer"), 0.0f);
+                        FBPFuncCall TickFan(B9A, TEXT("ReceiveTick"));
+                        TickFan.SetParam<float>(TEXT("DeltaSeconds"), 0.016f);
+                        TickFan.Execute();
+                        const FVector L0 = CF0->GetRelativeLocation();
+                        const FVector L1 = CF1->GetRelativeLocation();
+                        const FRotator R0 = CF0->GetRelativeRotation();
+                        const FRotator R1 = CF1->GetRelativeRotation();
+                        // Left card (0): +Y_root (viewer left), Roll > 0 (top tilts LEFT -> \/ fan)
+                        // Right card (1): -Y_root (viewer right), Roll < 0 (top tilts RIGHT -> \/ fan)
+                        Check(L0.Y > 1.0f && L1.Y < -1.0f && R0.Roll > 2.0f && R1.Roll < -2.0f &&
+                              FMath::IsNearlyZero(R0.Pitch, 0.1f) && FMath::IsNearlyZero(R0.Yaw, 0.1f),
+                              FString::Printf(TEXT("v24s10: Card fan is true \\/ camera-facing (L0.Y=%.2f R0.Roll=%.2f L1.Y=%.2f R1.Roll=%.2f)"),
+                                              L0.Y, R0.Roll, L1.Y, R1.Roll));
+                        const float OpenX0 = L0.X;
+                        const float OpenZ0 = L0.Z;
+                        FBPFuncCall HideFan(B9A, TEXT("SetCardFanForceHidden"));
+                        HideFan.SetBool(TEXT("bHidden"), true);
+                        HideFan.Execute();
+                        for (int32 s = 0; s < 5; ++s) {
+                            FBPFuncCall TStep(B9A, TEXT("ReceiveTick"));
+                            TStep.SetParam<float>(TEXT("DeltaSeconds"), 0.04f);
+                            TStep.Execute();
+                        }
+                        const float RetractAlpha = GetObjProp<float>(B9A, TEXT("CardFanRevealAlpha"), 1.0f);
+                        const FVector RetL0 = CF0->GetRelativeLocation();
+                        Check(RetractAlpha < 0.25f && RetL0.X > OpenX0 + 2.0f && RetL0.Z < OpenZ0 - 5.0f,
+                              FString::Printf(TEXT("v24s10: Force-hide retracts fast toward dwarf/bottom (alpha=%.2f dX=%.2f dZ=%.2f)"),
+                                              RetractAlpha, RetL0.X - OpenX0, RetL0.Z - OpenZ0));
+                    }
                 }
+            }
+            if (UClass* Hud10 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
+                Check(Hud10->FindFunctionByName(TEXT("PlayRightHandSnapConfirm")) != nullptr,
+                      TEXT("v24s10: W_DGR_PlayerHUD declares PlayRightHandSnapConfirm for pre-snap card hide"));
             }
             // Item 5: Iron Will wrapper vars + CancelCountDown(HideCountDown) ABI + reset on hide
             if (UClass* IW9Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_IronWillHUD.W_DGR_IronWillHUD_C"))) {
