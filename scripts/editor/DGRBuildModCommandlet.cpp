@@ -1,27 +1,14 @@
 #include "DGRBuildModCommandlet.h"
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildBarCounter.h"
-#include "DGRBuildBarMenuPanel.h"
-#include "DGRBuildBattleCore.h"
 #include "DGRBuildBattleMath.h"
 #include "DGRBuildDeckAndRules.h"
 #include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
-#include "DGRBuildGameManager.h"
-#include "DGRBuildIntoxicationComponent.h"
-#include "DGRBuildJukeboxController.h"
-#include "DGRBuildLevelUpToast.h"
-#include "DGRBuildLocalization.h"
-#include "DGRBuildPassedOutHUDs.h"
+#include "DGRBuildModules.h"
 #include "DGRBuildPassedOutState.h"
-#include "DGRBuildPlayerBridge.h"
-#include "DGRBuildPlayerHUD.h"
-#include "DGRBuildSeatAndHands.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
-#include "DGRBuildSubtitlesWidget.h"
-#include "DGRBuildVFXAndCoin.h"
 
 #include "AssetRegistryModule.h"
 #include "FindInBlueprintManager.h"
@@ -156,25 +143,25 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* FemmeBP = DGRFemme::BuildFemmeBillboard(Err);
     if (!FemmeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildFemmeBillboard failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* SubtitlesWBP = DGRSubtitles::BuildSubtitlesOverlay(Err);
+    UWidgetBlueprint* SubtitlesWBP = DGRModTU::BuildSubtitlesOverlay(Err);
     if (!SubtitlesWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSubtitlesOverlay failed: %s"), *Err); return 1; }
 
-    UBlueprint* BeerTapsBP = DGRBarCounter::BuildBeerTaps(DrinksBoxStub, Err);
+    UBlueprint* BeerTapsBP = DGRModTU::BuildBeerTaps(DrinksBoxStub, Err);
     if (!BeerTapsBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBeerTaps failed: %s"), *Err); return 1; }
 
-    UBlueprint* JukeboxCtrlBP = DGRJukebox::BuildJukeboxController(JukeboxStub, Err);
+    UBlueprint* JukeboxCtrlBP = DGRModTU::BuildJukeboxController(JukeboxStub, Err);
     if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
 
-    UBlueprint* LocBP = DGRLocalization::BuildLocalizationLibrary(Err);
+    UBlueprint* LocBP = DGRModTU::BuildLocalizationLibrary(Err);
     if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
 
-    UBlueprint* ShotGlassBP = DGRSeatHands::BuildShotGlassItemBlueprint(LocBP, Err);
+    UBlueprint* ShotGlassBP = DGRModTU::BuildShotGlassItemBlueprint(LocBP, Err);
     if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
 
     UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* LevelUpToastWBP = DGRLevelUpToast::BuildLevelUpToastWidget(LocBP, Err);
+    UWidgetBlueprint* LevelUpToastWBP = DGRModTU::BuildLevelUpToastWidget(LocBP, Err);
     if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* ScreenLeftWBP = DGRScreens::BuildScreenLeftWidget(LocBP, Err);
@@ -186,39 +173,39 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* GlassBadgeWBP = DGRScreens::BuildGlassBadgeWidget(LocBP, Err);
     if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
 
-    UBlueprint* BarCounterBP = DGRBarCounter::BuildBarCounter(
+    UBlueprint* BarCounterBP = DGRModTU::BuildBarCounter(
         BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
     UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
     if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* DrinkVFXBP = DGRVFXCoin::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
+    UBlueprint* DrinkVFXBP = DGRModTU::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
     if (!DrinkVFXBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDrinkVFXControllerBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* CoinBP = DGRVFXCoin::BuildCoinFlipActorBlueprint(Err);
+    UBlueprint* CoinBP = DGRModTU::BuildCoinFlipActorBlueprint(Err);
     if (!CoinBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCoinFlipActorBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* IntoxBP = DGRIntox::BuildIntoxicationComponentBlueprint(Err);
+    UBlueprint* IntoxBP = DGRModTU::BuildIntoxicationComponentBlueprint(Err);
     if (!IntoxBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIntoxicationComponentBlueprint failed: %s"), *Err); return 1; }
 
     // 3. Create skeletons for cyclic Blueprints (declarations only, zero graph post-patching)
-    UBlueprint* BridgeBP = DGRPlayerBridge::CreatePlayerBridgeSkeleton(Err);
+    UBlueprint* BridgeBP = DGRModTU::CreatePlayerBridgeSkeleton(Err);
     if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* BarMenuWBP = DGRBarMenu::BuildBarMenuPanelSkeleton(LocBP, BattleMathBP, Err);
+    UWidgetBlueprint* BarMenuWBP = DGRModTU::BuildBarMenuPanelSkeleton(LocBP, BattleMathBP, Err);
     if (!BarMenuWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* IronWillWBP = DGRPassedOutHUDs::BuildIronWillHUDSkeleton(Err);
+    UWidgetBlueprint* IronWillWBP = DGRModTU::BuildIronWillHUDSkeleton(Err);
     if (!IronWillWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIronWillHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* SurrenderWBP = DGRPassedOutHUDs::BuildSurrenderHUDSkeleton(Err);
+    UWidgetBlueprint* SurrenderWBP = DGRModTU::BuildSurrenderHUDSkeleton(Err);
     if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
+    UWidgetBlueprint* PlayerHUDWBP = DGRModTU::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UBlueprint* GameManagerBP = DGRGameManager::CreateGameManagerSkeleton(
+    UBlueprint* GameManagerBP = DGRModTU::CreateGameManagerSkeleton(
         BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
         BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, Err);
     if (!GameManagerBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateGameManagerSkeleton failed: %s"), *Err); return 1; }
@@ -227,15 +214,15 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* PassedOutBP = DGRPassedOut::BuildPassedOutBlueprint(GameManagerBP, Err);
     if (!PassedOutBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* SeatCtrlBP = DGRSeatHands::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
+    UBlueprint* SeatCtrlBP = DGRModTU::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
     if (!SeatCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSeatControllerBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* BattleCoreBP = DGRBattleCore::BuildBattleCoreBlueprint(
+    UBlueprint* BattleCoreBP = DGRModTU::BuildBattleCoreBlueprint(
         BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, GameManagerBP, Err);
     if (!BattleCoreBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err); return 1; }
 
     // 5. Finalize GameManager, PlayerBridge, HUD widgets, and InitSpacerig in one clean pass each
-    if (!DGRGameManager::FinalizeGameManager(
+    if (!DGRModTU::FinalizeGameManager(
             GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
             SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
             IntoxBP, PassedOutBP, LocBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
@@ -243,28 +230,28 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!DGRPlayerBridge::FinalizePlayerBridge(
+    if (!DGRModTU::FinalizePlayerBridge(
             BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, BarOrderMenuStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
         return 1;
     }
 
-    if (!DGRPlayerHUD::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
+    if (!DGRModTU::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
         return 1;
     }
 
-    if (!DGRBarMenu::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, LocBP, Err)) {
+    if (!DGRModTU::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, LocBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeBarMenuPanel failed: %s"), *Err);
         return 1;
     }
 
-    if (!DGRPassedOutHUDs::FinalizeIronWillHUD(IronWillWBP, BridgeBP, Err)) {
+    if (!DGRModTU::FinalizeIronWillHUD(IronWillWBP, BridgeBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeIronWillHUD failed: %s"), *Err);
         return 1;
     }
 
-    if (!DGRPassedOutHUDs::FinalizeSurrenderHUD(SurrenderWBP, BridgeBP, Err)) {
+    if (!DGRModTU::FinalizeSurrenderHUD(SurrenderWBP, BridgeBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSurrenderHUD failed: %s"), *Err);
         return 1;
     }

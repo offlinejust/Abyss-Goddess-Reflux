@@ -40,3 +40,6 @@ Thumbs.db
 
 # FSD-Template upstream SDK (large generated C++ headers & binaries); track only mod content/scripts if placed outside or explicitly unignored
 FSD-Template/
+
+# Superpowers local execution workspace
+.superpowers/

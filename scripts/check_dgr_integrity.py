@@ -81,7 +81,7 @@ STAGE3_TABLES = [
 def read_editor_sources() -> dict[Path, str]:
     sources: dict[Path, str] = {}
     for ext in ("*.h", "*.cpp"):
-        for p in sorted(EDITOR_DIR.glob(ext)):
+        for p in sorted(EDITOR_DIR.rglob(ext)):
             sources[p] = p.read_text(encoding="utf-8", errors="ignore")
     return sources
 
@@ -102,9 +102,14 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
 
+    find_eg_whitelist = {"DGRBlueprintBuilder.h", "K2Emitter.cpp"}
+    k2_dir = EDITOR_DIR / "k2"
+
     for path, text in sources.items():
         rel = path.relative_to(REPO_ROOT).as_posix()
         lines = text.splitlines()
+        if k2_dir in path.parents and len(lines) > 800:
+            errors.append(f"[ALL] Anti-monolith violation: {rel} has {len(lines)} lines (limit <= 800)")
         for idx, line in enumerate(lines, 1):
             stripped = line.strip()
             if stripped.startswith("//"):
@@ -113,8 +118,8 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
                 errors.append(f"[ALL] Forbidden pixel-coordinate node search at {rel}:{idx}: {stripped}")
             if find_fg_re.search(line):
                 errors.append(f"[ALL] Forbidden FindFunctionGraph (use RequireFunctionGraph/RequireEmptyFunctionGraph) at {rel}:{idx}: {stripped}")
-            if find_eg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
-                errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph) at {rel}:{idx}: {stripped}")
+            if find_eg_re.search(line) and path.name not in find_eg_whitelist:
+                errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph / FK2Emitter::RequireEventGraph) at {rel}:{idx}: {stripped}")
             if dead_dt_re.search(line):
                 errors.append(f"[ALL] Dead DataTable load cast to (void) at {rel}:{idx}: {stripped}")
             if req_fg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
