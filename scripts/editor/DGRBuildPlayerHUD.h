@@ -254,7 +254,7 @@ inline UEdGraphNode* WireSetRenderTransY(UEdGraph* G, const TCHAR* WidgetVar, UE
 //   - Compact bottom strip: short phase hint, hand cards (Phase 3 only),
 //     and ONLY the buttons relevant to the current phase.
 // ============================================================================
-inline UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesStub, FString& OutErr) {
+inline UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
     UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_PlayerHUD"),
         UWindowWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
@@ -609,17 +609,30 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesSt
     MakeHandChoice(true);
     MakeHandChoice(false);
 
-    // Embed native DRG HUD_Subtitles_C inside W_DGR_PlayerHUD so BOTH dwarf shouts (OnPlayerShout / OnSubtitleShout)
-    // AND Femme's native subtitles remain visible while W_DGR_PlayerHUD is open in UWindowManager (which hides HUD_SpaceRig).
+    // Embed native DRG HUD_Subtitles_C inside W_DGR_PlayerHUD at exact vanilla DRG HUD_Main height (Bottom=100px)
+    // for dwarf shouts, PLUS a dedicated native UI_Subtitle_C (FemmeNativeSubtitle) stacked one line above (-196px)
+    // so Femme and dwarf subtitles display line-by-line together and never overwrite each other!
     if (HUDSubtitlesStub && HUDSubtitlesStub->GeneratedClass) {
         if (UUserWidget* NativeSubs = T->ConstructWidget<UUserWidget>(
                 TSubclassOf<UWidget>(HUDSubtitlesStub->GeneratedClass.Get()), TEXT("NativeHUDSubtitles"))) {
             NativeSubs->SetVisibility(ESlateVisibility::HitTestInvisible);
             if (UCanvasPanelSlot* SubSlot = Root->AddChildToCanvas(NativeSubs)) {
                 SubSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-                SubSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
+                SubSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 100.0f));
                 SubSlot->SetAlignment(FVector2D(0.0f, 0.0f));
                 SubSlot->SetAutoSize(false);
+            }
+        }
+    }
+    if (UISubtitleStub && UISubtitleStub->GeneratedClass) {
+        if (UUserWidget* FemmeSub = T->ConstructWidget<UUserWidget>(
+                TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("FemmeNativeSubtitle"))) {
+            FemmeSub->SetVisibility(ESlateVisibility::Collapsed);
+            if (UCanvasPanelSlot* FSlot = Root->AddChildToCanvas(FemmeSub)) {
+                FSlot->SetAnchors(FAnchors(0.5f, 1.0f, 0.5f, 1.0f));
+                FSlot->SetOffsets(FMargin(0.0f, -196.0f, 0.0f, 0.0f));
+                FSlot->SetAlignment(FVector2D(0.5f, 1.0f));
+                FSlot->SetAutoSize(true);
             }
         }
     }
@@ -2589,13 +2602,13 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(BrEnter, SendEnt, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SendEnt, TmrEnt);
 
-        // Else (old > 0 && new > 0) -> immediate ChoiceIdle_RightOnly (mode >= 5) or ChoiceIdle_Both
+        // Else (old > 0 && new > 0) -> immediate LeftHand_Cards (mode >= 5, cards in left hand) or ChoiceIdle_Both
         UK2Node_CallFunction* IsRO = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 8040, 140);
         DGRBP::Connect(NewPin, IsRO->FindPin(TEXT("A")));
         IsRO->FindPin(TEXT("B"))->DefaultValue = TEXT("5");
         UK2Node_CallFunction* IdleNm = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 8200, 140);
         DGRBP::Connect(IsRO->GetReturnValuePin(), IdleNm->FindPin(TEXT("bPickA")));
-        IdleNm->FindPin(TEXT("A"))->DefaultValue = TEXT("ChoiceIdle_RightOnly");
+        IdleNm->FindPin(TEXT("A"))->DefaultValue = TEXT("LeftHand_Cards");
         IdleNm->FindPin(TEXT("B"))->DefaultValue = TEXT("ChoiceIdle_Both");
         UK2Node_CallFunction* IdleToN = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 8360, 140);
         DGRBP::Connect(IdleNm->GetReturnValuePin(), IdleToN->FindPin(TEXT("InString")));
@@ -2672,17 +2685,17 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
             AfterSEPin = TEXT("then_0");
         }
 
-        // SendChoiceHandState(ChoiceHover_L / ChoiceHover_R / ChoiceHover_RightOnly / ChoiceIdle_*)
+        // SendChoiceHandState(ChoiceHover_L / ChoiceHover_R / LeftHand_Cards / ChoiceIdle_Both)
         UK2Node_CallFunction* IsRO = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 2980, 160);
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("ActiveChoiceMode"), 2820, 160)->FindPin(TEXT("ActiveChoiceMode")), IsRO->FindPin(TEXT("A")));
         IsRO->FindPin(TEXT("B"))->DefaultValue = TEXT("5");
         UK2Node_CallFunction* SelG = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3140, 160);
         DGRBP::Connect(IsRO->GetReturnValuePin(), SelG->FindPin(TEXT("bPickA")));
         if (bHover) {
-            SelG->FindPin(TEXT("A"))->DefaultValue = bLeft ? TEXT("ChoiceHover_L") : TEXT("ChoiceHover_RightOnly");
+            SelG->FindPin(TEXT("A"))->DefaultValue = bLeft ? TEXT("ChoiceHover_L") : TEXT("LeftHand_Cards");
             SelG->FindPin(TEXT("B"))->DefaultValue = bLeft ? TEXT("ChoiceHover_L") : TEXT("ChoiceHover_R");
         } else {
-            SelG->FindPin(TEXT("A"))->DefaultValue = TEXT("ChoiceIdle_RightOnly");
+            SelG->FindPin(TEXT("A"))->DefaultValue = TEXT("LeftHand_Cards");
             SelG->FindPin(TEXT("B"))->DefaultValue = TEXT("ChoiceIdle_Both");
         }
         UK2Node_CallFunction* ToNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3320, 160);
@@ -2711,7 +2724,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
  auto Select=[&](UEdGraphPin* Cond,const TCHAR* A,const TCHAR* B){auto* N=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,14800);DGRBP::Connect(Cond,N->FindPin(TEXT("bPickA")));N->FindPin(TEXT("A"))->DefaultValue=A;N->FindPin(TEXT("B"))->DefaultValue=B;return N;};
  auto* RO=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("GreaterEqual_IntInt"),400,15000);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("ActiveChoiceMode"),200,15000)->FindPin(TEXT("ActiveChoiceMode")),RO->FindPin(TEXT("A")));RO->FindPin(TEXT("B"))->DefaultValue=TEXT("5");
  auto* R=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15100)->FindPin(TEXT("bHandRightHovered")),TEXT("ChoiceHover_R"),TEXT("ChoiceIdle_Both"));
- auto* ROnly=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15200)->FindPin(TEXT("bHandRightHovered")),TEXT("ChoiceHover_RightOnly"),TEXT("ChoiceIdle_RightOnly"));
+ auto* ROnly=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15200)->FindPin(TEXT("bHandRightHovered")),TEXT("LeftHand_Cards"),TEXT("LeftHand_Cards"));
  auto* Right=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),800,14800);DGRBP::Connect(RO->GetReturnValuePin(),Right->FindPin(TEXT("bPickA")));DGRBP::Connect(ROnly->GetReturnValuePin(),Right->FindPin(TEXT("A")));DGRBP::Connect(R->GetReturnValuePin(),Right->FindPin(TEXT("B")));
  auto* Final=Select(DGRBP::AddVarGet(HG,TEXT("bHandLeftHovered"),600,15300)->FindPin(TEXT("bHandLeftHovered")),TEXT("ChoiceHover_L"),TEXT("ChoiceIdle_Both"));DGRBP::Connect(Right->GetReturnValuePin(),Final->FindPin(TEXT("B")));
  auto* Name=DGRBP::AddCall(HG,UKismetStringLibrary::StaticClass(),TEXT("Conv_StringToName"),1000,14800);DGRBP::Connect(Final->GetReturnValuePin(),Name->FindPin(TEXT("InString")));
@@ -3012,8 +3025,8 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
 
         UK2Node_CallFunction* SelRO = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 800, Y + 220);
         DGRBP::Connect(HR, SelRO->FindPin(TEXT("bPickA")));
-        SelRO->FindPin(TEXT("A"))->DefaultValue = TEXT("ChoiceHover_RightOnly");
-        SelRO->FindPin(TEXT("B"))->DefaultValue = TEXT("ChoiceIdle_RightOnly");
+        SelRO->FindPin(TEXT("A"))->DefaultValue = TEXT("LeftHand_Cards");
+        SelRO->FindPin(TEXT("B"))->DefaultValue = TEXT("LeftHand_Cards");
 
         UK2Node_CallFunction* SelBR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 800, Y + 320);
         DGRBP::Connect(HR, SelBR->FindPin(TEXT("bPickA")));

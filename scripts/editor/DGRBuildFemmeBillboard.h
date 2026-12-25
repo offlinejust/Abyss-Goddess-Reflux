@@ -454,6 +454,7 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("EnvelopeCallbackCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("CurrentMouthState"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("bIsSpeaking"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(BP, TEXT("LastVoiceDuration"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("0.0"));
 
     // VFX SubUV overlay state (9 PF_FAM_TRICK_TYPE_* banners, 5 PF_TRICKEFFECT_*)
     DGRBP::AddVariable(BP, TEXT("VfxOverlayMID"),
@@ -1244,24 +1245,34 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         DGRBP::Exec(CallApply, AfterClip);
         DGRBP::Exec(BrClip, AfterClip, UEdGraphSchema_K2::PN_Else);
 
-        // If IsValid(InSound) -> VoiceAudio->SetSound(InSound), bIsSpeaking = true, VoiceAudio->Play(0)
+        // If IsValid(InSound) -> store LastVoiceDuration = USoundBase::GetDuration(InSound), VoiceAudio->SetSound(InSound), bIsSpeaking = true, VoiceAudio->Play(0)
         UK2Node_CallFunction* ValidSnd = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1180, 140);
         DGRBP::Connect(InSoundPin, ValidSnd->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrSnd = DGRBP::AddBranch(G, 1360, 0);
         DGRBP::Exec(AfterClip, BrSnd, TEXT("then_0"));
         DGRBP::Connect(ValidSnd->GetReturnValuePin(), BrSnd->GetConditionPin());
 
-        UK2Node_VariableGet* GetAudio = DGRBP::AddVarGet(G, TEXT("VoiceAudio"), 1540, 140);
-        UK2Node_CallFunction* SetSnd = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetSound"), 1660, 0);
+        UK2Node_VariableSet* ClrDur = DGRBP::AddVarSet(G, TEXT("LastVoiceDuration"), 1600, 200);
+        ClrDur->FindPin(TEXT("LastVoiceDuration"))->DefaultValue = TEXT("0.0");
+        DGRBP::Exec(BrSnd, ClrDur, UEdGraphSchema_K2::PN_Else);
+
+        UK2Node_VariableGet* GetDur = DGRBP::AddVarGet(G, TEXT("Duration"), 1540, -140, USoundBase::StaticClass());
+        DGRBP::Connect(InSoundPin, GetDur->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableSet* SetDur = DGRBP::AddVarSet(G, TEXT("LastVoiceDuration"), 1620, 0);
+        DGRBP::Connect(GetDur->FindPin(TEXT("Duration")), SetDur->FindPin(TEXT("LastVoiceDuration")));
+        DGRBP::Exec(BrSnd, SetDur, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetAudio = DGRBP::AddVarGet(G, TEXT("VoiceAudio"), 1760, 140);
+        UK2Node_CallFunction* SetSnd = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetSound"), 1880, 0);
         DGRBP::Connect(GetAudio->FindPin(TEXT("VoiceAudio")), SetSnd->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(InSoundPin, SetSnd->FindPin(TEXT("NewSound")));
-        DGRBP::Exec(BrSnd, SetSnd, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SetDur, SetSnd);
 
-        UK2Node_VariableSet* SetSpk = DGRBP::AddVarSet(G, TEXT("bIsSpeaking"), 1920, 0);
+        UK2Node_VariableSet* SetSpk = DGRBP::AddVarSet(G, TEXT("bIsSpeaking"), 2140, 0);
         SetSpk->FindPin(TEXT("bIsSpeaking"))->DefaultValue = TEXT("true");
         DGRBP::Exec(SetSnd, SetSpk);
 
-        UK2Node_CallFunction* PlaySnd = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("Play"), 2160, 0);
+        UK2Node_CallFunction* PlaySnd = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("Play"), 2380, 0);
         DGRBP::Connect(GetAudio->FindPin(TEXT("VoiceAudio")), PlaySnd->FindPin(UEdGraphSchema_K2::PN_Self));
         PlaySnd->FindPin(TEXT("StartTime"))->DefaultValue = TEXT("0.0");
         DGRBP::Exec(SetSpk, PlaySnd);

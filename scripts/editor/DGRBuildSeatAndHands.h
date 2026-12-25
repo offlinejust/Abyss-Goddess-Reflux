@@ -1775,7 +1775,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
             { TEXT("ChoiceNo_Loop_L"),       TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_ChoiceNo_Loop_L_Montage.1P_DGR_ChoiceNo_Loop_L_Montage") },
             { TEXT("ChoiceIdle_RightOnly"),  TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_ChoiceIdle_RightOnly_Montage.1P_DGR_ChoiceIdle_RightOnly_Montage") },
             { TEXT("ChoiceHover_RightOnly"), TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_ChoiceHover_RightOnly_Montage.1P_DGR_ChoiceHover_RightOnly_Montage") },
-            { TEXT("ChoiceYes_RightOnly"),   TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_ChoiceYes_RightOnly_Montage.1P_DGR_ChoiceYes_RightOnly_Montage") }
+            { TEXT("ChoiceYes_RightOnly"),   TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_ChoiceYes_RightOnly_Montage.1P_DGR_ChoiceYes_RightOnly_Montage") },
+            { TEXT("LeftHand_Cards"),        TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_LeftHand_Cards_Montage.1P_DGR_LeftHand_Cards_Montage") }
         });
 
         FillPathMap(TEXT("TPGesturePaths"), {
@@ -1806,7 +1807,8 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
             { TEXT("ChoiceNo_Loop_L"),       TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceNo_Loop_L_Montage.3P_DGR_ChoiceNo_Loop_L_Montage") },
             { TEXT("ChoiceIdle_RightOnly"),  TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceIdle_RightOnly_Montage.3P_DGR_ChoiceIdle_RightOnly_Montage") },
             { TEXT("ChoiceHover_RightOnly"), TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceHover_RightOnly_Montage.3P_DGR_ChoiceHover_RightOnly_Montage") },
-            { TEXT("ChoiceYes_RightOnly"),   TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceYes_RightOnly_Montage.3P_DGR_ChoiceYes_RightOnly_Montage") }
+            { TEXT("ChoiceYes_RightOnly"),   TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceYes_RightOnly_Montage.3P_DGR_ChoiceYes_RightOnly_Montage") },
+            { TEXT("LeftHand_Cards"),        TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChoiceIdle_Both_Montage.3P_DGR_ChoiceIdle_Both_Montage") }
         });
     }
 

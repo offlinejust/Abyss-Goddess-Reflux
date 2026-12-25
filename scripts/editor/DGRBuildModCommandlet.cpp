@@ -218,7 +218,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* SurrenderWBP = DGRPassedOutHUDs::BuildSurrenderHUDSkeleton(Err);
     if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(HUDSubtitlesStub, Err);
+    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
     UBlueprint* GameManagerBP = DGRGameManager::CreateGameManagerSkeleton(
@@ -241,7 +241,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!DGRGameManager::FinalizeGameManager(
             GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
             SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
-            IntoxBP, PassedOutBP, LocBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
+            IntoxBP, PassedOutBP, LocBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
         return 1;
     }

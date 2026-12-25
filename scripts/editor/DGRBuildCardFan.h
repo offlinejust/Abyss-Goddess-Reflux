@@ -62,19 +62,17 @@ inline UMaterialInterface* BuildCard3DMaterial(FString& OutErr) {
     return Mat;
 }
 
-// Wires the projection-exact right-palm 3D card fan animation inside BP_DGR_BarCounter::ReceiveTick.
-// Uses APlayerController::GetViewportSize + DeprojectScreenPositionToWorld directly (exact UE4 projection matrix:
-// zero FOV / MaintainYFOV / 16:9 aspect-ratio drift!).
-//   - Palm screen anchor: u = 0.758, v = 0.715 (exact pixel-measured center of the dwarf's open 1P right palm).
-//   - FullScreenH_World: exact world height of viewport at D = 38.0 cm measured by deprojecting dv = 0.10.
-//   - Idle card height = 0.312 * FullScreenH_World (31.2% screen height, 2.0x snap.11; hover/selected = 38.1%).
-//   - Coordinate frame of CardFanRoot (via FindLookAtRotation(PalmWorldLoc, CamLoc)):
-//       +X_root = straight toward the dwarf's camera/chest (cards face dead-on: Pitch=0, Yaw=0)
-//       +Y_root = viewer's LEFT, -Y_root = viewer's RIGHT
-//       +Z_root = camera UP,     -Z_root = camera DOWN
-//   - Fan sign: Roll = -ThetaDeg creates a true \/ fan anchored at the palm heel.
-//   - Enter/Exit motion: pulls predominantly TOWARD THE DWARF's chest/right wrist (+X_root = +26cm, -Y = -3cm, -Z = -13cm;
-//     stays >= 22cm in front of camera while sweeping cleanly off the bottom-right edge toward the player).
+// Wires the projection-exact LEFT-PALM 3D card fan animation inside BP_DGR_BarCounter::ReceiveTick,
+// calibrated verbatim to work/left-card-prerender/placement.json & finish.py (1P_LeftHand_Cards_Pose):
+//   - Left palm screen anchor: u = 0.1853, v = 0.7231 @ D = 36.29 cm (exact fan_root_matrix_world projection).
+//   - FullScreenH_World: exact world height of viewport at D = 36.29 cm measured by deprojecting dv = 0.10.
+//   - Orientation: MakeRotFromXZ(-CamForward, CamUp) -> cards parallel to camera plane (matching finish.py normal=(0,1,0)):
+//       +X_root = -CamForward (facing viewer dead-on)
+//       +Y_root = -CamRight   (viewer's LEFT), -Y_root = +CamRight (viewer's RIGHT)
+//       +Z_root = +CamUp      (camera UP),     -Z_root = -CamUp    (camera DOWN)
+//   - Idle card height = 0.312 * FullScreenH_World, FanRadius = 0.36 * FullScreenH_World, StepDeg = 13.0 (<=5) / 8.5 (>5).
+//   - Fan sign: Roll = -ThetaDeg creates the exact \/ fan in left palm (Card_04 rightmost on top via +i*0.08cm & SortPrio).
+//   - Enter/Exit motion: pulls predominantly TOWARD THE DWARF's chest/left wrist (+X_root = +26cm, +Y = +4cm, -Z = -13cm).
 inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGraphPin* ClampShPin,
                                      UEdGraphPin* SideBPin, UEdGraphNode* PrevAnim, int32 FXB, FString& OutErr) {
     auto WireExec = [&](UEdGraphNode* From, UEdGraphNode* To, FName OutPin = UEdGraphSchema_K2::PN_Then) -> bool {
@@ -152,10 +150,10 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     UK2Node_CallFunction* VhF = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), FXB + 520, 20);
     DGRBP::Connect(GetVP->FindPin(TEXT("SizeY")), VhF->FindPin(TEXT("InInt")));
 
-    // Deproject palm center (u=0.758, v=0.715) and ruler point 10% screen height higher (u=0.758, v=0.615)
-    UEdGraphPin* PalmSX = FBin(TEXT("Multiply_FloatFloat"), VwF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.758"), FXB + 660, -40);
-    UEdGraphPin* PalmSY = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.715"), FXB + 660, 20);
-    UEdGraphPin* TopSY  = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.615"), FXB + 660, 80);
+    // Deproject exact left-palm fan center from placement.json (u=0.1853, v=0.7231) and ruler 10% higher (v=0.6231)
+    UEdGraphPin* PalmSX = FBin(TEXT("Multiply_FloatFloat"), VwF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.1853"), FXB + 660, -40);
+    UEdGraphPin* PalmSY = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.7231"), FXB + 660, 20);
+    UEdGraphPin* TopSY  = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.6231"), FXB + 660, 80);
 
     AnchorCur = BrVP;
     AnchorPin = UEdGraphSchema_K2::PN_Then;
@@ -179,27 +177,33 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     if (!WireExec(AnchorCur, BrDep, AnchorPin)) return nullptr;
     DGRBP::Connect(BothDep->GetReturnValuePin(), BrDep->GetConditionPin());
 
-    // PalmWorldLoc = WorldLocation + WorldDirection * 38.0
+    // PalmWorldLoc = WorldLocation + WorldDirection * 36.29 (matches placement.json depth from camera)
     UEdGraphPin* PalmWorldLoc = VecAdd(
         DepPalm->FindPin(TEXT("WorldLocation")),
-        VecMulF(DepPalm->FindPin(TEXT("WorldDirection")), nullptr, TEXT("38.0"), FXB + 920, -40),
+        VecMulF(DepPalm->FindPin(TEXT("WorldDirection")), nullptr, TEXT("36.29"), FXB + 920, -40),
         FXB + 1080, -40);
     UEdGraphPin* TopWorldLoc = VecAdd(
         DepTop->FindPin(TEXT("WorldLocation")),
-        VecMulF(DepTop->FindPin(TEXT("WorldDirection")), nullptr, TEXT("38.0"), FXB + 920, 40),
+        VecMulF(DepTop->FindPin(TEXT("WorldDirection")), nullptr, TEXT("36.29"), FXB + 920, 40),
         FXB + 1080, 40);
 
-    // FullScreenH = Dist(PalmWorldLoc, TopWorldLoc) * 10.0 (exact world height of viewport at D = 38cm!)
+    // FullScreenH = Dist(PalmWorldLoc, TopWorldLoc) * 10.0 (exact world height of viewport at D = 36.29cm)
     UK2Node_CallFunction* Dist10 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), FXB + 1240, 0);
     DGRBP::Connect(PalmWorldLoc, Dist10->FindPin(TEXT("v1")));
     DGRBP::Connect(TopWorldLoc, Dist10->FindPin(TEXT("v2")));
     UEdGraphPin* FullScreenH = FBin(TEXT("Multiply_FloatFloat"), Dist10->GetReturnValuePin(), nullptr, nullptr, TEXT("10.0"), FXB + 1380, 0);
 
-    UK2Node_CallFunction* CamLocN = DGRBP::AddCall(EG, APlayerCameraManager::StaticClass(), TEXT("GetCameraLocation"), FXB + 1220, -100);
-    DGRBP::Connect(GetCamMgr->FindPin(TEXT("PlayerCameraManager")), CamLocN->FindPin(UEdGraphSchema_K2::PN_Self));
-    UK2Node_CallFunction* LookAtCam = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FindLookAtRotation"), FXB + 1400, -100);
-    DGRBP::Connect(PalmWorldLoc, LookAtCam->FindPin(TEXT("Start")));
-    DGRBP::Connect(CamLocN->GetReturnValuePin(), LookAtCam->FindPin(TEXT("Target")));
+    // Parallel to camera plane: +X_root = -CamFwd, +Z_root = +CamUp (matches finish.py normal=(0,1,0) verbatim!)
+    UK2Node_CallFunction* CamRotN = DGRBP::AddCall(EG, APlayerCameraManager::StaticClass(), TEXT("GetCameraRotation"), FXB + 1140, -140);
+    DGRBP::Connect(GetCamMgr->FindPin(TEXT("PlayerCameraManager")), CamRotN->FindPin(UEdGraphSchema_K2::PN_Self));
+    UK2Node_CallFunction* CamFwdN = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GetForwardVector"), FXB + 1280, -180);
+    DGRBP::Connect(CamRotN->GetReturnValuePin(), CamFwdN->FindPin(TEXT("InRot")));
+    UK2Node_CallFunction* CamUpN = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GetUpVector"), FXB + 1280, -100);
+    DGRBP::Connect(CamRotN->GetReturnValuePin(), CamUpN->FindPin(TEXT("InRot")));
+    UEdGraphPin* NegCamFwd = VecMulF(CamFwdN->GetReturnValuePin(), nullptr, TEXT("-1.0"), FXB + 1400, -180);
+    UK2Node_CallFunction* LookAtCam = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("MakeRotFromXZ"), FXB + 1540, -140);
+    DGRBP::Connect(NegCamFwd, LookAtCam->FindPin(TEXT("X")));
+    DGRBP::Connect(CamUpN->GetReturnValuePin(), LookAtCam->FindPin(TEXT("Z")));
 
     UK2Node_VariableGet* GetRoot = DGRBP::AddVarGet(EG, TEXT("CardFanRoot"), FXB + 1320, 160);
     UK2Node_CallFunction* SetRootX = DGRBP::AddCall(EG, USceneComponent::StaticClass(), TEXT("K2_SetWorldLocationAndRotation"), FXB + 1420, 260);
@@ -300,11 +304,11 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     // Precompute shared fan constants (exact screen-height fraction via UnitPin = FullScreenH_World):
     //   Card height idle = 0.312 * FullScreenH -> BaseScale = 0.312 / 400 = 0.00078 * UnitPin (2.0x taller than snap.11!)
     //   FanRadius = 0.36 * FullScreenH
-    //   Retract vector: +X = +26.0 cm (TOWARD THE DWARF's chest, stays >=22cm from camera), -Y = -3.0 cm (toward right wrist), -Z = -13.0 cm (toward chest/bottom)
+    //   Retract vector: +X = +26.0 cm (TOWARD THE DWARF's chest), +Y = +4.0 cm (toward left wrist), -Z = -13.0 cm (toward chest/bottom)
     UEdGraphPin* FanRadius = FBin(TEXT("Multiply_FloatFloat"), UnitPin, nullptr, nullptr, TEXT("0.36"), FXB + 3040, 760);
     UEdGraphPin* BaseScale = FBin(TEXT("Multiply_FloatFloat"), UnitPin, nullptr, nullptr, TEXT("0.00078"), FXB + 3040, 820);
     UEdGraphPin* XHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("26.0"), FXB + 3380, 720);
-    UEdGraphPin* YHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-3.0"), FXB + 3380, 770);
+    UEdGraphPin* YHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("4.0"), FXB + 3380, 770);
     UEdGraphPin* ZHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-13.0"), FXB + 3380, 820);
 
     UK2Node_CallFunction* LaunchAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), FXB + 2920, 260);

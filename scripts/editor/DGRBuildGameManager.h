@@ -4613,10 +4613,27 @@ inline bool AddCoreAndEventGraph(
         GetSpkStrs->FindPin(TEXT("CultureOverride"))->DefaultValue = TEXT("");
         DGRBP::Exec(GetLocTxt, GetSpkStrs);
 
-        UK2Node_CallFunction* CallNativeSub = DGRBP::AddSelfCall(EG, TEXT("DispatchNativeFemmeSubtitle"), 4140, 1600);
+        // Use actual loaded voice audio duration (+0.35s tail) when available so long Femme lines never vanish early!
+        UK2Node_VariableGet* GetVoiceDur = DGRBP::AddVarGet(EG, TEXT("LastVoiceDuration"), 3860, 1780, FemmeClass);
+        DGRBP::Connect(GetFB->FindPin(TEXT("FemmeBillboard")), GetVoiceDur->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* HasAudioDur = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 4020, 1780);
+        DGRBP::Connect(GetVoiceDur->FindPin(TEXT("LastVoiceDuration")), HasAudioDur->FindPin(TEXT("A")));
+        HasAudioDur->FindPin(TEXT("B"))->DefaultValue = TEXT("0.2");
+        UK2Node_CallFunction* AudioPlusTail = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), 4020, 1860);
+        DGRBP::Connect(GetVoiceDur->FindPin(TEXT("LastVoiceDuration")), AudioPlusTail->FindPin(TEXT("A")));
+        AudioPlusTail->FindPin(TEXT("B"))->DefaultValue = TEXT("0.35");
+        UK2Node_CallFunction* FallbackDur = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("FMax"), 4020, 1940);
+        DGRBP::Connect(McDurPin, FallbackDur->FindPin(TEXT("A")));
+        FallbackDur->FindPin(TEXT("B"))->DefaultValue = TEXT("2.5");
+        UK2Node_CallFunction* EffDur = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 4180, 1820);
+        DGRBP::Connect(HasAudioDur->GetReturnValuePin(), EffDur->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(AudioPlusTail->GetReturnValuePin(), EffDur->FindPin(TEXT("A")));
+        DGRBP::Connect(FallbackDur->GetReturnValuePin(), EffDur->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* CallNativeSub = DGRBP::AddSelfCall(EG, TEXT("DispatchNativeFemmeSubtitle"), 4360, 1600);
         DGRBP::Connect(GetSpkStrs->FindPin(TEXT("FemmeSpeakerName")), CallNativeSub->FindPin(TEXT("InSpeaker")));
         DGRBP::Connect(GetLocTxt->FindPin(TEXT("LocalizedText")), CallNativeSub->FindPin(TEXT("InText")));
-        DGRBP::Connect(McDurPin, CallNativeSub->FindPin(TEXT("InDuration")));
+        DGRBP::Connect(EffDur->GetReturnValuePin(), CallNativeSub->FindPin(TEXT("InDuration")));
         DGRBP::Exec(GetSpkStrs, CallNativeSub);
     }
 
@@ -5528,10 +5545,10 @@ inline bool FinalizeGameManager(
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP,
     UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
-    UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
+    UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
     if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
         !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
-        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !HUDSubtitlesStub || !UISubtitleStub) {
+        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !PlayerHUDWBP || !HUDSubtitlesStub || !UISubtitleStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizeGameManager");
         return false;
     }
@@ -5595,7 +5612,7 @@ inline bool FinalizeGameManager(
     }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
-    if (!DGRNativeSubtitles::AddNativeSubtitleHelpers(GMBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
+    if (!DGRNativeSubtitles::AddNativeSubtitleHelpers(GMBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, OutErr)) return false;

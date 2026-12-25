@@ -471,15 +471,20 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(SelfWM->FindPin(UEdGraphSchema_K2::PN_Self), SetOwWM->FindPin(TEXT("OwningBridge")));
         DGRBP::Exec(SetWWM, SetOwWM);
 
+        // Seamless subtitle handoff into W_DGR_PlayerHUD::FemmeNativeSubtitle on open (once per open)
+        UK2Node_CallFunction* ResOpen = DGRBP::AddCall(G, GMClass, TEXT("ScheduleResumeFemmeSubtitle"), 5000, -220);
+        DGRBP::Connect(CastGM->GetCastResultPin(), ResOpen->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(SetOwWM, ResOpen);
+
         // Safety net: ensure viewport attachment after OpenWindowFromClass (e.g. if CloseWindow previously removed from parent)
-        UK2Node_VariableGet* GetWChk = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 4980, -340);
-        UK2Node_CallFunction* InVPWM = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("IsInViewport"), 5120, -340);
+        UK2Node_VariableGet* GetWChk = DGRBP::AddVarGet(G, TEXT("PlayerHUDWidget"), 5200, -340);
+        UK2Node_CallFunction* InVPWM = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("IsInViewport"), 5340, -340);
         DGRBP::Connect(GetWChk->FindPin(TEXT("PlayerHUDWidget")), InVPWM->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_IfThenElse* BrInVPWM = DGRBP::AddBranch(G, 5260, -220);
-        DGRBP::Exec(SetOwWM, BrInVPWM);
+        UK2Node_IfThenElse* BrInVPWM = DGRBP::AddBranch(G, 5480, -220);
+        DGRBP::Exec(ResOpen, BrInVPWM);
         DGRBP::Exec(BrAlreadyOpen, BrInVPWM, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(InVPWM->GetReturnValuePin(), BrInVPWM->GetConditionPin());
-        UK2Node_CallFunction* AddVPWM = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 5500, -300);
+        UK2Node_CallFunction* AddVPWM = DGRBP::AddCall(G, UUserWidget::StaticClass(), TEXT("AddToViewport"), 5720, -300);
         DGRBP::Connect(GetWChk->FindPin(TEXT("PlayerHUDWidget")), AddVPWM->FindPin(UEdGraphSchema_K2::PN_Self));
         AddVPWM->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("5");
         DGRBP::Exec(BrInVPWM, AddVPWM, UEdGraphSchema_K2::PN_Else);
@@ -609,9 +614,16 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(CastPC->GetCastResultPin(), SetGO->FindPin(TEXT("PlayerController")));
         DGRBP::Exec(HideCur, SetGO);
 
+        // Seamless subtitle handoff back to Space Rig HUD_Subtitles on close (e.g. defeat voice lines)
+        UK2Node_CallFunction* ResClose = DGRBP::AddCall(G, GMClass, TEXT("ScheduleResumeFemmeSubtitle"), 6180, 380);
+        DGRBP::Connect(CastGM->GetCastResultPin(), ResClose->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(SetGO, ResClose);
+        DGRBP::Exec(BrGO, ResClose, UEdGraphSchema_K2::PN_Else);
+
         UK2Node_CallFunction* RemVP = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("RemoveFromParent"), 4520, 480);
         DGRBP::Connect(GetWOff->FindPin(TEXT("PlayerHUDWidget")), RemVP->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(BrWMOff, RemVP, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(RemVP, ResClose);
     }
 
     // Single atomic RepNotify for combat HUD state (fires once per SyncActivePlayerHUDState on both host and remote clients)

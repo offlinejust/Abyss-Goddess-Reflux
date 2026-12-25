@@ -896,7 +896,7 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
 
         const FString DestAnimPkg = TEXT("/Game/DGR_Mod/Animations") / AnimSubDir;
         struct FAnimV24Spec { const TCHAR* Id; bool bLoop; float BlendIn; float BlendOut; };
-        const TArray<FAnimV24Spec> AnimsV24 = {
+        TArray<FAnimV24Spec> AnimsV24 = {
             // Persistent choice poses use eased crossfades without returning to the base pose.
             { TEXT("ChoiceIdle_Both"),       true,  0.18f, 0.18f },
             { TEXT("ChoiceHover_L"),         true,  0.18f, 0.18f },
@@ -930,8 +930,14 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
             { TEXT("Trick_ResetShot"),       false, 0.15f, 0.20f },
             { TEXT("PraySoul"),              false, 0.15f, 0.20f },
         };
+        if (RigLabel == TEXT("1P")) {
+            AnimsV24.Add({ TEXT("LeftHand_Cards"), true, 0.18f, 0.18f });
+        }
 
         for (const FAnimV24Spec& A : AnimsV24) {
+            if (!bFullImport && !OnlyAssets.Contains(TEXT("AnimsV24")) && !OnlyAssets.Contains(A.Id)) {
+                continue;
+            }
             const FString FullAnim = FString::Printf(TEXT("%s_DGR_%s"), *RigLabel, A.Id);
             UAnimSequence* Seq = Cast<UAnimSequence>(ImportFbxAsset(
                 FPaths::Combine(FbxAnimV24Dir, FullAnim + TEXT(".fbx")),
@@ -961,6 +967,25 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     if (bFullImport || OnlyAssets.Contains(TEXT("AnimsV24"))) {
         ImportRigAndGestures(TEXT("1P"), TEXT("FP"), FName(TEXT("DefaultSlot")));
         ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
+    } else if (OnlyAssets.Contains(TEXT("LeftHand_Cards"))) {
+        // Fast incremental import of 1P_DGR_LeftHand_Cards onto existing 1P_Dwarf_Rig_Skeleton
+        if (USkeleton* Skel1P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton.1P_Dwarf_Rig_Skeleton"))) {
+            const FString DestAnimPkg = TEXT("/Game/DGR_Mod/Animations/FP");
+            const FString FullAnim = TEXT("1P_DGR_LeftHand_Cards");
+            UAnimSequence* Seq = Cast<UAnimSequence>(ImportFbxAsset(
+                FPaths::Combine(FbxAnimV24Dir, FullAnim + TEXT(".fbx")),
+                DestAnimPkg, FullAnim, FBXIT_Animation, Skel1P));
+            if (!Seq) {
+                ErrorCount++;
+            } else {
+                UAnimMontage* Montage = CreateGestureMontage(
+                    Seq, DestAnimPkg, FullAnim + TEXT("_Montage"), FName(TEXT("DefaultSlot")), true, 0.18f, 0.18f);
+                if (!Montage) ErrorCount++;
+            }
+        } else {
+            UE_LOG(LogTemp, Error, TEXT("DGR_S2: Failed to load 1P_Dwarf_Rig_Skeleton for LeftHand_Cards incremental import"));
+            ErrorCount++;
+        }
     }
 
     ReportRoot->SetNumberField(TEXT("error_count"), ErrorCount);

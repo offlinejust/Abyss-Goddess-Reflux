@@ -3407,11 +3407,29 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     }
                 }
 
-                // 5. v24s12 Items 3, 4, 5: Embedded NativeHUDSubtitles & bNoGestureLock on W_DGR_PlayerHUD + 512px FamTrickBanner textures
+                // 5. v24s12/s14: Stacked FemmeNativeSubtitle + NativeHUDSubtitles, bNoGestureLock, 512px FamTrickBanner,
+                //    LeftHand_Cards montage, LastVoiceDuration, and seamless subtitle resume API
                 if (UClass* Hud12Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
                     Check(Hud12Cls->FindPropertyByName(TEXT("NativeHUDSubtitles")) != nullptr &&
+                          Hud12Cls->FindPropertyByName(TEXT("FemmeNativeSubtitle")) != nullptr &&
                           Hud12Cls->FindPropertyByName(TEXT("bNoGestureLock")) != nullptr,
-                          TEXT("v24s12 Item 3 & 4: W_DGR_PlayerHUD embeds NativeHUDSubtitles & declares bNoGestureLock"));
+                          TEXT("v24s14 Item 1/4: W_DGR_PlayerHUD embeds NativeHUDSubtitles + stacked FemmeNativeSubtitle & bNoGestureLock"));
+                }
+                if (UClass* GM14Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
+                    Check(GM14Cls->FindFunctionByName(TEXT("ResumeActiveFemmeSubtitle")) != nullptr &&
+                          GM14Cls->FindFunctionByName(TEXT("ScheduleResumeFemmeSubtitle")) != nullptr &&
+                          GM14Cls->FindPropertyByName(TEXT("ActiveFemmeSubEndTime")) != nullptr &&
+                          GM14Cls->FindPropertyByName(TEXT("ActiveFemmeSubText")) != nullptr,
+                          TEXT("v24s14 Item 6: GameManager declares ResumeActiveFemmeSubtitle/ScheduleResumeFemmeSubtitle & ActiveFemmeSub state"));
+                }
+                if (UClass* FB14Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"))) {
+                    Check(FB14Cls->FindPropertyByName(TEXT("LastVoiceDuration")) != nullptr,
+                          TEXT("v24s14 Item 3: BP_DGR_FemmeBillboard declares LastVoiceDuration for audio-matched subtitle length"));
+                }
+                {
+                    UObject* LeftCardsM = LoadObject<UObject>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_LeftHand_Cards_Montage.1P_DGR_LeftHand_Cards_Montage"));
+                    Check(LeftCardsM != nullptr,
+                          TEXT("v24s14 Item 2: Imported 1P_DGR_LeftHand_Cards_Montage from Codex 1P_LeftHand_Cards_Pose.fbx"));
                 }
                 if (UTexture2D* BannerTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/SubUV/VfxPF/T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE.T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE"))) {
                     const int32 BW = BannerTex->Source.IsValid() ? BannerTex->Source.GetSizeX() : BannerTex->GetSizeX();
