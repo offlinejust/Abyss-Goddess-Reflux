@@ -92,6 +92,12 @@ FK2Builder FK2Builder::BeginOverrideFunction(UBlueprint* BP, UClass* ParentClass
         Diag.Error(TEXT("BeginOverrideFunction"), TEXT("Null BP or ParentClass"));
         return FK2Builder(BP, nullptr, false, Diag);
     }
+    UFunction* ParentFn = ParentClass->FindFunctionByName(FuncName);
+    if (!ParentFn) {
+        Diag.Error(TEXT("BeginOverrideFunction"),
+                   FString::Printf(TEXT("Parent function '%s' not found on %s"), *FuncName.ToString(), *ParentClass->GetName()));
+        return FK2Builder(BP, nullptr, false, Diag);
+    }
     UEdGraph* G = FK2Emitter::FindFunctionGraphByName(BP, FuncName);
     if (!G) {
         G = FBlueprintEditorUtils::CreateNewGraph(BP, FuncName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
@@ -115,20 +121,28 @@ FK2Builder FK2Builder::BeginOverrideFunction(UBlueprint* BP, UClass* ParentClass
             B.Params.Add(P->PinName, B.MakeVal(P, P->PinType));
         }
     }
-    // Reuse existing ReturnValue / out pins without CreateUserDefinedPin (prevents duplicate pins!)
+    // Classify PrimaryResult pins accurately using ParentFn->GetReturnProperty() (prevents Out-param mixup!)
+    FProperty* RetProp = ParentFn->GetReturnProperty();
+    TArray<UEdGraphPin*> ResultDataPins;
     for (UEdGraphPin* P : B.PrimaryResult->Pins) {
         if (P && P->Direction == EGPD_Input && P->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec) {
-            if (!B.bHasReturnValue) {
-                B.bHasReturnValue = true;
-                B.ReturnPinName = P->PinName;
-                B.ReturnPinType = P->PinType;
-                B.RetLocalName = B.AllocTempVar(TEXT("ret"), P->PinType);
-                B.Em.ApplyValToPin(B.GetTempVar(B.RetLocalName, P->PinType), P, TEXT("Override.RetPin"));
-            } else {
-                const FName LocalN = B.AllocTempVar(*FString::Printf(TEXT("out_%s"), *P->PinName.ToString()), P->PinType);
-                B.OutParamLocals.Add(P->PinName, LocalN);
-                B.Em.ApplyValToPin(B.GetTempVar(LocalN, P->PinType), P, TEXT("Override.OutPin"));
-            }
+            ResultDataPins.Add(P);
+        }
+    }
+    for (UEdGraphPin* P : ResultDataPins) {
+        const bool bIsRetPin = RetProp
+            ? (P->PinName == RetProp->GetFName())
+            : (P->PinName == UEdGraphSchema_K2::PN_ReturnValue || ResultDataPins.Num() == 1);
+        if (bIsRetPin && !B.bHasReturnValue) {
+            B.bHasReturnValue = true;
+            B.ReturnPinName = P->PinName;
+            B.ReturnPinType = P->PinType;
+            B.RetLocalName = B.AllocTempVar(TEXT("ret"), P->PinType);
+            B.Em.ApplyValToPin(B.GetTempVar(B.RetLocalName, P->PinType), P, TEXT("Override.RetPin"));
+        } else {
+            const FName LocalN = B.AllocTempVar(*FString::Printf(TEXT("out_%s"), *P->PinName.ToString()), P->PinType);
+            B.OutParamLocals.Add(P->PinName, LocalN);
+            B.Em.ApplyValToPin(B.GetTempVar(LocalN, P->PinType), P, TEXT("Override.OutPin"));
         }
     }
     return B;
@@ -201,6 +215,10 @@ FK2Builder FK2Builder::BeginCustomEvent(UBlueprint* BP, FName Name, FK2Diag& Dia
 
 void FK2Builder::End() {
     if (!Em.bIsEventGraph && PrimaryResult && CurrentExec) {
+        if (bHasReturnValue) {
+            Em.Diag.Error(TEXT("End"), TEXT("Not all control paths return a value in non-void function"));
+            return;
+        }
         Em.Exec(CurrentExec, PrimaryResult, TEXT("End.TrailingReturn"));
         CurrentExec = nullptr;
     }
@@ -673,8 +691,17 @@ void FK2Builder::UnbindDelegate(const FK2Val& TargetObj, UClass* OwnerClass, FNa
 
 void FK2Builder::EmitDelegate(FName DispatcherName, const TArray<FK2Arg>& Args) {
     if (!CurrentExec || !Em.BP) return;
-    UClass* ClsObj = Em.BP->GeneratedClass ? Em.BP->GeneratedClass.Get() : Em.BP->SkeletonGeneratedClass.Get();
-    FMulticastDelegateProperty* MCProp = FindDelegateProp(ClsObj, DispatcherName, Em.Diag, TEXT("EmitDelegate"));
+    UClass* ClsObj = Em.BP->SkeletonGeneratedClass ? Em.BP->SkeletonGeneratedClass.Get() : Em.BP->GeneratedClass.Get();
+    FMulticastDelegateProperty* MCProp = ClsObj ? CastField<FMulticastDelegateProperty>(ClsObj->FindPropertyByName(DispatcherName)) : nullptr;
+    if (!MCProp && Em.BP->GeneratedClass && Em.BP->GeneratedClass.Get() != ClsObj) {
+        ClsObj = Em.BP->GeneratedClass.Get();
+        MCProp = CastField<FMulticastDelegateProperty>(ClsObj->FindPropertyByName(DispatcherName));
+    }
+    if (!MCProp) {
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Em.BP);
+        ClsObj = Em.BP->SkeletonGeneratedClass ? Em.BP->SkeletonGeneratedClass.Get() : Em.BP->GeneratedClass.Get();
+        MCProp = FindDelegateProp(ClsObj, DispatcherName, Em.Diag, TEXT("EmitDelegate"));
+    }
     if (!MCProp) return;
     UK2Node_CallDelegate* CallDel = Em.SpawnNode<UK2Node_CallDelegate>([MCProp, ClsObj](UK2Node_CallDelegate* N) {
         N->SetFromProperty(MCProp, true, ClsObj);
@@ -711,6 +738,10 @@ void FK2Builder::Return() {
         CurrentExec = nullptr;
         return;
     }
+    if (bHasReturnValue) {
+        Em.Diag.Error(TEXT("Return"), TEXT("Bare Return() forbidden in non-void function; pass a value"));
+        return;
+    }
     if (PrimaryResult) {
         Em.Exec(CurrentExec, PrimaryResult, TEXT("Return.Void"));
     }
@@ -723,9 +754,11 @@ void FK2Builder::Return(const FK2Val& Val) {
         Em.Diag.Error(TEXT("Return"), TEXT("Return(Val) is forbidden in EventGraph"));
         return;
     }
-    if (bHasReturnValue && !RetLocalName.IsNone()) {
-        SetTempVar(RetLocalName, Val);
+    if (!bHasReturnValue || RetLocalName.IsNone()) {
+        Em.Diag.Error(TEXT("Return"), TEXT("Return(Val) forbidden in void function"));
+        return;
     }
+    SetTempVar(RetLocalName, Val);
     if (PrimaryResult && CurrentExec) {
         Em.Exec(CurrentExec, PrimaryResult, TEXT("Return.Val"));
     }

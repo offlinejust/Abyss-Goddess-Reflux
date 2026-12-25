@@ -11,3 +11,4 @@ struct FK2SuiteCounters {
 };
 
 void RunK2BuilderTestSuites(FK2SuiteCounters& R, UWorld* World);
+void RunK2ReviewFixSuites(FK2SuiteCounters& R, UWorld* World);

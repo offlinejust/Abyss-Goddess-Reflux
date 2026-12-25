@@ -277,11 +277,14 @@ def check_pak_contents(pak_path: Path, stage: int, errors: list[str]) -> None:
         if get_res.returncode != 0 or b"InitSpacerig_C" not in get_res.stdout:
             errors.append("[PAK] FSD/AssetRegistry.bin does not contain InitSpacerig_C registration")
 
-    # Forbid leaked vanilla editor stubs
+    # Forbid leaked vanilla editor stubs or transient K2Tests assets
     for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "BP_JukeBox", "BP_PlayerController_SpaceRig", "HUD_Subtitles", "UI_Subtitle"):
         leaked = [e for e in entries if e.endswith(f"/{stub}.uasset") and "DGR_Mod" not in e]
         if leaked:
             errors.append(f"[PAK] Leaked vanilla stub in pak: {leaked[0]}")
+    leaked_k2_tests = [e for e in entries if e.startswith("FSD/Content/DGR_Mod/K2Tests/")]
+    if leaked_k2_tests:
+        errors.append(f"[PAK] Leaked transient K2Tests asset in pak: {leaked_k2_tests[0]}")
 
     # Check Lloyd data-only overrides count (>= 25 files under Content/Character/Shouts or Content/Audio/...)
     override_count = sum(

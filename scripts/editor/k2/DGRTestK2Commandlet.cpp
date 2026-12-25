@@ -293,6 +293,7 @@ int32 UDGRTestK2Commandlet::Main(const FString& Params) {
 
     FK2SuiteCounters SuiteCounters;
     RunK2BuilderTestSuites(SuiteCounters, TestWorld);
+    RunK2ReviewFixSuites(SuiteCounters, TestWorld);
     Runner.Passed += SuiteCounters.Passed;
     Runner.Failed += SuiteCounters.Failed;
 

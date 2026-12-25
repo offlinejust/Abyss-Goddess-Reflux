@@ -98,6 +98,10 @@ FK2Val FK2Builder::Enum(UEnum* EnumObj, int64 Value) {
         Em.Diag.Error(TEXT("Enum"), TEXT("Null UEnum"));
         return FK2Val();
     }
+    if (!EnumObj->IsValidEnumValue(Value)) {
+        Em.Diag.Error(TEXT("Enum"), FString::Printf(TEXT("Invalid enum value %lld for %s"), Value, *EnumObj->GetName()));
+        return FK2Val();
+    }
     FK2Val R; R.bIsLiteral = true; R.Type = FK2Emitter::PinByte(EnumObj);
     R.LiteralEnumValue = Value;
     R.LiteralDefault = EnumObj->GetNameStringByValue(Value);
@@ -429,6 +433,7 @@ FK2Val FK2Builder::InvokeFunctionNode(UClass* TargetClass, UFunction* Fn, const 
         }, bPure);
     } else if (bIsInterfaceCall) {
         CallNode = Em.SpawnNode<UK2Node_Message>([Fn, TargetClass](UK2Node_Message* N) {
+            N->SetFromFunction(Fn);
             N->FunctionReference.SetExternalMember(Fn->GetFName(), TargetClass);
         }, false);
     } else {
@@ -555,8 +560,18 @@ FK2Val FK2Builder::CallOn(const FK2Val& TargetObj, UClass* TargetClass, FName Fu
 }
 
 FK2Val FK2Builder::SelfCall(FName FuncName, const TArray<FK2Arg>& Args) {
-    UClass* SelfCls = Em.BP ? (Em.BP->GeneratedClass ? Em.BP->GeneratedClass.Get() : Em.BP->SkeletonGeneratedClass.Get()) : nullptr;
+    if (!Em.BP) { Em.Diag.Error(TEXT("SelfCall"), TEXT("Null Blueprint")); return FK2Val(); }
+    UClass* SelfCls = Em.BP->SkeletonGeneratedClass ? Em.BP->SkeletonGeneratedClass.Get() : Em.BP->GeneratedClass.Get();
     UFunction* Fn = ResolveFunction(SelfCls, FuncName);
+    if (!Fn && Em.BP->GeneratedClass && Em.BP->GeneratedClass.Get() != SelfCls) {
+        SelfCls = Em.BP->GeneratedClass.Get();
+        Fn = ResolveFunction(SelfCls, FuncName);
+    }
+    if (!Fn) {
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Em.BP);
+        SelfCls = Em.BP->SkeletonGeneratedClass ? Em.BP->SkeletonGeneratedClass.Get() : Em.BP->GeneratedClass.Get();
+        Fn = ResolveFunction(SelfCls, FuncName);
+    }
     if (!Fn) {
         Em.Diag.Error(TEXT("SelfCall"), FString::Printf(TEXT("Self function %s not found"), *FuncName.ToString()));
         return FK2Val();
@@ -584,6 +599,10 @@ FK2Val FK2Builder::InterfaceCall(const FK2Val& TargetObj, UClass* InterfaceClass
 
 // --- Arrays & Maps (strict wildcard-first wiring) ---
 FK2Val FK2Builder::MakeArray(const FEdGraphPinType& ElemType, const TArray<FK2Val>& Elements) {
+    if (!CurrentExec) {
+        Em.Diag.Error(TEXT("MakeArray"), TEXT("MakeArray called on unreachable exec path"));
+        return FK2Val();
+    }
     const FEdGraphPinType ArrType = FK2Emitter::PinArray(ElemType);
     const FName TempArr = AllocTempVar(TEXT("arr"), ArrType);
     if (Elements.Num() == 0) {
@@ -598,6 +617,8 @@ FK2Val FK2Builder::MakeArray(const FEdGraphPinType& ElemType, const TArray<FK2Va
 
     UEdGraphPin* OutPin = Node->GetOutputPin();
     OutPin->PinType = ArrType;
+    // Anchor OutPin on typed VariableSet FIRST so element connections never narrow polymorphic types!
+    SetTempVar(TempArr, MakeVal(OutPin, ArrType));
     for (int32 i = 0; i < Elements.Num(); ++i) {
         UEdGraphPin* InPin = Node->FindPin(Node->GetPinName(i));
         if (InPin) {
@@ -605,8 +626,6 @@ FK2Val FK2Builder::MakeArray(const FEdGraphPinType& ElemType, const TArray<FK2Va
             Em.ApplyValToPin(Elements[i], InPin, TEXT("MakeArray.Elem"));
         }
     }
-    // Anchor type on typed VariableSet so PostReconstructNode never resets pins to Wildcard!
-    SetTempVar(TempArr, MakeVal(OutPin, ArrType));
     return GetTempVar(TempArr, ArrType);
 }
 

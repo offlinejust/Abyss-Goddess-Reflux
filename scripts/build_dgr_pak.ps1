@@ -233,9 +233,11 @@ $PakPath = if ($OutPak) { $OutPak } else { Join-Path $DistDir "DGR_Mod_Stage${St
 if (Test-Path $StagingDir) { Remove-Item $StagingDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $StagingDir 'FSD\Content\DGR_Mod') | Out-Null
 
-# Stage cooked mod files
+# Stage cooked mod files (never include K2Tests!)
 if ($IncludeMedia) {
     Copy-Item (Join-Path $CookedModDir '*') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Recurse -Force
+    $k2TestStage = Join-Path $StagingDir 'FSD\Content\DGR_Mod\K2Tests'
+    if (Test-Path -LiteralPath $k2TestStage) { Remove-Item -LiteralPath $k2TestStage -Recurse -Force }
 } else {
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uasset') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uexp') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force

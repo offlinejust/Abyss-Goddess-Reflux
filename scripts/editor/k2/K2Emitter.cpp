@@ -26,6 +26,10 @@ namespace {
 bool ArePinTypesDirectlyCompatible(const FEdGraphPinType& Src, const FEdGraphPinType& Dst) {
     if (Dst.PinCategory == UEdGraphSchema_K2::PC_Wildcard) return true;
     if (Src.ContainerType != Dst.ContainerType) return false;
+    if ((Src.PinCategory == UEdGraphSchema_K2::PC_Object && Dst.PinCategory == UEdGraphSchema_K2::PC_Interface) ||
+        (Src.PinCategory == UEdGraphSchema_K2::PC_Interface && Dst.PinCategory == UEdGraphSchema_K2::PC_Object)) {
+        return true;
+    }
     if (Src.PinCategory == Dst.PinCategory) {
         if (Src.PinCategory == UEdGraphSchema_K2::PC_Object || Src.PinCategory == UEdGraphSchema_K2::PC_Class) {
             UClass* SrcC = Cast<UClass>(Src.PinSubCategoryObject.Get());
@@ -357,7 +361,27 @@ UK2Node_FunctionEntry* FK2Emitter::FindFunctionEntry(UEdGraph* FuncGraph) {
 }
 
 FName FK2Emitter::NextTempName(const TCHAR* Prefix) {
-    return FName(*FString::Printf(TEXT("__k2_%s_%d"), Prefix ? Prefix : TEXT("t"), ++TempCounter));
+    const TCHAR* P = Prefix ? Prefix : TEXT("t");
+    for (;;) {
+        const FName Candidate(*FString::Printf(TEXT("__k2_%s_%d"), P, ++TempCounter));
+        bool bCollision = false;
+        if (BP) {
+            for (const FBPVariableDescription& V : BP->NewVariables) {
+                if (V.VarName == Candidate) { bCollision = true; break; }
+            }
+            if (!bCollision && BP->ParentClass && BP->ParentClass->FindPropertyByName(Candidate)) {
+                bCollision = true;
+            }
+        }
+        if (!bCollision && !bIsEventGraph && Graph) {
+            if (UK2Node_FunctionEntry* Entry = FindFunctionEntry(Graph)) {
+                for (const FBPVariableDescription& LV : Entry->LocalVariables) {
+                    if (LV.VarName == Candidate) { bCollision = true; break; }
+                }
+            }
+        }
+        if (!bCollision) return Candidate;
+    }
 }
 
 bool FK2Emitter::Connect(UEdGraphPin* From, UEdGraphPin* To, const TCHAR* Context) {
@@ -416,29 +440,60 @@ bool FK2Emitter::ApplyValToPin(const FK2Val& Val, UEdGraphPin* TargetPin, const 
         return Connect(Effective.Pin, TargetPin, Context);
     }
 
-    // Constant literal
+    // Constant literal — enforce strict type compatibility
     const FName Cat = TargetPin->PinType.PinCategory;
+    const FName SrcCat = Val.Type.PinCategory;
+    auto FailLit = [&](const TCHAR* Reason) {
+        Diag.Error(Context, FString::Printf(TEXT("Literal %s -> %s pin '%s': %s"),
+                                            *SrcCat.ToString(), *Cat.ToString(), *TargetPin->PinName.ToString(), Reason));
+        return false;
+    };
+    if (Cat == UEdGraphSchema_K2::PC_Wildcard) return FailLit(TEXT("wildcard pin"));
     if (Cat == UEdGraphSchema_K2::PC_Text) {
+        if (SrcCat != UEdGraphSchema_K2::PC_Text && SrcCat != UEdGraphSchema_K2::PC_String && SrcCat != UEdGraphSchema_K2::PC_Name) return FailLit(TEXT("type mismatch"));
         TargetPin->DefaultTextValue = Val.LiteralText.IsEmpty() ? FText::FromString(Val.LiteralDefault) : Val.LiteralText;
         return true;
     }
     if (Cat == UEdGraphSchema_K2::PC_Object || Cat == UEdGraphSchema_K2::PC_Class ||
-        Cat == UEdGraphSchema_K2::PC_SoftObject || Cat == UEdGraphSchema_K2::PC_SoftClass) {
+        Cat == UEdGraphSchema_K2::PC_SoftObject || Cat == UEdGraphSchema_K2::PC_SoftClass ||
+        Cat == UEdGraphSchema_K2::PC_Interface) {
+        const bool bCatOk = (SrcCat == Cat) ||
+            (SrcCat == UEdGraphSchema_K2::PC_Object && (Cat == UEdGraphSchema_K2::PC_Interface || Cat == UEdGraphSchema_K2::PC_SoftObject)) ||
+            (SrcCat == UEdGraphSchema_K2::PC_Class && Cat == UEdGraphSchema_K2::PC_SoftClass);
+        if (!bCatOk) return FailLit(TEXT("object/class mismatch"));
+        if (Val.LiteralObject) {
+            if (UClass* TargetCls = Cast<UClass>(TargetPin->PinType.PinSubCategoryObject.Get())) {
+                if (Cat == UEdGraphSchema_K2::PC_Class || Cat == UEdGraphSchema_K2::PC_SoftClass) {
+                    UClass* LitCls = Cast<UClass>(Val.LiteralObject);
+                    if (!LitCls || !LitCls->IsChildOf(TargetCls)) return FailLit(TEXT("MetaClass mismatch"));
+                } else if (Cat != UEdGraphSchema_K2::PC_Interface && !Val.LiteralObject->IsA(TargetCls)) {
+                    return FailLit(TEXT("Object class mismatch"));
+                }
+            }
+        }
         TargetPin->DefaultObject = Val.LiteralObject;
         TargetPin->DefaultValue = TEXT("");
         return true;
     }
     if (Cat == UEdGraphSchema_K2::PC_Struct) {
-        if (TargetPin->PinType.PinSubCategoryObject.Get() == TBaseStructure<FKey>::Get()) {
+        if (SrcCat == UEdGraphSchema_K2::PC_Struct && TargetPin->PinType.PinSubCategoryObject.Get() == TBaseStructure<FKey>::Get() &&
+            Val.Type.PinSubCategoryObject.Get() == TBaseStructure<FKey>::Get()) {
             TargetPin->DefaultValue = Val.LiteralDefault;
             return true;
         }
-        Diag.Error(Context, FString::Printf(TEXT("Struct literal cannot be written as string to pin '%s'; use MakeStruct"),
-                                            *TargetPin->PinName.ToString()));
-        return false;
+        return FailLit(TEXT("use MakeStruct for structs"));
     }
-    if (Val.Type.PinCategory == UEdGraphSchema_K2::PC_Byte && Val.Type.PinSubCategoryObject.IsValid()) {
+    const bool bScalarOk =
+        (Cat == UEdGraphSchema_K2::PC_Boolean && SrcCat == UEdGraphSchema_K2::PC_Boolean) ||
+        (Cat == UEdGraphSchema_K2::PC_Int && (SrcCat == UEdGraphSchema_K2::PC_Int || SrcCat == UEdGraphSchema_K2::PC_Byte)) ||
+        (Cat == UEdGraphSchema_K2::PC_Int64 && (SrcCat == UEdGraphSchema_K2::PC_Int64 || SrcCat == UEdGraphSchema_K2::PC_Int || SrcCat == UEdGraphSchema_K2::PC_Byte)) ||
+        (Cat == UEdGraphSchema_K2::PC_Float && (SrcCat == UEdGraphSchema_K2::PC_Float || SrcCat == UEdGraphSchema_K2::PC_Int || SrcCat == UEdGraphSchema_K2::PC_Byte)) ||
+        ((Cat == UEdGraphSchema_K2::PC_String || Cat == UEdGraphSchema_K2::PC_Name) && (SrcCat == UEdGraphSchema_K2::PC_String || SrcCat == UEdGraphSchema_K2::PC_Name)) ||
+        (Cat == UEdGraphSchema_K2::PC_Byte && SrcCat == UEdGraphSchema_K2::PC_Byte);
+    if (!bScalarOk) return FailLit(TEXT("scalar mismatch"));
+    if (Cat == UEdGraphSchema_K2::PC_Byte && Val.Type.PinSubCategoryObject.IsValid()) {
         if (TargetPin->PinType.PinSubCategoryObject.IsValid()) {
+            if (TargetPin->PinType.PinSubCategoryObject != Val.Type.PinSubCategoryObject) return FailLit(TEXT("enum mismatch"));
             TargetPin->DefaultValue = Val.LiteralDefault;
         } else {
             TargetPin->DefaultValue = FString::FromInt(static_cast<int32>(Val.LiteralEnumValue));
@@ -600,21 +655,25 @@ FK2Val FK2Emitter::MakeStruct(UScriptStruct* StructType, const TArray<FK2FieldIn
 
     UK2Node_MakeStruct* Node = SpawnNode<UK2Node_MakeStruct>([StructType](UK2Node_MakeStruct* N) {
         N->StructType = StructType;
+        N->bMadeAfterOverridePinRemoval = true;
     }, true);
     if (!Node) return FK2Val();
+    // Pass 1: expose all requested hidden pins ONCE before wiring any pin (prevents pin UAF!)
+    bool bNeedReconstruct = false;
     for (const FK2FieldInit& F : Fields) {
-        UEdGraphPin* InPin = nullptr;
-        for (UEdGraphPin* P : Node->Pins) {
-            if (P && P->Direction == EGPD_Input && (P->PinName == F.Name || P->GetDisplayName().ToString().Equals(F.Name.ToString(), ESearchCase::IgnoreCase))) {
-                InPin = P;
-                break;
+        for (FOptionalPinFromProperty& Opt : Node->ShowPinForProperties) {
+            if ((Opt.PropertyName == F.Name || Opt.PropertyFriendlyName.Equals(F.Name.ToString(), ESearchCase::IgnoreCase)) && !Opt.bShowPin) {
+                Opt.bShowPin = true;
+                bNeedReconstruct = true;
             }
         }
-        if (!InPin && EnableHiddenStructPin(Node, F.Name)) {
-            InPin = FindStructPin(Node, F.Name, EGPD_Input, Context);
-        } else if (!InPin) {
-            InPin = FindStructPin(Node, F.Name, EGPD_Input, Context);
-        }
+    }
+    if (bNeedReconstruct) {
+        Node->ReconstructNode();
+    }
+    // Pass 2: wire all requested fields onto stable pins
+    for (const FK2FieldInit& F : Fields) {
+        UEdGraphPin* InPin = FindStructPin(Node, F.Name, EGPD_Input, Context);
         if (!InPin || !ApplyValToPin(F.Value, InPin, Context)) return FK2Val();
     }
     UEdGraphPin* StructOut = nullptr;
@@ -665,8 +724,10 @@ FK2Val FK2Emitter::BreakStructField(const FK2Val& StructVal, FName FieldName, co
         } else {
             UK2Node_BreakStruct* BS = SpawnNode<UK2Node_BreakStruct>([StructType](UK2Node_BreakStruct* N) {
                 N->StructType = StructType;
+                N->bMadeAfterOverridePinRemoval = true;
             }, true);
             if (!BS) return FK2Val();
+            EnableHiddenStructPin(BS, FieldName);
             UEdGraphPin* StructIn = nullptr;
             for (UEdGraphPin* P : BS->Pins) {
                 if (P && P->Direction == EGPD_Input && P->PinName == StructType->GetFName()) {
@@ -680,16 +741,37 @@ FK2Val FK2Emitter::BreakStructField(const FK2Val& StructVal, FName FieldName, co
         BreakStructCache.Add(StructVal.Pin, BreakNode);
     }
 
-    if (UK2Node_BreakStruct* BS = Cast<UK2Node_BreakStruct>(BreakNode)) {
-        bool bAlreadyVisible = false;
-        for (UEdGraphPin* P : BS->Pins) {
-            if (P && P->Direction == EGPD_Output && (P->PinName == FieldName || P->GetDisplayName().ToString().Equals(FieldName.ToString(), ESearchCase::IgnoreCase))) {
-                bAlreadyVisible = true;
+    // If cached BreakStruct does not expose FieldName (HiddenByDefault), spawn an uncached BreakStruct
+    // instead of calling ReconstructNode() on the cached node (prevents dangling UEdGraphPin* UAF!).
+    if (UK2Node_BreakStruct* CachedBS = Cast<UK2Node_BreakStruct>(BreakNode)) {
+        bool bVisible = false;
+        const FString Target = FieldName.ToString();
+        const FString Prefix = Target + TEXT("_");
+        for (UEdGraphPin* P : CachedBS->Pins) {
+            if (!P || P->Direction != EGPD_Output) continue;
+            const FString PN = P->PinName.ToString();
+            if (P->PinName == FieldName || P->GetDisplayName().ToString().Equals(Target, ESearchCase::IgnoreCase) ||
+                (PN.StartsWith(Prefix, ESearchCase::IgnoreCase) && PN.Len() > Prefix.Len() && FChar::IsDigit(PN[Prefix.Len()]))) {
+                bVisible = true;
                 break;
             }
         }
-        if (!bAlreadyVisible) {
-            EnableHiddenStructPin(BS, FieldName);
+        if (!bVisible) {
+            UK2Node_BreakStruct* FreshBS = SpawnNode<UK2Node_BreakStruct>([StructType](UK2Node_BreakStruct* N) {
+                N->StructType = StructType;
+                N->bMadeAfterOverridePinRemoval = true;
+            }, true);
+            if (!FreshBS) return FK2Val();
+            EnableHiddenStructPin(FreshBS, FieldName);
+            UEdGraphPin* StructIn = nullptr;
+            for (UEdGraphPin* P : FreshBS->Pins) {
+                if (P && P->Direction == EGPD_Input && P->PinName == StructType->GetFName()) {
+                    StructIn = P;
+                    break;
+                }
+            }
+            if (!StructIn || !Connect(StructVal.Pin, StructIn, Context)) return FK2Val();
+            BreakNode = FreshBS;
         }
     }
 
