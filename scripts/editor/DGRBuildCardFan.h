@@ -73,10 +73,21 @@ inline UMaterialInterface* BuildCard3DMaterial(FString& OutErr) {
 //       +Y_root = viewer's LEFT, -Y_root = viewer's RIGHT
 //       +Z_root = camera UP,     -Z_root = camera DOWN
 //   - Fan sign: Roll = -ThetaDeg creates a true \/ fan anchored at the palm heel.
-//   - Enter/Exit motion: pulls predominantly TOWARD THE DWARF's chest/right wrist (+X_root = +22cm, -Y = -3cm, -Z = -11cm;
-//     stays >= 16cm in front of near-clip plane while sweeping cleanly off the bottom-right edge toward the player).
+//   - Enter/Exit motion: pulls predominantly TOWARD THE DWARF's chest/right wrist (+X_root = +26cm, -Y = -3cm, -Z = -13cm;
+//     stays >= 22cm in front of camera while sweeping cleanly off the bottom-right edge toward the player).
 inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGraphPin* ClampShPin,
-                                     UEdGraphPin* SideBPin, UEdGraphNode* PrevAnim, int32 FXB) {
+                                     UEdGraphPin* SideBPin, UEdGraphNode* PrevAnim, int32 FXB, FString& OutErr) {
+    auto WireExec = [&](UEdGraphNode* From, UEdGraphNode* To, FName OutPin = UEdGraphSchema_K2::PN_Then) -> bool {
+        return DGRBP::RequireExec(From, To, OutErr, OutPin, TEXT("WireCardFanTick"));
+    };
+    auto WireIfImpure = [&](UEdGraphNode*& Cur, FName& CurPin, UEdGraphNode* MaybeImpure) -> bool {
+        if (MaybeImpure && MaybeImpure->FindPin(UEdGraphSchema_K2::PN_Execute) != nullptr) {
+            if (!WireExec(Cur, MaybeImpure, CurPin)) return false;
+            Cur = MaybeImpure;
+            CurPin = UEdGraphSchema_K2::PN_Then;
+        }
+        return true;
+    };
     auto FBin = [&](const TCHAR* Fn, UEdGraphPin* A, const TCHAR* DefA, UEdGraphPin* B, const TCHAR* DefB, int32 OX, int32 OY) {
         UK2Node_CallFunction* N = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), Fn, OX, OY);
         if (A) DGRBP::Connect(A, N->FindPin(TEXT("A"))); else N->FindPin(TEXT("A"))->DefaultValue = DefA;
@@ -102,7 +113,7 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     UK2Node_CallFunction* ValPC = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), FXB + 140, 140);
     DGRBP::Connect(GetPC->GetReturnValuePin(), ValPC->FindPin(TEXT("Object")));
     UK2Node_IfThenElse* BrPC = DGRBP::AddBranch(EG, FXB + 40, 360);
-    DGRBP::Exec(PrevAnim, BrPC);
+    if (!WireExec(PrevAnim, BrPC)) return nullptr;
     DGRBP::Connect(ValPC->GetReturnValuePin(), BrPC->GetConditionPin());
 
     UK2Node_VariableGet* GetCamMgr = DGRBP::AddVarGet(EG, TEXT("PlayerCameraManager"), FXB + 160, 210, APlayerController::StaticClass());
@@ -111,12 +122,17 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     DGRBP::Connect(GetCamMgr->FindPin(TEXT("PlayerCameraManager")), ValCam->FindPin(TEXT("Object")));
 
     UK2Node_IfThenElse* BrCam = DGRBP::AddBranch(EG, FXB + 200, 360);
-    DGRBP::Exec(BrPC, BrCam, UEdGraphSchema_K2::PN_Then);
+    if (!WireExec(BrPC, BrCam, UEdGraphSchema_K2::PN_Then)) return nullptr;
     DGRBP::Connect(ValCam->GetReturnValuePin(), BrCam->GetConditionPin());
+
+    // Note: GetViewportSize and DeprojectScreenPositionToWorld are const (Pure) in UE4.27 (no Execute/Then pins)!
+    // WireIfImpure handles both Pure and Impure safely, and RequireExec enforces an unbroken execution chain.
+    UEdGraphNode* AnchorCur = BrCam;
+    FName AnchorPin = UEdGraphSchema_K2::PN_Then;
 
     UK2Node_CallFunction* GetVP = DGRBP::AddCall(EG, APlayerController::StaticClass(), TEXT("GetViewportSize"), FXB + 360, 280);
     DGRBP::Connect(GetPC->GetReturnValuePin(), GetVP->FindPin(UEdGraphSchema_K2::PN_Self));
-    DGRBP::Exec(BrCam, GetVP, UEdGraphSchema_K2::PN_Then);
+    if (!WireIfImpure(AnchorCur, AnchorPin, GetVP)) return nullptr;
 
     UK2Node_CallFunction* VpOkX = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), FXB + 420, 160);
     DGRBP::Connect(GetVP->FindPin(TEXT("SizeX")), VpOkX->FindPin(TEXT("A")));
@@ -128,7 +144,7 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     DGRBP::Connect(VpOkX->GetReturnValuePin(), VpOk->FindPin(TEXT("A")));
     DGRBP::Connect(VpOkY->GetReturnValuePin(), VpOk->FindPin(TEXT("B")));
     UK2Node_IfThenElse* BrVP = DGRBP::AddBranch(EG, FXB + 580, 280);
-    DGRBP::Exec(GetVP, BrVP);
+    if (!WireExec(AnchorCur, BrVP, AnchorPin)) return nullptr;
     DGRBP::Connect(VpOk->GetReturnValuePin(), BrVP->GetConditionPin());
 
     UK2Node_CallFunction* VwF = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), FXB + 520, -40);
@@ -141,23 +157,26 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     UEdGraphPin* PalmSY = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.715"), FXB + 660, 20);
     UEdGraphPin* TopSY  = FBin(TEXT("Multiply_FloatFloat"), VhF->GetReturnValuePin(), nullptr, nullptr, TEXT("0.615"), FXB + 660, 80);
 
+    AnchorCur = BrVP;
+    AnchorPin = UEdGraphSchema_K2::PN_Then;
+
     UK2Node_CallFunction* DepPalm = DGRBP::AddCall(EG, APlayerController::StaticClass(), TEXT("DeprojectScreenPositionToWorld"), FXB + 740, 260);
     DGRBP::Connect(GetPC->GetReturnValuePin(), DepPalm->FindPin(UEdGraphSchema_K2::PN_Self));
     DGRBP::Connect(PalmSX, DepPalm->FindPin(TEXT("ScreenX")));
     DGRBP::Connect(PalmSY, DepPalm->FindPin(TEXT("ScreenY")));
-    DGRBP::Exec(BrVP, DepPalm, UEdGraphSchema_K2::PN_Then);
+    if (!WireIfImpure(AnchorCur, AnchorPin, DepPalm)) return nullptr;
 
     UK2Node_CallFunction* DepTop = DGRBP::AddCall(EG, APlayerController::StaticClass(), TEXT("DeprojectScreenPositionToWorld"), FXB + 980, 260);
     DGRBP::Connect(GetPC->GetReturnValuePin(), DepTop->FindPin(UEdGraphSchema_K2::PN_Self));
     DGRBP::Connect(PalmSX, DepTop->FindPin(TEXT("ScreenX")));
     DGRBP::Connect(TopSY, DepTop->FindPin(TEXT("ScreenY")));
-    DGRBP::Exec(DepPalm, DepTop);
+    if (!WireIfImpure(AnchorCur, AnchorPin, DepTop)) return nullptr;
 
     UK2Node_CallFunction* BothDep = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), FXB + 1140, 180);
     DGRBP::Connect(DepPalm->GetReturnValuePin(), BothDep->FindPin(TEXT("A")));
     DGRBP::Connect(DepTop->GetReturnValuePin(), BothDep->FindPin(TEXT("B")));
     UK2Node_IfThenElse* BrDep = DGRBP::AddBranch(EG, FXB + 1200, 260);
-    DGRBP::Exec(DepTop, BrDep);
+    if (!WireExec(AnchorCur, BrDep, AnchorPin)) return nullptr;
     DGRBP::Connect(BothDep->GetReturnValuePin(), BrDep->GetConditionPin());
 
     // PalmWorldLoc = WorldLocation + WorldDirection * 38.0
@@ -187,21 +206,21 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     DGRBP::Connect(GetRoot->FindPin(TEXT("CardFanRoot")), SetRootX->FindPin(UEdGraphSchema_K2::PN_Self));
     DGRBP::Connect(PalmWorldLoc, SetRootX->FindPin(TEXT("NewLocation")));
     DGRBP::Connect(LookAtCam->GetReturnValuePin(), SetRootX->FindPin(TEXT("NewRotation")));
-    DGRBP::Exec(BrDep, SetRootX, UEdGraphSchema_K2::PN_Then);
+    if (!WireExec(BrDep, SetRootX, UEdGraphSchema_K2::PN_Then)) return nullptr;
 
     UK2Node_VariableSet* SetUnit = DGRBP::AddVarSet(EG, TEXT("CardFanScaleUnit"), FXB + 1700, 260);
     DGRBP::Connect(FullScreenH, SetUnit->FindPin(TEXT("CardFanScaleUnit")));
-    DGRBP::Exec(SetRootX, SetUnit);
+    if (!WireExec(SetRootX, SetUnit)) return nullptr;
     UK2Node_VariableSet* SetPickR = DGRBP::AddVarSet(EG, TEXT("CardFanPickRadius"), FXB + 1940, 260);
     DGRBP::Connect(FBin(TEXT("Multiply_FloatFloat"), FullScreenH, nullptr, nullptr, TEXT("0.155"), FXB + 1780, 120), SetPickR->FindPin(TEXT("CardFanPickRadius")));
-    DGRBP::Exec(SetUnit, SetPickR);
+    if (!WireExec(SetUnit, SetPickR)) return nullptr;
 
     UK2Node_ExecutionSequence* AfterCam = DGRBP::AddSequence(EG, 1, FXB + 2160, 360);
-    DGRBP::Exec(SetPickR, AfterCam);
-    DGRBP::Exec(BrDep, AfterCam, UEdGraphSchema_K2::PN_Else);
-    DGRBP::Exec(BrVP, AfterCam, UEdGraphSchema_K2::PN_Else);
-    DGRBP::Exec(BrCam, AfterCam, UEdGraphSchema_K2::PN_Else);
-    DGRBP::Exec(BrPC, AfterCam, UEdGraphSchema_K2::PN_Else);
+    if (!WireExec(SetPickR, AfterCam)) return nullptr;
+    if (!WireExec(BrDep, AfterCam, UEdGraphSchema_K2::PN_Else)) return nullptr;
+    if (!WireExec(BrVP, AfterCam, UEdGraphSchema_K2::PN_Else)) return nullptr;
+    if (!WireExec(BrCam, AfterCam, UEdGraphSchema_K2::PN_Else)) return nullptr;
+    if (!WireExec(BrPC, AfterCam, UEdGraphSchema_K2::PN_Else)) return nullptr;
 
     // UnitPin = FullScreenH_World (fallback CDO default 40.0 in headless tests without viewport)
     UEdGraphPin* UnitPin = DGRBP::AddVarGet(EG, TEXT("CardFanScaleUnit"), FXB + 2200, 480)->FindPin(TEXT("CardFanScaleUnit"));
@@ -281,12 +300,12 @@ inline UEdGraphNode* WireCardFanTick(UEdGraph* EG, UEdGraphPin* DeltaPin, UEdGra
     // Precompute shared fan constants (exact screen-height fraction via UnitPin = FullScreenH_World):
     //   Card height idle = 0.312 * FullScreenH -> BaseScale = 0.312 / 400 = 0.00078 * UnitPin (2.0x taller than snap.11!)
     //   FanRadius = 0.36 * FullScreenH
-    //   Retract vector: +X = +22.0 cm (TOWARD THE DWARF's chest, stays >=16cm above near-clip), -Y = -3.0 cm (toward right wrist), -Z = -11.0 cm (toward chest/bottom)
+    //   Retract vector: +X = +26.0 cm (TOWARD THE DWARF's chest, stays >=22cm from camera), -Y = -3.0 cm (toward right wrist), -Z = -13.0 cm (toward chest/bottom)
     UEdGraphPin* FanRadius = FBin(TEXT("Multiply_FloatFloat"), UnitPin, nullptr, nullptr, TEXT("0.36"), FXB + 3040, 760);
     UEdGraphPin* BaseScale = FBin(TEXT("Multiply_FloatFloat"), UnitPin, nullptr, nullptr, TEXT("0.00078"), FXB + 3040, 820);
-    UEdGraphPin* XHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("22.0"), FXB + 3380, 720);
+    UEdGraphPin* XHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("26.0"), FXB + 3380, 720);
     UEdGraphPin* YHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-3.0"), FXB + 3380, 770);
-    UEdGraphPin* ZHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-11.0"), FXB + 3380, 820);
+    UEdGraphPin* ZHide = FBin(TEXT("Multiply_FloatFloat"), InvLift, nullptr, nullptr, TEXT("-13.0"), FXB + 3380, 820);
 
     UK2Node_CallFunction* LaunchAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), FXB + 2920, 260);
     DGRBP::Connect(ClampLT->GetReturnValuePin(), LaunchAct->FindPin(TEXT("A")));

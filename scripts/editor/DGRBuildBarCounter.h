@@ -3158,7 +3158,8 @@ inline UBlueprint* BuildBarCounter(UBlueprint* BeerTapsBP, UBlueprint* DrinksBox
         // --- Animate 3D Right-Palm Camera-Locked Card Fan (DGRBuildCardFan.h) ---
         {
             const int32 FXB = 10200;
-            CurAnim = DGRCardFan::WireCardFanTick(EG, DeltaPin, ClampSh->GetReturnValuePin(), GetSide->FindPin(TEXT("bIsSideB")), CurAnim, FXB);
+            CurAnim = DGRCardFan::WireCardFanTick(EG, DeltaPin, ClampSh->GetReturnValuePin(), GetSide->FindPin(TEXT("bIsSideB")), CurAnim, FXB, OutErr);
+            if (!CurAnim) return nullptr;
         }
     }
 

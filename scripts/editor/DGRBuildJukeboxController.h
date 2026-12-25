@@ -52,17 +52,17 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     auto ConfigureBgmAudio = [&](USCS_Node* Node) {
         if (UAudioComponent* AC = Cast<UAudioComponent>(Node->ComponentTemplate)) {
             AC->bAutoActivate = false;
-            AC->VolumeMultiplier = 1.0f;
+            // Source DGR BGM WAVs are mastered ~15 dB quieter than vanilla DRG Jukebox (-25.8 dB RMS, -16.5 dB peak).
+            // Base gain 5.0 (+14 dB) matches vanilla Jukebox loudness; InnerRadius=1600cm covers the full bar counter (995cm from Jukebox) without LPF loss.
+            AC->VolumeMultiplier = 5.0f;
             if (MusicJukeboxClass) AC->SoundClassOverride = MusicJukeboxClass;
             if (GenericAtten) AC->AttenuationSettings = GenericAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
-            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
-            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(500.0f, 0.0f, 0.0f);
-            AC->AttenuationOverrides.FalloffDistance = 1800.0f;
-            AC->AttenuationOverrides.bAttenuateWithLPF = true;
-            AC->AttenuationOverrides.LPFRadiusMin = 500.0f;
-            AC->AttenuationOverrides.LPFRadiusMax = 1000.0f;
+            AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+            AC->AttenuationOverrides.AttenuationShapeExtents = FVector(1600.0f, 1600.0f, 1600.0f);
+            AC->AttenuationOverrides.FalloffDistance = 2600.0f;
+            AC->AttenuationOverrides.bAttenuateWithLPF = false;
         }
     };
     ConfigureBgmAudio(BgmANode);
@@ -274,8 +274,9 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     }
 
     // --- Function: ApplyMusicSliderVolume() ---
-    // Vanilla DRG's /Game/Audio/SoundControl/SoundClasses/Music has base Volume=0.001 (-60dB) on Space Rig,
-    // so BgmAudioA/B use Music_JukeBox (audible Space Rig Jukebox bus @ 1.0) and mirror DRG's Music slider directly!
+    // Vanilla DRG's Music_JukeBox inherits from SFX (not Music), while vanilla Music has Volume=0.001 on Space Rig.
+    // Normalize GetVolume(EVolumeType::Music) across both 0..1 and 0..100 scales and multiply by 5.0f (+14 dB)
+    // to compensate for DGR BGM WAV mastering (-25.8 dB RMS) and track the global Music slider in real time.
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ApplyMusicSliderVolume"), Entry);
@@ -291,21 +292,37 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(GetUS->GetReturnValuePin(), GetMus->FindPin(UEdGraphSchema_K2::PN_Self));
         GetMus->FindPin(TEXT("volumeType"))->DefaultValue = TEXT("Music");
 
-        UK2Node_CallFunction* ClmpV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 1080, 140);
-        DGRBP::Connect(GetMus->GetReturnValuePin(), ClmpV->FindPin(TEXT("Value")));
+        // Universal scale normalization: if Raw > 1.5 (0..100 scale), divide by 100.0; else keep 0..1 as-is.
+        UK2Node_CallFunction* IsPct = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_FloatFloat"), 1020, 220);
+        DGRBP::Connect(GetMus->GetReturnValuePin(), IsPct->FindPin(TEXT("A")));
+        IsPct->FindPin(TEXT("B"))->DefaultValue = TEXT("1.5");
+        UK2Node_CallFunction* MulPct = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1020, 140);
+        DGRBP::Connect(GetMus->GetReturnValuePin(), MulPct->FindPin(TEXT("A")));
+        MulPct->FindPin(TEXT("B"))->DefaultValue = TEXT("0.01");
+        UK2Node_CallFunction* NormV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1200, 140);
+        DGRBP::Connect(IsPct->GetReturnValuePin(), NormV->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(MulPct->GetReturnValuePin(), NormV->FindPin(TEXT("A")));
+        DGRBP::Connect(GetMus->GetReturnValuePin(), NormV->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* ClmpV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 1380, 140);
+        DGRBP::Connect(NormV->GetReturnValuePin(), ClmpV->FindPin(TEXT("Value")));
         ClmpV->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
         ClmpV->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
 
-        UK2Node_VariableGet* GetA = DGRBP::AddVarGet(G, TEXT("BgmAudioA"), 1260, 200);
-        UK2Node_CallFunction* SetVA = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1340, 0);
+        UK2Node_CallFunction* ScaledV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 1540, 140);
+        DGRBP::Connect(ClmpV->GetReturnValuePin(), ScaledV->FindPin(TEXT("A")));
+        ScaledV->FindPin(TEXT("B"))->DefaultValue = TEXT("5.0");
+
+        UK2Node_VariableGet* GetA = DGRBP::AddVarGet(G, TEXT("BgmAudioA"), 1680, 200);
+        UK2Node_CallFunction* SetVA = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1760, 0);
         DGRBP::Connect(GetA->FindPin(TEXT("BgmAudioA")), SetVA->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(ClmpV->GetReturnValuePin(), SetVA->FindPin(TEXT("NewVolumeMultiplier")));
+        DGRBP::Connect(ScaledV->GetReturnValuePin(), SetVA->FindPin(TEXT("NewVolumeMultiplier")));
         DGRBP::Exec(BrUS, SetVA, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_VariableGet* GetB = DGRBP::AddVarGet(G, TEXT("BgmAudioB"), 1600, 200);
-        UK2Node_CallFunction* SetVB = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1680, 0);
+        UK2Node_VariableGet* GetB = DGRBP::AddVarGet(G, TEXT("BgmAudioB"), 2020, 200);
+        UK2Node_CallFunction* SetVB = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 2100, 0);
         DGRBP::Connect(GetB->FindPin(TEXT("BgmAudioB")), SetVB->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(ClmpV->GetReturnValuePin(), SetVB->FindPin(TEXT("NewVolumeMultiplier")));
+        DGRBP::Connect(ScaledV->GetReturnValuePin(), SetVB->FindPin(TEXT("NewVolumeMultiplier")));
         DGRBP::Exec(SetVA, SetVB);
     }
 

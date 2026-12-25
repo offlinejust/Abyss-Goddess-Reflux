@@ -3298,13 +3298,15 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         Check(BgmA && BgmB && ScA == TEXT("Music_JukeBox") && ScB == TEXT("Music_JukeBox") &&
                               JbCtrl11Cls->FindFunctionByName(TEXT("ApplyMusicSliderVolume")) != nullptr &&
                               JbCtrl11Cls->FindFunctionByName(TEXT("HandleAudioSettingsChanged")) != nullptr &&
-                              FMath::IsNearlyEqual(BgmA->VolumeMultiplier, 1.0f, 0.001f) &&
-                              FMath::IsNearlyEqual(BgmB->VolumeMultiplier, 1.0f, 0.001f) &&
-                              BgmA->AttenuationOverrides.DistanceAlgorithm == EAttenuationDistanceModel::NaturalSound &&
-                              FMath::IsNearlyEqual(BgmA->AttenuationOverrides.AttenuationShapeExtents.X, 500.0f, 1.0f),
-                              FString::Printf(TEXT("v24s12 Item 1: BgmAudio SC=%s/%s Vol=%.2f/%.2f Rad=%.1f + ApplyMusicSliderVolume"),
+                              FMath::IsNearlyEqual(BgmA->VolumeMultiplier, 5.0f, 0.05f) &&
+                              FMath::IsNearlyEqual(BgmB->VolumeMultiplier, 5.0f, 0.05f) &&
+                              BgmA->AttenuationOverrides.DistanceAlgorithm == EAttenuationDistanceModel::Logarithmic &&
+                              FMath::IsNearlyEqual(BgmA->AttenuationOverrides.AttenuationShapeExtents.X, 1600.0f, 1.0f) &&
+                              !BgmA->AttenuationOverrides.bAttenuateWithLPF,
+                              FString::Printf(TEXT("v24s13 Item 1: BgmAudio SC=%s/%s Vol=%.2f/%.2f Rad=%.1f LPF=%d + ApplyMusicSliderVolume"),
                                               *ScA, *ScB, BgmA ? BgmA->VolumeMultiplier : -1.0f, BgmB ? BgmB->VolumeMultiplier : -1.0f,
-                                              BgmA ? BgmA->AttenuationOverrides.AttenuationShapeExtents.X : -1.0f));
+                                              BgmA ? BgmA->AttenuationOverrides.AttenuationShapeExtents.X : -1.0f,
+                                              BgmA && BgmA->AttenuationOverrides.bAttenuateWithLPF ? 1 : 0));
 
                         // Test ApplyVanillaJukeboxLock(true) -> (false) while silent restores DanceSphere overlap generation!
                         if (UClass* VanJbCls = LoadClass<AActor>(nullptr, TEXT("/Game/Art/Environments/ShipTesting/BP_JukeBox.BP_JukeBox_C"))) {
