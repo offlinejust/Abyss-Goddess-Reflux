@@ -1683,7 +1683,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase")) == 2,
                           FString::Printf(TEXT("AV Cheer 80%% sets Jukebox phase 2 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
                 }
-                // RoundWin AV -> SW_DGR_me002 fanfare + distinct overkill vs non-overkill voice rows
+                // RoundWin AV -> SW_DGR_me002 fanfare + original CS_Battle_Win.json overkill vs non-overkill pools
                 {
                     FBPFuncCall AVW(AVGM, TEXT("NotifyBattlePhaseAV"));
                     AVW.SetParam<FName>(TEXT("EventCode"), FName(TEXT("RoundWin")));
@@ -1693,18 +1693,24 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<FString>(AVGM, TEXT("LastPlayedCombatSoundPath")).Contains(TEXT("SW_DGR_me002")),
                           FString::Printf(TEXT("AV RoundWin plays SW_DGR_me002 (got '%s')"),
                                           *GetObjProp<FString>(AVGM, TEXT("LastPlayedCombatSoundPath"))));
-                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE000_000")),
-                          FString::Printf(TEXT("AV RoundWin overkill speaks BATTLE_WIN_PHASE000_000 (got '%s')"),
-                                          *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
+                    const FName OkSpoken = GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow"));
+                    Check(OkSpoken == FName(TEXT("BATTLE_WIN_PHASE010_010")) || OkSpoken == FName(TEXT("BATTLE_WIN_PHASE010_030")),
+                          FString::Printf(TEXT("AV RoundWin overkill L1-L3 speaks CS_Battle_Win overkill line 010_010/010_030 (got '%s')"),
+                                          *OkSpoken.ToString()));
 
                     FBPFuncCall AVWN(AVGM, TEXT("NotifyBattlePhaseAV"));
                     AVWN.SetParam<FName>(TEXT("EventCode"), FName(TEXT("RoundWin")));
                     AVWN.SetParam<int32>(TEXT("ParamA"), 1);
                     AVWN.SetParam<int32>(TEXT("ParamB"), 0);
                     AVWN.Execute();
-                    Check(GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")) == FName(TEXT("BATTLE_WIN_PHASE010_000")),
-                          FString::Printf(TEXT("AV RoundWin non-overkill speaks BATTLE_WIN_PHASE010_000 (got '%s')"),
-                                          *GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow")).ToString()));
+                    const FName NormSpoken = GetObjProp<FName>(AVGM, TEXT("LastSpokenLocRow"));
+                    const bool bValidNorm =
+                        NormSpoken == FName(TEXT("BATTLE_WIN_PHASE000_000")) || NormSpoken == FName(TEXT("BATTLE_WIN_PHASE000_010")) ||
+                        NormSpoken == FName(TEXT("BATTLE_WIN_PHASE000_020")) || NormSpoken == FName(TEXT("BATTLE_WIN_PHASE010_000")) ||
+                        NormSpoken == FName(TEXT("BATTLE_WIN_PHASE010_020")) || NormSpoken == FName(TEXT("BATTLE_WIN_PHASE010_040"));
+                    Check(bValidNorm,
+                          FString::Printf(TEXT("AV RoundWin non-overkill speaks valid CS_Battle_Win normal line, never 010_010/010_030 (got '%s')"),
+                                          *NormSpoken.ToString()));
                 }
                 // Level 4 & 5 Femme animation routing per CT_MovieSource_Fam_V3 (GAME_LOGIC_SPEC.md §13.1)
                 {
@@ -2222,11 +2228,12 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     const bool bCm = GetObjProp<bool>(Fm23, TEXT("bCombatMode"));
                     const bool bDef = GetObjProp<bool>(Fm23, TEXT("bDefeatSequenceActive"));
                     const FName HoldRow = GetObjProp<FName>(Fm23, TEXT("DefeatHoldClipRow"));
+                    const float PukHold = GetObjProp<float>(Fm23, TEXT("PukeHoldRemaining"));
                     const FName Clip = GetObjProp<FName>(Fm23, TEXT("CurrentClipRowName"));
                     Check(GetObjProp<bool>(GM23, TEXT("bLustSoulUnlocked")) && BkSt == 1 && bCm && bDef &&
-                          HoldRow == FName(TEXT("DA_FamAnim_Idle_A_03")) && Clip == FName(PC.ExpectedClip),
-                          FString::Printf(TEXT("Overkill L%d -> Lust=1 BackroomState=%d bCombat=%d bDef=%d Hold='%s' Clip='%s' (expected '%s')"),
-                                          PC.Level, BkSt, bCm ? 1 : 0, bDef ? 1 : 0, *HoldRow.ToString(), *Clip.ToString(), PC.ExpectedClip));
+                          HoldRow == NAME_None && PukHold >= 1.4f && Clip == FName(PC.ExpectedClip),
+                          FString::Printf(TEXT("Overkill L%d -> Lust=1 BackroomState=%d bCombat=%d bDef=%d Hold='%s' PukHold=%.2f Clip='%s' (expected '%s')"),
+                                          PC.Level, BkSt, bCm ? 1 : 0, bDef ? 1 : 0, *HoldRow.ToString(), PukHold, *Clip.ToString(), PC.ExpectedClip));
                 }
 
                 // Simulate non-looping Puke clip finishing -> walk segment 0 -> segment 1 -> InBackroom (2040, -860, -693)
@@ -2329,8 +2336,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                       !GetObjProp<bool>(FmT, TEXT("bCurrentLooping")) &&
                       GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")) &&
                       GetObjProp<FName>(FmT, TEXT("DefeatHoldClipRow")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
-                      GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining"), 0.0f) >= 4.9f,
-                      TEXT("v0.24 snap3 Bugs #1/#5: StartNormalDefeatPuke activates defeat sequence with non-looping Puke_00 + 5s Idle_A_03 hold"));
+                      GetObjProp<float>(FmT, TEXT("PukeHoldRemaining"), 0.0f) >= 2.4f &&
+                      GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining"), 0.0f) >= 4.4f,
+                      TEXT("v0.24 snap8: StartNormalDefeatPuke activates non-looping Puke_00 + 2.5s down-hold + 4.5s Idle_A_03 hold"));
 
                 auto TickFemme = [&](float Delta) {
                     FBPFuncCall Tick(FmT, TEXT("ReceiveTick"));
@@ -2348,20 +2356,28 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")) &&
                           GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")),
                           TEXT("Defeat clip remains active through its last source frame"));
+                    // Puke_00 holds its final frame for 2.5s (with sparks), then transitions into Idle_A_03
                     TickFemme(1.0f / DefeatFPS);
+                    Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")) &&
+                          GetObjProp<float>(FmT, TEXT("PukeHoldRemaining")) > 2.0f,
+                          TEXT("Defeat puke holds final down-behind-counter frame while sparks play"));
+                    TickFemme(2.6f);
+                    TickFemme(0.05f);
                     Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
                           GetObjProp<bool>(FmT, TEXT("bCurrentLooping")),
-                          TEXT("Full defeat clip transitions into drunk hold"));
-                    TickFemme(4.0f);
+                          TEXT("Full defeat clip + down hold transitions into exhausted Idle_A_03"));
+                    TickFemme(3.5f);
                     Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
-                          FMath::IsNearlyEqual(GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining")), 1.0f),
-                          TEXT("Drunk hold counts elapsed time exactly once and remains active after 4s"));
+                          FMath::IsNearlyEqual(GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining")), 1.0f, 0.05f),
+                          TEXT("Drunk hold counts elapsed time exactly once and remains active after 3.5s"));
+                    // Step across 4.0s cycle boundary while hold is still > 0 (remaining 0.2s), then expire inside [4.0..6.0) without crossing 6.0s
+                    TickFemme(0.8f); // AnimElapsed = 4.30s, DefeatHoldRemaining = 0.20s
                     const float HoldCycle = GetObjProp<int32>(FmT, TEXT("TotalFrames")) / GetObjProp<float>(FmT, TEXT("CurrentFPS"));
-                    const float HoldEnd = FMath::CeilToFloat(5.0f / HoldCycle) * HoldCycle;
-                    TickFemme(HoldEnd - 4.0f - 0.02f);
+                    const float HoldEnd = FMath::CeilToFloat(4.5f / HoldCycle) * HoldCycle;
+                    TickFemme(HoldEnd - 4.3f - 0.02f); // AnimElapsed = 5.98s, DefeatHoldRemaining <= 0, still inside cycle [4.0..6.0)
                     Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")),
                           TEXT("Expired drunk hold preserves its unfinished source cycle"));
-                    TickFemme(0.04f);
+                    TickFemme(0.04f); // AnimElapsed = 6.02s -> crosses cycle boundary -> FinishDefeatSequence()
                     Check(!GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                           !GetObjProp<bool>(FmT, TEXT("bCombatMode")),
                           TEXT("Normal defeat returns to standing only after the full drunk hold and source cycle"));
@@ -2875,8 +2891,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Result_B_01")),
                           TEXT("Soft idle request preserves the unfinished post-shot reaction"));
                     Tick.SetParam<float>(TEXT("DeltaSeconds"), Duration * 0.40f); Tick.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Result_B_01")),
+                          TEXT("Post-shot Result reaction holds beyond 1 short cycle until minimum reaction time (>=1.50s)"));
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), Duration + 0.05f); Tick.Execute();
                     Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_00")),
-                          TEXT("Post-shot reaction returns to idle only after a complete source cycle"));
+                          TEXT("Post-shot reaction returns to idle at cycle boundary after minimum reaction hold"));
                     FBPFuncCall Sequence(Reaction, TEXT("Multicast_PlayCombatClipSeqEx"));
                     Sequence.SetParam<FName>(TEXT("FirstClip"), FName(TEXT("DA_FamAnim_Bow_A_01")));
                     Sequence.SetParam<FName>(TEXT("QueuedClip"), FName(TEXT("DA_FamAnim_Result_B_01")));
@@ -2888,7 +2907,88 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Result_B_01")),
                           TEXT("Holding the final pose does not freeze the first clip or skip its queued animation"));
 
+                    // v24s8: Per-clip counter heights match user-calibrated 16-clip preview offsets (base 134.0)
+                    auto CheckClipZ = [&](const TCHAR* ClipName, float ExpectedZ) {
+                        FBPFuncCall AppZ(Reaction, TEXT("ApplyClipByRowName"));
+                        AppZ.SetParam<FName>(TEXT("InRowName"), FName(ClipName));
+                        AppZ.Execute();
+                        USceneComponent* MeshComp = GetObjProp<USceneComponent*>(Reaction, TEXT("BillboardMesh"));
+                        const float ActualZ = MeshComp ? MeshComp->GetRelativeLocation().Z : -1.0f;
+                        Check(FMath::IsNearlyEqual(ActualZ, ExpectedZ, 0.05f),
+                              FString::Printf(TEXT("v24s8 height %s = %.2f (exp %.2f)"), ClipName, ActualZ, ExpectedZ));
+                    };
+                    CheckClipZ(TEXT("DA_FamAnim_Result_A_01"), 125.5f);
+                    CheckClipZ(TEXT("DA_FamAnim_Idle_C_01"), 143.5f);
+                    CheckClipZ(TEXT("DA_FamAnim_Idle_C_02"), 127.7f);
+                    CheckClipZ(TEXT("DA_FamAnim_Puke_00"), 131.5f);
+                    CheckClipZ(TEXT("DA_FamAnim_Drink_Strong_C_00"), 138.5f);
+                    CheckClipZ(TEXT("DA_FamAnim_Puke_02"), 134.0f);
+
+                    // v24s8: ReleaseHoldAndSetIdle unsticks SuggestYes hold and switches straight to dance Idle_B_01
+                    FBPFuncCall HoldSug(Reaction, TEXT("Multicast_PlayCombatClipSeqEx"));
+                    HoldSug.SetParam<FName>(TEXT("FirstClip"), FName(TEXT("DA_FamAnim_Suggest_Yes_A_00")));
+                    HoldSug.SetParam<FName>(TEXT("QueuedClip"), NAME_None);
+                    HoldSug.SetParam<FName>(TEXT("QueuedClip2"), NAME_None);
+                    HoldSug.SetParam<FName>(TEXT("IdleFallback"), FName(TEXT("DA_FamAnim_Idle_B_01")));
+                    HoldSug.SetBool(TEXT("bHoldFinal"), true); HoldSug.Execute();
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), 0.50f); Tick.Execute();
+                    Check(GetObjBool(Reaction, TEXT("bHoldLastFrame")) &&
+                          GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Suggest_Yes_A_00")),
+                          TEXT("v24s8: SuggestYes stays held until ReleaseHoldAndSetIdle"));
+                    FBPFuncCall RelIdle(Reaction, TEXT("ReleaseHoldAndSetIdle"));
+                    RelIdle.SetParam<FName>(TEXT("NewIdleClip"), FName(TEXT("DA_FamAnim_Idle_B_01")));
+                    RelIdle.Execute();
+                    Check(!GetObjBool(Reaction, TEXT("bHoldLastFrame")) &&
+                          GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_B_01")),
+                          TEXT("v24s8: ReleaseHoldAndSetIdle clears hold and enters live Idle_B_01 dance"));
+
+                    // v24s8: Puke_02 (1.0s) holds down-behind-counter frame for 2.5s with 0.96s sparks before rising to Idle_A_03
+                    FBPFuncCall StartP2(Reaction, TEXT("StartNormalDefeatPuke"));
+                    StartP2.SetParam<int32>(TEXT("WonLevel"), 3);
+                    StartP2.SetParam<int32>(TEXT("WonRound"), 1);
+                    StartP2.Execute();
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), 1.05f); Tick.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_02")) &&
+                          GetObjBool(Reaction, TEXT("bPukeSparkSpawned")) &&
+                          GetObjProp<float>(Reaction, TEXT("PukeHoldRemaining")) > 1.0f,
+                          TEXT("v24s8: Puke_02 spawns sparks at 0.96s and holds last frame after 1.0s clip end"));
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), 2.60f); Tick.Execute();
+                    Tick.SetParam<float>(TEXT("DeltaSeconds"), 0.10f); Tick.Execute();
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")),
+                          TEXT("v24s8: Puke_02 transitions to exhausted Idle_A_03 after 2.5s hold"));
                 }
+            }
+
+            // v24s8: Original DGR battle dialogue pools (ComputeFemmePhase, PickBottleWaitLine, PickSuggestTrickLine, PickWinPukeLine)
+            {
+                FBPFuncCall Ph2_26(GM, TEXT("ComputeFemmePhase"));
+                Ph2_26.SetParam<int32>(TEXT("Level"), 2); Ph2_26.SetParam<int32>(TEXT("Round"), 1); Ph2_26.SetParam<int32>(TEXT("FamAlcohol"), 26);
+                Ph2_26.Execute();
+                FBPFuncCall Ph2_27(GM, TEXT("ComputeFemmePhase"));
+                Ph2_27.SetParam<int32>(TEXT("Level"), 2); Ph2_27.SetParam<int32>(TEXT("Round"), 1); Ph2_27.SetParam<int32>(TEXT("FamAlcohol"), 27);
+                Ph2_27.Execute();
+                FBPFuncCall Ph4(GM, TEXT("ComputeFemmePhase"));
+                Ph4.SetParam<int32>(TEXT("Level"), 4); Ph4.SetParam<int32>(TEXT("Round"), 1); Ph4.SetParam<int32>(TEXT("FamAlcohol"), 0);
+                Ph4.Execute();
+                Check(Ph2_26.GetParam<int32>(TEXT("Phase")) == 1 &&
+                      Ph2_27.GetParam<int32>(TEXT("Phase")) == 2 &&
+                      Ph4.GetParam<int32>(TEXT("Phase")) == 4,
+                      TEXT("v24s8: ComputeFemmePhase matches CT_MovieSource_Fam_V3 (L2:26->P1, L2:27->P2, L4->P4)"));
+
+                FBPFuncCall SugTax(GM, TEXT("PickSuggestTrickLine"));
+                SugTax.SetParam<int32>(TEXT("TrickA"), 19); SugTax.SetParam<int32>(TEXT("TrickB"), 0);
+                SugTax.Execute();
+                const FString TaxLine = SugTax.GetParam<FName>(TEXT("LocRowName")).ToString();
+                Check(TaxLine == TEXT("BATTLE_F-TRICK_TAX_000") || TaxLine == TEXT("BATTLE_F-TRICK_TAX_010"),
+                      FString::Printf(TEXT("v24s8: PickSuggestTrickLine(19) selects TAX pool (got '%s')"), *TaxLine));
+
+                FBPFuncCall BwL2(GM, TEXT("PickBottleWaitLine"));
+                BwL2.SetParam<int32>(TEXT("Level"), 2); BwL2.SetParam<int32>(TEXT("Phase"), 2);
+                BwL2.SetParam<int32>(TEXT("FamAlcohol"), 28); BwL2.SetParam<int32>(TEXT("FamAlcoholMax"), 36);
+                BwL2.Execute();
+                const FString BwStr = BwL2.GetParam<FName>(TEXT("LocRowName")).ToString();
+                Check(BwStr.StartsWith(TEXT("BATTLE_BOTTLE_PHASE020_")),
+                      FString::Printf(TEXT("v24s8: PickBottleWaitLine(L2,P2) uses PHASE020 pool (got '%s')"), *BwStr));
             }
 
             UClass* ChoiceHUDClass = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));

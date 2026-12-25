@@ -1,4 +1,5 @@
 #pragma once
+#include "DGRBuildFemmeDialogue.h"
 #include "DGRBuildFemmeState.h"
 
 #include "CoreMinimal.h"
@@ -177,7 +178,9 @@ inline UEdGraphNode* WireFemmeStartDefeatSeq(UEdGraph* G, UClass* FemmeClass,
                                              const TCHAR* PukeLit, const TCHAR* HoldLit,
                                              float HoldSeconds, bool bGoBackroom,
                                              int32 X, int32 Y, UEdGraphNode* Prev,
-                                             FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+                                             FName PrevPin = UEdGraphSchema_K2::PN_Then,
+                                             float PukeHoldSec = 0.0f, float SparkDelaySec = -1.0f,
+                                             UEdGraphPin* PukeRowPin = nullptr) {
     UK2Node_VariableGet* GetF = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), X, Y + 120);
     UK2Node_CallFunction* ValF = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 160, Y + 120);
     DGRBP::Connect(GetF->FindPin(TEXT("FemmeBillboard")), ValF->FindPin(TEXT("Object")));
@@ -187,16 +190,50 @@ inline UEdGraphNode* WireFemmeStartDefeatSeq(UEdGraph* G, UClass* FemmeClass,
 
     UK2Node_CallFunction* CallS = DGRBP::AddCall(G, FemmeClass, TEXT("Multicast_StartDefeatSequence"), X + 520, Y - 40);
     DGRBP::Connect(GetF->FindPin(TEXT("FemmeBillboard")), CallS->FindPin(UEdGraphSchema_K2::PN_Self));
-    CallS->FindPin(TEXT("PukeRow"))->DefaultValue = PukeLit ? PukeLit : TEXT("None");
+    if (PukeRowPin) DGRBP::Connect(PukeRowPin, CallS->FindPin(TEXT("PukeRow")));
+    else CallS->FindPin(TEXT("PukeRow"))->DefaultValue = PukeLit ? PukeLit : TEXT("None");
     CallS->FindPin(TEXT("DrunkHoldRow"))->DefaultValue = HoldLit ? HoldLit : TEXT("None");
     CallS->FindPin(TEXT("HoldSeconds"))->DefaultValue = FString::Printf(TEXT("%.2f"), HoldSeconds);
     CallS->FindPin(TEXT("bGoBackroomAfter"))->DefaultValue = bGoBackroom ? TEXT("true") : TEXT("false");
+    CallS->FindPin(TEXT("PukeHoldSec"))->DefaultValue = FString::Printf(TEXT("%.2f"), PukeHoldSec);
+    CallS->FindPin(TEXT("SparkDelaySec"))->DefaultValue = FString::Printf(TEXT("%.2f"), SparkDelaySec);
     DGRBP::Exec(Br, CallS, UEdGraphSchema_K2::PN_Then);
 
     UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, X + 860, Y);
     DGRBP::Exec(CallS, Merge);
     DGRBP::Exec(Br, Merge, UEdGraphSchema_K2::PN_Else);
     return Merge;
+}
+
+inline UEdGraphPin* MakeCorePhasePin(UEdGraph* G, UClass* CoreClass, int32 X, int32 Y,
+                                     UEdGraphPin* AlcOverridePin = nullptr,
+                                     UEdGraphPin** OutLevelPin = nullptr,
+                                     UEdGraphPin** OutAlcPin = nullptr,
+                                     UEdGraphPin** OutMaxPin = nullptr) {
+    UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BattleCore"), X, Y);
+    UK2Node_CallFunction* ValBC = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 140, Y);
+    DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), ValBC->FindPin(TEXT("Object")));
+    auto SafeCoreInt = [&](const TCHAR* Name, const TCHAR* Fallback, int32 DY) {
+        UK2Node_VariableGet* V = DGRBP::AddVarGet(G, Name, X + 140, Y + DY, CoreClass);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), V->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* S = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), X + 320, Y + DY);
+        DGRBP::Connect(ValBC->GetReturnValuePin(), S->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(V->FindPin(Name), S->FindPin(TEXT("A")));
+        S->FindPin(TEXT("B"))->DefaultValue = Fallback;
+        return S->GetReturnValuePin();
+    };
+    UEdGraphPin* LvlPin = SafeCoreInt(TEXT("CurrentLevel"), TEXT("1"), 60);
+    UEdGraphPin* RndPin = SafeCoreInt(TEXT("CurrentRound"), TEXT("1"), 120);
+    UEdGraphPin* AlcPin = AlcOverridePin ? AlcOverridePin : SafeCoreInt(TEXT("FamCurrentAlcohol"), TEXT("0"), 180);
+    UEdGraphPin* MaxPin = SafeCoreInt(TEXT("FamAlcoholMax"), TEXT("6"), 240);
+    if (OutLevelPin) *OutLevelPin = LvlPin;
+    if (OutAlcPin) *OutAlcPin = AlcPin;
+    if (OutMaxPin) *OutMaxPin = MaxPin;
+    UK2Node_CallFunction* Ph = DGRBP::AddSelfCall(G, TEXT("ComputeFemmePhase"), X + 520, Y + 80);
+    DGRBP::Connect(LvlPin, Ph->FindPin(TEXT("Level")));
+    DGRBP::Connect(RndPin, Ph->FindPin(TEXT("Round")));
+    DGRBP::Connect(AlcPin, Ph->FindPin(TEXT("FamAlcohol")));
+    return Ph->FindPin(TEXT("Phase"));
 }
 
 inline UEdGraphPin* MakeFemmeResolvePin(UEdGraph* G, UClass* CoreClass, UClass* FemmeClass,
@@ -252,6 +289,28 @@ inline UEdGraphNode* WireFemmeSoftIdle(UEdGraph* G, UClass* CoreClass, UClass* F
     DGRBP::Connect(ValF->GetReturnValuePin(), Br->GetConditionPin());
 
     UK2Node_CallFunction* CallS = DGRBP::AddCall(G, FemmeClass, TEXT("SetIdleClipSoft"), X + 540, Y - 40);
+    DGRBP::Connect(GetF->FindPin(TEXT("FemmeBillboard")), CallS->FindPin(UEdGraphSchema_K2::PN_Self));
+    DGRBP::Connect(IdleRow, CallS->FindPin(TEXT("NewIdleClip")));
+    DGRBP::Exec(Br, CallS, UEdGraphSchema_K2::PN_Then);
+
+    UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, X + 840, Y);
+    DGRBP::Exec(CallS, Merge);
+    DGRBP::Exec(Br, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
+}
+
+inline UEdGraphNode* WireFemmeReleaseHoldIdle(UEdGraph* G, UClass* CoreClass, UClass* FemmeClass,
+                                              int32 X, int32 Y, UEdGraphNode* Prev,
+                                              FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UEdGraphPin* IdleRow = MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Idle"), nullptr, X, Y + 140);
+    UK2Node_VariableGet* GetF = DGRBP::AddVarGet(G, TEXT("FemmeBillboard"), X, Y + 100);
+    UK2Node_CallFunction* ValF = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 160, Y + 100);
+    DGRBP::Connect(GetF->FindPin(TEXT("FemmeBillboard")), ValF->FindPin(TEXT("Object")));
+    UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, X + 320, Y);
+    if (Prev) DGRBP::Exec(Prev, Br, PrevPin);
+    DGRBP::Connect(ValF->GetReturnValuePin(), Br->GetConditionPin());
+
+    UK2Node_CallFunction* CallS = DGRBP::AddCall(G, FemmeClass, TEXT("ReleaseHoldAndSetIdle"), X + 540, Y - 40);
     DGRBP::Connect(GetF->FindPin(TEXT("FemmeBillboard")), CallS->FindPin(UEdGraphSchema_K2::PN_Self));
     DGRBP::Connect(IdleRow, CallS->FindPin(TEXT("NewIdleClip")));
     DGRBP::Exec(Br, CallS, UEdGraphSchema_K2::PN_Then);
@@ -509,25 +568,66 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
     UEdGraph* EG = DGRBP::RequireEventGraph(GMBP, OutErr);
     if (!EG) return false;
 
+    DGRBP::AddVariable(GMBP, TEXT("bFemmeSuggestedOnce"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(GMBP, TEXT("PendingPostWinLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("1"));
+    if (!DGRFemmeDialogue::AddDialogueHelperFunctions(GMBP, OutErr)) return false;
+
     {
-        auto* React=DGRBP::AddCustomEvent(EG,TEXT("PlayDrinkReactionSpeech"),0,0,16800);
-        auto* BC=DGRBP::AddVarGet(EG,TEXT("BattleCore"),200,17000);
-        auto* Strong=DGRBP::AddVarGet(EG,TEXT("bLastFamDrinkStrong"),400,17000,CoreClass);DGRBP::Connect(BC->FindPin(TEXT("BattleCore")),Strong->FindPin(UEdGraphSchema_K2::PN_Self));
-        auto* Prefix=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,17000);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),Prefix->FindPin(TEXT("bPickA")));Prefix->FindPin(TEXT("A"))->DefaultValue=TEXT("BATTLE_D-HIGH_PHASE000_");Prefix->FindPin(TEXT("B"))->DefaultValue=TEXT("BATTLE_D-LOW_PHASE000_");
-        auto* Level=DGRBP::AddVarGet(EG,TEXT("CurrentLevel"),200,17100);auto* Advanced=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("GreaterEqual_IntInt"),400,17100);DGRBP::Connect(Level->FindPin(TEXT("CurrentLevel")),Advanced->FindPin(TEXT("A")));Advanced->FindPin(TEXT("B"))->DefaultValue=TEXT("5");
-        auto* AdvancedPrefix=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,17200);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),AdvancedPrefix->FindPin(TEXT("bPickA")));AdvancedPrefix->FindPin(TEXT("A"))->DefaultValue=TEXT("BATTLE_D-HIGH_PHASE040_");AdvancedPrefix->FindPin(TEXT("B"))->DefaultValue=TEXT("BATTLE_D-LOW_PHASE040_");
-        auto* P=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),800,17000);DGRBP::Connect(Advanced->GetReturnValuePin(),P->FindPin(TEXT("bPickA")));DGRBP::Connect(AdvancedPrefix->GetReturnValuePin(),P->FindPin(TEXT("A")));DGRBP::Connect(Prefix->GetReturnValuePin(),P->FindPin(TEXT("B")));
-        auto* Count=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),800,17200);DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")),Count->FindPin(TEXT("bPickA")));Count->FindPin(TEXT("A"))->DefaultValue=TEXT("5");Count->FindPin(TEXT("B"))->DefaultValue=TEXT("4");
-        auto* StrongCount=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("SelectInt"),900,17400);DGRBP::Connect(Advanced->GetReturnValuePin(),StrongCount->FindPin(TEXT("bPickA")));StrongCount->FindPin(TEXT("A"))->DefaultValue=TEXT("6");StrongCount->FindPin(TEXT("B"))->DefaultValue=TEXT("5");DGRBP::Connect(StrongCount->GetReturnValuePin(),Count->FindPin(TEXT("A")));
-        auto* Rand=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("RandomInteger"),1000,17200);DGRBP::Connect(Count->GetReturnValuePin(),Rand->FindPin(TEXT("Max")));
-        auto* Times=DGRBP::AddCall(EG,UKismetMathLibrary::StaticClass(),TEXT("Multiply_IntInt"),1200,17200);DGRBP::Connect(Rand->GetReturnValuePin(),Times->FindPin(TEXT("A")));Times->FindPin(TEXT("B"))->DefaultValue=TEXT("10");
-        auto* Suffix=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Conv_IntToString"),1400,17200);DGRBP::Connect(Times->GetReturnValuePin(),Suffix->FindPin(TEXT("InInt")));
-        auto* Pad=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("LeftPad"),1600,17200);DGRBP::Connect(Suffix->GetReturnValuePin(),Pad->FindPin(TEXT("SourceString")));Pad->FindPin(TEXT("ChCount"))->DefaultValue=TEXT("3");
-        auto* Zero=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Replace"),1800,17200);DGRBP::Connect(Pad->GetReturnValuePin(),Zero->FindPin(TEXT("SourceString")));Zero->FindPin(TEXT("From"))->DefaultValue=TEXT(" ");Zero->FindPin(TEXT("To"))->DefaultValue=TEXT("0");
-        auto* Full=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Concat_StrStr"),2000,17000);DGRBP::Connect(P->GetReturnValuePin(),Full->FindPin(TEXT("A")));DGRBP::Connect(Zero->GetReturnValuePin(),Full->FindPin(TEXT("B")));
-        auto* Name=DGRBP::AddCall(EG,UKismetStringLibrary::StaticClass(),TEXT("Conv_StringToName"),2200,17000);DGRBP::Connect(Full->GetReturnValuePin(),Name->FindPin(TEXT("InString")));
-        auto* Active=DGRBP::AddBranch(EG,2200,16800);DGRBP::Connect(DGRBP::AddVarGet(EG,TEXT("bRoundActive"),2000,16600)->FindPin(TEXT("bRoundActive")),Active->GetConditionPin());DGRBP::Exec(React,Active);
-        Detail::WireCallFemmeSpeak(EG,nullptr,3.0f,2400,16800,Active,UEdGraphSchema_K2::PN_Then,Name->GetReturnValuePin());
+        auto* React = DGRBP::AddCustomEvent(EG, TEXT("PlayDrinkReactionSpeech"), 0, 0, 16800);
+        auto* Active = DGRBP::AddBranch(EG, 260, 16800);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bRoundActive"), 80, 16920)->FindPin(TEXT("bRoundActive")), Active->GetConditionPin());
+        DGRBP::Exec(React, Active);
+
+        auto* BC = DGRBP::AddVarGet(EG, TEXT("BattleCore"), 460, 17000);
+        auto* Strong = DGRBP::AddVarGet(EG, TEXT("bLastFamDrinkStrong"), 620, 17000, CoreClass);
+        DGRBP::Connect(BC->FindPin(TEXT("BattleCore")), Strong->FindPin(UEdGraphSchema_K2::PN_Self));
+        UEdGraphPin* PhasePin = Detail::MakeCorePhasePin(EG, CoreClass, 460, 17120);
+
+        auto* CatStr = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 1120, 17000);
+        DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")), CatStr->FindPin(TEXT("bPickA")));
+        CatStr->FindPin(TEXT("A"))->DefaultValue = TEXT("BATTLE_D-HIGH");
+        CatStr->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_D-LOW");
+
+        auto* C01 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 1120, 17100);
+        DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")), C01->FindPin(TEXT("bPickA")));
+        C01->FindPin(TEXT("A"))->DefaultValue = TEXT("5"); C01->FindPin(TEXT("B"))->DefaultValue = TEXT("4");
+        auto* C4 = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 1120, 17200);
+        DGRBP::Connect(Strong->FindPin(TEXT("bLastFamDrinkStrong")), C4->FindPin(TEXT("bPickA")));
+        C4->FindPin(TEXT("A"))->DefaultValue = TEXT("6"); C4->FindPin(TEXT("B"))->DefaultValue = TEXT("4");
+
+        auto* Pick = DGRBP::AddSelfCall(EG, TEXT("PickBattlePhaseLine"), 1420, 16800);
+        DGRBP::Connect(CatStr->GetReturnValuePin(), Pick->FindPin(TEXT("CategoryPrefix")));
+        DGRBP::Connect(PhasePin, Pick->FindPin(TEXT("Phase")));
+        DGRBP::Connect(C01->GetReturnValuePin(), Pick->FindPin(TEXT("CountP01")));
+        DGRBP::Connect(C01->GetReturnValuePin(), Pick->FindPin(TEXT("CountP23")));
+        DGRBP::Connect(C4->GetReturnValuePin(), Pick->FindPin(TEXT("CountP4")));
+        Pick->FindPin(TEXT("bUsePhase020"))->DefaultValue = TEXT("false");
+        DGRBP::Exec(Active, Pick, UEdGraphSchema_K2::PN_Then);
+
+        Detail::WireCallFemmeSpeak(EG, nullptr, 3.0f, 1860, 16800, Pick, UEdGraphSchema_K2::PN_Then, Pick->FindPin(TEXT("LocRowName")));
+    }
+
+    // Delayed post-win greeting when Femme rises into exhausted Idle_A_03 after normal puke (CS_Battle_Win.json:213-243)
+    {
+        auto* PostWinEv = DGRBP::AddCustomEvent(EG, TEXT("PlayPostWinGreetingSpeech"), 0, 0, 17560);
+        auto* NotActive = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 220, 17680);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bRoundActive"), 80, 17680)->FindPin(TEXT("bRoundActive")), NotActive->FindPin(TEXT("A")));
+        auto* BrStillPost = DGRBP::AddBranch(EG, 420, 17560);
+        DGRBP::Exec(PostWinEv, BrStillPost);
+        DGRBP::Connect(NotActive->GetReturnValuePin(), BrStillPost->GetConditionPin());
+
+        auto* PickGr = DGRBP::AddSelfCall(EG, TEXT("PickPostWinGreetingLine"), 680, 17560);
+        DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("PendingPostWinLevel"), 480, 17700)->FindPin(TEXT("PendingPostWinLevel")), PickGr->FindPin(TEXT("Level")));
+        DGRBP::Exec(BrStillPost, PickGr, UEdGraphSchema_K2::PN_Then);
+        Detail::WireCallFemmeSpeak(EG, nullptr, 4.0f, 1020, 17560, PickGr, UEdGraphSchema_K2::PN_Then, PickGr->FindPin(TEXT("LocRowName")));
+    }
+
+    // Delayed draw announcement when Femme rises into exhausted Idle_A_03 after draw puke (CS_Battle_Draw.json)
+    {
+        auto* DrawEv = DGRBP::AddCustomEvent(EG, TEXT("PlayDelayedDrawSpeech"), 0, 0, 17980);
+        auto* PickDr = DGRBP::AddSelfCall(EG, TEXT("PickDrawLine"), 340, 17980);
+        DGRBP::Exec(DrawEv, PickDr);
+        Detail::WireCallFemmeSpeak(EG, nullptr, 4.0f, 680, 17980, PickDr, UEdGraphSchema_K2::PN_Then, PickDr->FindPin(TEXT("LocRowName")));
     }
     // 1. Wire Multicast_PlayCombatAudio, Multicast_SyncTrayGlasses, TriggerDelayedPukeyKiss & TriggerDelayedTrickCutIn
     UK2Node_CustomEvent* EvAudio = nullptr;
@@ -752,7 +852,7 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             DGRBP::Connect(IsOpening->GetReturnValuePin(), BrOpen->GetConditionPin());
             UEdGraphPin* OpenIdle = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Idle"), nullptr, 4560, Y - 240);
             UEdGraphNode* BowClip = Detail::WireFemmeSeqEx(G, FemmeClass, nullptr, TEXT("DA_FamAnim_Bow_A_01"), nullptr, TEXT("None"), nullptr, TEXT("None"), OpenIdle, nullptr, false, 4620, Y - 140, BrOpen, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* SoftClip = Detail::WireFemmeSoftIdle(G, CoreClass, FemmeClass, 4620, Y + 60, BrOpen, UEdGraphSchema_K2::PN_Else);
+            UEdGraphNode* SoftClip = Detail::WireFemmeReleaseHoldIdle(G, CoreClass, FemmeClass, 4620, Y + 60, BrOpen, UEdGraphSchema_K2::PN_Else);
             UK2Node_ExecutionSequence* AfterClip = DGRBP::AddSequence(G, 1, 5500, Y);
             DGRBP::Exec(BowClip, AfterClip, TEXT("then_0"));
             DGRBP::Exec(SoftClip, AfterClip, TEXT("then_0"));
@@ -763,10 +863,32 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_IfThenElse* BrRR = DGRBP::AddBranch(G, 5360, Y);
             DGRBP::Exec(AfterClip, BrRR, TEXT("then_0"));
             DGRBP::Connect(IsReroll->GetReturnValuePin(), BrRR->GetConditionPin());
+
+            UEdGraphPin* BwLvl = nullptr; UEdGraphPin* BwAlc = nullptr; UEdGraphPin* BwMax = nullptr;
+            UEdGraphPin* BwPhase = Detail::MakeCorePhasePin(G, CoreClass, 5500, Y + 220, nullptr, &BwLvl, &BwAlc, &BwMax);
+
+            // Reroll -> BottleChange SE + CS_Battle_Bottle_Cancel (14 phase-based lines)
             UEdGraphNode* SfxR = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_BottleChange.SW_DGR_BottleChange"), false, 5600, Y - 100, BrRR, UEdGraphSchema_K2::PN_Then);
+            UK2Node_CallFunction* PickRR = DGRBP::AddSelfCall(G, TEXT("PickBattlePhaseLine"), 5900, Y - 100);
+            PickRR->FindPin(TEXT("CategoryPrefix"))->DefaultValue = TEXT("BATTLE_B-CANCEL");
+            DGRBP::Connect(BwPhase, PickRR->FindPin(TEXT("Phase")));
+            PickRR->FindPin(TEXT("CountP01"))->DefaultValue = TEXT("4");
+            PickRR->FindPin(TEXT("CountP23"))->DefaultValue = TEXT("4");
+            PickRR->FindPin(TEXT("CountP4"))->DefaultValue = TEXT("6");
+            PickRR->FindPin(TEXT("bUsePhase020"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(SfxR, PickRR);
+            UEdGraphNode* SpkR = Detail::WireCallFemmeSpeak(G, nullptr, 3.0f, 6260, Y - 100, PickRR, UEdGraphSchema_K2::PN_Then, PickRR->FindPin(TEXT("LocRowName")));
+
+            // Normal deal -> PutGlass SE + CS_Battle_Bottle_Wait_Select (all 46 lines by Level/Phase/Alcohol)
             UEdGraphNode* SfxP = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_PutGlass.SW_DGR_PutGlass"), false, 5600, Y + 80, BrRR, UEdGraphSchema_K2::PN_Else);
-            UEdGraphNode* SpkP = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_BOTTLE_PHASE000_000"), 3.5f, 5900, Y + 80, SfxP);
-            DGRBP::Exec(SfxR, Epilogue);
+            UK2Node_CallFunction* PickBW = DGRBP::AddSelfCall(G, TEXT("PickBottleWaitLine"), 5900, Y + 80);
+            DGRBP::Connect(BwLvl, PickBW->FindPin(TEXT("Level")));
+            DGRBP::Connect(BwPhase, PickBW->FindPin(TEXT("Phase")));
+            DGRBP::Connect(BwAlc, PickBW->FindPin(TEXT("FamAlcohol")));
+            DGRBP::Connect(BwMax, PickBW->FindPin(TEXT("FamAlcoholMax")));
+            DGRBP::Exec(SfxP, PickBW);
+            UEdGraphNode* SpkP = Detail::WireCallFemmeSpeak(G, nullptr, 3.5f, 6260, Y + 80, PickBW, UEdGraphSchema_K2::PN_Then, PickBW->FindPin(TEXT("LocRowName")));
+            DGRBP::Exec(SpkR, Epilogue);
             DGRBP::Exec(SpkP, Epilogue);
         }
 
@@ -789,7 +911,16 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UEdGraphPin* ShIdle = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Idle"), nullptr, 1920, Y + 160);
             UEdGraphNode* ShClip = Detail::WireFemmeSeq(G, FemmeClass, nullptr, TEXT("DA_FamAnim_Shuffle_A_00"), nullptr, TEXT("None"), ShIdle, nullptr, false, 2060, Y, AftSh, TEXT("then_0"));
             UEdGraphNode* Sfx = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_TrickCardServe.SW_DGR_TrickCardServe"), false, 2940, Y, ShClip, TEXT("then_0"));
-            UEdGraphNode* Spk = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_B-CONFIRM_PHASE000_000"), 3.0f, 3260, Y, Sfx);
+            UEdGraphPin* ShPhase = Detail::MakeCorePhasePin(G, CoreClass, 2940, Y + 160);
+            UK2Node_CallFunction* PickConf = DGRBP::AddSelfCall(G, TEXT("PickBattlePhaseLine"), 3260, Y);
+            PickConf->FindPin(TEXT("CategoryPrefix"))->DefaultValue = TEXT("BATTLE_B-CONFIRM");
+            DGRBP::Connect(ShPhase, PickConf->FindPin(TEXT("Phase")));
+            PickConf->FindPin(TEXT("CountP01"))->DefaultValue = TEXT("4");
+            PickConf->FindPin(TEXT("CountP23"))->DefaultValue = TEXT("4");
+            PickConf->FindPin(TEXT("CountP4"))->DefaultValue = TEXT("6");
+            PickConf->FindPin(TEXT("bUsePhase020"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(Sfx, PickConf);
+            UEdGraphNode* Spk = Detail::WireCallFemmeSpeak(G, nullptr, 3.0f, 3620, Y, PickConf, UEdGraphSchema_K2::PN_Then, PickConf->FindPin(TEXT("LocRowName")));
             DGRBP::Exec(Spk, Epilogue);
         }
 
@@ -799,17 +930,17 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_IfThenElse* Br = MatchEv(TEXT("UseTrickCard"), Y);
             struct FCardAV { int32 ID; const TCHAR* Gesture; const TCHAR* SE; const TCHAR* Vfx; const TCHAR* Voice; const TCHAR* FamReact; };
             const TArray<FCardAV> Cards = {
-                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),                         TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_000"),         TEXT("None") },
-                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),                         TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_000"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),                         TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_000"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"),             TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_000"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                               TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_000"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 6,  TEXT("Breakthrough"), TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer"),                           TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_BREAKTHROUGH_000"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),                           TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_000"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                                   TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_000"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),                         TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_"),         TEXT("None") },
+                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),                         TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),                         TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"),             TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                               TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 6,  TEXT("Breakthrough"), TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer"),                           TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),                           TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                                   TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
                 // Card 9 (PukeyKiss): gesture & SE play AFTER Cheer+Drink (DGR AfterCheerScript), NOT on card select!
-                { 9,  TEXT("None"),         TEXT(""),                                                                                          TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_000"),     TEXT("None") },
-                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),                     TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_000"),     TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 9,  TEXT("None"),         TEXT(""),                                                                                          TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_"),     TEXT("None") },
+                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),                     TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_"),     TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
             };
             UEdGraphNode* CPrev = Br;
             FName CPin = UEdGraphSchema_K2::PN_Then;
@@ -840,7 +971,10 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
                 if (FString(Cards[i].SE).Len() > 0) {
                     N3 = Detail::WireCallPlayAudio(G, Cards[i].SE, false, 4400, CY, N2, TEXT("then_0"));
                 }
-                UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, Cards[i].Voice, 3.0f, 4720, CY, N3);
+                UK2Node_CallFunction* PickCardV = DGRBP::AddSelfCall(G, TEXT("PickPlayerCardLine"), 4660, CY);
+                PickCardV->FindPin(TEXT("CardPrefix"))->DefaultValue = Cards[i].Voice;
+                DGRBP::Exec(N3, PickCardV);
+                UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, nullptr, 3.0f, 4980, CY, PickCardV, UEdGraphSchema_K2::PN_Then, PickCardV->FindPin(TEXT("LocRowName")));
                 DGRBP::Exec(N4, Epilogue);
 
                 CPrev = CBr;
@@ -977,7 +1111,16 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UEdGraphPin* IdleRow  = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Idle"), PAPin, 3600, Y + 260);
             UEdGraphNode* N2 = Detail::WireFemmeSeqEx(G, FemmeClass, CheerRow, nullptr, DrinkRow, nullptr, ResRow, nullptr, IdleRow, nullptr, false, 3180, Y, N1, TEXT("then_0"));
             UEdGraphNode* N3 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction"), false, 4040, Y, N2, TEXT("then_0"));
-            UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_CHEERS_PHASE000_000"), 3.0f, 4340, Y, N3);
+            UEdGraphPin* ChPhase = Detail::MakeCorePhasePin(G, CoreClass, 3960, Y + 180, PAPin);
+            UK2Node_CallFunction* PickChr = DGRBP::AddSelfCall(G, TEXT("PickBattlePhaseLine"), 4240, Y);
+            PickChr->FindPin(TEXT("CategoryPrefix"))->DefaultValue = TEXT("BATTLE_CHEERS");
+            DGRBP::Connect(ChPhase, PickChr->FindPin(TEXT("Phase")));
+            PickChr->FindPin(TEXT("CountP01"))->DefaultValue = TEXT("5");
+            PickChr->FindPin(TEXT("CountP23"))->DefaultValue = TEXT("6");
+            PickChr->FindPin(TEXT("CountP4"))->DefaultValue = TEXT("6");
+            PickChr->FindPin(TEXT("bUsePhase020"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(N3, PickChr);
+            UEdGraphNode* N4 = Detail::WireCallFemmeSpeak(G, nullptr, 3.0f, 4560, Y, PickChr, UEdGraphSchema_K2::PN_Then, PickChr->FindPin(TEXT("LocRowName")));
             // Update Jukebox BGM alcohol phase (0-33 / 34-66 / 67%+)
             auto* EndDur=DGRBP::AddCall(G,CoreClass,TEXT("GetFullDrinkSequenceDuration"),4540,Y-200);
             DGRBP::Connect(GetCrC->FindPin(TEXT("BattleCore")),EndDur->FindPin(UEdGraphSchema_K2::PN_Self));DGRBP::Exec(N4,EndDur);
@@ -986,15 +1129,34 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             DGRBP::Exec(AftJB, Epilogue, TEXT("then_0"));
         }
 
-        // --- SuggestRule (ParamA = TrickA, ParamB = TrickB) -> Suggest clip held at final frame + voice line (Bug #4) ---
+        // --- SuggestRule (ParamA = TrickA, ParamB = TrickB) -> Suggest clip held at final frame + CS_Battle_FamRule_Suggest lines ---
         {
             const int32 Y = 4960;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("SuggestRule"), Y);
             UEdGraphPin* SugRow = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Suggest"), nullptr, 1180, Y + 160);
             UEdGraphPin* IdleRow = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Idle"), nullptr, 1780, Y + 160);
             UEdGraphNode* N1 = Detail::WireFemmeSeqEx(G, FemmeClass, SugRow, nullptr, nullptr, TEXT("None"), nullptr, TEXT("None"), IdleRow, nullptr, true, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* N2 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_F-TRICK_FIRST_000"), 3.0f, 2120, Y, N1, TEXT("then_0"));
-            DGRBP::Exec(N2, Epilogue);
+
+            UK2Node_VariableGet* GetFirstS = DGRBP::AddVarGet(G, TEXT("bFemmeSuggestedOnce"), 2060, Y + 140);
+            UK2Node_IfThenElse* BrFirstS = DGRBP::AddBranch(G, 2240, Y);
+            DGRBP::Exec(N1, BrFirstS, TEXT("then_0"));
+            DGRBP::Connect(GetFirstS->FindPin(TEXT("bFemmeSuggestedOnce")), BrFirstS->GetConditionPin());
+
+            // Subsequent suggestions (and rerolls): per-trick / combo voice pool from CS_Battle_FamRule_Suggest.json
+            UK2Node_CallFunction* PickTr = DGRBP::AddSelfCall(G, TEXT("PickSuggestTrickLine"), 2480, Y - 80);
+            DGRBP::Connect(PAPin, PickTr->FindPin(TEXT("TrickA")));
+            DGRBP::Connect(PBPin, PickTr->FindPin(TEXT("TrickB")));
+            DGRBP::Exec(BrFirstS, PickTr, UEdGraphSchema_K2::PN_Then);
+            UEdGraphNode* N2Tr = Detail::WireCallFemmeSpeak(G, nullptr, 3.5f, 2820, Y - 80, PickTr, UEdGraphSchema_K2::PN_Then, PickTr->FindPin(TEXT("LocRowName")));
+
+            // First suggestion only: BATTLE_F-TRICK_FIRST_000 + mark bFemmeSuggestedOnce = true
+            UK2Node_VariableSet* SetFirstS = DGRBP::AddVarSet(G, TEXT("bFemmeSuggestedOnce"), 2480, Y + 100);
+            SetFirstS->FindPin(TEXT("bFemmeSuggestedOnce"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(BrFirstS, SetFirstS, UEdGraphSchema_K2::PN_Else);
+            UEdGraphNode* N2First = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_F-TRICK_FIRST_000"), 3.5f, 2820, Y + 100, SetFirstS);
+
+            DGRBP::Exec(N2Tr, Epilogue);
+            DGRBP::Exec(N2First, Epilogue);
         }
 
         // --- AcceptRule (ParamA = TrickA, ParamB = TrickB) -> Suggest.Yes (hold pose) + delayed 0.33s cut-in banner & SE (Bug #4) ---
@@ -1147,31 +1309,61 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             UK2Node_CallFunction* PName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 2260, Y - 80);
             DGRBP::Connect(P4->GetReturnValuePin(), PName->FindPin(TEXT("InString")));
 
-            // Defeat puke (both overkill and normal) is triggered ONCE by GameManager::HandleBattleRoundEnded -> StartOverkillPukeAndDepart / StartNormalDefeatPuke (snap12 Item 1)
-            UEdGraphNode* MeWin = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y, BrOK, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* MeWinElse = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 3480, Y + 220, BrOK, UEdGraphSchema_K2::PN_Else);
-            UK2Node_ExecutionSequence* AftWin = DGRBP::AddSequence(G, 1, 3620, Y);
-            DGRBP::Exec(MeWin, AftWin);
-            DGRBP::Exec(MeWinElse, AftWin);
-            UK2Node_CallFunction* WinLineSel = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3620, Y + 160);
-            DGRBP::Connect(IsOK->GetReturnValuePin(), WinLineSel->FindPin(TEXT("bPickA")));
-            WinLineSel->FindPin(TEXT("A"))->DefaultValue = TEXT("BATTLE_WIN_PHASE000_000");
-            WinLineSel->FindPin(TEXT("B"))->DefaultValue = TEXT("BATTLE_WIN_PHASE010_000");
-            UK2Node_CallFunction* WinLineName = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3740, Y + 160);
-            DGRBP::Connect(WinLineSel->GetReturnValuePin(), WinLineName->FindPin(TEXT("InString")));
-            UEdGraphNode* SpkWin = Detail::WireCallFemmeSpeak(G, nullptr, 4.0f, 3860, Y, AftWin, TEXT("then_0"), WinLineName->GetReturnValuePin());
-            DGRBP::Exec(SpkWin, Epilogue);
+            // Defeat puke (both overkill and normal) is triggered ONCE by GameManager::HandleBattleRoundEnded -> StartOverkillPukeAndDepart / StartNormalDefeatPuke
+            UEdGraphPin* WinPhase = Detail::MakeCorePhasePin(G, CoreClass, 2400, Y + 260);
+            UK2Node_CallFunction* MeWin = Cast<UK2Node_CallFunction>(Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 2700, Y, BrOK, UEdGraphSchema_K2::PN_Then));
+            UK2Node_CallFunction* MeWinElse = Cast<UK2Node_CallFunction>(Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me002.SW_DGR_me002"), true, 2700, Y + 220, BrOK, UEdGraphSchema_K2::PN_Else));
+
+            // Overkill branch: L4+ plays SW_DGR_LEVEL4_OVERKILL_PUKE_SE (no speech); L1-L3 plays BATTLE_WIN_PHASE010_010 / _030 (3.35s leading silence synced to Puke_03)
+            UK2Node_IfThenElse* BrOKL4 = DGRBP::AddBranch(G, 3040, Y);
+            DGRBP::Exec(MeWin, BrOKL4);
+            DGRBP::Connect(Ge4->GetReturnValuePin(), BrOKL4->GetConditionPin());
+            UEdGraphNode* OkSeL4 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_LEVEL4_OVERKILL_PUKE_SE.SW_DGR_LEVEL4_OVERKILL_PUKE_SE"), false, 3360, Y - 100, BrOKL4, UEdGraphSchema_K2::PN_Then);
+            UK2Node_CallFunction* PickOkV = DGRBP::AddSelfCall(G, TEXT("PickWinPukeLine"), 3360, Y + 40);
+            DGRBP::Connect(PAPin, PickOkV->FindPin(TEXT("Level")));
+            DGRBP::Connect(WinPhase, PickOkV->FindPin(TEXT("Phase")));
+            PickOkV->FindPin(TEXT("bIsOverkill"))->DefaultValue = TEXT("true");
+            DGRBP::Exec(BrOKL4, PickOkV, UEdGraphSchema_K2::PN_Else);
+            UEdGraphNode* SpkOk = Detail::WireCallFemmeSpeak(G, nullptr, 5.0f, 3700, Y + 40, PickOkV, UEdGraphSchema_K2::PN_Then, PickOkV->FindPin(TEXT("LocRowName")));
+
+            // Normal win branch: phase-matched puke vocal (never 010_010 / 010_030) + delayed post-win greeting when Femme rises into Idle_A_03
+            UK2Node_VariableSet* SaveWL = DGRBP::AddVarSet(G, TEXT("PendingPostWinLevel"), 3040, Y + 220);
+            DGRBP::Connect(PAPin, SaveWL->FindPin(TEXT("PendingPostWinLevel")));
+            DGRBP::Exec(MeWinElse, SaveWL);
+            UK2Node_CallFunction* PickNormV = DGRBP::AddSelfCall(G, TEXT("PickWinPukeLine"), 3340, Y + 220);
+            DGRBP::Connect(PAPin, PickNormV->FindPin(TEXT("Level")));
+            DGRBP::Connect(WinPhase, PickNormV->FindPin(TEXT("Phase")));
+            PickNormV->FindPin(TEXT("bIsOverkill"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(SaveWL, PickNormV);
+            UEdGraphNode* SpkNorm = Detail::WireCallFemmeSpeak(G, nullptr, 3.0f, 3680, Y + 220, PickNormV, UEdGraphSchema_K2::PN_Then, PickNormV->FindPin(TEXT("LocRowName")));
+            UK2Node_Self* SelfPW = DGRBP::SpawnNode<UK2Node_Self>(G, 3960, Y + 340); SelfPW->AllocateDefaultPins();
+            UK2Node_CallFunction* TmrPW = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 4060, Y + 220);
+            DGRBP::Connect(SelfPW->FindPin(UEdGraphSchema_K2::PN_Self), TmrPW->FindPin(TEXT("Object")));
+            TmrPW->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("PlayPostWinGreetingSpeech");
+            TmrPW->FindPin(TEXT("Time"))->DefaultValue = TEXT("3.8");
+            TmrPW->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(SpkNorm, TmrPW);
+
+            DGRBP::Exec(OkSeL4, Epilogue);
+            DGRBP::Exec(SpkOk, Epilogue);
+            DGRBP::Exec(TmrPW, Epilogue);
         }
 
-        // --- RoundDraw (Bug #5: full Puke -> loop drunk Idle_A_03 during announcement & Phase 13 DrawOffer) ---
+        // --- RoundDraw: full Puke + 2.5s down hold with 0.96s sparks -> Idle_A_03 + delayed BATTLE_DRAW_000..040 ---
         {
             const int32 Y = 6260;
             UK2Node_IfThenElse* Br = MatchEv(TEXT("RoundDraw"), Y);
             UEdGraphPin* PukeRow = Detail::MakeFemmeResolvePin(G, CoreClass, FemmeClass, nullptr, TEXT("Puke"), nullptr, 1180, Y + 160);
-            UEdGraphNode* N1 = Detail::WireFemmeSeqEx(G, FemmeClass, PukeRow, nullptr, nullptr, TEXT("DA_FamAnim_Idle_A_03"), nullptr, TEXT("None"), nullptr, TEXT("DA_FamAnim_Idle_A_03"), false, 1200, Y, Br, UEdGraphSchema_K2::PN_Then);
-            UEdGraphNode* N2 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me004.SW_DGR_me004"), true, 2080, Y, N1, TEXT("then_0"));
-            UEdGraphNode* N3 = Detail::WireCallFemmeSpeak(G, TEXT("BATTLE_DRAW_000"), 4.0f, 2400, Y, N2);
-            DGRBP::Exec(N3, Epilogue);
+            UEdGraphNode* N1 = Detail::WireFemmeStartDefeatSeq(G, FemmeClass, nullptr, TEXT("DA_FamAnim_Idle_A_03"), 4.5f, false, 1200, Y, Br, UEdGraphSchema_K2::PN_Then, 2.5f, 0.96f, PukeRow);
+            UEdGraphNode* N2 = Detail::WireCallPlayAudio(G, TEXT("/Game/DGR_Mod/Audio/ME/SW_DGR_me004.SW_DGR_me004"), true, 2120, Y, N1, TEXT("then_0"));
+            UK2Node_Self* SelfDr = DGRBP::SpawnNode<UK2Node_Self>(G, 2360, Y + 140); SelfDr->AllocateDefaultPins();
+            UK2Node_CallFunction* TmrDr = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 2460, Y);
+            DGRBP::Connect(SelfDr->FindPin(UEdGraphSchema_K2::PN_Self), TmrDr->FindPin(TEXT("Object")));
+            TmrDr->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("PlayDelayedDrawSpeech");
+            TmrDr->FindPin(TEXT("Time"))->DefaultValue = TEXT("3.8");
+            TmrDr->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(N2, TmrDr);
+            DGRBP::Exec(TmrDr, Epilogue);
         }
 
         // --- RoundBustPlayer (Bug #1: play full Win_00 -> loop Win_01 for 4.0s uninterrupted by EndRoundToSideA) ---

@@ -148,11 +148,23 @@ inline bool AddBackroomFunctions(UBlueprint* BP, FString& OutErr) {
         DGRBP::Exec(SetSeg, SetSt);
         UEdGraphNode* AfterCnt = WireBumpTransitionCount(G, 1240, 0, SetSt);
 
+        UK2Node_CallFunction* SelHold = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1480, 180);
+        DGRBP::Connect(Ge4->GetReturnValuePin(), SelHold->FindPin(TEXT("bPickA")));
+        SelHold->FindPin(TEXT("A"))->DefaultValue = TEXT("1.5");
+        SelHold->FindPin(TEXT("B"))->DefaultValue = TEXT("2.0");
+
+        UK2Node_CallFunction* SelSpk = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 1480, 260);
+        DGRBP::Connect(Ge4->GetReturnValuePin(), SelSpk->FindPin(TEXT("bPickA")));
+        SelSpk->FindPin(TEXT("A"))->DefaultValue = TEXT("-1.0"); // L4 overkill Puke_05 has built-in liquid, no firefly sparks
+        SelSpk->FindPin(TEXT("B"))->DefaultValue = TEXT("4.5");  // L1-L3 overkill Puke_03 sparks after collapse at 4.5s
+
         UK2Node_CallFunction* StartDef = DGRBP::AddSelfCall(G, TEXT("Multicast_StartDefeatSequence"), 1720, 0);
         DGRBP::Connect(RowNm->GetReturnValuePin(), StartDef->FindPin(TEXT("PukeRow")));
-        StartDef->FindPin(TEXT("DrunkHoldRow"))->DefaultValue = TEXT("DA_FamAnim_Idle_A_03");
-        StartDef->FindPin(TEXT("HoldSeconds"))->DefaultValue = TEXT("3.0");
+        StartDef->FindPin(TEXT("DrunkHoldRow"))->DefaultValue = TEXT("None");
+        StartDef->FindPin(TEXT("HoldSeconds"))->DefaultValue = TEXT("0.0");
         StartDef->FindPin(TEXT("bGoBackroomAfter"))->DefaultValue = TEXT("true");
+        DGRBP::Connect(SelHold->GetReturnValuePin(), StartDef->FindPin(TEXT("PukeHoldSec")));
+        DGRBP::Connect(SelSpk->GetReturnValuePin(), StartDef->FindPin(TEXT("SparkDelaySec")));
         DGRBP::Exec(AfterCnt, StartDef);
     }
 
