@@ -10,10 +10,12 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "CommunicationComponent.h"
 #include "DrinkEffectComponent.h"
 #include "DrinkableItem.h"
 #include "ECharacterCameraMode.h"
 #include "ECharacterState.h"
+#include "EShoutType.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
@@ -1120,14 +1122,36 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Connect(IsCB->GetReturnValuePin(), SetWasBoth->FindPin(TEXT("bLastCheerWasBoth")));
         DGRBP::Exec(BrChain, SetWasBoth, UEdGraphSchema_K2::PN_Then);
 
-        UK2Node_Self* SelfDrk = DGRBP::SpawnNode<UK2Node_Self>(EG, 4480, 960);
+        // Authentic DRG beer-salute voiceline (same Shout(EShoutType::Drink) as pressing V with a mug in hand!)
+        UK2Node_CallFunction* IsLocChr = DGRBP::AddCall(EG, APawn::StaticClass(), TEXT("IsLocallyControlled"), 4340, 960);
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), IsLocChr->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_IfThenElse* BrLocChr = DGRBP::AddBranch(EG, 4520, 760);
+        DGRBP::Exec(SetWasBoth, BrLocChr);
+        DGRBP::Connect(IsLocChr->GetReturnValuePin(), BrLocChr->GetConditionPin());
+
+        UK2Node_CallFunction* GetComm = DGRBP::AddCall(EG, APlayerCharacter::StaticClass(), TEXT("GetCommunicationComponent"), 4680, 940);
+        DGRBP::Connect(GetChar->FindPin(TEXT("SeatedCharacter")), GetComm->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* ValComm = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4860, 940);
+        DGRBP::Connect(GetComm->GetReturnValuePin(), ValComm->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrComm = DGRBP::AddBranch(EG, 4760, 680);
+        DGRBP::Exec(BrLocChr, BrComm, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Connect(ValComm->GetReturnValuePin(), BrComm->GetConditionPin());
+
+        UK2Node_CallFunction* DoShout = DGRBP::AddCall(EG, UCommunicationComponent::StaticClass(), TEXT("Shout"), 4980, 640);
+        DGRBP::Connect(GetComm->GetReturnValuePin(), DoShout->FindPin(UEdGraphSchema_K2::PN_Self));
+        DoShout->FindPin(TEXT("NewShout"))->DefaultValue = TEXT("Drink");
+        DGRBP::Exec(BrComm, DoShout, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_Self* SelfDrk = DGRBP::SpawnNode<UK2Node_Self>(EG, 5140, 960);
         SelfDrk->AllocateDefaultPins();
-        UK2Node_CallFunction* TmrDrk = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 4580, 760);
+        UK2Node_CallFunction* TmrDrk = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 5240, 760);
         DGRBP::Connect(SelfDrk->FindPin(UEdGraphSchema_K2::PN_Self), TmrDrk->FindPin(TEXT("Object")));
         TmrDrk->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("TriggerLocalFastDrinkStep");
         TmrDrk->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.00");
         TmrDrk->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(SetWasBoth, TmrDrk);
+        DGRBP::Exec(DoShout, TmrDrk);
+        DGRBP::Exec(BrComm, TmrDrk, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrLocChr, TmrDrk, UEdGraphSchema_K2::PN_Else);
     }
 
     // Body of TriggerLocalFastDrinkStep: Drink or Drink_Both (1.0x) + liquid drain -> hide glass after 1.47s

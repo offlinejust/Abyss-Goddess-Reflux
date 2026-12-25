@@ -71,6 +71,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("15"), true, false);
     DGRBP::AddVariable(BP, TEXT("RepRerollCost"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("RepTrickUseCoinCost"),
+                       DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("RepSuggestedChangeCost"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("RepHandCards"),
@@ -952,17 +954,17 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
 
         UK2Node_CallFunction* SetAnch = DGRBP::AddCall(EG, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"), 5160, 1950);
         DGRBP::Connect(AddChild->GetReturnValuePin(), SetAnch->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetAnch->FindPin(TEXT("InAnchors"))->DefaultValue = TEXT("(Minimum=(X=1.0,Y=0.0),Maximum=(X=1.0,Y=0.0))");
+        SetAnch->FindPin(TEXT("InAnchors"))->DefaultValue = TEXT("(Minimum=(X=0.5,Y=1.0),Maximum=(X=0.5,Y=1.0))");
         DGRBP::Exec(SetAuto, SetAnch);
 
         UK2Node_CallFunction* SetAlign = DGRBP::AddCall(EG, UCanvasPanelSlot::StaticClass(), TEXT("SetAlignment"), 5380, 1950);
         DGRBP::Connect(AddChild->GetReturnValuePin(), SetAlign->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetAlign->FindPin(TEXT("InAlignment"))->DefaultValue = TEXT("(X=1.0,Y=0.0)");
+        SetAlign->FindPin(TEXT("InAlignment"))->DefaultValue = TEXT("(X=0.5,Y=1.0)");
         DGRBP::Exec(SetAnch, SetAlign);
 
         UK2Node_CallFunction* SetPos = DGRBP::AddCall(EG, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"), 5600, 1950);
         DGRBP::Connect(AddChild->GetReturnValuePin(), SetPos->FindPin(UEdGraphSchema_K2::PN_Self));
-        SetPos->FindPin(TEXT("InPosition"))->DefaultValue = TEXT("(X=-40.0,Y=140.0)");
+        SetPos->FindPin(TEXT("InPosition"))->DefaultValue = TEXT("(X=0.0,Y=-22.0)");
         DGRBP::Exec(SetAlign, SetPos);
 
         UK2Node_CallFunction* SetZOrd = DGRBP::AddCall(EG, UCanvasPanelSlot::StaticClass(), TEXT("SetZOrder"), 5760, 1950);

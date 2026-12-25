@@ -1050,8 +1050,8 @@ inline UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
         UK2Node_CallFunction* Sp = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), 1560, 0);
         DGRBP::Connect(CastPS->GetCastResultPin(), Sp->FindPin(TEXT("EmitterTemplate")));
-        Sp->FindPin(TEXT("Location"))->DefaultValue = TEXT("2312.6,-748.0,-600.0");
-        Sp->FindPin(TEXT("Scale"))->DefaultValue = TEXT("1.15,1.15,1.15");
+        Sp->FindPin(TEXT("Location"))->DefaultValue = TEXT("2312.6,-764.0,-604.0");
+        Sp->FindPin(TEXT("Scale"))->DefaultValue = TEXT("0.45,0.45,0.45");
         Sp->FindPin(TEXT("bAutoDestroy"))->DefaultValue = TEXT("true");
         DGRBP::Exec(CastPS, Sp);
 

@@ -1489,35 +1489,8 @@ inline void AddCombatAndEconomyServerHandlers(UBlueprint* GMBP, UClass* CoreClas
         ClrHov->FindPin(TEXT("HoveredIdx"))->DefaultValue = TEXT("-1");
         ClrHov->FindPin(TEXT("Selected0Idx"))->DefaultValue = TEXT("-1");
         DGRBP::Exec(BrBar, ClrHov, UEdGraphSchema_K2::PN_Then);
-
-        // v0.24: Immediately hold chosen shot glass(es) — HoldShot, HoldShot_L (1st in TwoHands), HoldShot_Both (2nd in TwoHands)
-        UK2Node_VariableGet* GetSCSg = DGRBP::AddVarGet(G, TEXT("SeatController"), 2980, 180);
-        UK2Node_CallFunction* ValSCSg = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3120, 180);
-        DGRBP::Connect(GetSCSg->FindPin(TEXT("SeatController")), ValSCSg->FindPin(TEXT("Object")));
-        UK2Node_IfThenElse* BrSCSg = DGRBP::AddBranch(G, 3260, 0);
-        DGRBP::Exec(ClrHov, BrSCSg);
-        DGRBP::Exec(BrBar, BrSCSg, UEdGraphSchema_K2::PN_Else);
-        DGRBP::Connect(ValSCSg->GetReturnValuePin(), BrSCSg->GetConditionPin());
-
-        UK2Node_VariableGet* Get2H = DGRBP::AddVarGet(G, TEXT("bTwoHandsActive"), 2980, 260, CoreClass);
-        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), Get2H->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* G1Ge0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 2980, 320);
-        DGRBP::Connect(InG1, G1Ge0->FindPin(TEXT("A"))); G1Ge0->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_CallFunction* Sel2H = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3180, 280);
-        DGRBP::Connect(G1Ge0->GetReturnValuePin(), Sel2H->FindPin(TEXT("bPickA")));
-        Sel2H->FindPin(TEXT("A"))->DefaultValue = TEXT("HoldShot_Both");
-        Sel2H->FindPin(TEXT("B"))->DefaultValue = TEXT("HoldShot_L");
-        UK2Node_CallFunction* SelHold = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 3360, 240);
-        DGRBP::Connect(Get2H->FindPin(TEXT("bTwoHandsActive")), SelHold->FindPin(TEXT("bPickA")));
-        DGRBP::Connect(Sel2H->GetReturnValuePin(), SelHold->FindPin(TEXT("A")));
-        SelHold->FindPin(TEXT("B"))->DefaultValue = TEXT("HoldShot");
-        UK2Node_CallFunction* HoldNm = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), 3540, 240);
-        DGRBP::Connect(SelHold->GetReturnValuePin(), HoldNm->FindPin(TEXT("InString")));
-        UK2Node_CallFunction* PlayHold = DGRBP::AddCall(G, SeatCtrlClass, TEXT("Multicast_PlayDGRGesture"), 3600, 0);
-        DGRBP::Connect(GetSCSg->FindPin(TEXT("SeatController")), PlayHold->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(HoldNm->GetReturnValuePin(), PlayHold->FindPin(TEXT("GestureId")));
-        PlayHold->FindPin(TEXT("bShowShotGlass"))->DefaultValue = TEXT("true");
-        DGRBP::Exec(BrSCSg, PlayHold, UEdGraphSchema_K2::PN_Then);
+        // NOTE: Do NOT call Multicast_PlayDGRGesture("HoldShot") after SubmitPlayerGlassChoice —
+        // SubmitPlayerGlassChoice already chains RunBartenderSelectAndCheer -> CombatAV::Cheer -> Cheers / Cheers_Both!
     }
 
     // 8b. Server_HandleSetHoveredGlass(RequesterPS, HoveredIdx, Selected0Idx) — replicates hover ring & glass lift to ALL players

@@ -893,23 +893,103 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         VS->SetOffsets(FMargin(4.0f));
     }
 
+    // Top-center coin cost overlay badge (shown strictly on hover when CardCoinCost > 0)
+    UBorder* CoinCostBorder = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderCoinCost"));
+    CoinCostBorder->SetBrushColor(FLinearColor(0.06f, 0.04f, 0.10f, 0.92f));
+    CoinCostBorder->SetPadding(FMargin(10.0f, 4.0f));
+    CoinCostBorder->SetVisibility(ESlateVisibility::Collapsed);
+    if (UCanvasPanelSlot* CS = Root->AddChildToCanvas(CoinCostBorder)) {
+        CS->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
+        CS->SetAlignment(FVector2D(0.5f, 0.0f));
+        CS->SetPosition(FVector2D(0.0f, 14.0f));
+        CS->SetAutoSize(true);
+    }
+    UHorizontalBox* CoinCostRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HBoxCoinCost"));
+    CoinCostBorder->SetContent(CoinCostRow);
+    USizeBox* CoinIconBox = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinCostIcon"));
+    CoinIconBox->SetWidthOverride(30.0f);
+    CoinIconBox->SetHeightOverride(30.0f);
+    UImage* ImgCoinCost = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ImgCoinCostIcon"));
+    ImgCoinCost->SetBrushSize(FVector2D(30.0f, 30.0f));
+    CoinIconBox->SetContent(ImgCoinCost);
+    if (UHorizontalBoxSlot* S = CoinCostRow->AddChildToHorizontalBox(CoinIconBox)) {
+        S->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+        S->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* TxtCoinCost = Detail::MakeText(T, TEXT("TxtCoinCost"), TEXT("0"), 28, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), NativeFont);
+    if (UHorizontalBoxSlot* S = CoinCostRow->AddChildToHorizontalBox(TxtCoinCost)) {
+        S->SetVerticalAlignment(VAlign_Center);
+    }
+
     TArray<UWidget*> All;
     T->GetAllWidgets(All);
     for (UWidget* W : All) { if (W) W->bIsVariable = true; }
 
     DGRBP::AddVariable(WBP, TEXT("RefreshCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(WBP, TEXT("bDiscardMarked"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(WBP, TEXT("CardCoinCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
+    DGRBP::AddVariable(WBP, TEXT("bCanAffordCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("true"));
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     UEdGraph* EG = DGRBP::RequireEventGraph(WBP, OutErr);
     if (!EG) return nullptr;
     UK2Node_Event* ConstructEv = DGRBP::AddEventNode(EG, UUserWidget::StaticClass(), TEXT("Construct"), 0, 0);
-    Detail::WireLoadNativeFontAndApply(EG, {
+    UEdGraphNode* AfterFonts = Detail::WireLoadNativeFontAndApply(EG, {
         { TEXT("TxtCardRank"), TEXT("26") },
-        { TEXT("TxtCardName"), TEXT("22") }
+        { TEXT("TxtCardName"), TEXT("22") },
+        { TEXT("TxtCoinCost"), TEXT("28") }
     }, 240, 0, ConstructEv);
+    UK2Node_CallFunction* CoinPathLit = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 2100, 140);
+    CoinPathLit->FindPin(TEXT("bPickA"))->DefaultValue = TEXT("true");
+    CoinPathLit->FindPin(TEXT("A"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA");
+    CoinPathLit->FindPin(TEXT("B"))->DefaultValue = TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA");
+    Detail::WireSetImgFromPath(EG, TEXT("ImgCoinCostIcon"), CoinPathLit->GetReturnValuePin(), 2280, 0, AfterFonts);
 
-    // Function: SetCardHighlight(bEnabled, bHovered, bSelected) — instant border glow update
+    // Function: SetCardCoinCost(InCost: int32, bInCanAfford: bool)
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardCoinCost"), Entry);
+        UEdGraphPin* PCost = Entry->CreateUserDefinedPin(TEXT("InCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PAff  = Entry->CreateUserDefinedPin(TEXT("bInCanAfford"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+
+        UK2Node_VariableSet* SetC = DGRBP::AddVarSet(G, TEXT("CardCoinCost"), 220, 0);
+        DGRBP::Connect(PCost, SetC->FindPin(TEXT("CardCoinCost")));
+        UK2Node_VariableSet* SetA = DGRBP::AddVarSet(G, TEXT("bCanAffordCost"), 440, 0);
+        DGRBP::Connect(PAff, SetA->FindPin(TEXT("bCanAffordCost")));
+        DGRBP::Exec(Entry, SetC);
+        DGRBP::Exec(SetC, SetA);
+
+        UEdGraphNode* SetCostTxt = Detail::WireSetTextStr(G, TEXT("TxtCoinCost"), Detail::IntStr(G, PCost, 620, 160), 660, 0, SetA);
+
+        auto MakeSlateCol = [&](float R, float Gc, float B, int32 CX, int32 CY) -> UEdGraphPin* {
+            UK2Node_MakeStruct* LC = DGRBP::SpawnNode<UK2Node_MakeStruct>(G, CX, CY);
+            LC->StructType = TBaseStructure<FLinearColor>::Get();
+            LC->AllocateDefaultPins();
+            if (UEdGraphPin* P = LC->FindPin(TEXT("R"))) P->DefaultValue = FString::SanitizeFloat(R);
+            if (UEdGraphPin* P = LC->FindPin(TEXT("G"))) P->DefaultValue = FString::SanitizeFloat(Gc);
+            if (UEdGraphPin* P = LC->FindPin(TEXT("B"))) P->DefaultValue = FString::SanitizeFloat(B);
+            if (UEdGraphPin* P = LC->FindPin(TEXT("A"))) P->DefaultValue = TEXT("1.0");
+            return LC->FindPin(TBaseStructure<FLinearColor>::Get()->GetFName());
+        };
+        UEdGraphPin* ColOk   = MakeSlateCol(1.00f, 0.86f, 0.24f, 940, 200);
+        UEdGraphPin* ColPoor = MakeSlateCol(1.00f, 0.26f, 0.26f, 940, 320);
+        UK2Node_CallFunction* PickCol = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), 1180, 220);
+        DGRBP::Connect(PAff, PickCol->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(ColOk, PickCol->FindPin(TEXT("A")));
+        DGRBP::Connect(ColPoor, PickCol->FindPin(TEXT("B")));
+        UK2Node_MakeStruct* MkSC = DGRBP::SpawnNode<UK2Node_MakeStruct>(G, 1380, 220);
+        MkSC->StructType = FSlateColor::StaticStruct();
+        MkSC->AllocateDefaultPins();
+        DGRBP::Connect(PickCol->GetReturnValuePin(), MkSC->FindPin(TEXT("SpecifiedColor")));
+
+        UK2Node_VariableGet* GetTxt = DGRBP::AddVarGet(G, TEXT("TxtCoinCost"), 1380, -80);
+        UK2Node_CallFunction* SetCol = DGRBP::AddCall(G, UTextBlock::StaticClass(), TEXT("SetColorAndOpacity"), 1580, 0);
+        DGRBP::Connect(GetTxt->FindPin(TEXT("TxtCoinCost")), SetCol->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(MkSC->FindPin(FSlateColor::StaticStruct()->GetFName()), SetCol->FindPin(TEXT("InColorAndOpacity")));
+        DGRBP::Exec(SetCostTxt, SetCol);
+    }
+
+    // Function: SetCardHighlight(bEnabled, bHovered, bSelected) — border glow + hover-only coin cost badge
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardHighlight"), Entry);
@@ -968,6 +1048,26 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         DGRBP::Connect(SelD->GetReturnValuePin(), SetCol->FindPin(TEXT("InBrushColor")));
         DGRBP::Exec(ShowV, SetCol);
         DGRBP::Exec(HideV, SetCol);
+
+        // Show BorderCoinCost strictly when bHovered && CardCoinCost > 0
+        UK2Node_CallFunction* HasCost = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1820, 180);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("CardCoinCost"), 1680, 180)->FindPin(TEXT("CardCoinCost")), HasCost->FindPin(TEXT("A")));
+        HasCost->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* ShowBadge = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 1980, 160);
+        DGRBP::Connect(PHov, ShowBadge->FindPin(TEXT("A")));
+        DGRBP::Connect(HasCost->GetReturnValuePin(), ShowBadge->FindPin(TEXT("B")));
+        UK2Node_IfThenElse* BrBadge = DGRBP::AddBranch(G, 2060, 0);
+        DGRBP::Exec(SetCol, BrBadge);
+        DGRBP::Connect(ShowBadge->GetReturnValuePin(), BrBadge->GetConditionPin());
+        UK2Node_VariableGet* GetBC = DGRBP::AddVarGet(G, TEXT("BorderCoinCost"), 2200, 160);
+        UK2Node_CallFunction* ShowCB = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 2320, -60);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BorderCoinCost")), ShowCB->FindPin(UEdGraphSchema_K2::PN_Self));
+        ShowCB->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("HitTestInvisible");
+        DGRBP::Exec(BrBadge, ShowCB, UEdGraphSchema_K2::PN_Then);
+        UK2Node_CallFunction* HideCB = DGRBP::AddCall(G, UWidget::StaticClass(), TEXT("SetVisibility"), 2320, 80);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BorderCoinCost")), HideCB->FindPin(UEdGraphSchema_K2::PN_Self));
+        HideCB->FindPin(TEXT("InVisibility"))->DefaultValue = TEXT("Collapsed");
+        DGRBP::Exec(BrBadge, HideCB, UEdGraphSchema_K2::PN_Else);
     }
 
     // Function: SetCardDiscardMarked(bMarked: bool) — toggles crimson discard outline on the 3D card
@@ -980,7 +1080,7 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         DGRBP::Exec(Entry, SetM);
     }
 
-    // Function: SetCardVisualData(InName, InRank, InIconPath, bInEnabled, bInHovered, bInSelected)
+    // Function: SetCardVisualData(InName, InRank, InIconPath, bInEnabled, bInHovered, bInSelected, InCoinCost, bInCanAfford)
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("SetCardVisualData"), Entry);
@@ -990,16 +1090,22 @@ inline UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
         UEdGraphPin* PEn = Entry->CreateUserDefinedPin(TEXT("bInEnabled"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* PHov = Entry->CreateUserDefinedPin(TEXT("bInHovered"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
         UEdGraphPin* PSel = Entry->CreateUserDefinedPin(TEXT("bInSelected"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
+        UEdGraphPin* PCost = Entry->CreateUserDefinedPin(TEXT("InCoinCost"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* PAff  = Entry->CreateUserDefinedPin(TEXT("bInCanAfford"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), EGPD_Output);
 
         UEdGraphNode* SetNm = Detail::WireSetTextStr(G, TEXT("TxtCardName"), PName, 220, 0, Entry);
         UEdGraphPin* RkStr = Detail::Concat2(G, nullptr, TEXT("R"), Detail::IntStr(G, PRank, 520, 180), nullptr, 680, 180);
         UEdGraphNode* SetRk = Detail::WireSetTextStr(G, TEXT("TxtCardRank"), RkStr, 620, 0, SetNm);
-        UEdGraphNode* SetHl = DGRBP::AddSelfCall(G, TEXT("SetCardHighlight"), 1020, 0);
+        UEdGraphNode* SetCC = DGRBP::AddSelfCall(G, TEXT("SetCardCoinCost"), 920, 0);
+        DGRBP::Connect(PCost, SetCC->FindPin(TEXT("InCost")));
+        DGRBP::Connect(PAff, SetCC->FindPin(TEXT("bInCanAfford")));
+        DGRBP::Exec(SetRk, SetCC);
+        UEdGraphNode* SetHl = DGRBP::AddSelfCall(G, TEXT("SetCardHighlight"), 1180, 0);
         DGRBP::Connect(PEn, SetHl->FindPin(TEXT("bEnabled")));
         DGRBP::Connect(PHov, SetHl->FindPin(TEXT("bHovered")));
         DGRBP::Connect(PSel, SetHl->FindPin(TEXT("bSelected")));
-        DGRBP::Exec(SetRk, SetHl);
-        Detail::WireSetImgFromPath(G, TEXT("ImgCardArt"), PIcon, 1340, 0, SetHl);
+        DGRBP::Exec(SetCC, SetHl);
+        Detail::WireSetImgFromPath(G, TEXT("ImgCardArt"), PIcon, 1480, 0, SetHl);
     }
 
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;

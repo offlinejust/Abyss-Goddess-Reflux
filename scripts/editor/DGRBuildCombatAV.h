@@ -1696,17 +1696,28 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushSC->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CallSugCost->GetReturnValuePin(), PushSC->FindPin(TEXT("RepSuggestedChangeCost")));
 
-        UK2Node_VariableSet* PushHL = DGRBP::AddVarSet(G, TEXT("RepPlayerHandLimit"), 10640, -100, BridgeClass);
+        // Compute active TrickTax card coin cost (0 when TrickTax 19 inactive, else 10 * CostCoinMultiplier)
+        UK2Node_CallFunction* CallHasTax = DGRBP::AddCall(G, CoreClass, TEXT("HasActiveFamTrick"), 10460, 180);
+        DGRBP::Connect(GetBC->FindPin(TEXT("BattleCore")), CallHasTax->FindPin(UEdGraphSchema_K2::PN_Self));
+        CallHasTax->FindPin(TEXT("TrickID"))->DefaultValue = TEXT("19");
+        UK2Node_CallFunction* CallTrickCost = DGRBP::AddCall(G, MathClass, TEXT("GetTrickUseCoinCost"), 10580, 180);
+        DGRBP::Connect(CallHasTax->FindPin(TEXT("bActive")), CallTrickCost->FindPin(TEXT("bTrickTaxActive")));
+        DGRBP::Connect(CallCM->FindPin(TEXT("Mult")), CallTrickCost->FindPin(TEXT("CostCoinMultiplier")));
+        UK2Node_VariableSet* PushTC = DGRBP::AddVarSet(G, TEXT("RepTrickUseCoinCost"), 10600, -100, BridgeClass);
+        DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushTC->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CallTrickCost->GetReturnValuePin(), PushTC->FindPin(TEXT("RepTrickUseCoinCost")));
+
+        UK2Node_VariableSet* PushHL = DGRBP::AddVarSet(G, TEXT("RepPlayerHandLimit"), 10740, -100, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), PushHL->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(GetCBool(TEXT("PlayerHandLimit"), 10560, 20), PushHL->FindPin(TEXT("RepPlayerHandLimit")));
+        DGRBP::Connect(GetCBool(TEXT("PlayerHandLimit"), 10660, 20), PushHL->FindPin(TEXT("RepPlayerHandLimit")));
 
         // Bump RepCombatHudRevision once (triggers single OnRep refresh on both listen-host and remote clients)
-        UK2Node_VariableGet* GetRevOn = DGRBP::AddVarGet(G, TEXT("RepCombatHudRevision"), 10720, 40, BridgeClass);
+        UK2Node_VariableGet* GetRevOn = DGRBP::AddVarGet(G, TEXT("RepCombatHudRevision"), 10840, 40, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), GetRevOn->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_CallFunction* IncRevOn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 10880, 40);
+        UK2Node_CallFunction* IncRevOn = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 10980, 40);
         DGRBP::Connect(GetRevOn->FindPin(TEXT("RepCombatHudRevision")), IncRevOn->FindPin(TEXT("A")));
         IncRevOn->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_VariableSet* SetRevOn = DGRBP::AddVarSet(G, TEXT("RepCombatHudRevision"), 11020, -100, BridgeClass);
+        UK2Node_VariableSet* SetRevOn = DGRBP::AddVarSet(G, TEXT("RepCombatHudRevision"), 11120, -100, BridgeClass);
         DGRBP::Connect(GetLB->FindPin(TEXT("L_Bridge")), SetRevOn->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(IncRevOn->GetReturnValuePin(), SetRevOn->FindPin(TEXT("RepCombatHudRevision")));
 
@@ -1719,7 +1730,9 @@ inline bool FinalizeCombatAVOnGameManager(UBlueprint* GMBP, UBlueprint* LocBP, U
             OutErr = TEXT("SyncActivePlayerHUDState: failed to exec-chain GetRerollCostBase/GetRerollCost");
             return false;
         }
-        DGRBP::Exec(PushRC, CallSugCost); DGRBP::Exec(CallSugCost, PushSC); DGRBP::Exec(PushSC, PushHL); DGRBP::Exec(PushHL, SetRevOn); DGRBP::Exec(SetRevOn, SetIncI);
+        DGRBP::Exec(PushRC, CallSugCost); DGRBP::Exec(CallSugCost, PushSC);
+        DGRBP::Exec(PushSC, CallHasTax); DGRBP::Exec(CallHasTax, CallTrickCost); DGRBP::Exec(CallTrickCost, PushTC);
+        DGRBP::Exec(PushTC, PushHL); DGRBP::Exec(PushHL, SetRevOn); DGRBP::Exec(SetRevOn, SetIncI);
     }
 
     return true;

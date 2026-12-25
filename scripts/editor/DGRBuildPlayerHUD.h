@@ -1205,6 +1205,10 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(BrHasBC, CastBC, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetBC, CastBC);
 
+        UK2Node_CallFunction* CanAffTC = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 16320, 260);
+        DGRBP::Connect(GetBrVar(TEXT("HellCoins"), 16160, 240), CanAffTC->FindPin(TEXT("A")));
+        DGRBP::Connect(GetBrVar(TEXT("RepTrickUseCoinCost"), 16160, 300), CanAffTC->FindPin(TEXT("B")));
+
         UK2Node_CallFunction* RefFan = DGRBP::AddCall(G, CounterClass, TEXT("RefreshCardFanData"), 16500, -40);
         DGRBP::Connect(CastBC->GetCastResultPin(), RefFan->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(HC, RefFan->FindPin(TEXT("Cards")));
@@ -1213,6 +1217,8 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(HS, RefFan->FindPin(TEXT("Sealed")));
         DGRBP::Connect(LPhPin, RefFan->FindPin(TEXT("BattlePhase")));
         DGRBP::Connect(ShouldVis->GetReturnValuePin(), RefFan->FindPin(TEXT("bHasSeated")));
+        DGRBP::Connect(GetBrVar(TEXT("RepTrickUseCoinCost"), 16320, 340), RefFan->FindPin(TEXT("InCardCoinCost")));
+        DGRBP::Connect(CanAffTC->GetReturnValuePin(), RefFan->FindPin(TEXT("bInCanAffordCost")));
         DGRBP::Exec(CastBC, RefFan);
         UK2Node_CallFunction* SetMask = DGRBP::AddCall(G, CounterClass, TEXT("SetCardDiscardMask"), 16660, -40);
         DGRBP::Connect(CastBC->GetCastResultPin(), SetMask->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -1617,11 +1623,20 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(UpdFan, UpdTip);
         DGRBP::Exec(CastBC, UpdTip, UEdGraphSchema_K2::PN_CastFailed);
 
-        UK2Node_CallFunction* CallUse = DGRBP::AddCall(G, BridgeClass, TEXT("Server_UseTrickCard"), 2120, 120);
+        UK2Node_DynamicCast* CastBCI = DGRBP::AddCast(G, CounterClass, 2060, 180);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("CachedBarCounter"), 1900, 240)->FindPin(TEXT("CachedBarCounter")), CastBCI->GetCastSourcePin());
+        DGRBP::Exec(BrTgt, CastBCI, UEdGraphSchema_K2::PN_Else);
+        UK2Node_CallFunction* LaunchC = DGRBP::AddCall(G, CounterClass, TEXT("TriggerCardLaunch"), 2280, 120);
+        DGRBP::Connect(CastBCI->GetCastResultPin(), LaunchC->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InIdx, LaunchC->FindPin(TEXT("CardIdx")));
+        DGRBP::Exec(CastBCI, LaunchC);
+
+        UK2Node_CallFunction* CallUse = DGRBP::AddCall(G, BridgeClass, TEXT("Server_UseTrickCard"), 2560, 120);
         DGRBP::Connect(CastBr->GetCastResultPin(), CallUse->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(InIdx, CallUse->FindPin(TEXT("HandIndex")));
         CallUse->FindPin(TEXT("TargetGlassIdx"))->DefaultValue = TEXT("0");
-        DGRBP::Exec(BrTgt, CallUse, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(LaunchC, CallUse);
+        DGRBP::Exec(CastBCI, CallUse, UEdGraphSchema_K2::PN_CastFailed);
     }
 
     // UpdateCardTooltip(): shows hovered (or selected) 3D card name & description in CardTooltipBox
@@ -1727,7 +1742,7 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestGlass"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestGlassDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("11.5"));
         DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestCard"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
-        DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestCardDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("6.2"));
+        DGRBP::AddLocalVariable(WBP, G, TEXT("L_BestCardDist"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Float), TEXT("5.5"));
 
         UK2Node_FunctionResult* Res = nullptr;
         for (UEdGraphNode* N : G->Nodes) {

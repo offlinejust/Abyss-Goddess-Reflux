@@ -3091,6 +3091,113 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                           Calc99.GetParam<int32>(TEXT("CurrentAlcohol")), BaseAfterSync, BaseAfterSet));
                 }
             }
+
+            // === v0.24.0-snap.9 regressions (Items 1..7) ===
+            // Item 1: W_DGR_BarMenuPanel wide horizontal layout
+            if (UClass* BarMenu9 = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_BarMenuPanel.W_DGR_BarMenuPanel_C"))) {
+                UUserWidget* BM9 = NewObject<UUserWidget>(World, BarMenu9);
+                if (BM9 && BM9->Initialize()) {
+                    Check(BM9->WidgetTree &&
+                          BM9->WidgetTree->FindWidget(TEXT("HeaderRow")) != nullptr &&
+                          BM9->WidgetTree->FindWidget(TEXT("ButtonsRow")) != nullptr &&
+                          BM9->WidgetTree->FindWidget(TEXT("MetaStatsRow")) != nullptr,
+                          TEXT("v24s9 Item 1: W_DGR_BarMenuPanel has horizontal HeaderRow, ButtonsRow, MetaStatsRow"));
+                }
+            }
+            // Item 2: BATTLE_TRICK_CHECK_020 RU is not all-caps "ПОЖАР"
+            if (UClass* Loc9 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"))) {
+                FBPFuncCall GetFire(Loc9->GetDefaultObject(), TEXT("GetBattleOrBarText"));
+                GetFire.SetParam<FName>(TEXT("RowName"), FName(TEXT("BATTLE_TRICK_CHECK_020")));
+                GetFire.SetParam<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                GetFire.Execute();
+                const FString FireRu = GetFire.GetParam<FString>(TEXT("LocalizedText"));
+                Check(FireRu == TEXT("Огонь."),
+                      FString::Printf(TEXT("v24s9 Item 2: BATTLE_TRICK_CHECK_020 RU='%s' (expected 'Огонь.')"), *FireRu));
+            }
+            // Item 3 & 4: W_DGR_Card3D hover-only coin cost badge + right-hand CardFanRoot + RepTrickUseCoinCost
+            Check(BrCls && BrCls->FindPropertyByName(TEXT("RepTrickUseCoinCost")) != nullptr,
+                  TEXT("v24s9 Item 3: BP_DGR_PlayerBridge declares RepTrickUseCoinCost"));
+            if (UClass* Card3DCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_Card3D.W_DGR_Card3D_C"))) {
+                UUserWidget* C3D = NewObject<UUserWidget>(World, Card3DCls);
+                if (C3D && C3D->Initialize()) {
+                    UWidget* CostBadge = C3D->WidgetTree ? C3D->WidgetTree->FindWidget(TEXT("BorderCoinCost")) : nullptr;
+                    Check(CostBadge != nullptr &&
+                          C3D->WidgetTree->FindWidget(TEXT("ImgCoinCostIcon")) != nullptr &&
+                          C3D->WidgetTree->FindWidget(TEXT("TxtCoinCost")) != nullptr,
+                          TEXT("v24s9 Item 3: W_DGR_Card3D has BorderCoinCost, ImgCoinCostIcon, TxtCoinCost"));
+                    if (CostBadge) {
+                        FBPFuncCall SetCost(C3D, TEXT("SetCardCoinCost"));
+                        SetCost.SetParam<int32>(TEXT("InCost"), 10);
+                        SetCost.SetBool(TEXT("bInCanAfford"), false);
+                        SetCost.Execute();
+                        FBPFuncCall HlIdle(C3D, TEXT("SetCardHighlight"));
+                        HlIdle.SetBool(TEXT("bEnabled"), false);
+                        HlIdle.SetBool(TEXT("bHovered"), false);
+                        HlIdle.SetBool(TEXT("bSelected"), false);
+                        HlIdle.Execute();
+                        const bool bHiddenIdle = (CostBadge->GetVisibility() == ESlateVisibility::Collapsed);
+                        FBPFuncCall HlHov(C3D, TEXT("SetCardHighlight"));
+                        HlHov.SetBool(TEXT("bEnabled"), false);
+                        HlHov.SetBool(TEXT("bHovered"), true);
+                        HlHov.SetBool(TEXT("bSelected"), false);
+                        HlHov.Execute();
+                        const bool bShownHov = (CostBadge->GetVisibility() == ESlateVisibility::HitTestInvisible);
+                        FBPFuncCall SetFree(C3D, TEXT("SetCardCoinCost"));
+                        SetFree.SetParam<int32>(TEXT("InCost"), 0);
+                        SetFree.SetBool(TEXT("bInCanAfford"), true);
+                        SetFree.Execute();
+                        HlHov.Execute();
+                        const bool bHiddenFree = (CostBadge->GetVisibility() == ESlateVisibility::Collapsed);
+                        Check(bHiddenIdle && bShownHov && bHiddenFree,
+                              FString::Printf(TEXT("v24s9 Item 3/4b: Card coin badge hover-only (idle=%d hov=%d free=%d)"),
+                                              bHiddenIdle ? 1 : 0, bShownHov ? 1 : 0, bHiddenFree ? 1 : 0));
+                    }
+                }
+            }
+            if (UClass* Bar9 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Actors/BP_DGR_BarCounter.BP_DGR_BarCounter_C"))) {
+                Check(Bar9->FindFunctionByName(TEXT("TriggerCardLaunch")) != nullptr &&
+                      Bar9->FindPropertyByName(TEXT("FanCardCoinCost")) != nullptr &&
+                      Bar9->FindPropertyByName(TEXT("CardLaunchTimer")) != nullptr,
+                      TEXT("v24s9 Item 4: BP_DGR_BarCounter declares TriggerCardLaunch, FanCardCoinCost, CardLaunchTimer"));
+                FActorSpawnParameters SP9;
+                SP9.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                if (AActor* B9A = World->SpawnActor<AActor>(Bar9, FVector::ZeroVector, FRotator::ZeroRotator, SP9)) {
+                    USceneComponent* CFR9 = nullptr;
+                    for (UActorComponent* AC : B9A->GetComponents()) {
+                        if (AC && AC->GetName().Contains(TEXT("CardFanRoot"))) { CFR9 = Cast<USceneComponent>(AC); break; }
+                    }
+                    Check(CFR9 != nullptr && CFR9->GetRelativeLocation().X < -15.0f,
+                          FString::Printf(TEXT("v24s9 Item 4: CardFanRoot positioned by right hand (X=%.1f < -15.0)"),
+                                          CFR9 ? CFR9->GetRelativeLocation().X : 0.0f));
+                }
+            }
+            // Item 5: Iron Will wrapper vars + CancelCountDown(HideCountDown) ABI + reset on hide
+            if (UClass* IW9Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_IronWillHUD.W_DGR_IronWillHUD_C"))) {
+                Check(IW9Cls->FindPropertyByName(TEXT("LocalHoldElapsed")) != nullptr &&
+                      IW9Cls->FindPropertyByName(TEXT("bWasHolding")) != nullptr &&
+                      IW9Cls->FindPropertyByName(TEXT("bActivationSent")) != nullptr,
+                      TEXT("v24s9 Item 5: W_DGR_IronWillHUD has LocalHoldElapsed, bWasHolding, bActivationSent"));
+                if (UUserWidget* IW9 = NewObject<UUserWidget>(World, IW9Cls)) {
+                    if (IW9->Initialize()) {
+                        SetObjBool(IW9, TEXT("bActivationSent"), true);
+                        SetObjProp<float>(IW9, TEXT("LocalHoldElapsed"), 0.4f);
+                        FBPFuncCall HideIW(IW9, TEXT("RefreshIronWillState"));
+                        HideIW.SetBool(TEXT("bInVisible"), false);
+                        HideIW.SetParam<int32>(TEXT("InRemainingLP"), 1);
+                        HideIW.SetBool(TEXT("bWipeActive"), false);
+                        HideIW.SetParam<float>(TEXT("InWipeRemaining"), 0.0f);
+                        HideIW.Execute();
+                        Check(!GetObjProp<bool>(IW9, TEXT("bActivationSent")) &&
+                              FMath::IsNearlyZero(GetObjProp<float>(IW9, TEXT("LocalHoldElapsed"))),
+                              TEXT("v24s9 Item 5: RefreshIronWillState(false) resets hold latch & timer"));
+                    }
+                }
+            }
+            if (UClass* NativeHoldCls = LoadClass<UObject>(nullptr, TEXT("/Game/UI/MainOnscreenHUD/HUD_Hold_Activation.HUD_Hold_Activation_C"))) {
+                UFunction* CancelFn = NativeHoldCls->FindFunctionByName(TEXT("CancelCountDown"));
+                Check(CancelFn && CancelFn->FindPropertyByName(TEXT("HideCountDown")) != nullptr,
+                      TEXT("v24s9 Item 5: HUD_Hold_Activation::CancelCountDown has HideCountDown ABI param"));
+            }
         }
     }
 

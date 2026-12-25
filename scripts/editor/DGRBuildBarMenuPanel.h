@@ -60,10 +60,11 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
         TB->SetFont(FI);
     };
 
-    // WidgetTree: RootSizeBox (MinDesiredWidth=360) -> RootBorder -> MainVBox
+    // WidgetTree: RootSizeBox (wide compact bottom-center horizontal bar, MinDesiredWidth=660) -> RootBorder -> MainVBox
     USizeBox* RootSizeBox = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
     RootSizeBox->bIsVariable = true;
-    RootSizeBox->SetMinDesiredWidth(360.0f);
+    RootSizeBox->SetMinDesiredWidth(660.0f);
+    RootSizeBox->SetMaxDesiredWidth(720.0f);
     WBP->WidgetTree->RootWidget = RootSizeBox;
 
     UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
@@ -75,25 +76,59 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     } else {
         RootBorder->SetBrushColor(FLinearColor(0.085f, 0.072f, 0.095f, 0.94f));
     }
-    RootBorder->SetPadding(FMargin(18.0f, 14.0f, 18.0f, 14.0f));
+    RootBorder->SetPadding(FMargin(14.0f, 8.0f, 14.0f, 8.0f));
     RootSizeBox->SetContent(RootBorder);
 
     UVerticalBox* MainVBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
     MainVBox->bIsVariable = true;
     RootBorder->SetContent(MainVBox);
 
-    // 1. Title
+    // 1. Compact Header Row: Title (left) + Hard Mode Checkbox (right)
+    UHorizontalBox* HeaderRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
+    HeaderRow->bIsVariable = true;
+
     UTextBlock* TitleText = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TitleText"));
     TitleText->bIsVariable = true;
     TitleText->SetText(FText::FromString(TEXT("DRUNKEN GODDESS REFLUX")));
     TitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.72f, 0.25f, 1.0f)));
-    ApplyFont(TitleText, 20);
-    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(TitleText)) {
-        S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
-        S->SetHorizontalAlignment(HAlign_Center);
+    ApplyFont(TitleText, 17);
+    if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(TitleText)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetHorizontalAlignment(HAlign_Left);
+        HS->SetVerticalAlignment(VAlign_Center);
     }
 
-    // 2. Start / Continue Button
+    UHorizontalBox* HardRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HardModeRow"));
+    HardRow->bIsVariable = true;
+    UCheckBox* ChkHard = WBP->WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("ChkHardMode"));
+    ChkHard->bIsVariable = true;
+    ChkHard->IsFocusable = true;
+    if (UHorizontalBoxSlot* HS = HardRow->AddChildToHorizontalBox(ChkHard)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* HardLbl = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HardModeLabel"));
+    HardLbl->bIsVariable = true;
+    HardLbl->SetText(FText::FromString(TEXT("Hard Mode (x1.5 / x1.25)")));
+    HardLbl->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.86f, 0.96f, 1.0f)));
+    ApplyFont(HardLbl, 14);
+    if (UHorizontalBoxSlot* HS = HardRow->AddChildToHorizontalBox(HardLbl)) {
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(HardRow)) {
+        HS->SetPadding(FMargin(14.0f, 0.0f, 0.0f, 0.0f));
+        HS->SetHorizontalAlignment(HAlign_Right);
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(HeaderRow)) {
+        S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+        S->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    // 2. Side-by-side Action Buttons Row: Start / Continue (left) + Cash Out (right)
+    UHorizontalBox* ButtonsRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ButtonsRow"));
+    ButtonsRow->bIsVariable = true;
+
     UButton* BtnStart = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnStartContinue"));
     BtnStart->bIsVariable = true;
     BtnStart->IsFocusable = true;
@@ -122,44 +157,23 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
             StStyle.Pressed.TintColor  = FSlateColor(FLinearColor(0.72f, 0.00f, 0.25f, 1.0f));
             StStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.09f, 0.08f, 0.10f, 0.85f));
         }
-        StStyle.NormalPadding = FMargin(14.0f, 8.0f);
-        StStyle.PressedPadding = FMargin(14.0f, 9.0f, 14.0f, 7.0f);
+        StStyle.NormalPadding = FMargin(10.0f, 5.0f);
+        StStyle.PressedPadding = FMargin(10.0f, 6.0f, 10.0f, 4.0f);
         BtnStart->SetStyle(StStyle);
     }
     UTextBlock* StartTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StartContinueText"));
     StartTxt->bIsVariable = true;
     StartTxt->SetText(FText::FromString(TEXT("Начать игру")));
     StartTxt->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.98f, 0.94f, 1.0f)));
-    ApplyFont(StartTxt, 18);
+    ApplyFont(StartTxt, 15);
     BtnStart->SetContent(StartTxt);
-    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(BtnStart)) {
-        S->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 8.0f));
-        S->SetHorizontalAlignment(HAlign_Fill);
-    }
-
-    // 3. Hard Mode Checkbox Row
-    UHorizontalBox* HardRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HardModeRow"));
-    HardRow->bIsVariable = true;
-    UCheckBox* ChkHard = WBP->WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("ChkHardMode"));
-    ChkHard->bIsVariable = true;
-    ChkHard->IsFocusable = true;
-    if (UHorizontalBoxSlot* HS = HardRow->AddChildToHorizontalBox(ChkHard)) {
+    if (UHorizontalBoxSlot* HS = ButtonsRow->AddChildToHorizontalBox(BtnStart)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
-        HS->SetVerticalAlignment(VAlign_Center);
-    }
-    UTextBlock* HardLbl = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HardModeLabel"));
-    HardLbl->bIsVariable = true;
-    HardLbl->SetText(FText::FromString(TEXT("Hard Mode (x1.5 / x1.25)")));
-    HardLbl->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.86f, 0.96f, 1.0f)));
-    ApplyFont(HardLbl, 15);
-    if (UHorizontalBoxSlot* HS = HardRow->AddChildToHorizontalBox(HardLbl)) {
-        HS->SetVerticalAlignment(VAlign_Center);
-    }
-    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(HardRow)) {
-        S->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 8.0f));
+        HS->SetHorizontalAlignment(HAlign_Fill);
+        HS->SetVerticalAlignment(VAlign_Fill);
     }
 
-    // 4. Cash Out Button (high contrast in both enabled & disabled states)
     UButton* BtnCash = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnCashOut"));
     BtnCash->bIsVariable = true;
     BtnCash->IsFocusable = true;
@@ -180,24 +194,29 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     CashStyle.Hovered.TintColor = FSlateColor(FLinearColor(1.00f, 0.84f, 0.36f, 1.0f));
     CashStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.72f, 0.50f, 0.14f, 1.0f));
     CashStyle.Disabled.TintColor = FSlateColor(FLinearColor(0.40f, 0.38f, 0.42f, 0.85f));
-    CashStyle.NormalPadding = FMargin(12.0f, 6.0f);
+    CashStyle.NormalPadding = FMargin(10.0f, 5.0f);
     BtnCash->SetStyle(CashStyle);
     UTextBlock* CashTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CashOutText"));
     CashTxt->bIsVariable = true;
     CashTxt->SetText(FText::FromString(TEXT("Обналичить монеты ада")));
     CashTxt->SetColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.88f, 0.82f, 1.0f)));
-    ApplyFont(CashTxt, 16);
+    ApplyFont(CashTxt, 14);
     BtnCash->SetContent(CashTxt);
-    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(BtnCash)) {
-        S->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 6.0f));
+    if (UHorizontalBoxSlot* HS = ButtonsRow->AddChildToHorizontalBox(BtnCash)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetHorizontalAlignment(HAlign_Fill);
+        HS->SetVerticalAlignment(VAlign_Fill);
+    }
+    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(ButtonsRow)) {
+        S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 5.0f));
         S->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    // 4b. Player Meta-Stats Block (below Cash Out: Liver Level, XP progress bar, AlcoholMax, HandLimit, Tricks, Iron Will LP, Coins, Souls)
+    // 3. Compact Horizontal Meta-Stats Strip: Liver Level + Bar + XP on one row, stats lines side-by-side below
     UBorder* MetaBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MetaStatsBorder"));
     MetaBorder->bIsVariable = true;
     MetaBorder->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.062f, 0.90f));
-    MetaBorder->SetPadding(FMargin(12.0f, 8.0f));
+    MetaBorder->SetPadding(FMargin(10.0f, 5.0f));
     UVerticalBox* MetaVBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MetaStatsVBox"));
     MetaVBox->bIsVariable = true;
     MetaBorder->SetContent(MetaVBox);
@@ -208,69 +227,80 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
     TxtLiverLv->bIsVariable = true;
     TxtLiverLv->SetText(FText::FromString(TEXT("Уровень печени: 1")));
     TxtLiverLv->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.86f, 0.42f, 1.0f)));
-    ApplyFont(TxtLiverLv, 15);
+    ApplyFont(TxtLiverLv, 13);
     if (UHorizontalBoxSlot* LS = LiverRow->AddChildToHorizontalBox(TxtLiverLv)) {
-        LS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         LS->SetVerticalAlignment(VAlign_Center);
     }
+
+    USizeBox* XPBarSB = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LiverXPBarSize"));
+    XPBarSB->bIsVariable = true;
+    XPBarSB->SetHeightOverride(10.0f);
+    UProgressBar* BarXP = WBP->WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarLiverXP"));
+    BarXP->bIsVariable = true;
+    BarXP->SetFillColorAndOpacity(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
+    XPBarSB->SetContent(BarXP);
+    if (UHorizontalBoxSlot* BS = LiverRow->AddChildToHorizontalBox(XPBarSB)) {
+        BS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        BS->SetPadding(FMargin(12.0f, 0.0f, 12.0f, 0.0f));
+        BS->SetVerticalAlignment(VAlign_Center);
+    }
+
     UTextBlock* TxtLiverXP = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtLiverXP"));
     TxtLiverXP->bIsVariable = true;
     TxtLiverXP->SetText(FText::FromString(TEXT("0 / 10 XP")));
     TxtLiverXP->SetColorAndOpacity(FSlateColor(FLinearColor(0.86f, 0.78f, 0.96f, 1.0f)));
-    ApplyFont(TxtLiverXP, 14);
+    ApplyFont(TxtLiverXP, 13);
     if (UHorizontalBoxSlot* XS = LiverRow->AddChildToHorizontalBox(TxtLiverXP)) {
-        XS->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
         XS->SetHorizontalAlignment(HAlign_Right);
         XS->SetVerticalAlignment(VAlign_Center);
     }
     if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(LiverRow)) {
         MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+        MS->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    USizeBox* XPBarSB = WBP->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LiverXPBarSize"));
-    XPBarSB->bIsVariable = true;
-    XPBarSB->SetHeightOverride(12.0f);
-    UProgressBar* BarXP = WBP->WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarLiverXP"));
-    BarXP->bIsVariable = true;
-    BarXP->SetFillColorAndOpacity(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
-    XPBarSB->SetContent(BarXP);
-    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(XPBarSB)) {
-        MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
-    }
+    UHorizontalBox* MetaStatsRow = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MetaStatsRow"));
+    MetaStatsRow->bIsVariable = true;
 
     UTextBlock* TxtMeta1 = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtMetaStatsLine1"));
     TxtMeta1->bIsVariable = true;
     TxtMeta1->SetText(FText::FromString(TEXT("Опьянение: 15  |  Рука: 2  |  Трюки: 0")));
     TxtMeta1->SetColorAndOpacity(FSlateColor(FLinearColor(0.88f, 0.90f, 0.96f, 1.0f)));
-    ApplyFont(TxtMeta1, 13);
-    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(TxtMeta1)) {
-        MS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
-        MS->SetHorizontalAlignment(HAlign_Center);
+    ApplyFont(TxtMeta1, 12);
+    if (UHorizontalBoxSlot* MS = MetaStatsRow->AddChildToHorizontalBox(TxtMeta1)) {
+        MS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        MS->SetHorizontalAlignment(HAlign_Left);
+        MS->SetVerticalAlignment(VAlign_Center);
     }
 
     UTextBlock* TxtMeta2 = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TxtMetaStatsLine2"));
     TxtMeta2->bIsVariable = true;
     TxtMeta2->SetText(FText::FromString(TEXT("Железная воля: 0 / 0  |  Монеты: 0  |  Души: 0/3")));
     TxtMeta2->SetColorAndOpacity(FSlateColor(FLinearColor(0.70f, 0.88f, 1.0f, 1.0f)));
-    ApplyFont(TxtMeta2, 13);
-    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(TxtMeta2)) {
-        MS->SetHorizontalAlignment(HAlign_Center);
+    ApplyFont(TxtMeta2, 12);
+    if (UHorizontalBoxSlot* MS = MetaStatsRow->AddChildToHorizontalBox(TxtMeta2)) {
+        MS->SetPadding(FMargin(14.0f, 0.0f, 0.0f, 0.0f));
+        MS->SetHorizontalAlignment(HAlign_Right);
+        MS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* MS = MetaVBox->AddChildToVerticalBox(MetaStatsRow)) {
+        MS->SetHorizontalAlignment(HAlign_Fill);
     }
 
     if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(MetaBorder)) {
-        S->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 4.0f));
+        S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
         S->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    // 5. Status Notice Text
+    // 4. Status Notice Text (compact)
     UTextBlock* NoticeTxt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusNoticeText"));
     NoticeTxt->bIsVariable = true;
     NoticeTxt->SetText(FText::FromString(TEXT("")));
     NoticeTxt->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.45f, 0.25f, 1.0f)));
     NoticeTxt->SetAutoWrapText(true);
-    ApplyFont(NoticeTxt, 14);
+    ApplyFont(NoticeTxt, 12);
     if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(NoticeTxt)) {
-        S->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+        S->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
         S->SetHorizontalAlignment(HAlign_Center);
     }
 
@@ -652,15 +682,15 @@ inline bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeB
 
         struct FTextFontSpec { const TCHAR* Name; const TCHAR* SizeStr; };
         const FTextFontSpec Specs[9] = {
-            {TEXT("TitleText"), TEXT("20")},
-            {TEXT("StartContinueText"), TEXT("18")},
-            {TEXT("HardModeLabel"), TEXT("15")},
-            {TEXT("CashOutText"), TEXT("16")},
-            {TEXT("TxtLiverLevel"), TEXT("15")},
-            {TEXT("TxtLiverXP"), TEXT("14")},
-            {TEXT("TxtMetaStatsLine1"), TEXT("13")},
-            {TEXT("TxtMetaStatsLine2"), TEXT("13")},
-            {TEXT("StatusNoticeText"), TEXT("14")}
+            {TEXT("TitleText"), TEXT("17")},
+            {TEXT("StartContinueText"), TEXT("15")},
+            {TEXT("HardModeLabel"), TEXT("14")},
+            {TEXT("CashOutText"), TEXT("14")},
+            {TEXT("TxtLiverLevel"), TEXT("13")},
+            {TEXT("TxtLiverXP"), TEXT("13")},
+            {TEXT("TxtMetaStatsLine1"), TEXT("12")},
+            {TEXT("TxtMetaStatsLine2"), TEXT("12")},
+            {TEXT("StatusNoticeText"), TEXT("12")}
         };
         UEdGraphNode* PrevF = CastFont;
         for (int32 i = 0; i < 9; ++i) {
