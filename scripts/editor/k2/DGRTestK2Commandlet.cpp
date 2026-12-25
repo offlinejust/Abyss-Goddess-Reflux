@@ -5,6 +5,7 @@
 #include "FindInBlueprintManager.h"
 #include "GameFramework/Actor.h"
 #include "K2Emitter.h"
+#include "K2TestSuites.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_FunctionEntry.h"
@@ -289,6 +290,11 @@ int32 UDGRTestK2Commandlet::Main(const FString& Params) {
     RunT00_EmitterFailFast(Runner);
     RunT01_EmitterBlueprintAndVars(Runner);
     RunT02_EmitterNativeAndUDStruct(Runner, TestWorld);
+
+    FK2SuiteCounters SuiteCounters;
+    RunK2BuilderTestSuites(SuiteCounters, TestWorld);
+    Runner.Passed += SuiteCounters.Passed;
+    Runner.Failed += SuiteCounters.Failed;
 
     if (TestWorld) {
         TestWorld->DestroyWorld(false);

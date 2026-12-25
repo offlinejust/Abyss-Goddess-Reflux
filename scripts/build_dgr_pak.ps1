@@ -75,6 +75,7 @@ foreach ($obsolete in @(
 }
 
 $expectedRelPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$treeTopologyChanged = $false
 Get-ChildItem -Path $CmdSrcDir -File -Recurse | Where-Object { $_.Extension -in '.h', '.cpp' } | ForEach-Object {
     $relPath = $_.FullName.Substring($CmdSrcDir.Length).TrimStart('\', '/')
     [void]$expectedRelPaths.Add($relPath)
@@ -83,7 +84,8 @@ Get-ChildItem -Path $CmdSrcDir -File -Recurse | Where-Object { $_.Extension -in 
     if (-not (Test-Path -LiteralPath $dstParent)) {
         New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
     }
-    $sourceChanged = -not (Test-Path -LiteralPath $dstPath)
+    $existed = Test-Path -LiteralPath $dstPath
+    $sourceChanged = -not $existed
     if (-not $sourceChanged) {
         $sourceChanged = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne
                          (Get-FileHash -LiteralPath $dstPath -Algorithm SHA256).Hash
@@ -93,6 +95,7 @@ Get-ChildItem -Path $CmdSrcDir -File -Recurse | Where-Object { $_.Extension -in 
         # Restored/previously edited source can be older than its compiled object.
         # UBT must see changed contents as new input, regardless of the source timestamp.
         (Get-Item -LiteralPath $dstPath).LastWriteTime = Get-Date
+        if (-not $existed) { $treeTopologyChanged = $true }
     }
 }
 
@@ -104,9 +107,13 @@ foreach ($managedSub in @('k2', 'tu')) {
             $relPath = $_.FullName.Substring($CmdDstDir.Length).TrimStart('\', '/')
             if (-not $expectedRelPaths.Contains($relPath)) {
                 Remove-Item -LiteralPath $_.FullName -Force
+                $treeTopologyChanged = $true
             }
         }
     }
+}
+if ($treeTopologyChanged) {
+    (Get-Item -LiteralPath $BuildCsPath).LastWriteTime = Get-Date
 }
 
 $IniPath = Join-Path $TemplateDir 'Config\DefaultEngine.ini'
