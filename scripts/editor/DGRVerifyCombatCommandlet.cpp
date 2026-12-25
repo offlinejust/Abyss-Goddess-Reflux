@@ -1,4 +1,5 @@
 #include "DGRVerifyCombatCommandlet.h"
+#include "DGRVerifyStep2Souls.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -3428,6 +3429,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
         }
     }
+
+    // Step 2: 54 Souls, Stage-3 Localization, World Actors, SoulAndRabbitManager & Co-op (fast standalone TU)
+    Failures += DGRVerifyStep2::RunAll(World, GMissingFuncCalls);
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));

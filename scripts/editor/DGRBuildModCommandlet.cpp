@@ -6,6 +6,7 @@
 #include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildModules.h"
+#include "DGRK2SoulCatalog.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -154,6 +155,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     UBlueprint* LocBP = DGRModTU::BuildLocalizationLibrary(Err);
     if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
+
+    UBlueprint* SoulCatalogBP = DGRK2::BuildSoulCatalogLibrary(LocBP, Err);
+    if (!SoulCatalogBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulCatalogLibrary failed: %s"), *Err); return 1; }
 
     UBlueprint* ShotGlassBP = DGRModTU::BuildShotGlassItemBlueprint(LocBP, Err);
     if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }

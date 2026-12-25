@@ -186,11 +186,16 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
     UDataTable* LocUIDT       = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_UI.DT_DGR_Loc_UI"), OutErr);
     UDataTable* LocSystemDT   = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_System.DT_DGR_Loc_System"), OutErr);
     UDataTable* LocHelpDT     = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Help.DT_DGR_Loc_Help"), OutErr);
+    UDataTable* LocBarSoulsDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Souls.DT_DGR_Loc_Bar_Souls"), OutErr);
+    UDataTable* LocSoulsSkDT  = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_SoulsSkill.DT_DGR_Loc_SoulsSkill"), OutErr);
+    UDataTable* LocItemDT     = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Item.DT_DGR_Loc_Item"), OutErr);
+    UDataTable* LocBarTalkDT  = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_BarTalk.DT_DGR_Loc_BarTalk"), OutErr);
     UDataTable* DrinksDT      = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Drinks.DT_DGR_Drinks"), OutErr);
     UDataTable* SkillCardsDT  = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_SkillCards.DT_DGR_SkillCards"), OutErr);
     UDataTable* FamTricksDT   = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamTricks.DT_DGR_FamTricks"), OutErr);
     if (!LocBarFemmeDT || !LocBattleDT || !LocDrinkDT || !LocTrickDT || !LocFamRuleDT ||
-        !LocUIDT || !LocSystemDT || !LocHelpDT || !DrinksDT || !SkillCardsDT || !FamTricksDT) {
+        !LocUIDT || !LocSystemDT || !LocHelpDT || !LocBarSoulsDT || !LocSoulsSkDT || !LocItemDT || !LocBarTalkDT ||
+        !DrinksDT || !SkillCardsDT || !FamTricksDT) {
         return nullptr;
     }
 
@@ -311,9 +316,13 @@ inline UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         { TEXT("Drink"),     TEXT("LookupLoc_Drink"),    LocDrinkDT },
         { TEXT("Trick"),     TEXT("LookupLoc_Trick"),    LocTrickDT },
         { TEXT("FamRule"),   TEXT("LookupLoc_FamRule"),  LocFamRuleDT },
-        { TEXT("UI"),        TEXT("LookupLoc_UI"),       LocUIDT },
-        { TEXT("System"),    TEXT("LookupLoc_System"),   LocSystemDT },
-        { TEXT("Help"),      TEXT("LookupLoc_Help"),     LocHelpDT },
+        { TEXT("UI"),         TEXT("LookupLoc_UI"),         LocUIDT },
+        { TEXT("System"),     TEXT("LookupLoc_System"),     LocSystemDT },
+        { TEXT("Help"),       TEXT("LookupLoc_Help"),       LocHelpDT },
+        { TEXT("Bar_Souls"),  TEXT("LookupLoc_BarSouls"),   LocBarSoulsDT },
+        { TEXT("SoulsSkill"), TEXT("LookupLoc_SoulsSkill"), LocSoulsSkDT },
+        { TEXT("Item"),       TEXT("LookupLoc_Item"),       LocItemDT },
+        { TEXT("BarTalk"),    TEXT("LookupLoc_BarTalk"),    LocBarTalkDT },
     };
     for (const FTableEntry& TE : LocTables) {
         if (!Detail::AddSingleTableLookupFunc(BP, TE.FnName, TE.DT, OutErr)) return nullptr;
