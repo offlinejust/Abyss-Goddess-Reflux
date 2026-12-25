@@ -13,6 +13,7 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerState.h"
@@ -3220,9 +3221,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         }
                         const float RetractAlpha = GetObjProp<float>(B9A, TEXT("CardFanRevealAlpha"), 1.0f);
                         const FVector RetL0 = CF0->GetRelativeLocation();
-                        Check(RetractAlpha < 0.25f && RetL0.X > OpenX0 + 2.0f && RetL0.Z < OpenZ0 - 5.0f,
-                              FString::Printf(TEXT("v24s10: Force-hide retracts fast toward dwarf/bottom (alpha=%.2f dX=%.2f dZ=%.2f)"),
-                                              RetractAlpha, RetL0.X - OpenX0, RetL0.Z - OpenZ0));
+                        const float RetDX = RetL0.X - OpenX0;
+                        const float RetDZ = RetL0.Z - OpenZ0;
+                        Check(RetractAlpha < 0.25f && RetDX > 15.0f && RetDX > FMath::Abs(RetDZ) * 1.5f,
+                              FString::Printf(TEXT("v24s12 Item 2b: Force-hide pulls predominantly toward dwarf (+X > 1.5*|dZ|) (alpha=%.2f dX=%.2f dZ=%.2f)"),
+                                              RetractAlpha, RetDX, RetDZ));
                     }
                 }
             }
@@ -3292,12 +3295,14 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         }
                         const FString ScA = (BgmA && BgmA->SoundClassOverride) ? BgmA->SoundClassOverride->GetName() : TEXT("None");
                         const FString ScB = (BgmB && BgmB->SoundClassOverride) ? BgmB->SoundClassOverride->GetName() : TEXT("None");
-                        Check(BgmA && BgmB && ScA == TEXT("Music") && ScB == TEXT("Music") &&
+                        Check(BgmA && BgmB && ScA == TEXT("Music_JukeBox") && ScB == TEXT("Music_JukeBox") &&
+                              JbCtrl11Cls->FindFunctionByName(TEXT("ApplyMusicSliderVolume")) != nullptr &&
+                              JbCtrl11Cls->FindFunctionByName(TEXT("HandleAudioSettingsChanged")) != nullptr &&
                               FMath::IsNearlyEqual(BgmA->VolumeMultiplier, 1.0f, 0.001f) &&
                               FMath::IsNearlyEqual(BgmB->VolumeMultiplier, 1.0f, 0.001f) &&
                               BgmA->AttenuationOverrides.DistanceAlgorithm == EAttenuationDistanceModel::NaturalSound &&
                               FMath::IsNearlyEqual(BgmA->AttenuationOverrides.AttenuationShapeExtents.X, 500.0f, 1.0f),
-                              FString::Printf(TEXT("v24s11 Item 3: BgmAudio SC=%s/%s Vol=%.2f/%.2f Rad=%.1f"),
+                              FString::Printf(TEXT("v24s12 Item 1: BgmAudio SC=%s/%s Vol=%.2f/%.2f Rad=%.1f + ApplyMusicSliderVolume"),
                                               *ScA, *ScB, BgmA ? BgmA->VolumeMultiplier : -1.0f, BgmB ? BgmB->VolumeMultiplier : -1.0f,
                                               BgmA ? BgmA->AttenuationOverrides.AttenuationShapeExtents.X : -1.0f));
 
@@ -3398,6 +3403,19 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                                   bIgnOn ? 1 : 0, bIgnOff ? 1 : 0));
                         }
                     }
+                }
+
+                // 5. v24s12 Items 3, 4, 5: Embedded NativeHUDSubtitles & bNoGestureLock on W_DGR_PlayerHUD + 512px FamTrickBanner textures
+                if (UClass* Hud12Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
+                    Check(Hud12Cls->FindPropertyByName(TEXT("NativeHUDSubtitles")) != nullptr &&
+                          Hud12Cls->FindPropertyByName(TEXT("bNoGestureLock")) != nullptr,
+                          TEXT("v24s12 Item 3 & 4: W_DGR_PlayerHUD embeds NativeHUDSubtitles & declares bNoGestureLock"));
+                }
+                if (UTexture2D* BannerTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/SubUV/VfxPF/T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE.T_DGR_SubUV_PF_FAM_TRICK_TYPE_BOTTLE"))) {
+                    const int32 BW = BannerTex->Source.IsValid() ? BannerTex->Source.GetSizeX() : BannerTex->GetSizeX();
+                    const int32 BH = BannerTex->Source.IsValid() ? BannerTex->Source.GetSizeY() : BannerTex->GetSizeY();
+                    Check(BW >= 3584 && BH >= 3072,
+                          FString::Printf(TEXT("v24s12 Item 5: FamTrickBanner restored to 512px tiles (%dx%d)"), BW, BH));
                 }
             }
         }

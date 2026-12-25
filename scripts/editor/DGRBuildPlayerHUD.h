@@ -254,7 +254,7 @@ inline UEdGraphNode* WireSetRenderTransY(UEdGraph* G, const TCHAR* WidgetVar, UE
 //   - Compact bottom strip: short phase hint, hand cards (Phase 3 only),
 //     and ONLY the buttons relevant to the current phase.
 // ============================================================================
-inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
+inline UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesStub, FString& OutErr) {
     UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_PlayerHUD"),
         UWindowWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
@@ -609,6 +609,21 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
     MakeHandChoice(true);
     MakeHandChoice(false);
 
+    // Embed native DRG HUD_Subtitles_C inside W_DGR_PlayerHUD so BOTH dwarf shouts (OnPlayerShout / OnSubtitleShout)
+    // AND Femme's native subtitles remain visible while W_DGR_PlayerHUD is open in UWindowManager (which hides HUD_SpaceRig).
+    if (HUDSubtitlesStub && HUDSubtitlesStub->GeneratedClass) {
+        if (UUserWidget* NativeSubs = T->ConstructWidget<UUserWidget>(
+                TSubclassOf<UWidget>(HUDSubtitlesStub->GeneratedClass.Get()), TEXT("NativeHUDSubtitles"))) {
+            NativeSubs->SetVisibility(ESlateVisibility::HitTestInvisible);
+            if (UCanvasPanelSlot* SubSlot = Root->AddChildToCanvas(NativeSubs)) {
+                SubSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+                SubSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
+                SubSlot->SetAlignment(FVector2D(0.0f, 0.0f));
+                SubSlot->SetAutoSize(false);
+            }
+        }
+    }
+
     TArray<UWidget*> AllWidgets;
     T->GetAllWidgets(AllWidgets);
     for (UWidget* W : AllWidgets) {
@@ -623,6 +638,7 @@ inline UWidgetBlueprint* BuildPlayerHUDSkeleton(FString& OutErr) {
     DGRBP::AddVariable(WBP, TEXT("OwningBridge"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass()));
     DGRBP::AddVariable(WBP, TEXT("CachedBarCounter"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, AActor::StaticClass()));
     DGRBP::AddVariable(WBP, TEXT("bHandChoicePending"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    DGRBP::AddVariable(WBP, TEXT("bNoGestureLock"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     DGRBP::AddVariable(WBP, TEXT("PendingHandChoiceMode"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(WBP, TEXT("SelectedCardIdx"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
     DGRBP::AddVariable(WBP, TEXT("PendingTwoHandsGlass0"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("-1"));
@@ -2546,13 +2562,16 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(ClrHR, ClrAL);
         DGRBP::Exec(ClrAL, ClrAR);
 
-        // If NewMode == 0 -> SendChoiceHandState("None")
+        // If NewMode == 0 -> clear bNoGestureLock and SendChoiceHandState("None")
         UK2Node_IfThenElse* BrExit = DGRBP::AddBranch(G, 7700, -160);
         DGRBP::Exec(ClrAR, BrExit);
         DGRBP::Connect(EqM(0, 7560, -20), BrExit->GetConditionPin());
-        UK2Node_CallFunction* SendNone = DGRBP::AddSelfCall(G, TEXT("SendChoiceHandState"), 7960, -280);
+        UK2Node_VariableSet* ClrNoLk = DGRBP::AddVarSet(G, TEXT("bNoGestureLock"), 7860, -280);
+        ClrNoLk->FindPin(TEXT("bNoGestureLock"))->DefaultValue = TEXT("false");
+        UK2Node_CallFunction* SendNone = DGRBP::AddSelfCall(G, TEXT("SendChoiceHandState"), 8120, -280);
         SendNone->FindPin(TEXT("GestureId"))->DefaultValue = TEXT("None");
-        DGRBP::Exec(BrExit, SendNone, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrExit, ClrNoLk, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(ClrNoLk, SendNone);
 
         // Else if OldMode == 0 -> SendChoiceHandState("ChoiceEnter") + timer 0.50s FinishChoiceEnterAnim
         UK2Node_CallFunction* OldWas0 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("EqualEqual_IntInt"), 7800, 40);
@@ -2684,9 +2703,11 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
  auto* Ev=DGRBP::AddCustomEvent(HG,TEXT("FlushHandHoverState"),0,0,14600);
  auto* Pending=DGRBP::AddVarGet(HG,TEXT("bHandChoicePending"),0,14800);
  auto* Free=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("Not_PreBool"),200,14800);DGRBP::Connect(Pending->FindPin(TEXT("bHandChoicePending")),Free->FindPin(TEXT("A")));
- auto* Guard=DGRBP::AddBranch(HG,400,14600);DGRBP::Exec(Ev,Guard);
+ auto* NotNoLk=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("Not_PreBool"),200,14720);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("bNoGestureLock"),0,14720)->FindPin(TEXT("bNoGestureLock")),NotNoLk->FindPin(TEXT("A")));
+ auto* Free2=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("BooleanAND"),340,14760);DGRBP::Connect(Free->GetReturnValuePin(),Free2->FindPin(TEXT("A")));DGRBP::Connect(NotNoLk->GetReturnValuePin(),Free2->FindPin(TEXT("B")));
+ auto* Guard=DGRBP::AddBranch(HG,520,14600);DGRBP::Exec(Ev,Guard);
  auto* HasMode=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("Greater_IntInt"),200,14900);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("ActiveChoiceMode"),0,14900)->FindPin(TEXT("ActiveChoiceMode")),HasMode->FindPin(TEXT("A")));HasMode->FindPin(TEXT("B"))->DefaultValue=TEXT("0");
- auto* Allow=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("BooleanAND"),400,14900);DGRBP::Connect(Free->GetReturnValuePin(),Allow->FindPin(TEXT("A")));DGRBP::Connect(HasMode->GetReturnValuePin(),Allow->FindPin(TEXT("B")));DGRBP::Connect(Allow->GetReturnValuePin(),Guard->GetConditionPin());
+ auto* Allow=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("BooleanAND"),460,14900);DGRBP::Connect(Free2->GetReturnValuePin(),Allow->FindPin(TEXT("A")));DGRBP::Connect(HasMode->GetReturnValuePin(),Allow->FindPin(TEXT("B")));DGRBP::Connect(Allow->GetReturnValuePin(),Guard->GetConditionPin());
  auto Select=[&](UEdGraphPin* Cond,const TCHAR* A,const TCHAR* B){auto* N=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("SelectString"),600,14800);DGRBP::Connect(Cond,N->FindPin(TEXT("bPickA")));N->FindPin(TEXT("A"))->DefaultValue=A;N->FindPin(TEXT("B"))->DefaultValue=B;return N;};
  auto* RO=DGRBP::AddCall(HG,UKismetMathLibrary::StaticClass(),TEXT("GreaterEqual_IntInt"),400,15000);DGRBP::Connect(DGRBP::AddVarGet(HG,TEXT("ActiveChoiceMode"),200,15000)->FindPin(TEXT("ActiveChoiceMode")),RO->FindPin(TEXT("A")));RO->FindPin(TEXT("B"))->DefaultValue=TEXT("5");
  auto* R=Select(DGRBP::AddVarGet(HG,TEXT("bHandRightHovered"),400,15100)->FindPin(TEXT("bHandRightHovered")),TEXT("ChoiceHover_R"),TEXT("ChoiceIdle_Both"));
@@ -2715,9 +2736,14 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Exec(BrFree, BrEn, UEdGraphSchema_K2::PN_Then);
         DGRBP::Connect(CanClickL->GetReturnValuePin(), BrEn->GetConditionPin());
 
+        // Lock hover-cancel while ChoiceNo_L / ChoiceNo_Loop_L refuse animation plays to completion!
+        UK2Node_VariableSet* LockNo = DGRBP::AddVarSet(G, TEXT("bNoGestureLock"), 290, 0);
+        LockNo->FindPin(TEXT("bNoGestureLock"))->DefaultValue = TEXT("true");
+        DGRBP::Exec(BrEn, LockNo, UEdGraphSchema_K2::PN_Then);
+
         // ClickHand SE unless MuteLeftHandSE
-        UK2Node_IfThenElse* BrMute = DGRBP::AddBranch(G, 400, 0);
-        DGRBP::Exec(BrEn, BrMute, UEdGraphSchema_K2::PN_Then);
+        UK2Node_IfThenElse* BrMute = DGRBP::AddBranch(G, 460, 0);
+        DGRBP::Exec(LockNo, BrMute);
         DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bHandChoiceMuteLeftSE"), 240, 140)->FindPin(TEXT("bHandChoiceMuteLeftSE")), BrMute->GetConditionPin());
         UEdGraphNode* PlayC1 = Detail::WirePlayClickSE(G, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"), 620, 80, BrMute, UEdGraphSchema_K2::PN_Else);
         UK2Node_ExecutionSequence* AftC1 = DGRBP::AddSequence(G, 1, 2740, 0);
@@ -2742,18 +2768,18 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(NoNm->GetReturnValuePin(), SendNo->FindPin(TEXT("GestureId")));
         DGRBP::Exec(TmrSE2, SendNo);
 
-        // If IsNoLoop -> schedule RestoreChoiceIdleAfterNoLoop (1.35s)
-        UK2Node_IfThenElse* BrNL = DGRBP::AddBranch(G, 3520, 0);
-        DGRBP::Exec(SendNo, BrNL);
-        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bHandChoiceIsNoLoop"), 3380, 120)->FindPin(TEXT("bHandChoiceIsNoLoop")), BrNL->GetConditionPin());
-        UK2Node_CallFunction* TmrRst = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 3740, -100);
+        // Always schedule RestoreChoiceIdleAfterNoLoop (1.35s for ChoiceNo_Loop_L, 0.95s for ChoiceNo_L) to release bNoGestureLock
+        UK2Node_CallFunction* SelDur = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), 3540, 140);
+        DGRBP::Connect(DGRBP::AddVarGet(G, TEXT("bHandChoiceIsNoLoop"), 3380, 140)->FindPin(TEXT("bHandChoiceIsNoLoop")), SelDur->FindPin(TEXT("bPickA")));
+        SelDur->FindPin(TEXT("A"))->DefaultValue = TEXT("1.35");
+        SelDur->FindPin(TEXT("B"))->DefaultValue = TEXT("0.95");
+        UK2Node_CallFunction* TmrRst = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 3740, 0);
         TmrRst->FindPin(TEXT("FunctionName"))->DefaultValue = TEXT("RestoreChoiceIdleAfterNoLoop");
-        TmrRst->FindPin(TEXT("Time"))->DefaultValue = TEXT("1.35");
+        DGRBP::Connect(SelDur->GetReturnValuePin(), TmrRst->FindPin(TEXT("Time")));
         TmrRst->FindPin(TEXT("bLooping"))->DefaultValue = TEXT("false");
-        DGRBP::Exec(BrNL, TmrRst, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(SendNo, TmrRst);
         UK2Node_ExecutionSequence* AftNL = DGRBP::AddSequence(G, 1, 4000, 0);
         DGRBP::Exec(TmrRst, AftNL);
-        DGRBP::Exec(BrNL, AftNL, UEdGraphSchema_K2::PN_Else);
 
         // Dispatch by ActiveChoiceMode: 1 -> ConfirmStopNo, 2 -> RerollBoard, 3 -> RerollRule, 4 -> DrawContinueLater
         UEdGraphPin* MPin = DGRBP::AddVarGet(G, TEXT("ActiveChoiceMode"), 4020, 200)->FindPin(TEXT("ActiveChoiceMode"));
@@ -2959,18 +2985,25 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         UK2Node_CustomEvent* EvC2R = DGRBP::AddCustomEvent(EG, TEXT("PlayDelayedClickRight2"), 0, 0, 2900);
         Detail::WirePlayClickSE(EG, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickRightHand2.SW_DGR_ClickRightHand2"), 240, 2900, EvC2R);
     }
-    auto AddIdleRestoreEv = [&](const TCHAR* EvName, int32 Y) {
+    auto AddIdleRestoreEv = [&](const TCHAR* EvName, int32 Y, bool bReleaseNoLock) {
         UK2Node_CustomEvent* Ev = DGRBP::AddCustomEvent(EG, EvName, 0, 0, Y);
+        UEdGraphNode* StartExec = Ev;
+        if (bReleaseNoLock) {
+            UK2Node_VariableSet* ClrNo = DGRBP::AddVarSet(EG, TEXT("bNoGestureLock"), 220, Y);
+            ClrNo->FindPin(TEXT("bNoGestureLock"))->DefaultValue = TEXT("false");
+            DGRBP::Exec(Ev, ClrNo);
+            StartExec = ClrNo;
+        }
         UEdGraphPin* MPin = DGRBP::AddVarGet(EG, TEXT("ActiveChoiceMode"), 160, Y + 120)->FindPin(TEXT("ActiveChoiceMode"));
         UK2Node_CallFunction* Active = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 320, Y + 120);
         DGRBP::Connect(MPin, Active->FindPin(TEXT("A"))); Active->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 480, Y);
+        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 520, Y);
         UK2Node_CallFunction* Free = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Not_PreBool"), 120, Y - 120);
         DGRBP::Connect(DGRBP::AddVarGet(EG, TEXT("bHandChoicePending"), -60, Y - 120)->FindPin(TEXT("bHandChoicePending")), Free->FindPin(TEXT("A")));
         UK2Node_CallFunction* CanRestore = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), 360, Y - 120);
         DGRBP::Connect(Free->GetReturnValuePin(), CanRestore->FindPin(TEXT("A")));
         DGRBP::Connect(Active->GetReturnValuePin(), CanRestore->FindPin(TEXT("B")));
-        DGRBP::Exec(Ev, BrAct); DGRBP::Connect(CanRestore->GetReturnValuePin(), BrAct->GetConditionPin());
+        DGRBP::Exec(StartExec, BrAct); DGRBP::Connect(CanRestore->GetReturnValuePin(), BrAct->GetConditionPin());
 
         UK2Node_CallFunction* IsRO = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_IntInt"), 620, Y + 160);
         DGRBP::Connect(MPin, IsRO->FindPin(TEXT("A"))); IsRO->FindPin(TEXT("B"))->DefaultValue = TEXT("5");
@@ -3003,8 +3036,8 @@ inline bool FinalizePlayerHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlue
         DGRBP::Connect(ToNm->GetReturnValuePin(), SendG->FindPin(TEXT("GestureId")));
         DGRBP::Exec(BrAct, SendG, UEdGraphSchema_K2::PN_Then);
     };
-    AddIdleRestoreEv(TEXT("FinishChoiceEnterAnim"), 3120);
-    AddIdleRestoreEv(TEXT("RestoreChoiceIdleAfterNoLoop"), 3540);
+    AddIdleRestoreEv(TEXT("FinishChoiceEnterAnim"), 3120, false);
+    AddIdleRestoreEv(TEXT("RestoreChoiceIdleAfterNoLoop"), 3540, true);
     {
         UK2Node_CustomEvent* EvDef = DGRBP::AddCustomEvent(EG, TEXT("ExecuteDeferredStandUp"), 0, 0, 1860);
         UK2Node_VariableSet* ClrP = DGRBP::AddVarSet(EG, TEXT("bEscStandUpPending"), 260, 1860);

@@ -218,7 +218,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* SurrenderWBP = DGRPassedOutHUDs::BuildSurrenderHUDSkeleton(Err);
     if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(Err);
+    UWidgetBlueprint* PlayerHUDWBP = DGRPlayerHUD::BuildPlayerHUDSkeleton(HUDSubtitlesStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
     UBlueprint* GameManagerBP = DGRGameManager::CreateGameManagerSkeleton(

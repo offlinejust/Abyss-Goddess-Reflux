@@ -33,8 +33,8 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         return nullptr;
     }
 
-    USoundClass* MusicClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("Music"), USoundClass::StaticClass()));
+    USoundClass* MusicJukeboxClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
+        TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("Music_JukeBox"), USoundClass::StaticClass()));
     USoundAttenuation* GenericAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
 
@@ -53,7 +53,7 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         if (UAudioComponent* AC = Cast<UAudioComponent>(Node->ComponentTemplate)) {
             AC->bAutoActivate = false;
             AC->VolumeMultiplier = 1.0f;
-            if (MusicClass) AC->SoundClassOverride = MusicClass;
+            if (MusicJukeboxClass) AC->SoundClassOverride = MusicJukeboxClass;
             if (GenericAtten) AC->AttenuationSettings = GenericAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
@@ -273,7 +273,43 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Exec(BrMusOn, ColKeepOff, UEdGraphSchema_K2::PN_Else);
     }
 
-    // --- Function: SyncMusicPlayback() (reads atomic MusicStateCode, checks UFSDGameUserSettings::GetVolume(Music)) ---
+    // --- Function: ApplyMusicSliderVolume() ---
+    // Vanilla DRG's /Game/Audio/SoundControl/SoundClasses/Music has base Volume=0.001 (-60dB) on Space Rig,
+    // so BgmAudioA/B use Music_JukeBox (audible Space Rig Jukebox bus @ 1.0) and mirror DRG's Music slider directly!
+    {
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("ApplyMusicSliderVolume"), Entry);
+
+        UK2Node_CallFunction* GetUS = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"), 200, 140);
+        UK2Node_CallFunction* ValUS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 440, 140);
+        DGRBP::Connect(GetUS->GetReturnValuePin(), ValUS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrUS = DGRBP::AddBranch(G, 620, 0);
+        DGRBP::Exec(Entry, BrUS);
+        DGRBP::Connect(ValUS->GetReturnValuePin(), BrUS->GetConditionPin());
+
+        UK2Node_CallFunction* GetMus = DGRBP::AddCall(G, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"), 840, 140);
+        DGRBP::Connect(GetUS->GetReturnValuePin(), GetMus->FindPin(UEdGraphSchema_K2::PN_Self));
+        GetMus->FindPin(TEXT("volumeType"))->DefaultValue = TEXT("Music");
+
+        UK2Node_CallFunction* ClmpV = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FClamp"), 1080, 140);
+        DGRBP::Connect(GetMus->GetReturnValuePin(), ClmpV->FindPin(TEXT("Value")));
+        ClmpV->FindPin(TEXT("Min"))->DefaultValue = TEXT("0.0");
+        ClmpV->FindPin(TEXT("Max"))->DefaultValue = TEXT("1.0");
+
+        UK2Node_VariableGet* GetA = DGRBP::AddVarGet(G, TEXT("BgmAudioA"), 1260, 200);
+        UK2Node_CallFunction* SetVA = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1340, 0);
+        DGRBP::Connect(GetA->FindPin(TEXT("BgmAudioA")), SetVA->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ClmpV->GetReturnValuePin(), SetVA->FindPin(TEXT("NewVolumeMultiplier")));
+        DGRBP::Exec(BrUS, SetVA, UEdGraphSchema_K2::PN_Then);
+
+        UK2Node_VariableGet* GetB = DGRBP::AddVarGet(G, TEXT("BgmAudioB"), 1600, 200);
+        UK2Node_CallFunction* SetVB = DGRBP::AddCall(G, UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), 1680, 0);
+        DGRBP::Connect(GetB->FindPin(TEXT("BgmAudioB")), SetVB->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ClmpV->GetReturnValuePin(), SetVB->FindPin(TEXT("NewVolumeMultiplier")));
+        DGRBP::Exec(SetVA, SetVB);
+    }
+
+    // --- Function: SyncMusicPlayback() (reads atomic MusicStateCode & mirrors DRG Music slider volume) ---
     {
         UK2Node_FunctionEntry* Entry = nullptr;
         UEdGraph* G = DGRBP::AddFunctionGraph(BP, TEXT("SyncMusicPlayback"), Entry);
@@ -297,10 +333,12 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(IsAct->GetReturnValuePin(), CallLock->FindPin(TEXT("bLock")));
         DGRBP::Exec(SetSC, CallLock);
 
-        // BgmAudioA/B use SoundClassOverride = /Game/Audio/SoundControl/SoundClasses/Music (DRG's Music slider),
-        // so UE4 scales/mutes BGM dynamically in real time as the Music slider changes — even mid-round!
+        // Apply live DRG Music slider volume to BgmAudioA/B, then play/crossfade while MusicStateCode > 0
+        UK2Node_CallFunction* CallVol = DGRBP::AddSelfCall(G, TEXT("ApplyMusicSliderVolume"), 940, 0);
+        DGRBP::Exec(CallLock, CallVol);
+
         UK2Node_IfThenElse* BrPlay = DGRBP::AddBranch(G, 1740, 0);
-        DGRBP::Exec(CallLock, BrPlay);
+        DGRBP::Exec(CallVol, BrPlay);
         DGRBP::Connect(IsAct->GetReturnValuePin(), BrPlay->GetConditionPin());
 
         // FALSE: FadeOut both channels and clear CurrentTrackPath
@@ -517,7 +555,14 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
     UK2Node_CustomEvent* EvGuard = DGRBP::AddCustomEvent(EG, TEXT("EnforceStreamerModeGuard"), 0, 0, 420);
     UK2Node_CustomEvent* EvStreamer = DGRBP::AddCustomEvent(EG, TEXT("HandleStreamerModeChanged"), 0, 0, 820);
     DGRBP::AddCustomEventParam(EvStreamer, TEXT("NewValue"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
+    UK2Node_CustomEvent* EvSettings = DGRBP::AddCustomEvent(EG, TEXT("HandleAudioSettingsChanged"), 0, 0, 1020);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+
+    // HandleAudioSettingsChanged -> ApplyMusicSliderVolume() immediately on Settings change
+    {
+        UK2Node_CallFunction* CallVolEv = DGRBP::AddSelfCall(EG, TEXT("ApplyMusicSliderVolume"), 320, 1020);
+        DGRBP::Exec(EvSettings, CallVolEv);
+    }
 
     // HandleStreamerModeChanged -> immediately call EnforceStreamerModeGuard + schedule 0.05s post-callback guard
     {
@@ -530,14 +575,17 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Exec(CallG, TimerPost);
     }
 
-    // EnforceStreamerModeGuard: while MusicStateCode > 0, stop vanilla JukeBox_Random_Cue & call StopJukebox on Authority
+    // EnforceStreamerModeGuard: refresh Music slider volume & while MusicStateCode > 0 stop vanilla JukeBox
     {
-        UK2Node_VariableGet* GetCode = DGRBP::AddVarGet(EG, TEXT("MusicStateCode"), 180, 540);
-        UK2Node_CallFunction* IsAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 360, 540);
+        UK2Node_CallFunction* CallVolGuard = DGRBP::AddSelfCall(EG, TEXT("ApplyMusicSliderVolume"), 220, 420);
+        DGRBP::Exec(EvGuard, CallVolGuard);
+
+        UK2Node_VariableGet* GetCode = DGRBP::AddVarGet(EG, TEXT("MusicStateCode"), 360, 540);
+        UK2Node_CallFunction* IsAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 540, 540);
         DGRBP::Connect(GetCode->FindPin(TEXT("MusicStateCode")), IsAct->FindPin(TEXT("A")));
         IsAct->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 540, 420);
-        DGRBP::Exec(EvGuard, BrAct);
+        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 720, 420);
+        DGRBP::Exec(CallVolGuard, BrAct);
         DGRBP::Connect(IsAct->GetReturnValuePin(), BrAct->GetConditionPin());
 
         UK2Node_VariableGet* GetJB = DGRBP::AddVarGet(EG, TEXT("VanillaJukebox"), 740, 560);
@@ -611,13 +659,28 @@ inline UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutE
         DGRBP::Connect(DelStr->GetDelegateOutPin(), BindStr->GetDelegatePin());
         DGRBP::Exec(BrUS, BindStr, UEdGraphSchema_K2::PN_Then);
 
+        // Also bind UFSDGameUserSettings::OnSettingsChanged -> HandleAudioSettingsChanged & apply initial Music slider volume
+        UK2Node_CreateDelegate* DelSet = DGRBP::SpawnNode<UK2Node_CreateDelegate>(EG, 1120, -140);
+        DelSet->SelectedFunctionName = TEXT("HandleAudioSettingsChanged");
+        DelSet->AllocateDefaultPins();
+        UK2Node_AddDelegate* BindSet = DGRBP::SpawnNode<UK2Node_AddDelegate>(EG, 1280, 0);
+        BindSet->SetFromProperty(UFSDGameUserSettings::StaticClass()->FindPropertyByName(TEXT("OnSettingsChanged")),
+                                 false, UFSDGameUserSettings::StaticClass());
+        BindSet->AllocateDefaultPins();
+        DGRBP::Connect(GetUS->GetReturnValuePin(), BindSet->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(DelSet->GetDelegateOutPin(), BindSet->GetDelegatePin());
+        DGRBP::Exec(BindStr, BindSet);
+
+        UK2Node_CallFunction* CallInitVol = DGRBP::AddSelfCall(EG, TEXT("ApplyMusicSliderVolume"), 1500, 0);
+        DGRBP::Exec(BindSet, CallInitVol);
+
         // Late Join check: if MusicStateCode > 0 -> SyncMusicPlayback
-        UK2Node_VariableGet* GetCode = DGRBP::AddVarGet(EG, TEXT("MusicStateCode"), 1320, 140);
-        UK2Node_CallFunction* IsAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1500, 140);
+        UK2Node_VariableGet* GetCode = DGRBP::AddVarGet(EG, TEXT("MusicStateCode"), 1720, 140);
+        UK2Node_CallFunction* IsAct = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 1900, 140);
         DGRBP::Connect(GetCode->FindPin(TEXT("MusicStateCode")), IsAct->FindPin(TEXT("A")));
         IsAct->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
-        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 1700, 0);
-        DGRBP::Exec(BindStr, BrAct);
+        UK2Node_IfThenElse* BrAct = DGRBP::AddBranch(EG, 2100, 0);
+        DGRBP::Exec(CallInitVol, BrAct);
         DGRBP::Exec(BrUS, BrAct, UEdGraphSchema_K2::PN_Else);
         DGRBP::Connect(IsAct->GetReturnValuePin(), BrAct->GetConditionPin());
 
