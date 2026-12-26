@@ -313,6 +313,350 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
               TEXT("Task 2: W_DGR_SoulReplaceHUD exposes OpenReplaceModal, CloseReplaceModal, PendingSpotIndex, CurrentSlotCount"));
     }
 
+    // =========================================================================
+    // Task 3: BP_DGR_SoulAndRabbitManager (54-soul pool, co-op rules, SoulCap, Cursed, NextRound, Rabbit)
+    // =========================================================================
+    UClass* MgrCls  = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SoulAndRabbitManager.BP_DGR_SoulAndRabbitManager_C"));
+    UClass* GMCls   = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+    UClass* DeckCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules_C"));
+    UClass* CoreCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+    Check(MgrCls != nullptr, TEXT("Task 3: BP_DGR_SoulAndRabbitManager loads"));
+    if (MgrCls && GMCls && DeckCls && CoreCls && World) {
+        FActorSpawnParameters SP;
+        AActor* GM   = World->SpawnActor<AActor>(GMCls,   FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        AActor* Deck = World->SpawnActor<AActor>(DeckCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        AActor* Core = World->SpawnActor<AActor>(CoreCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        AActor* Mgr  = World->SpawnActor<AActor>(MgrCls,  FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        Check(GM && Deck && Core && Mgr, TEXT("Task 3: Spawned GM, Deck, Core, SoulAndRabbitManager"));
+
+        if (GM && Deck && Core && Mgr) {
+            auto SetBoolP = [](UObject* Obj, const TCHAR* Name, bool V) {
+                if (FBoolProperty* P = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(Name)))
+                    P->SetPropertyValue_InContainer(Obj, V);
+            };
+            auto GetIntP = [](UObject* Obj, const TCHAR* Name, int32 Def = 0) -> int32 {
+                if (FProperty* P = Obj->GetClass()->FindPropertyByName(Name))
+                    return *P->ContainerPtrToValuePtr<int32>(Obj);
+                return Def;
+            };
+            auto GetFloatP = [](UObject* Obj, const TCHAR* Name, float Def = 0.0f) -> float {
+                if (FProperty* P = Obj->GetClass()->FindPropertyByName(Name))
+                    return *P->ContainerPtrToValuePtr<float>(Obj);
+                return Def;
+            };
+            auto SetObjP = [](UObject* Obj, const TCHAR* Name, UObject* Val) {
+                if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(Obj->GetClass()->FindPropertyByName(Name)))
+                    P->SetObjectPropertyValue_InContainer(Obj, Val);
+            };
+
+            SetObjP(GM, TEXT("DeckAndRules"), Deck);
+            SetObjP(GM, TEXT("BattleCore"), Core);
+            SetObjP(Core, TEXT("OwnerGameManager"), GM);
+            SetObjP(Core, TEXT("DeckAndRules"), Deck);
+
+            {
+                FStep2Call InitM(Mgr, TEXT("InitManager"), InOutMissingFuncCalls);
+                InitM.Set<AActor*>(TEXT("InGM"), GM);
+                InitM.Set<AActor*>(TEXT("InDeck"), Deck);
+                InitM.Set<AActor*>(TEXT("InCore"), Core);
+                InitM.Exec();
+            }
+
+            // Initialize two co-op players: KeyA (paid, 500 coins) & KeyB (paid, 500 coins) & KeyUnpaid (unpaid, 500 coins)
+            const FString KeyA = TEXT("SoulTest_A");
+            const FString KeyB = TEXT("SoulTest_B");
+            const FString KeyU = TEXT("SoulTest_Unpaid");
+            auto SetupPlayer = [&](const FString& K, bool bPaid, int32 Coins) {
+                FStep2Call Ens(GM, TEXT("EnsurePlayerProgressInitialized"), InOutMissingFuncCalls);
+                Ens.Set<FString>(TEXT("PlayerKey"), K);
+                Ens.Exec();
+                FStep2Call SetC(GM, TEXT("SetPlayerCoins"), InOutMissingFuncCalls);
+                SetC.Set<FString>(TEXT("PlayerKey"), K);
+                SetC.Set<int32>(TEXT("NewCoins"), Coins);
+                SetC.Exec();
+                if (FMapProperty* MP = CastField<FMapProperty>(GM->GetClass()->FindPropertyByName(TEXT("PlayerHasPaidEntryByKey")))) {
+                    FScriptMapHelper MH(MP, MP->ContainerPtrToValuePtr<void>(GM));
+                    const int32 Idx = MH.FindMapIndexWithKey(&K);
+                    if (Idx != INDEX_NONE) {
+                        *reinterpret_cast<bool*>(MH.GetValuePtr(Idx)) = bPaid;
+                    }
+                }
+            };
+            SetupPlayer(KeyA, true, 500);
+            SetupPlayer(KeyB, true, 500);
+            SetupPlayer(KeyU, false, 500);
+
+            auto GetCoins = [&](const FString& K) -> int32 {
+                FStep2Call C(GM, TEXT("GetPlayerCoins"), InOutMissingFuncCalls);
+                C.Set<FString>(TEXT("PlayerKey"), K);
+                C.Exec();
+                return C.Get<int32>(TEXT("Coins"));
+            };
+            auto GetRank = [&](const FString& K, int32 SkillID) -> int32 {
+                FStep2Call C(GM, TEXT("GetPlayerSkillRank"), InOutMissingFuncCalls);
+                C.Set<FString>(TEXT("PlayerKey"), K);
+                C.Set<int32>(TEXT("SkillID"), SkillID);
+                C.Exec();
+                return C.Get<int32>(TEXT("Rank"));
+            };
+            auto SpawnFixed = [&](const TCHAR* Row, int32 Price, int32 Spot, bool bCur, bool bSG) {
+                FStep2Call S(Mgr, TEXT("SpawnSoulAtSpot"), InOutMissingFuncCalls);
+                S.Set<FName>(TEXT("RowName"), FName(Row));
+                S.Set<int32>(TEXT("Price"), Price);
+                S.Set<int32>(TEXT("SpotIndex"), Spot);
+                S.SetBool(TEXT("bIsCursed"), bCur);
+                S.SetBool(TEXT("bIsSilverOrGold"), bSG);
+                S.Exec();
+            };
+            auto Buy = [&](const FString& K, int32 Spot, int32 ReplaceSlot, bool& OutOk, int32& OutCode) {
+                FStep2Call P(Mgr, TEXT("TryPurchaseSoul"), InOutMissingFuncCalls);
+                P.Set<FString>(TEXT("PlayerKey"), K);
+                P.Set<AActor*>(TEXT("RequesterPS"), nullptr);
+                P.Set<AActor*>(TEXT("RequesterChar"), nullptr);
+                P.Set<int32>(TEXT("SpotIndex"), Spot);
+                P.Set<int32>(TEXT("ReplaceSlotIndex"), ReplaceSlot);
+                P.Exec();
+                OutOk = P.GetBool(TEXT("bSuccess"));
+                OutCode = P.Get<int32>(TEXT("FailCode"));
+            };
+
+            // 1. Pool filtering: story locks lifted (Courage01, Envy01, Silver01, Gold01 present), Lust gated, Ice excluded
+            {
+                SetBoolP(GM, TEXT("bLustSoulUnlocked"), false);
+                FStep2Call Pool1(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
+                Pool1.Exec();
+                TArray<FName> Rows1 = Pool1.Get<TArray<FName>>(TEXT("RowNames"));
+                Check(Rows1.Contains(FName(TEXT("DA_Soul_Unique_Courage01"))) &&
+                      Rows1.Contains(FName(TEXT("DA_Soul_Unique_Envy01"))) &&
+                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
+                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) &&
+                      Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Lust01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Ice01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride02"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Common_Pride05"))),
+                      FString::Printf(TEXT("Task 3: Pool L1R1 (no Overkill) lifted story locks, gated Lust/Ice/RankUp/Boost (size=%d)"), Rows1.Num()));
+
+                SetBoolP(GM, TEXT("bLustSoulUnlocked"), true);
+                FStep2Call Pool2(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
+                Pool2.Exec();
+                TArray<FName> Rows2 = Pool2.Get<TArray<FName>>(TEXT("RowNames"));
+                Check(Rows2.Contains(FName(TEXT("DA_Soul_Unique_Lust01"))),
+                      TEXT("Task 3: Lust01 unlocked in pool after bLustSoulUnlocked=true"));
+            }
+
+            // 2. Intermission spawns 3 unique souls + unpaid player rejected
+            {
+                FStep2Call Inter(Mgr, TEXT("OnIntermissionStarted"), InOutMissingFuncCalls);
+                Inter.Exec();
+                const int32 Cnt = GetIntP(Mgr, TEXT("LastIntermissionSpawnCount"));
+                Check(Cnt == 3, FString::Printf(TEXT("Task 3: OnIntermissionStarted spawns 3 souls (got %d)"), Cnt));
+
+                bool bOk = false; int32 Code = -1;
+                Buy(KeyU, 0, -1, bOk, Code);
+                Check(!bOk && Code == 2, FString::Printf(TEXT("Task 3: Unpaid player purchase rejected (ok=%d code=%d)"), bOk ? 1 : 0, Code));
+            }
+
+            // 3. Co-op Tier I (Pride01 unlocks Drink 50 globally) & Tier II-IV (personal rank 0->1->2->3, R4 cap, teammate 0->1, Common Pride05 unlocks)
+            {
+                FStep2Call ClearR(Mgr, TEXT("ResetForNewRun"), InOutMissingFuncCalls);
+                ClearR.Exec();
+                SpawnFixed(TEXT("DA_Soul_Unique_Pride01"), 50, 0, false, false);
+                bool bOk = false; int32 Code = -1;
+                Buy(KeyA, 0, -1, bOk, Code);
+                FStep2Call IsUnl(Deck, TEXT("IsDrinkUnlocked"), InOutMissingFuncCalls);
+                IsUnl.Set<int32>(TEXT("DrinkID"), 50);
+                IsUnl.Exec();
+                Check(bOk && Code == 0 && IsUnl.GetBool(TEXT("bUnlocked")) && GetCoins(KeyA) == 450,
+                      FString::Printf(TEXT("Task 3: Pride01 bought by A, Drink 50 unlocked globally, coins=%d"), GetCoins(KeyA)));
+
+                // Co-op race: Player B tries buying same spot 0 after A already bought it
+                Buy(KeyB, 0, -1, bOk, Code);
+                Check(!bOk && Code == 1 && GetCoins(KeyB) == 500,
+                      FString::Printf(TEXT("Task 3: Co-op stale spot rejected cleanly without charging B (code=%d coins=%d)"), Code, GetCoins(KeyB)));
+
+                // Rank up A to R4 (rank 3), verify 4th rejected and soul stays for B (rank 0->1)
+                for (int32 r = 0; r < 3; ++r) {
+                    SpawnFixed(TEXT("DA_Soul_Unique_Pride02"), 50, 1, false, false);
+                    Buy(KeyA, 1, -1, bOk, Code);
+                    Check(bOk && GetRank(KeyA, 8) == r + 1,
+                          FString::Printf(TEXT("Task 3: Pride rank-up A -> %d (ok=%d)"), GetRank(KeyA, 8), bOk ? 1 : 0));
+                }
+                SpawnFixed(TEXT("DA_Soul_Unique_Pride02"), 50, 1, false, false);
+                Buy(KeyA, 1, -1, bOk, Code);
+                Check(!bOk && Code == 4 && GetRank(KeyA, 8) == 3,
+                      FString::Printf(TEXT("Task 3: Pride rank-up blocked at R4 for A (code=%d)"), Code));
+                Buy(KeyB, 1, -1, bOk, Code);
+                Check(bOk && GetRank(KeyB, 8) == 1,
+                      FString::Printf(TEXT("Task 3: Remaining Pride rank-up bought by teammate B -> rank %d"), GetRank(KeyB, 8)));
+
+                // Now Common_Pride05 must be eligible in pool because A reached R4!
+                FStep2Call Pool3(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
+                Pool3.Exec();
+                TArray<FName> Rows3 = Pool3.Get<TArray<FName>>(TEXT("RowNames"));
+                Check(Rows3.Contains(FName(TEXT("DA_Soul_Common_Pride05"))) &&
+                      !Rows3.Contains(FName(TEXT("DA_Soul_Unique_Pride01"))),
+                      TEXT("Task 3: Pride01 omitted after unlock & Common_Pride05 eligible once A reached R4"));
+            }
+
+            // 4. Dareka raises basic cards 1, 2, 3
+            {
+                SpawnFixed(TEXT("DA_Soul_Unique_Dareka01"), 50, 2, false, false);
+                bool bOk = false; int32 Code = -1;
+                Buy(KeyA, 2, -1, bOk, Code);
+                Check(bOk && GetRank(KeyA, 1) == 1 && GetRank(KeyA, 2) == 1 && GetRank(KeyA, 3) == 1,
+                      TEXT("Task 3: Dareka raises basic cards 1, 2, 3 by +1"));
+            }
+
+            // 5. Silver01 + Gold01 (price 0, +1 HandLimit each) + Virtue + SoulCap (3 at L1) full -> ReplaceSlot flow
+            {
+                bool bOk = false; int32 Code = -1;
+                SpawnFixed(TEXT("DA_Soul_Special_Silver01"), 0, 3, false, true);
+                Buy(KeyA, 3, -1, bOk, Code);
+                Check(bOk, TEXT("Task 3: Silver01 bought for 0 coins"));
+
+                SpawnFixed(TEXT("DA_Soul_Special_Gold01"), 0, 4, false, true);
+                Buy(KeyA, 4, -1, bOk, Code);
+                Check(bOk, TEXT("Task 3: Gold01 bought for 0 coins"));
+
+                SpawnFixed(TEXT("DA_Soul_Unique_Charity01"), 50, 5, false, false);
+                Buy(KeyA, 5, -1, bOk, Code);
+                Check(bOk, TEXT("Task 3: Charity01 (+5 AlcMax) fills 3/3 L1 SoulCap"));
+
+                // 4th passive soul with ReplaceSlotIndex=-1 must return FailCode=10 (NeedReplace)
+                SpawnFixed(TEXT("DA_Soul_Unique_Hope01"), 50, 6, false, false);
+                Buy(KeyA, 6, -1, bOk, Code);
+                Check(!bOk && Code == 10,
+                      FString::Printf(TEXT("Task 3: 4th passive soul triggers SoulCap replace modal (code=%d)"), Code));
+
+                // Replace slot 2 (Charity01) with Hope01 -> succeeds, still 3 passive souls
+                Buy(KeyA, 6, 2, bOk, Code);
+                Check(bOk && Code == 0,
+                      FString::Printf(TEXT("Task 3: Replacing slot 2 succeeded (ok=%d code=%d)"), bOk ? 1 : 0, Code));
+
+                FStep2Call Bon(Mgr, TEXT("GetPlayerSoulStatBonuses"), InOutMissingFuncCalls);
+                Bon.Set<FString>(TEXT("PlayerKey"), KeyA);
+                Bon.Exec();
+                Check(Bon.Get<int32>(TEXT("AlcoholMaxBonus")) == 5 &&
+                      Bon.Get<int32>(TEXT("HandLimitBonus")) == 2 &&
+                      Bon.Get<int32>(TEXT("ActivePassiveCount")) == 3,
+                      FString::Printf(TEXT("Task 3: Passive bonuses A: alc=%d hand=%d count=%d"),
+                                      Bon.Get<int32>(TEXT("AlcoholMaxBonus")), Bon.Get<int32>(TEXT("HandLimitBonus")),
+                                      Bon.Get<int32>(TEXT("ActivePassiveCount"))));
+            }
+
+            // 6. Cursed Souls (Iron Will queue when 8 spots full + personal Ice01->Ice02->Ice03 progression)
+            {
+                FStep2Call Clr(Mgr, TEXT("ResetForNewRun"), InOutMissingFuncCalls);
+                Clr.Exec();
+                for (int32 s = 0; s < 8; ++s) {
+                    FStep2Call SpC(Mgr, TEXT("SpawnOrQueueCursedSoul"), InOutMissingFuncCalls);
+                    SpC.Exec();
+                    Check(SpC.Get<int32>(TEXT("AssignedSpot")) == s,
+                          FString::Printf(TEXT("Task 3: Cursed Soul spot %d assigned"), s));
+                }
+                FStep2Call SpQ(Mgr, TEXT("SpawnOrQueueCursedSoul"), InOutMissingFuncCalls);
+                SpQ.Exec();
+                Check(SpQ.Get<int32>(TEXT("AssignedSpot")) == -1 && GetIntP(Mgr, TEXT("PendingCursedQueue")) == 1,
+                      TEXT("Task 3: 9th Cursed Soul queued cleanly (AssignedSpot=-1, Queue=1)"));
+
+                bool bOk = false; int32 Code = -1;
+                Buy(KeyB, 0, -1, bOk, Code); // B gets Ice01 (+5 alc, +1 free); frees spot 0 -> pops queued Cursed Soul!
+                Check(bOk && GetIntP(Mgr, TEXT("PendingCursedQueue")) == 0,
+                      TEXT("Task 3: Buying Cursed Soul popped PendingCursedQueue -> 0"));
+                Buy(KeyB, 1, -1, bOk, Code); // B gets Ice02 (+8 alc, +1 free)
+                Buy(KeyB, 2, -1, bOk, Code); // B gets Ice03 (+12 alc, +1 free)
+                Check(bOk, TEXT("Task 3: B progressed Ice01->Ice02->Ice03"));
+                Buy(KeyB, 3, -1, bOk, Code); // 4th Cursed Soul rejected for B
+                Check(!bOk && Code == 4, TEXT("Task 3: 4th Cursed Soul rejected (max 3 per player)"));
+
+                FStep2Call BonB(Mgr, TEXT("GetPlayerSoulStatBonuses"), InOutMissingFuncCalls);
+                BonB.Set<FString>(TEXT("PlayerKey"), KeyB);
+                BonB.Exec();
+                Check(BonB.Get<int32>(TEXT("AlcoholMaxBonus")) == 25 && BonB.Get<int32>(TEXT("FreeChangeBonus")) == 3,
+                      FString::Printf(TEXT("Task 3: Ice01+02+03 totals B: alc=%d free=%d"),
+                                      BonB.Get<int32>(TEXT("AlcoholMaxBonus")), BonB.Get<int32>(TEXT("FreeChangeBonus"))));
+            }
+
+            // 7. NextRoundEffect (Drunkard01, Blessed01, Miser01, Rejection01, Common_Pride05) + BattleCore sync + Expiry
+            {
+                FStep2Call Clr(Mgr, TEXT("ResetForNewRun"), InOutMissingFuncCalls);
+                Clr.Exec();
+                SetupPlayer(KeyA, true, 500);
+                SpawnFixed(TEXT("DA_Soul_Common_Drunkard01"),  50, 0, false, false);
+                SpawnFixed(TEXT("DA_Soul_Common_Blessed01"),   50, 1, false, false);
+                SpawnFixed(TEXT("DA_Soul_Common_Miser01"),     50, 2, false, false);
+                SpawnFixed(TEXT("DA_Soul_Common_Rejection01"), 50, 3, false, false);
+                SpawnFixed(TEXT("DA_Soul_Common_Pride05"),     50, 4, false, false);
+                bool bOk = false; int32 Code = -1;
+                for (int32 s = 0; s < 5; ++s) { Buy(KeyA, s, -1, bOk, Code); Check(bOk, FString::Printf(TEXT("Task 3: Bought NextRound soul %d"), s)); }
+
+                // Before round starts: NextRound effects are pending, not active yet
+                FStep2Call BonPre(Mgr, TEXT("GetPlayerSoulStatBonuses"), InOutMissingFuncCalls);
+                BonPre.Set<FString>(TEXT("PlayerKey"), KeyA);
+                BonPre.Exec();
+                Check(BonPre.Get<int32>(TEXT("AlcoholMaxBonus")) == 0 && FMath::IsNearlyEqual(BonPre.Get<float>(TEXT("CoinMult")), 1.0f, 0.01f),
+                      TEXT("Task 3: Pending NextRound souls inactive until OnNewRoundStarting"));
+
+                FStep2Call StartR(Mgr, TEXT("OnNewRoundStarting"), InOutMissingFuncCalls);
+                StartR.Exec();
+                FStep2Call ApplyBC(Mgr, TEXT("ApplyActivePlayerBonusesToBattleCore"), InOutMissingFuncCalls);
+                ApplyBC.Set<FString>(TEXT("PlayerKey"), KeyA);
+                ApplyBC.Exec();
+
+                Check(GetIntP(Core, TEXT("PlayerAlcoholMax")) == 21 &&
+                      GetIntP(Core, TEXT("PlayerFreeChangeCount")) == 1 &&
+                      GetIntP(Core, TEXT("PlayerSoulAlcoholOffset")) == -3 &&
+                      FMath::IsNearlyEqual(GetFloatP(Core, TEXT("PlayerCoinMultSoul")), 2.0f, 0.01f),
+                      FString::Printf(TEXT("Task 3: Active NextRound applied to BattleCore (alcMax=%d free=%d off=%d mult=%.1f)"),
+                                      GetIntP(Core, TEXT("PlayerAlcoholMax")), GetIntP(Core, TEXT("PlayerFreeChangeCount")),
+                                      GetIntP(Core, TEXT("PlayerSoulAlcoholOffset")), GetFloatP(Core, TEXT("PlayerCoinMultSoul"))));
+
+                // Verify DeckAndRules->BoostedSpecialDrinkIDs contains 50 (Pride05)
+                FArrayProperty* BoostP = CastField<FArrayProperty>(Deck->GetClass()->FindPropertyByName(TEXT("BoostedSpecialDrinkIDs")));
+                const TArray<int32>* BoostArr = BoostP ? BoostP->ContainerPtrToValuePtr<TArray<int32>>(Deck) : nullptr;
+                Check(BoostArr != nullptr && BoostArr->Contains(50),
+                      TEXT("Task 3: Common_Pride05 populated DeckAndRules->BoostedSpecialDrinkIDs with Drink 50"));
+
+                // Expiry after round ends
+                FStep2Call EndC(Mgr, TEXT("OnRoundEndedCleanup"), InOutMissingFuncCalls);
+                EndC.Exec();
+                FStep2Call MultPost(Mgr, TEXT("GetPlayerVictoryCoinMult"), InOutMissingFuncCalls);
+                MultPost.Set<FString>(TEXT("PlayerKey"), KeyA);
+                MultPost.Exec();
+                Check(FMath::IsNearlyEqual(MultPost.Get<float>(TEXT("ReturnValue")), 1.0f, 0.01f) &&
+                      BoostArr != nullptr && BoostArr->Num() == 0,
+                      TEXT("Task 3: OnRoundEndedCleanup expired NextRound buffs & cleared BoostedSpecialDrinkIDs"));
+            }
+
+            // 8. Rabbit +50 coins (capped at 999) + double-collect guard
+            {
+                SetupPlayer(KeyA, true, 970);
+                FStep2Call SpR(Mgr, TEXT("SpawnRabbitAtSpot"), InOutMissingFuncCalls);
+                SpR.Set<int32>(TEXT("SpotIndex"), 0);
+                SpR.Exec();
+
+                FStep2Call Col1(Mgr, TEXT("TryCollectRabbit"), InOutMissingFuncCalls);
+                Col1.Set<FString>(TEXT("PlayerKey"), KeyA);
+                Col1.Set<AActor*>(TEXT("RequesterChar"), nullptr);
+                Col1.Exec();
+                Check(Col1.GetBool(TEXT("ReturnValue")) && GetCoins(KeyA) == 999,
+                      FString::Printf(TEXT("Task 3: Rabbit grants +50 coins clamped at 999 (got %d)"), GetCoins(KeyA)));
+
+                FStep2Call Col2(Mgr, TEXT("TryCollectRabbit"), InOutMissingFuncCalls);
+                Col2.Set<FString>(TEXT("PlayerKey"), KeyB);
+                Col2.Set<AActor*>(TEXT("RequesterChar"), nullptr);
+                Col2.Exec();
+                Check(!Col2.GetBool(TEXT("ReturnValue")), TEXT("Task 3: Double-collect on Rabbit rejected cleanly"));
+            }
+
+            Mgr->Destroy();
+            Core->Destroy();
+            Deck->Destroy();
+            GM->Destroy();
+        }
+    }
+
     return Failures;
 }
 

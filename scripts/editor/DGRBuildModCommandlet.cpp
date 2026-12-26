@@ -8,6 +8,7 @@
 #include "DGRBuildModules.h"
 #include "DGRK2SoulActors.h"
 #include "DGRK2SoulCatalog.h"
+#include "DGRK2SoulManager.h"
 #include "DGRK2SoulReplaceHUD.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
@@ -220,6 +221,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* PlayerHUDWBP = DGRModTU::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
+    UBlueprint* SoulMgrBP = DGRK2::CreateSoulAndRabbitManagerSkeleton(Err);
+    if (!SoulMgrBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateSoulAndRabbitManagerSkeleton failed: %s"), *Err); return 1; }
+
     UBlueprint* GameManagerBP = DGRModTU::CreateGameManagerSkeleton(
         BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
         BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, Err);
@@ -273,6 +277,13 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     if (!DGRK2::FinalizeSoulReplaceHUD(SoulReplaceWBP, BridgeBP, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSoulReplaceHUD failed: %s"), *Err);
+        return 1;
+    }
+
+    if (!DGRK2::FinalizeSoulAndRabbitManager(
+            SoulMgrBP, GameManagerBP, DeckRulesBP, BattleCoreBP, BridgeBP,
+            SoulCatalogBP, BattleMathBP, SoulActorBP, RabbitActorBP, IntoxBP, Err)) {
+        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSoulAndRabbitManager failed: %s"), *Err);
         return 1;
     }
 
