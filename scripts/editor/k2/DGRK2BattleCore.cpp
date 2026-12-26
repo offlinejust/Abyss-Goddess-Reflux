@@ -3,7 +3,9 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRK2FemmeBillboard.h"
+#include "infra/DGRAssetInfra.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "PlayerCharacter.h"
 
 namespace DGRK2 {
@@ -124,7 +126,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     // 0. RepNotify sync + BumpTableStateRevision + CleanupRoundVisuals + GetFullDrinkSequenceDuration
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("OnTableStateUpdated"), Diag);
-        F.Set(TEXT("ClientRepSyncCount"), F.Var(TEXT("ClientRepSyncCount")) + F.Int(1));
+        F.Set(TEXT("ClientRepSyncCount"), F.Var(TEXT("ClientRepSyncCount")) + 1);
         F.End();
     }
     for (const TCHAR* VarNm : {
@@ -140,7 +142,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
 
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("BumpTableStateRevision"), Diag);
-        F.Set(TEXT("TableStateRevision"), F.Var(TEXT("TableStateRevision")) + F.Int(1));
+        F.Set(TEXT("TableStateRevision"), F.Var(TEXT("TableStateRevision")) + 1);
         F.SelfCall(TEXT("OnTableStateUpdated"));
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SyncActivePlayerHUDState"));
@@ -149,9 +151,9 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CleanupRoundVisuals"), Diag);
-        ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
-        ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
-        ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
+        K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
+        K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
+        K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         F.If(F.Var(TEXT("DrinkVFXController")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("ResetMaltRockbearerScale"));
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("Multicast_ClearShotVFX"));
@@ -165,32 +167,35 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     // 1. HasActiveFamTrick(TrickID) -> bActive & 2. GetActiveCoinAndCostMult() -> Mult
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("HasActiveFamTrick"), Diag, {
-            FK2ParamSpec::In(TEXT("TrickID"), IntT), FK2ParamSpec::Out(TEXT("bActive"), BoolT),
+            FK2ParamSpec::In(TEXT("TrickID"), IntT),
+            FK2ParamSpec::Out(TEXT("bActive"), BoolT),
         });
         FK2Val ID = F.Param(TEXT("TrickID"));
-        F.Set(TEXT("bActive"), BAnd(F, BOr(F, F.Var(TEXT("ActiveFamTrickA")) == ID, F.Var(TEXT("ActiveFamTrickB")) == ID), ID > F.Int(0)));
+        F.Set(TEXT("bActive"), F.BoolAnd(F.BoolOr(F.Var(TEXT("ActiveFamTrickA")) == ID, F.Var(TEXT("ActiveFamTrickB")) == ID), ID > 0));
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetActiveCoinAndCostMult"), Diag, {
             FK2ParamSpec::Out(TEXT("Mult"), FloatT),
         });
-        F.Set(TEXT("Mult"), F.Float(1.0f));
+        F.Set(TEXT("Mult"), 1.0f);
         F.IfElse(HasTrick(F, 2), [&] {
-            F.Set(TEXT("Mult"), F.Float(3.0f));
+            F.Set(TEXT("Mult"), 3.0f);
         }, [&] {
-            F.If(HasTrick(F, 1), [&] { F.Set(TEXT("Mult"), F.Float(2.0f)); });
+            F.If(HasTrick(F, 1), [&] { F.Set(TEXT("Mult"), 2.0f); });
         });
         F.End();
     }
 
-    // 0b. SSOT bridge helpers (12 compact wrappers delegating to OwnerGameManager by ActivePlayerKey)
+    // 0b. SSOT bridge helpers (delegating to OwnerGameManager by ActivePlayerKey)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_GetCoins"), Diag, { FK2ParamSpec::Out(TEXT("Coins"), IntT) });
-        F.Set(TEXT("Coins"), F.Int(0));
+        F.Set(TEXT("Coins"), 0);
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
-            FK2Val C; F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerCoins"), {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))), FK2Arg::Out(C, TEXT("Coins")),
+            FK2Val C;
+            F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerCoins"), {
+                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+                FK2Arg::Out(C, TEXT("Coins")),
             });
             F.Set(TEXT("Coins"), C);
         });
@@ -200,7 +205,8 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_SetCoins"), Diag, { FK2ParamSpec::In(TEXT("NewCoins"), IntT) });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SetPlayerCoins"), {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))), FK2Arg::Named(TEXT("NewCoins"), F.Param(TEXT("NewCoins"))),
+                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+                FK2Arg::Named(TEXT("NewCoins"),  F.Param(TEXT("NewCoins"))),
             });
         });
         F.End();
@@ -211,81 +217,106 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
             FK2ParamSpec::Out(TEXT("IcepickCount"), IntT),
             FK2ParamSpec::Out(TEXT("bIronWillBlocked"), BoolT),
         });
-        F.Set(TEXT("Penalty"), F.Int(0)); F.Set(TEXT("IcepickCount"), F.Int(0)); F.Set(TEXT("bIronWillBlocked"), F.Bool(false));
+        F.Set(TEXT("Penalty"), 0);
+        F.Set(TEXT("IcepickCount"), 0);
+        F.Set(TEXT("bIronWillBlocked"), false);
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             FK2Val P, I, B;
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerRoundPenalties"), {
                 FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
-                FK2Arg::Out(P, TEXT("Penalty")), FK2Arg::Out(I, TEXT("IcepickCount")), FK2Arg::Out(B, TEXT("bIronWillBlocked")),
+                FK2Arg::Out(P, TEXT("Penalty")),
+                FK2Arg::Out(I, TEXT("IcepickCount")),
+                FK2Arg::Out(B, TEXT("bIronWillBlocked")),
             });
-            F.Set(TEXT("Penalty"), P); F.Set(TEXT("IcepickCount"), I); F.Set(TEXT("bIronWillBlocked"), B);
+            F.Set(TEXT("Penalty"), P);
+            F.Set(TEXT("IcepickCount"), I);
+            F.Set(TEXT("bIronWillBlocked"), B);
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_SetPenalties"), Diag, {
-            FK2ParamSpec::In(TEXT("Penalty"), IntT), FK2ParamSpec::In(TEXT("IcepickCount"), IntT), FK2ParamSpec::In(TEXT("bIronWillBlocked"), BoolT),
+            FK2ParamSpec::In(TEXT("Penalty"), IntT),
+            FK2ParamSpec::In(TEXT("IcepickCount"), IntT),
+            FK2ParamSpec::In(TEXT("bIronWillBlocked"), BoolT),
         });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SetPlayerRoundPenalties"), {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
-                FK2Arg::Named(TEXT("Penalty"), F.Param(TEXT("Penalty"))),
-                FK2Arg::Named(TEXT("IcepickCount"), F.Param(TEXT("IcepickCount"))),
+                FK2Arg::Named(TEXT("PlayerKey"),        F.Var(TEXT("ActivePlayerKey"))),
+                FK2Arg::Named(TEXT("Penalty"),          F.Param(TEXT("Penalty"))),
+                FK2Arg::Named(TEXT("IcepickCount"),     F.Param(TEXT("IcepickCount"))),
                 FK2Arg::Named(TEXT("bIronWillBlocked"), F.Param(TEXT("bIronWillBlocked"))),
             });
         });
         F.End();
     }
-    for (const auto& Pair : { TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_AddRunAlcPenalty"), TEXT("AddPlayerRunAlcPenalty")),
-                              TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_AddRoundAlcPenalty"), TEXT("AddPlayerRoundAlcPenalty")) }) {
+    for (const auto& Pair : {
+        TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_AddRunAlcPenalty"),   TEXT("AddPlayerRunAlcPenalty")),
+        TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_AddRoundAlcPenalty"), TEXT("AddPlayerRoundAlcPenalty")),
+    }) {
         FK2Builder F = FK2Builder::BeginFunction(BP, Pair.Key, Diag, { FK2ParamSpec::In(TEXT("Delta"), IntT) });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, Pair.Value, {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))), FK2Arg::Named(TEXT("Delta"), F.Param(TEXT("Delta"))),
+                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+                FK2Arg::Named(TEXT("Delta"),     F.Param(TEXT("Delta"))),
             });
         });
         F.End();
     }
-    for (const auto& Pair : { TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_ClearRoundAlcPenalty"), TEXT("ClearPlayerRoundAlcPenalty")),
-                              TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_MarkParticipated"),     TEXT("MarkPlayerParticipatedInRound")),
-                              TPair<const TCHAR*, const TCHAR*>(TEXT("EnsureCardRanksInit"),       TEXT("EnsurePlayerProgressInitialized")) }) {
+    for (const auto& Pair : {
+        TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_ClearRoundAlcPenalty"), TEXT("ClearPlayerRoundAlcPenalty")),
+        TPair<const TCHAR*, const TCHAR*>(TEXT("SSOT_MarkParticipated"),     TEXT("MarkPlayerParticipatedInRound")),
+        TPair<const TCHAR*, const TCHAR*>(TEXT("EnsureCardRanksInit"),       TEXT("EnsurePlayerProgressInitialized")),
+    }) {
         FK2Builder F = FK2Builder::BeginFunction(BP, Pair.Key, Diag);
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
-            F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, Pair.Value, { FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))) });
+            F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, Pair.Value, {
+                FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+            });
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_GetHand"), Diag, {
-            FK2ParamSpec::Out(TEXT("Cards"), IntArrT), FK2ParamSpec::Out(TEXT("Sealed"), BoolArrT), FK2ParamSpec::Out(TEXT("Remain"), IntArrT),
+            FK2ParamSpec::Out(TEXT("Cards"),  IntArrT),
+            FK2ParamSpec::Out(TEXT("Sealed"), BoolArrT),
+            FK2ParamSpec::Out(TEXT("Remain"), IntArrT),
         });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             FK2Val C, S, R;
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerHandArrays"), {
                 FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
-                FK2Arg::Out(C, TEXT("Cards")), FK2Arg::Out(S, TEXT("Sealed")), FK2Arg::Out(R, TEXT("Remain")),
+                FK2Arg::Out(C, TEXT("Cards")),
+                FK2Arg::Out(S, TEXT("Sealed")),
+                FK2Arg::Out(R, TEXT("Remain")),
             });
-            F.Set(TEXT("Cards"), C); F.Set(TEXT("Sealed"), S); F.Set(TEXT("Remain"), R);
+            F.Set(TEXT("Cards"), C);
+            F.Set(TEXT("Sealed"), S);
+            F.Set(TEXT("Remain"), R);
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_SetHand"), Diag, {
-            FK2ParamSpec::In(TEXT("Cards"), IntArrT), FK2ParamSpec::In(TEXT("Sealed"), BoolArrT), FK2ParamSpec::In(TEXT("Remain"), IntArrT),
+            FK2ParamSpec::In(TEXT("Cards"),  IntArrT),
+            FK2ParamSpec::In(TEXT("Sealed"), BoolArrT),
+            FK2ParamSpec::In(TEXT("Remain"), IntArrT),
         });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SetPlayerHandArrays"), {
                 FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
-                FK2Arg::Named(TEXT("Cards"), F.Param(TEXT("Cards"))),
-                FK2Arg::Named(TEXT("Sealed"), F.Param(TEXT("Sealed"))),
-                FK2Arg::Named(TEXT("Remain"), F.Param(TEXT("Remain"))),
+                FK2Arg::Named(TEXT("Cards"),     F.Param(TEXT("Cards"))),
+                FK2Arg::Named(TEXT("Sealed"),    F.Param(TEXT("Sealed"))),
+                FK2Arg::Named(TEXT("Remain"),    F.Param(TEXT("Remain"))),
             });
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SSOT_SyncIntox"), Diag, {
-            FK2ParamSpec::In(TEXT("CurrentAlcohol"), IntT), FK2ParamSpec::In(TEXT("AlcoholMax"), IntT), FK2ParamSpec::In(TEXT("bIsBust"), BoolT),
+            FK2ParamSpec::In(TEXT("CurrentAlcohol"), IntT),
+            FK2ParamSpec::In(TEXT("AlcoholMax"),     IntT),
+            FK2ParamSpec::In(TEXT("bIsBust"),        BoolT),
         });
         F.IfAnd({ [&] { return F.Var(TEXT("OwnerGameManager")).IsValidObj(); }, [&] { return F.Var(TEXT("ActiveDrinkerChar")).IsValidObj(); } }, [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SyncPlayerIntoxication"), {
@@ -311,17 +342,20 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     // 3. GetEffectivePlayerAlcoholMax & 4. GetSkillRank / SetSkillRank & 5. GetSkillBaseReqAlcohol / GetEffectiveCardRequirement
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetEffectivePlayerAlcoholMax"), Diag, { FK2ParamSpec::Out(TEXT("MaxAlc"), IntT) });
-        FK2Val Pen; F.SelfCall(TEXT("SSOT_GetPenalties"), { FK2Arg::Out(Pen, TEXT("Penalty")) });
-        F.Set(TEXT("MaxAlc"), MaxI(F, F.Var(TEXT("PlayerAlcoholMax")) - Pen, F.Int(1)));
+        FK2Val Pen;
+        F.SelfCall(TEXT("SSOT_GetPenalties"), { FK2Arg::Out(Pen, TEXT("Penalty")) });
+        F.Set(TEXT("MaxAlc"), K2Ops::MaxInt(F, F.Var(TEXT("PlayerAlcoholMax")) - Pen, F.Int(1)));
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetSkillRank"), Diag, {
-            FK2ParamSpec::In(TEXT("SkillID"), IntT), FK2ParamSpec::Out(TEXT("Rank"), IntT),
+            FK2ParamSpec::In(TEXT("SkillID"), IntT),
+            FK2ParamSpec::Out(TEXT("Rank"), IntT),
         });
-        F.Set(TEXT("Rank"), F.Int(0));
+        F.Set(TEXT("Rank"), 0);
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
-            FK2Val Rk; F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerSkillRank"), {
+            FK2Val Rk;
+            F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("GetPlayerSkillRank"), {
                 FK2Arg::Named(TEXT("PlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
                 FK2Arg::Named(TEXT("SkillID"),   F.Param(TEXT("SkillID"))),
                 FK2Arg::Out(Rk, TEXT("Rank")),
@@ -332,7 +366,8 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetSkillRank"), Diag, {
-            FK2ParamSpec::In(TEXT("SkillID"), IntT), FK2ParamSpec::In(TEXT("Rank"), IntT),
+            FK2ParamSpec::In(TEXT("SkillID"), IntT),
+            FK2ParamSpec::In(TEXT("Rank"), IntT),
         });
         F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("OwnerGameManager")), GMClass, TEXT("SetPlayerSkillRank"), {
@@ -345,63 +380,76 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetSkillBaseReqAlcohol"), Diag, {
-            FK2ParamSpec::In(TEXT("SkillID"), IntT), FK2ParamSpec::In(TEXT("Rank"), IntT),
-            FK2ParamSpec::Out(TEXT("BaseReq"), IntT), FK2ParamSpec::Out(TEXT("bOffsetFromMax"), BoolT),
+            FK2ParamSpec::In(TEXT("SkillID"), IntT),
+            FK2ParamSpec::In(TEXT("Rank"), IntT),
+            FK2ParamSpec::Out(TEXT("BaseReq"), IntT),
+            FK2ParamSpec::Out(TEXT("bOffsetFromMax"), BoolT),
         });
-        F.Set(TEXT("BaseReq"), F.Int(1)); F.Set(TEXT("bOffsetFromMax"), F.Bool(false));
-        FK2Val ClR = ClampI(F, F.Param(TEXT("Rank")), 0, 3);
-        F.TryRow(SkillCardsDT, Make4DigitRow(F, TEXT("DA_SkillItemV2_"), F.Param(TEXT("SkillID"))), [&](const FK2Val& Row) {
-            F.Set(TEXT("BaseReq"), SelI(F, ClR == F.Int(0), Row.Field(TEXT("RankReqR1")),
-                                        SelI(F, ClR == F.Int(1), Row.Field(TEXT("RankReqR2")),
-                                             SelI(F, ClR == F.Int(2), Row.Field(TEXT("RankReqR3")), Row.Field(TEXT("RankReqR4"))))));
-            F.Set(TEXT("bOffsetFromMax"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), { Row.Field(TEXT("RawPropsJSON")), F.Str(TEXT("OffsetFromAlcoholMax")) }));
+        F.Set(TEXT("BaseReq"), 1);
+        F.Set(TEXT("bOffsetFromMax"), false);
+        FK2Val ClampedRank = K2Ops::ClampInt(F, F.Param(TEXT("Rank")), F.Int(0), F.Int(3));
+        F.TryRow(SkillCardsDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_SkillItemV2_"), F.Param(TEXT("SkillID"))), [&](const FK2Val& Row) {
+            F.Set(TEXT("BaseReq"), K2Ops::SelectInt(F, ClampedRank == 0, Row.Field(TEXT("RankReqR1")),
+                K2Ops::SelectInt(F, ClampedRank == 1, Row.Field(TEXT("RankReqR2")),
+                    K2Ops::SelectInt(F, ClampedRank == 2, Row.Field(TEXT("RankReqR3")), Row.Field(TEXT("RankReqR4"))))));
+            F.Set(TEXT("bOffsetFromMax"), K2Ops::StringContains(F, Row.Field(TEXT("RawPropsJSON")), F.Str(TEXT("OffsetFromAlcoholMax"))));
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetEffectiveCardRequirement"), Diag, {
-            FK2ParamSpec::In(TEXT("SkillID"), IntT), FK2ParamSpec::In(TEXT("Rank"), IntT),
+            FK2ParamSpec::In(TEXT("SkillID"), IntT),
+            FK2ParamSpec::In(TEXT("Rank"), IntT),
             FK2ParamSpec::Out(TEXT("RequiredAlcohol"), IntT),
         });
         FK2Val BaseReq, IsOff, MaxAlc;
         F.SelfCall(TEXT("GetSkillBaseReqAlcohol"), {
-            FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))), FK2Arg::Named(TEXT("Rank"), F.Param(TEXT("Rank"))),
-            FK2Arg::Out(BaseReq, TEXT("BaseReq")), FK2Arg::Out(IsOff, TEXT("bOffsetFromMax")),
+            FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))),
+            FK2Arg::Named(TEXT("Rank"),    F.Param(TEXT("Rank"))),
+            FK2Arg::Out(BaseReq, TEXT("BaseReq")),
+            FK2Arg::Out(IsOff,   TEXT("bOffsetFromMax")),
         });
         F.SelfCall(TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(MaxAlc, TEXT("MaxAlc")) });
-        FK2Val Fog = HasTrick(F, 9);
         F.Set(TEXT("RequiredAlcohol"), F.Call(MathClass, TEXT("CalcEffectiveRequiredAlcohol"), {
-            FK2Arg::Named(TEXT("BaseReq"), BaseReq), FK2Arg::Named(TEXT("Mult"), F.Float(1.0f)),
-            FK2Arg::Named(TEXT("bOffsetFromAlcoholMax"), IsOff), FK2Arg::Named(TEXT("PlayerAlcoholMax"), MaxAlc),
-            FK2Arg::Named(TEXT("bBrainFogActive"), Fog), FK2Arg::Named(TEXT("SoulOffset"), F.Var(TEXT("PlayerSoulAlcoholOffset"))),
+            FK2Arg::Named(TEXT("BaseReq"),               BaseReq),
+            FK2Arg::Named(TEXT("Mult"),                  F.Float(1.0f)),
+            FK2Arg::Named(TEXT("bOffsetFromAlcoholMax"), IsOff),
+            FK2Arg::Named(TEXT("PlayerAlcoholMax"),      MaxAlc),
+            FK2Arg::Named(TEXT("bBrainFogActive"),       HasTrick(F, 9)),
+            FK2Arg::Named(TEXT("SoulOffset"),            F.Var(TEXT("PlayerSoulAlcoholOffset"))),
         }));
         F.End();
     }
 
-    // 6. CountActiveSkillCopies, SumPassiveOffsets, AddCardToHandOrCoins, DiscardCardsFromHand, ReplaceActiveCardsInHand
+    // 6. Hand manipulation: CountActiveSkillCopies, SumPassiveOffsets, AddCardToHandOrCoins, DiscardCardsFromHand, ReplaceActiveCardsInHand
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CountActiveSkillCopies"), Diag, {
-            FK2ParamSpec::In(TEXT("TargetID"), IntT), FK2ParamSpec::Out(TEXT("Copies"), IntT),
+            FK2ParamSpec::In(TEXT("TargetID"), IntT),
+            FK2ParamSpec::Out(TEXT("Copies"), IntT),
         });
-        F.Set(TEXT("Copies"), F.Int(0));
-        FK2Val Cards; F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(Cards, TEXT("Cards")) });
+        F.Set(TEXT("Copies"), 0);
+        FK2Val Cards;
+        F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(Cards, TEXT("Cards")) });
         F.ForEach(Cards, [&](const FK2Val&, const FK2Val& Item) {
-            F.If(Item == F.Param(TEXT("TargetID")), [&] { F.Set(TEXT("Copies"), F.Var(TEXT("Copies")) + F.Int(1)); });
+            F.If(Item == F.Param(TEXT("TargetID")), [&] { F.Set(TEXT("Copies"), F.Var(TEXT("Copies")) + 1); });
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SumPassiveOffsets"), Diag, {
-            FK2ParamSpec::Out(TEXT("DemonLiverOffset"), IntT), FK2ParamSpec::Out(TEXT("HeavyIntoxOffset"), IntT),
+            FK2ParamSpec::Out(TEXT("DemonLiverOffset"), IntT),
+            FK2ParamSpec::Out(TEXT("HeavyIntoxOffset"), IntT),
         });
-        F.Set(TEXT("DemonLiverOffset"), F.Int(0)); F.Set(TEXT("HeavyIntoxOffset"), F.Int(0));
-        FK2Val Cards; F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(Cards, TEXT("Cards")) });
+        F.Set(TEXT("DemonLiverOffset"), 0);
+        F.Set(TEXT("HeavyIntoxOffset"), 0);
+        FK2Val Cards;
+        F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(Cards, TEXT("Cards")) });
         F.ForEach(Cards, [&](const FK2Val&, const FK2Val& Elem) {
-            F.IfElse(BAnd(F, Elem >= F.Int(101), Elem <= F.Int(104)), [&] {
-                F.Set(TEXT("DemonLiverOffset"), F.Var(TEXT("DemonLiverOffset")) - (Elem - F.Int(100)));
+            F.IfElse(F.BoolAnd(Elem >= 101, Elem <= 104), [&] {
+                F.Set(TEXT("DemonLiverOffset"), F.Var(TEXT("DemonLiverOffset")) - (Elem - 100));
             }, [&] {
-                F.If(BAnd(F, Elem >= F.Int(201), Elem <= F.Int(204)), [&] {
-                    F.Set(TEXT("HeavyIntoxOffset"), F.Var(TEXT("HeavyIntoxOffset")) + (Elem - F.Int(200)));
+                F.If(F.BoolAnd(Elem >= 201, Elem <= 204), [&] {
+                    F.Set(TEXT("HeavyIntoxOffset"), F.Var(TEXT("HeavyIntoxOffset")) + (Elem - 200));
                 });
             });
         });
@@ -409,78 +457,76 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("AddCardToHandOrCoins"), Diag, {
-            FK2ParamSpec::In(TEXT("SkillID"), IntT), FK2ParamSpec::In(TEXT("RemainTurns"), IntT),
-            FK2ParamSpec::Out(TEXT("bAdded"), BoolT), FK2ParamSpec::Out(TEXT("CoinsAdded"), IntT),
+            FK2ParamSpec::In(TEXT("SkillID"), IntT),
+            FK2ParamSpec::In(TEXT("RemainTurns"), IntT),
+            FK2ParamSpec::Out(TEXT("bAdded"), BoolT),
+            FK2ParamSpec::Out(TEXT("CoinsAdded"), IntT),
         });
-        F.Set(TEXT("bAdded"), F.Bool(false)); F.Set(TEXT("CoinsAdded"), F.Int(0));
-        F.DeclareLocal(TEXT("Cards"), IntArrT); F.DeclareLocal(TEXT("Sealed"), BoolArrT); F.DeclareLocal(TEXT("Remain"), IntArrT);
-        FK2Val C, S, R;
-        F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(C, TEXT("Cards")), FK2Arg::Out(S, TEXT("Sealed")), FK2Arg::Out(R, TEXT("Remain")) });
-        F.Set(TEXT("Cards"), C); F.Set(TEXT("Sealed"), S); F.Set(TEXT("Remain"), R);
-        F.If(F.ArrLen(F.Var(TEXT("Cards"))) < F.Int(10), [&] {
+        F.Set(TEXT("bAdded"), false);
+        F.Set(TEXT("CoinsAdded"), 0);
+        EmitLoadHandLocals(F);
+        F.If(F.ArrLen(F.Var(TEXT("Cards"))) < 10, [&] {
             F.ArrAdd(F.Var(TEXT("Cards")),  F.Param(TEXT("SkillID")));
             F.ArrAdd(F.Var(TEXT("Sealed")), F.Bool(false));
             F.ArrAdd(F.Var(TEXT("Remain")), F.Param(TEXT("RemainTurns")));
-            F.SelfCall(TEXT("SSOT_SetHand"), {
-                FK2Arg::Named(TEXT("Cards"), F.Var(TEXT("Cards"))),
-                FK2Arg::Named(TEXT("Sealed"), F.Var(TEXT("Sealed"))),
-                FK2Arg::Named(TEXT("Remain"), F.Var(TEXT("Remain"))),
-            });
-            F.Set(TEXT("bAdded"), F.Bool(true));
+            EmitCommitHandLocals(F);
+            F.Set(TEXT("bAdded"), true);
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("DiscardCardsFromHand"), Diag, {
             FK2ParamSpec::In(TEXT("DiscardIndices"), IntArrT),
-            FK2ParamSpec::Out(TEXT("bSuccess"), BoolT), FK2ParamSpec::Out(TEXT("CoinsAwarded"), IntT),
+            FK2ParamSpec::Out(TEXT("bSuccess"), BoolT),
+            FK2ParamSpec::Out(TEXT("CoinsAwarded"), IntT),
         });
-        F.Set(TEXT("bSuccess"), F.Bool(false)); F.Set(TEXT("CoinsAwarded"), F.Int(0));
-        F.If(F.Var(TEXT("BattlePhase")) == F.Int(3), [&] {
-            F.DeclareLocal(TEXT("Cards"), IntArrT); F.DeclareLocal(TEXT("Sealed"), BoolArrT); F.DeclareLocal(TEXT("Remain"), IntArrT);
-            FK2Val C, S, R;
-            F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(C, TEXT("Cards")), FK2Arg::Out(S, TEXT("Sealed")), FK2Arg::Out(R, TEXT("Remain")) });
-            F.Set(TEXT("Cards"), C); F.Set(TEXT("Sealed"), S); F.Set(TEXT("Remain"), R);
-            FK2Val HLen = F.ArrLen(F.Var(TEXT("Cards")));
-            F.DeclareLocal(TEXT("Ov"), IntT); F.Set(TEXT("Ov"), HLen - F.Var(TEXT("PlayerHandLimit")));
+        F.Set(TEXT("bSuccess"), false);
+        F.Set(TEXT("CoinsAwarded"), 0);
+        F.If(F.Var(TEXT("BattlePhase")) == 3, [&] {
+            EmitLoadHandLocals(F);
+            FK2Val HandLen = F.ArrLen(F.Var(TEXT("Cards")));
+            F.Local(TEXT("Ov"), HandLen - F.Var(TEXT("PlayerHandLimit")));
             FK2Val Disc = F.Param(TEXT("DiscardIndices"));
-            F.IfAnd({ [&] { return F.Var(TEXT("Ov")) > F.Int(0); }, [&] { return F.ArrLen(Disc) == F.Var(TEXT("Ov")); } }, [&] {
-                F.DeclareLocal(TEXT("Valid"), BoolT); F.Set(TEXT("Valid"), F.Bool(true));
+            F.IfAnd({ [&] { return F.Var(TEXT("Ov")) > 0; }, [&] { return F.ArrLen(Disc) == F.Var(TEXT("Ov")); } }, [&] {
+                F.Local(TEXT("Valid"), F.Bool(true));
                 F.ForRange(F.Int(0), F.ArrLen(Disc), [&](const FK2Val& I) {
                     F.If(F.Var(TEXT("Valid")), [&] {
                         FK2Val VI = F.ArrGet(Disc, I);
-                        F.IfElse(BAnd(F, VI >= F.Int(0), VI < HLen), [&] {
-                            F.ForRange(I + F.Int(1), F.ArrLen(Disc), [&](const FK2Val& J) {
-                                F.If(VI == F.ArrGet(Disc, J), [&] { F.Set(TEXT("Valid"), F.Bool(false)); F.Break(); });
+                        F.IfElse(F.BoolAnd(VI >= 0, VI < HandLen), [&] {
+                            F.ForRange(I + 1, F.ArrLen(Disc), [&](const FK2Val& J) {
+                                F.If(VI == F.ArrGet(Disc, J), [&] { F.Set(TEXT("Valid"), false); F.Break(); });
                             });
-                        }, [&] { F.Set(TEXT("Valid"), F.Bool(false)); });
+                        }, [&] { F.Set(TEXT("Valid"), false); });
                     });
                 });
                 F.If(F.Var(TEXT("Valid")), [&] {
-                    F.DeclareLocal(TEXT("NewC"), IntArrT); F.DeclareLocal(TEXT("NewS"), BoolArrT); F.DeclareLocal(TEXT("NewR"), IntArrT);
-                    F.ForRange(F.Int(0), HLen, [&](const FK2Val& I) {
+                    F.DeclareLocal(TEXT("NewC"), IntArrT);
+                    F.DeclareLocal(TEXT("NewS"), BoolArrT);
+                    F.DeclareLocal(TEXT("NewR"), IntArrT);
+                    F.ForRange(F.Int(0), HandLen, [&](const FK2Val& I) {
                         F.If(!F.ArrContains(Disc, I), [&] {
-                            F.ArrAdd(F.Var(TEXT("NewC")), F.ArrGet(F.Var(TEXT("Cards")), I));
+                            F.ArrAdd(F.Var(TEXT("NewC")), F.ArrGet(F.Var(TEXT("Cards")),  I));
                             F.ArrAdd(F.Var(TEXT("NewS")), F.ArrGet(F.Var(TEXT("Sealed")), I));
                             F.ArrAdd(F.Var(TEXT("NewR")), F.ArrGet(F.Var(TEXT("Remain")), I));
                         });
                     });
                     F.SelfCall(TEXT("SSOT_SetHand"), {
-                        FK2Arg::Named(TEXT("Cards"), F.Var(TEXT("NewC"))),
+                        FK2Arg::Named(TEXT("Cards"),  F.Var(TEXT("NewC"))),
                         FK2Arg::Named(TEXT("Sealed"), F.Var(TEXT("NewS"))),
                         FK2Arg::Named(TEXT("Remain"), F.Var(TEXT("NewR"))),
                     });
                     FK2Val CM = GetCoinMult(F), MaxHC;
                     F.Call(MathClass, TEXT("GetMainGameRuleConfig"), { FK2Arg::Out(MaxHC, TEXT("MaxHellCoins")) });
-                    FK2Val Rew = F.Call(MathClass, TEXT("ApplyCoinGainedMultiplier"), {
-                        FK2Arg::Named(TEXT("BaseCoins"), F.Var(TEXT("Ov")) * F.Int(20)),
-                        FK2Arg::Named(TEXT("Mult1"), CM),
-                        FK2Arg::Named(TEXT("Mult2"), F.Var(TEXT("PlayerCoinMultSoul"))),
+                    FK2Val Reward = F.Call(MathClass, TEXT("ApplyCoinGainedMultiplier"), {
+                        FK2Arg::Named(TEXT("BaseCoins"), F.Var(TEXT("Ov")) * 20),
+                        FK2Arg::Named(TEXT("Mult1"),     CM),
+                        FK2Arg::Named(TEXT("Mult2"),     F.Var(TEXT("PlayerCoinMultSoul"))),
                     });
-                    F.Set(TEXT("CoinsAwarded"), Rew);
-                    FK2Val CurC; F.SelfCall(TEXT("SSOT_GetCoins"), { FK2Arg::Out(CurC, TEXT("Coins")) });
-                    F.SelfCall(TEXT("SSOT_SetCoins"), { FK2Arg::Named(TEXT("NewCoins"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { CurC + Rew, F.Int(0), MaxHC })) });
-                    F.Set(TEXT("bSuccess"), F.Bool(true));
+                    F.Set(TEXT("CoinsAwarded"), Reward);
+                    FK2Val CurC;
+                    F.SelfCall(TEXT("SSOT_GetCoins"), { FK2Arg::Out(CurC, TEXT("Coins")) });
+                    F.SelfCall(TEXT("SSOT_SetCoins"), { FK2Arg::Named(TEXT("NewCoins"), K2Ops::ClampInt(F, CurC + Reward, F.Int(0), MaxHC)) });
+                    F.Set(TEXT("bSuccess"), true);
                     F.SelfCall(TEXT("BumpTableStateRevision"));
                     NotifyAV(F, GMClass, TEXT("DiscardCards"), F.Var(TEXT("Ov")), F.Var(TEXT("CoinsAwarded")));
                 });
@@ -491,28 +537,23 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ReplaceActiveCardsInHand"), Diag);
         F.If(F.Var(TEXT("DeckAndRules")).IsValidObj(), [&] {
-            F.DeclareLocal(TEXT("Cards"), IntArrT); F.DeclareLocal(TEXT("Sealed"), BoolArrT); F.DeclareLocal(TEXT("Remain"), IntArrT);
-            FK2Val C, S, R;
-            F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(C, TEXT("Cards")), FK2Arg::Out(S, TEXT("Sealed")), FK2Arg::Out(R, TEXT("Remain")) });
-            F.Set(TEXT("Cards"), C); F.Set(TEXT("Sealed"), S); F.Set(TEXT("Remain"), R);
+            EmitLoadHandLocals(F);
             F.ForRange(F.Int(0), F.ArrLen(F.Var(TEXT("Cards"))), [&](const FK2Val& Idx) {
                 FK2Val CurID = F.ArrGet(F.Var(TEXT("Cards")), Idx);
-                F.If(BAnd(F, CurID >= F.Int(1), CurID <= F.Int(10)), [&] {
+                F.If(F.BoolAnd(CurID >= 1, CurID <= 10), [&] {
                     FK2Val C1, C2, C3, Drawn;
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(1)), FK2Arg::Out(C1, TEXT("Copies")) });
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(2)), FK2Arg::Out(C2, TEXT("Copies")) });
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(3)), FK2Arg::Out(C3, TEXT("Copies")) });
                     F.CallOn(F.Var(TEXT("DeckAndRules")), DeckClass, TEXT("DrawRandomAvailableActiveCard"), {
-                        FK2Arg::Named(TEXT("Copies1"), C1), FK2Arg::Named(TEXT("Copies2"), C2), FK2Arg::Named(TEXT("Copies3"), C3),
-                        FK2Arg::Named(TEXT("Roll01"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"))),
+                        FK2Arg::Named(TEXT("Copies1"), C1),
+                        FK2Arg::Named(TEXT("Copies2"), C2),
+                        FK2Arg::Named(TEXT("Copies3"), C3),
+                        FK2Arg::Named(TEXT("Roll01"),  F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"))),
                         FK2Arg::Out(Drawn, TEXT("SkillID")),
                     });
                     F.ArrSet(F.Var(TEXT("Cards")), Idx, Drawn, true);
-                    F.SelfCall(TEXT("SSOT_SetHand"), {
-                        FK2Arg::Named(TEXT("Cards"), F.Var(TEXT("Cards"))),
-                        FK2Arg::Named(TEXT("Sealed"), F.Var(TEXT("Sealed"))),
-                        FK2Arg::Named(TEXT("Remain"), F.Var(TEXT("Remain"))),
-                    });
+                    EmitCommitHandLocals(F);
                 });
             });
         });
@@ -523,19 +564,10 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     BuildBattleCoreTricksAndBoard(Ctx);
     BuildBattleCoreTurnsAndCheer(Ctx);
 
-    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true);
-        CDO->bAlwaysRelevant = true;
-    }
-    if (!FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 } // namespace DGRK2

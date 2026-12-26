@@ -29,6 +29,7 @@ struct FActorCDOOptions {
     bool bReplicates = false;
     bool bAlwaysRelevant = false;
     bool bOnlyRelevantToOwner = false;
+    bool bDisableReplicateMovement = false;
     float NetUpdateFrequency = 0.0f; // <= 0 => leave UE4 default
     bool bOverrideTick = false;
     bool bCanEverTick = false;
@@ -78,6 +79,9 @@ inline bool CompileAndFinalizeActor(UBlueprint* BP, FK2Diag& Diag, FString& OutE
     if (Opts.bReplicates) {
         CDO->bAlwaysRelevant = Opts.bAlwaysRelevant;
         CDO->bOnlyRelevantToOwner = Opts.bOnlyRelevantToOwner;
+        if (Opts.bDisableReplicateMovement) {
+            CDO->SetReplicatingMovement(false);
+        }
         if (Opts.NetUpdateFrequency > 0.0f) {
             CDO->NetUpdateFrequency = Opts.NetUpdateFrequency;
         }

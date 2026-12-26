@@ -2,6 +2,8 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "K2Builder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
@@ -9,68 +11,6 @@
 #include "Kismet/KismetStringLibrary.h"
 
 namespace DGRK2 {
-
-namespace {
-
-FK2Val SelI(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val SelF(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val SelS(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val BAnd(FK2Builder& F, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), { A, B });
-}
-FK2Val BOr(FK2Builder& F, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), { A, B });
-}
-FK2Val Make4DigitRow(FK2Builder& F, const TCHAR* Prefix, const FK2Val& IdVal) {
-    FK2Val Pad = SelS(F, IdVal < F.Int(10), F.Str(TEXT("000")),
-                      SelS(F, IdVal < F.Int(100), F.Str(TEXT("00")),
-                           SelS(F, IdVal < F.Int(1000), F.Str(TEXT("0")), F.Str(TEXT("")))));
-    FK2Val S = F.Str(Prefix) + Pad + F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { IdVal });
-    return F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), { S });
-}
-FK2Val Split2(FK2Builder& F, const FK2Val& Src, const TCHAR* Delim, FK2Val& OutL, FK2Val& OutR) {
-    return F.Call(UKismetStringLibrary::StaticClass(), TEXT("Split"), {
-        FK2Arg::Named(TEXT("SourceString"), Src), FK2Arg::Named(TEXT("InStr"), F.Str(Delim)),
-        FK2Arg::Out(OutL, TEXT("LeftS")), FK2Arg::Out(OutR, TEXT("RightS")),
-    });
-}
-FK2Val ExtractIdAfter(FK2Builder& F, const FK2Val& StrVal, const TCHAR* Marker) {
-    FK2Val L, R; Split2(F, StrVal, Marker, L, R);
-    FK2Val Sub = F.Call(UKismetStringLibrary::StaticClass(), TEXT("GetSubstring"), { R, F.Int(0), F.Int(4) });
-    return F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), { Sub });
-}
-FK2Val ExtractJsonInt(FK2Builder& F, const FK2Val& StrVal, const TCHAR* KeyPrefix, const TCHAR* EndDelim, int32 DefaultVal) {
-    FK2Val L1, R1, L2, R2;
-    FK2Val Found = Split2(F, StrVal, KeyPrefix, L1, R1);
-    Split2(F, R1, EndDelim, L2, R2);
-    return SelI(F, Found, F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), { L2 }), F.Int(DefaultVal));
-}
-FK2Val ExtractJsonFloat(FK2Builder& F, const FK2Val& StrVal, const TCHAR* KeyPrefix, const TCHAR* EndDelim, float DefaultVal) {
-    FK2Val L1, R1, L2, R2;
-    FK2Val Found = Split2(F, StrVal, KeyPrefix, L1, R1);
-    Split2(F, R1, EndDelim, L2, R2);
-    return SelF(F, Found, F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToFloat"), { L2 }), F.Float(DefaultVal));
-}
-FK2Val RandI(FK2Builder& F, const FK2Val& Lo, const FK2Val& Hi) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { Lo, Hi });
-}
-FK2Val ClampF01(FK2Builder& F, const FK2Val& V) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), { V, F.Float(0.0f), F.Float(0.9999f) });
-}
-
-} // namespace
 
 UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr) {
     if (!BattleMathBP || !BattleMathBP->GeneratedClass) {
@@ -98,10 +38,8 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
     const FEdGraphPinType BoolT    = FK2Emitter::PinBool();
     const FEdGraphPinType IntT     = FK2Emitter::PinInt();
     const FEdGraphPinType FloatT   = FK2Emitter::PinFloat();
-    const FEdGraphPinType StrT     = FK2Emitter::PinString();
     const FEdGraphPinType IntArr   = FK2Emitter::PinArray(IntT);
     const FEdGraphPinType FloatArr = FK2Emitter::PinArray(FloatT);
-    const FEdGraphPinType StrArr   = FK2Emitter::PinArray(StrT);
 
     FK2VarSpec Plain;
     FK2Emitter::AddVariable(BP, TEXT("UnlockedDrinkIDs"),       IntArr, Plain, Diag);
@@ -147,12 +85,12 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("bIncludeAstarquila"), BoolT),
             FK2ParamSpec::Out(TEXT("Count"), IntT),
         });
-        F.Set(TEXT("Count"), F.Int(0));
-        F.ForEach(F.Var(TEXT("UnlockedDrinkIDs")), [&](const FK2Val&, const FK2Val& DID) {
-            F.TryRow(DrinksDT, Make4DigitRow(F, TEXT("DA_Drink_"), DID), [&](const FK2Val& Row) {
-                FK2Val Ok = BAnd(F, Row.Field(TEXT("bIsSpecial")),
-                                 BOr(F, !Row.Field(TEXT("bDrawOnlyByTransform")), F.Param(TEXT("bIncludeAstarquila"))));
-                F.If(Ok, [&] { F.Set(TEXT("Count"), F.Var(TEXT("Count")) + F.Int(1)); });
+        F.Set(TEXT("Count"), 0);
+        F.ForEach(F.Var(TEXT("UnlockedDrinkIDs")), [&](const FK2Val&, const FK2Val& DrinkID) {
+            F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), DrinkID), [&](const FK2Val& Row) {
+                FK2Val Eligible = F.BoolAnd(Row.Field(TEXT("bIsSpecial")),
+                    F.BoolOr(!Row.Field(TEXT("bDrawOnlyByTransform")), F.Param(TEXT("bIncludeAstarquila"))));
+                F.If(Eligible, [&] { F.Set(TEXT("Count"), F.Var(TEXT("Count")) + 1); });
             });
         });
         F.End();
@@ -168,15 +106,17 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::Out(TEXT("bIgnorePerGlassEffects"), BoolT),
             FK2ParamSpec::Out(TEXT("SpecialSkillID"),         IntT),
         });
-        F.Set(TEXT("Alcohol"), F.Int(1)); F.Set(TEXT("bIsSpecial"), F.Bool(false));
-        F.Set(TEXT("bIgnorePerGlassEffects"), F.Bool(false)); F.Set(TEXT("SpecialSkillID"), F.Int(0));
-        F.TryRow(DrinksDT, Make4DigitRow(F, TEXT("DA_Drink_"), F.Param(TEXT("DrinkID"))), [&](const FK2Val& Row) {
-            FK2Val ClmpFam = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("FamCurrentAlcohol")), F.Int(-99), F.Int(99) });
-            F.Set(TEXT("Alcohol"), SelI(F, Row.Field(TEXT("bAlcoholFollowsBartender")), ClmpFam, Row.Field(TEXT("Alcohol"))));
+        F.Set(TEXT("Alcohol"), 1);
+        F.Set(TEXT("bIsSpecial"), false);
+        F.Set(TEXT("bIgnorePerGlassEffects"), false);
+        F.Set(TEXT("SpecialSkillID"), 0);
+        F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Param(TEXT("DrinkID"))), [&](const FK2Val& Row) {
+            FK2Val ClampedFam = K2Ops::ClampInt(F, F.Param(TEXT("FamCurrentAlcohol")), F.Int(-99), F.Int(99));
+            F.Set(TEXT("Alcohol"), K2Ops::SelectInt(F, Row.Field(TEXT("bAlcoholFollowsBartender")), ClampedFam, Row.Field(TEXT("Alcohol"))));
             F.Set(TEXT("bIsSpecial"), Row.Field(TEXT("bIsSpecial")));
             F.Set(TEXT("bIgnorePerGlassEffects"), Row.Field(TEXT("bIgnorePerGlassAlcoholEffects")));
-            FK2Val R4 = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Right"), { Row.Field(TEXT("AdditionalSpecialSkill")), F.Int(4) });
-            F.Set(TEXT("SpecialSkillID"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), { R4 }));
+            FK2Val Right4 = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Right"), { Row.Field(TEXT("AdditionalSpecialSkill")), F.Int(4) });
+            F.Set(TEXT("SpecialSkillID"), K2Ops::StringToInt(F, Right4));
         });
         F.End();
     }
@@ -188,21 +128,22 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::Out(TEXT("StrongCount"), IntT),
             FK2ParamSpec::Out(TEXT("WeakCount"),   IntT),
         });
-        F.Set(TEXT("StrongCount"), F.Int(3)); F.Set(TEXT("WeakCount"), F.Int(3));
-        F.DeclareLocal(TEXT("Acc"), IntT); F.Set(TEXT("Acc"), F.Int(0));
-        F.DeclareLocal(TEXT("Picked"), BoolT); F.Set(TEXT("Picked"), F.Bool(false));
-        FK2Val SafeR = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("Roll0to99")), F.Int(0), F.Int(99) });
-        for (const TCHAR* RN : { TEXT("DA_DeckTemplate00"), TEXT("DA_DeckTemplate01"), TEXT("DA_DeckTemplate02"), TEXT("DA_DeckTemplate03") }) {
+        F.Set(TEXT("StrongCount"), 3);
+        F.Set(TEXT("WeakCount"),   3);
+        F.Local(TEXT("Acc"),    F.Int(0));
+        F.Local(TEXT("Picked"), F.Bool(false));
+        FK2Val SafeRoll = K2Ops::ClampInt(F, F.Param(TEXT("Roll0to99")), F.Int(0), F.Int(99));
+        for (const TCHAR* RowNm : { TEXT("DA_DeckTemplate00"), TEXT("DA_DeckTemplate01"), TEXT("DA_DeckTemplate02"), TEXT("DA_DeckTemplate03") }) {
             F.If(!F.Var(TEXT("Picked")), [&] {
-                F.TryRow(DeckTemplatesDT, F.Name(RN), [&](const FK2Val& Row) {
+                F.TryRow(DeckTemplatesDT, F.Name(RowNm), [&](const FK2Val& Row) {
                     FK2Val RateV = Row.Field(TEXT("Rate"));
                     FK2Val RateI = (RateV.Type.PinCategory == UEdGraphSchema_K2::PC_Float)
-                        ? F.Call(UKismetMathLibrary::StaticClass(), TEXT("Round"), { RateV }) : RateV;
+                        ? K2Ops::RoundFloat(F, RateV) : RateV;
                     F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + RateI);
-                    F.If(SafeR < F.Var(TEXT("Acc")), [&] {
+                    F.If(SafeRoll < F.Var(TEXT("Acc")), [&] {
                         F.Set(TEXT("StrongCount"), Row.Field(TEXT("StrongDrinkCount")));
                         F.Set(TEXT("WeakCount"),   Row.Field(TEXT("WeakDrinkCount")));
-                        F.Set(TEXT("Picked"),      F.Bool(true));
+                        F.Set(TEXT("Picked"),      true);
                     });
                 });
             });
@@ -222,50 +163,55 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("RollMain2"),     IntT),
         }, &IntT, TEXT("ResultDrinkID"));
 
-        F.DeclareLocal(TEXT("IsStrong"), BoolT); F.Set(TEXT("IsStrong"), F.Bool(false));
-        F.DeclareLocal(TEXT("Res"), IntT);       F.Set(TEXT("Res"), F.Param(TEXT("SourceDrinkID")));
+        F.Local(TEXT("IsStrong"), F.Bool(false));
+        F.Local(TEXT("Res"),      F.Param(TEXT("SourceDrinkID")));
         FK2Val Src = F.Param(TEXT("SourceDrinkID"));
-        F.TryRow(DrinksDT, Make4DigitRow(F, TEXT("DA_Drink_"), Src), [&](const FK2Val& Row) {
-            F.Set(TEXT("IsStrong"), Row.Field(TEXT("Alcohol")) >= F.Int(4));
+        F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), Src), [&](const FK2Val& Row) {
+            F.Set(TEXT("IsStrong"), Row.Field(TEXT("Alcohol")) >= 4);
         });
 
-        FK2Val SD = BOr(F, F.Param(TEXT("ActiveTrickA")) == F.Int(8), F.Param(TEXT("ActiveTrickB")) == F.Int(8));
-        FK2Val HasChaser = BOr(F, F.Param(TEXT("ActiveTrickA")) == F.Int(3), F.Param(TEXT("ActiveTrickB")) == F.Int(3));
-        FK2Val Unl120 = F.ArrContains(F.Var(TEXT("UnlockedDrinkIDs")), F.Int(120));
+        FK2Val SuddenDeath = F.BoolOr(F.Param(TEXT("ActiveTrickA")) == 8, F.Param(TEXT("ActiveTrickB")) == 8);
+        FK2Val HasChaser   = F.BoolOr(F.Param(TEXT("ActiveTrickA")) == 3, F.Param(TEXT("ActiveTrickB")) == 3);
+        FK2Val HasDrink120 = F.ArrContains(F.Var(TEXT("UnlockedDrinkIDs")), F.Int(120));
 
-        auto EvalTrick = [&](const FK2Val& T, const FK2Val& R) {
-            FK2Val H3 = BAnd(F, BAnd(F, T == F.Int(3), Src != F.Int(30)), BAnd(F, !SD, R < F.Int(30)));
-            FK2Val H4 = BAnd(F, T == F.Int(4), BOr(F, BAnd(F, BAnd(F, F.Var(TEXT("IsStrong")), Src != F.Int(40)), R < F.Int(20)), Src == F.Int(10)));
-            FK2Val H6 = BAnd(F, BAnd(F, T == F.Int(6), Src == F.Int(20)), Unl120);
-            FK2Val H11S = BAnd(F, T == F.Int(11), BAnd(F, F.Var(TEXT("IsStrong")), Src != F.Int(40)));
-            FK2Val H11W = BAnd(F, T == F.Int(11), BAnd(F, BAnd(F, !F.Var(TEXT("IsStrong")), Src != F.Int(30)), !SD));
-            return SelI(F, H3, F.Int(30), SelI(F, H4, F.Int(40), SelI(F, H6, F.Int(120),
-                        SelI(F, H11S, F.Int(40), SelI(F, H11W, F.Int(30), F.Int(0))))));
+        auto EvalTrick = [&](const FK2Val& Trick, const FK2Val& Roll) {
+            FK2Val H3   = F.BoolAnd(F.BoolAnd(Trick == 3, Src != 30), F.BoolAnd(!SuddenDeath, Roll < 30));
+            FK2Val H4   = F.BoolAnd(Trick == 4, F.BoolOr(F.BoolAnd(F.BoolAnd(F.Var(TEXT("IsStrong")), Src != 40), Roll < 20), Src == 10));
+            FK2Val H6   = F.BoolAnd(F.BoolAnd(Trick == 6, Src == 20), HasDrink120);
+            FK2Val H11S = F.BoolAnd(Trick == 11, F.BoolAnd(F.Var(TEXT("IsStrong")), Src != 40));
+            FK2Val H11W = F.BoolAnd(Trick == 11, F.BoolAnd(F.BoolAnd(!F.Var(TEXT("IsStrong")), Src != 30), !SuddenDeath));
+            return K2Ops::SelectInt(F, H3, F.Int(30),
+                K2Ops::SelectInt(F, H4, F.Int(40),
+                    K2Ops::SelectInt(F, H6, F.Int(120),
+                        K2Ops::SelectInt(F, H11S, F.Int(40),
+                            K2Ops::SelectInt(F, H11W, F.Int(30), F.Int(0))))));
         };
         FK2Val RA = EvalTrick(F.Param(TEXT("ActiveTrickA")), F.Param(TEXT("RollTrickA")));
         FK2Val RB = EvalTrick(F.Param(TEXT("ActiveTrickB")), F.Param(TEXT("RollTrickB")));
-        FK2Val TRes = SelI(F, RA > F.Int(0), RA, RB);
+        FK2Val TrickResult = K2Ops::SelectInt(F, RA > 0, RA, RB);
 
-        F.IfElse(TRes > F.Int(0), [&] {
-            F.Set(TEXT("Res"), TRes);
+        F.IfElse(TrickResult > 0, [&] {
+            F.Set(TEXT("Res"), TrickResult);
         }, [&] {
             F.TryRow(MainRuleDT, F.Name(TEXT("Default")), [&](const FK2Val& Row) {
                 FK2Val L1, R1, L2, R2;
-                Split2(F, Row.Field(TEXT("RawMainGameRuleJSON")), TEXT("\"DrinkTransformRules\": ["), L1, R1);
-                Split2(F, R1, TEXT("]"), L2, R2);
-                FK2Val Rules = F.Call(UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"),
-                                      { L2, F.Str(TEXT("\"SourceType\":")), F.Bool(false) });
+                K2Ops::StringSplit(F, Row.Field(TEXT("RawMainGameRuleJSON")), TEXT("\"DrinkTransformRules\": ["), L1, R1);
+                K2Ops::StringSplit(F, R1, TEXT("]"), L2, R2);
+                FK2Val Rules = K2Ops::ParseIntoArray(F, L2, TEXT("\"SourceType\":"), false);
                 F.ForRange(F.Int(1), F.ArrLen(Rules), [&](const FK2Val& Idx) {
-                    FK2Val LS, RS; Split2(F, F.ArrGet(Rules, Idx), TEXT("\"TargetDrink\""), LS, RS);
-                    FK2Val RSrc  = ExtractIdAfter(F, LS, TEXT("DA_Drink_"));
-                    FK2Val RTgt  = ExtractIdAfter(F, RS, TEXT("DA_Drink_"));
-                    FK2Val RRate = ExtractJsonInt(F, RS, TEXT("\"Rate\": "), TEXT(","), 0);
-                    FK2Val ReqU  = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), { RS, F.Str(TEXT("\"bRequireTargetUnlocked\": true")) });
-                    FK2Val AvTgt = BOr(F, BOr(F, !ReqU, F.ArrContains(F.Var(TEXT("UnlockedDrinkIDs")), RTgt)),
-                                       BOr(F, BAnd(F, RTgt == F.Int(30), HasChaser), BAnd(F, RTgt == F.Int(40), SD)));
-                    FK2Val UseR  = SelI(F, Idx == F.Int(1), F.Param(TEXT("RollMain1")), F.Param(TEXT("RollMain2")));
-                    FK2Val Hit   = BAnd(F, BAnd(F, BAnd(F, Src == RSrc, RTgt != Src), !BAnd(F, SD, RTgt == F.Int(30))),
-                                        BAnd(F, AvTgt, UseR < RRate));
+                    FK2Val LS, RS;
+                    K2Ops::StringSplit(F, F.ArrGet(Rules, Idx), TEXT("\"TargetDrink\""), LS, RS);
+                    FK2Val RSrc  = K2Ops::ExtractIdAfter(F, LS, TEXT("DA_Drink_"));
+                    FK2Val RTgt  = K2Ops::ExtractIdAfter(F, RS, TEXT("DA_Drink_"));
+                    FK2Val RRate = K2Ops::ExtractJsonInt(F, RS, TEXT("\"Rate\": "), TEXT(","), 0);
+                    FK2Val ReqU  = K2Ops::StringContains(F, RS, F.Str(TEXT("\"bRequireTargetUnlocked\": true")));
+                    FK2Val AvTgt = F.BoolOr(
+                        F.BoolOr(!ReqU, F.ArrContains(F.Var(TEXT("UnlockedDrinkIDs")), RTgt)),
+                        F.BoolOr(F.BoolAnd(RTgt == 30, HasChaser), F.BoolAnd(RTgt == 40, SuddenDeath)));
+                    FK2Val UseR  = K2Ops::SelectInt(F, Idx == 1, F.Param(TEXT("RollMain1")), F.Param(TEXT("RollMain2")));
+                    FK2Val Hit   = F.BoolAnd(
+                        F.BoolAnd(F.BoolAnd(Src == RSrc, RTgt != Src), !F.BoolAnd(SuddenDeath, RTgt == 30)),
+                        F.BoolAnd(AvTgt, UseR < RRate));
                     F.If(Hit, [&] {
                         F.Set(TEXT("Res"), RTgt);
                         F.Break();
@@ -285,22 +231,20 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("bSuddenDeath"),       BoolT),
         }, &IntT, TEXT("DrinkID"));
 
-        FK2Val Pick40 = BAnd(F, F.Param(TEXT("bSuddenDeath")), F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBool")));
-        F.DeclareLocal(TEXT("Res"), IntT);
-        F.Set(TEXT("Res"), SelI(F, F.Param(TEXT("bWantStrong")), SelI(F, Pick40, F.Int(40), F.Int(20)), F.Int(10)));
+        FK2Val Pick40 = F.BoolAnd(F.Param(TEXT("bSuddenDeath")), F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBool")));
+        F.Local(TEXT("Res"), K2Ops::SelectInt(F, F.Param(TEXT("bWantStrong")), K2Ops::SelectInt(F, Pick40, F.Int(40), F.Int(20)), F.Int(10)));
         F.DeclareLocal(TEXT("CandIDs"), IntArr);
         F.DeclareLocal(TEXT("CandWs"),  IntArr);
-        F.DeclareLocal(TEXT("TotW"),    IntT); F.Set(TEXT("TotW"), F.Int(0));
 
-        F.ForEach(F.Var(TEXT("UnlockedDrinkIDs")), [&](const FK2Val&, const FK2Val& DID) {
-            F.TryRow(DrinksDT, Make4DigitRow(F, TEXT("DA_Drink_"), DID), [&](const FK2Val& Row) {
-                FK2Val Elig = BAnd(F, BAnd(F, Row.Field(TEXT("bIsSpecial")), !Row.Field(TEXT("bDrawOnlyByTransform"))),
-                                   (Row.Field(TEXT("Alcohol")) >= F.Int(4)) == F.Param(TEXT("bWantStrong")));
+        F.ForEach(F.Var(TEXT("UnlockedDrinkIDs")), [&](const FK2Val&, const FK2Val& DrinkID) {
+            F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), DrinkID), [&](const FK2Val& Row) {
+                FK2Val Elig = F.BoolAnd(
+                    F.BoolAnd(Row.Field(TEXT("bIsSpecial")), !Row.Field(TEXT("bDrawOnlyByTransform"))),
+                    (Row.Field(TEXT("Alcohol")) >= 4) == F.Param(TEXT("bWantStrong")));
                 F.If(Elig, [&] {
-                    FK2Val W = SelI(F, F.ArrContains(F.Var(TEXT("BoostedSpecialDrinkIDs")), DID), F.Int(2), F.Int(1));
-                    F.ArrAdd(F.Var(TEXT("CandIDs")), DID);
-                    F.ArrAdd(F.Var(TEXT("CandWs")),  W);
-                    F.Set(TEXT("TotW"), F.Var(TEXT("TotW")) + W);
+                    FK2Val Weight = K2Ops::SelectInt(F, F.ArrContains(F.Var(TEXT("BoostedSpecialDrinkIDs")), DrinkID), F.Int(2), F.Int(1));
+                    F.ArrAdd(F.Var(TEXT("CandIDs")), DrinkID);
+                    F.ArrAdd(F.Var(TEXT("CandWs")),  Weight);
                 });
             });
         });
@@ -308,16 +252,12 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2Arg::Named(TEXT("UnlockedSpecialCount"),    F.ArrLen(F.Var(TEXT("CandIDs")))),
             FK2Arg::Named(TEXT("bIgnoreBaseDrinkMinRate"), F.Param(TEXT("bIgnoreBaseMinRate"))),
         });
-        FK2Val R100 = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { F.Int(0), F.Int(99) });
-        F.If(BAnd(F, F.ArrLen(F.Var(TEXT("CandIDs"))) > F.Int(0), R100 >= BaseRate), [&] {
-            FK2Val Roll = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { F.Int(0), F.Var(TEXT("TotW")) - F.Int(1) });
-            F.DeclareLocal(TEXT("Acc"), IntT); F.Set(TEXT("Acc"), F.Int(0));
-            F.ForEach(F.Var(TEXT("CandWs")), [&](const FK2Val& Idx, const FK2Val& W) {
-                F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + W);
-                F.If(Roll < F.Var(TEXT("Acc")), [&] {
-                    F.Set(TEXT("Res"), F.ArrGet(F.Var(TEXT("CandIDs")), Idx));
-                    F.Break();
-                });
+        FK2Val Roll100 = K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99));
+        F.If(F.BoolAnd(F.ArrLen(F.Var(TEXT("CandIDs"))) > 0, Roll100 >= BaseRate), [&] {
+            F.Local(TEXT("PickIdx"), F.Int(-1));
+            K2Ops::EmitWeightedPickInt(F, F.Var(TEXT("CandWs")), TEXT("PickIdx"), TEXT("DrinkCat"));
+            F.If(F.Var(TEXT("PickIdx")) >= 0, [&] {
+                F.Set(TEXT("Res"), F.ArrGet(F.Var(TEXT("CandIDs")), F.Var(TEXT("PickIdx"))));
             });
         });
         F.Return(F.Var(TEXT("Res")));
@@ -341,39 +281,31 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::Out(TEXT("SpecialCount"),     IntT),
             FK2ParamSpec::Out(TEXT("DeckBonus"),        IntT),
         });
-        F.DeclareLocal(TEXT("StrongCnt"), IntT); F.Set(TEXT("StrongCnt"), F.Int(1));
-        F.Set(TEXT("SpecialCount"), F.Int(0));
-        FK2Val IsSD = BOr(F, F.Param(TEXT("ActiveTrickA")) == F.Int(8), F.Param(TEXT("ActiveTrickB")) == F.Int(8));
+        F.Local(TEXT("StrongCnt"), F.Int(1));
+        F.Set(TEXT("SpecialCount"), 0);
+        FK2Val IsSD = F.BoolOr(F.Param(TEXT("ActiveTrickA")) == 8, F.Param(TEXT("ActiveTrickB")) == 8);
 
         F.IfElse(IsSD, [&] {
-            F.Set(TEXT("StrongCnt"), F.Int(3));
+            F.Set(TEXT("StrongCnt"), 3);
         }, [&] {
             F.TryRow(MainRuleDT, F.Name(TEXT("Default")), [&](const FK2Val& Row) {
                 FK2Val L1, R1, L2, R2;
-                Split2(F, Row.Field(TEXT("RawMainGameRuleJSON")), TEXT("\"DrinkDeckPatterns\": ["), L1, R1);
-                Split2(F, R1, TEXT("]"), L2, R2);
-                FK2Val Parts = F.Call(UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"),
-                                      { L2, F.Str(TEXT("\"StrongDrinkCount\": ")), F.Bool(false) });
-                F.DeclareLocal(TEXT("PatSC"), IntArr); F.DeclareLocal(TEXT("PatW"), IntArr);
-                F.DeclareLocal(TEXT("TotW"), IntT); F.Set(TEXT("TotW"), F.Int(0));
+                K2Ops::StringSplit(F, Row.Field(TEXT("RawMainGameRuleJSON")), TEXT("\"DrinkDeckPatterns\": ["), L1, R1);
+                K2Ops::StringSplit(F, R1, TEXT("]"), L2, R2);
+                FK2Val Parts = K2Ops::ParseIntoArray(F, L2, TEXT("\"StrongDrinkCount\": "), false);
+                F.DeclareLocal(TEXT("PatSC"), IntArr);
+                F.DeclareLocal(TEXT("PatW"),  IntArr);
                 F.ForRange(F.Int(1), F.ArrLen(Parts), [&](const FK2Val& Idx) {
-                    FK2Val Item = F.ArrGet(Parts, Idx), LS, RS;
-                    Split2(F, Item, TEXT(","), LS, RS);
-                    FK2Val SC = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToInt"), { LS });
-                    FK2Val W  = ExtractJsonInt(F, Item, TEXT("\"Weight\": "), TEXT("}"), 0);
-                    F.ArrAdd(F.Var(TEXT("PatSC")), SC); F.ArrAdd(F.Var(TEXT("PatW")), W);
-                    F.Set(TEXT("TotW"), F.Var(TEXT("TotW")) + W);
+                    FK2Val Item = F.ArrGet(Parts, Idx);
+                    FK2Val LS, RS;
+                    K2Ops::StringSplit(F, Item, TEXT(","), LS, RS);
+                    F.ArrAdd(F.Var(TEXT("PatSC")), K2Ops::StringToInt(F, LS));
+                    F.ArrAdd(F.Var(TEXT("PatW")),  K2Ops::ExtractJsonInt(F, Item, TEXT("\"Weight\": "), TEXT("}"), 0));
                 });
-                F.If(F.Var(TEXT("TotW")) > F.Int(0), [&] {
-                    FK2Val Roll = RandI(F, F.Int(0), F.Var(TEXT("TotW")) - F.Int(1));
-                    F.DeclareLocal(TEXT("Acc"), IntT); F.Set(TEXT("Acc"), F.Int(0));
-                    F.ForEach(F.Var(TEXT("PatW")), [&](const FK2Val& Idx, const FK2Val& W) {
-                        F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + W);
-                        F.If(Roll < F.Var(TEXT("Acc")), [&] {
-                            F.Set(TEXT("StrongCnt"), F.ArrGet(F.Var(TEXT("PatSC")), Idx));
-                            F.Break();
-                        });
-                    });
+                F.Local(TEXT("PatIdx"), F.Int(-1));
+                K2Ops::EmitWeightedPickInt(F, F.Var(TEXT("PatW")), TEXT("PatIdx"), TEXT("BoardPat"));
+                F.If(F.Var(TEXT("PatIdx")) >= 0, [&] {
+                    F.Set(TEXT("StrongCnt"), F.ArrGet(F.Var(TEXT("PatSC")), F.Var(TEXT("PatIdx"))));
                 });
             });
         });
@@ -385,21 +317,21 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
         for (int32 i = 0; i < 3; ++i) {
             FK2Val Picked;
             F.SelfCall(TEXT("PickDrinkForCategory"), {
-                FK2Arg::Named(TEXT("bWantStrong"),        F.Var(TEXT("StrongCnt")) > F.Int(i)),
+                FK2Arg::Named(TEXT("bWantStrong"),        F.Var(TEXT("StrongCnt")) > i),
                 FK2Arg::Named(TEXT("bIgnoreBaseMinRate"), F.Bool(false)),
                 FK2Arg::Named(TEXT("bSuddenDeath"),       IsSD),
                 FK2Arg::Out(Picked, TEXT("DrinkID")),
             });
-            auto R100 = [&] { return F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { F.Int(0), F.Int(99) }); };
+            auto Roll100 = [&] { return K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)); };
             FK2Val FinalID;
             F.SelfCall(TEXT("ApplyDrinkTransformRules"), {
                 FK2Arg::Named(TEXT("SourceDrinkID"), Picked),
                 FK2Arg::Named(TEXT("ActiveTrickA"),  F.Param(TEXT("ActiveTrickA"))),
                 FK2Arg::Named(TEXT("ActiveTrickB"),  F.Param(TEXT("ActiveTrickB"))),
-                FK2Arg::Named(TEXT("RollTrickA"),    R100()),
-                FK2Arg::Named(TEXT("RollTrickB"),    R100()),
-                FK2Arg::Named(TEXT("RollMain1"),     R100()),
-                FK2Arg::Named(TEXT("RollMain2"),     R100()),
+                FK2Arg::Named(TEXT("RollTrickA"),    Roll100()),
+                FK2Arg::Named(TEXT("RollTrickB"),    Roll100()),
+                FK2Arg::Named(TEXT("RollMain1"),     Roll100()),
+                FK2Arg::Named(TEXT("RollMain2"),     Roll100()),
                 FK2Arg::Out(FinalID, TEXT("ResultDrinkID")),
             });
             FK2Val Alc, bSp;
@@ -413,13 +345,16 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             F.Set(AlcOuts[i], Alc);
             F.ArrAdd(F.Var(TEXT("BoardDrinkIDs")),      FinalID);
             F.ArrAdd(F.Var(TEXT("BoardDrinkAlcohols")), Alc);
-            F.If(bSp, [&] { F.Set(TEXT("SpecialCount"), F.Var(TEXT("SpecialCount")) + F.Int(1)); });
+            F.If(bSp, [&] { F.Set(TEXT("SpecialCount"), F.Var(TEXT("SpecialCount")) + 1); });
         }
         F.Set(TEXT("BoardSpecialCount"), F.Var(TEXT("SpecialCount")));
         FK2Val Bonus = F.Call(MathClass, TEXT("CalcDrinkDeckBonus"), {
-            FK2Arg::Named(TEXT("Alc0"), F.Var(TEXT("Alc0"))), FK2Arg::Named(TEXT("Alc1"), F.Var(TEXT("Alc1"))),
-            FK2Arg::Named(TEXT("Alc2"), F.Var(TEXT("Alc2"))), FK2Arg::Named(TEXT("SpecialCount"), F.Var(TEXT("SpecialCount"))),
-            FK2Arg::Named(TEXT("CoinMult1"), F.Param(TEXT("CoinMult1"))), FK2Arg::Named(TEXT("CoinMult2"), F.Param(TEXT("CoinMult2"))),
+            FK2Arg::Named(TEXT("Alc0"), F.Var(TEXT("Alc0"))),
+            FK2Arg::Named(TEXT("Alc1"), F.Var(TEXT("Alc1"))),
+            FK2Arg::Named(TEXT("Alc2"), F.Var(TEXT("Alc2"))),
+            FK2Arg::Named(TEXT("SpecialCount"), F.Var(TEXT("SpecialCount"))),
+            FK2Arg::Named(TEXT("CoinMult1"), F.Param(TEXT("CoinMult1"))),
+            FK2Arg::Named(TEXT("CoinMult2"), F.Param(TEXT("CoinMult2"))),
         });
         F.Set(TEXT("LastBoardDeckBonus"), Bonus);
         F.Set(TEXT("DeckBonus"), Bonus);
@@ -432,11 +367,10 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("Level"), IntT),
             FK2ParamSpec::Out(TEXT("Chance"), FloatT),
         });
-        F.Set(TEXT("Chance"), F.Float(0.0f));
-        FK2Val PL = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("Level")), F.Int(1), F.Int(4) });
-        FK2Val RN = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"),
-                           { F.Str(TEXT("DA_GameLevel_0")) + F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { PL }) });
-        F.TryRow(GameLevelsDT, RN, [&](const FK2Val& Row) { F.Set(TEXT("Chance"), Row.Field(TEXT("ComboChance"))); });
+        F.Set(TEXT("Chance"), 0.0f);
+        FK2Val ClampedLevel = K2Ops::ClampInt(F, F.Param(TEXT("Level")), F.Int(1), F.Int(4));
+        FK2Val RowName = K2Ops::StringToName(F, F.Str(TEXT("DA_GameLevel_0")) + K2Ops::IntToString(F, ClampedLevel));
+        F.TryRow(GameLevelsDT, RowName, [&](const FK2Val& Row) { F.Set(TEXT("Chance"), Row.Field(TEXT("ComboChance"))); });
         F.End();
     }
 
@@ -446,8 +380,8 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("TrickID"), IntT),
             FK2ParamSpec::Out(TEXT("BaseCost"), IntT),
         });
-        F.Set(TEXT("BaseCost"), F.Int(0));
-        F.TryRow(FamTricksDT, Make4DigitRow(F, TEXT("DA_FamSkillItem_"), F.Param(TEXT("TrickID"))), [&](const FK2Val& Row) {
+        F.Set(TEXT("BaseCost"), 0);
+        F.TryRow(FamTricksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_FamSkillItem_"), F.Param(TEXT("TrickID"))), [&](const FK2Val& Row) {
             F.Set(TEXT("BaseCost"), Row.Field(TEXT("ChangeCost")));
         });
         F.End();
@@ -461,20 +395,19 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("FamAlcoholMax"),     IntT),
             FK2ParamSpec::Out(TEXT("bEligible"),        BoolT),
         });
-        F.Set(TEXT("bEligible"), F.Bool(false));
-        F.TryRow(FamTricksDT, Make4DigitRow(F, TEXT("DA_FamSkillItem_"), F.Param(TEXT("TrickID"))), [&](const FK2Val& Row) {
-            FK2Val U120, SpCnt;
-            F.SelfCall(TEXT("IsDrinkUnlocked"), { FK2Arg::Named(TEXT("DrinkID"), F.Int(120)), FK2Arg::Out(U120, TEXT("bUnlocked")) });
-            F.SelfCall(TEXT("GetUnlockedSpecialCount"), { FK2Arg::Named(TEXT("bIncludeAstarquila"), F.Bool(true)), FK2Arg::Out(SpCnt, TEXT("Count")) });
+        F.Set(TEXT("bEligible"), false);
+        F.TryRow(FamTricksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_FamSkillItem_"), F.Param(TEXT("TrickID"))), [&](const FK2Val& Row) {
+            FK2Val Has120, SpecialCnt;
+            F.SelfCall(TEXT("IsDrinkUnlocked"), { FK2Arg::Named(TEXT("DrinkID"), F.Int(120)), FK2Arg::Out(Has120, TEXT("bUnlocked")) });
+            F.SelfCall(TEXT("GetUnlockedSpecialCount"), { FK2Arg::Named(TEXT("bIncludeAstarquila"), F.Bool(true)), FK2Arg::Out(SpecialCnt, TEXT("Count")) });
             FK2Val Raw = Row.Field(TEXT("RawPropsJSON"));
-            FK2Val Need120 = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), { Raw, F.Str(TEXT("DA_Drink_0120")) });
-            FK2Val Ok120 = BOr(F, !Need120, U120);
-            FK2Val ReqPct = ExtractJsonInt(F, Raw, TEXT("\"RequiredFamAlcoholPercent\": "), TEXT(","), 0);
-            FK2Val OkPct = BOr(F, ReqPct <= F.Int(0),
-                               BAnd(F, F.Param(TEXT("FamAlcoholMax")) > F.Int(0),
-                                    (F.Param(TEXT("FamCurrentAlcohol")) * F.Int(100)) >= (F.Param(TEXT("FamAlcoholMax")) * ReqPct)));
-            FK2Val ReqSp = ExtractJsonInt(F, Raw, TEXT("\"RequiredUnlockedSpecialDrinkCount\": "), TEXT(","), 0);
-            F.Set(TEXT("bEligible"), BAnd(F, BAnd(F, Row.Field(TEXT("bIsEnabled")), Ok120), BAnd(F, OkPct, SpCnt >= ReqSp)));
+            FK2Val Ok120 = F.BoolOr(!K2Ops::StringContains(F, Raw, F.Str(TEXT("DA_Drink_0120"))), Has120);
+            FK2Val ReqPct = K2Ops::ExtractJsonInt(F, Raw, TEXT("\"RequiredFamAlcoholPercent\": "), TEXT(","), 0);
+            FK2Val OkPct = F.BoolOr(ReqPct <= 0,
+                F.BoolAnd(F.Param(TEXT("FamAlcoholMax")) > 0,
+                    (F.Param(TEXT("FamCurrentAlcohol")) * 100) >= (F.Param(TEXT("FamAlcoholMax")) * ReqPct)));
+            FK2Val ReqSp = K2Ops::ExtractJsonInt(F, Raw, TEXT("\"RequiredUnlockedSpecialDrinkCount\": "), TEXT(","), 0);
+            F.Set(TEXT("bEligible"), F.BoolAnd(F.BoolAnd(Row.Field(TEXT("bIsEnabled")), Ok120), F.BoolAnd(OkPct, SpecialCnt >= ReqSp)));
         });
         F.End();
     }
@@ -492,138 +425,133 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::Out(TEXT("OutBaseChangeCost"),  IntT),
             FK2ParamSpec::Out(TEXT("bIsCombo"),           BoolT),
         });
-        F.Set(TEXT("OutTrickA"), F.Int(1)); F.Set(TEXT("OutTrickB"), F.Int(0));
-        F.Set(TEXT("OutBaseChangeCost"), F.Int(100)); F.Set(TEXT("bIsCombo"), F.Bool(false));
+        F.Set(TEXT("OutTrickA"),         1);
+        F.Set(TEXT("OutTrickB"),         0);
+        F.Set(TEXT("OutBaseChangeCost"), 100);
+        F.Set(TEXT("bIsCombo"),          false);
 
-        FK2Val PL = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("Level")), F.Int(1), F.Int(4) });
-        FK2Val HalfM = SelF(F, BAnd(F, F.Param(TEXT("FamAlcoholMax")) > F.Int(0),
-                                    (F.Param(TEXT("FamCurrentAlcohol")) * F.Int(2)) >= F.Param(TEXT("FamAlcoholMax"))),
-                            F.Float(2.0f), F.Float(1.0f));
-        FK2Val ExSingle = (F.Param(TEXT("ExcludeB")) == F.Int(0));
-        FK2Val RN = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"),
-                           { F.Str(TEXT("DA_GameLevel_0")) + F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { PL }) });
+        FK2Val ClampedLevel = K2Ops::ClampInt(F, F.Param(TEXT("Level")), F.Int(1), F.Int(4));
+        FK2Val HalfMult = K2Ops::SelectFloat(F,
+            F.BoolAnd(F.Param(TEXT("FamAlcoholMax")) > 0, (F.Param(TEXT("FamCurrentAlcohol")) * 2) >= F.Param(TEXT("FamAlcoholMax"))),
+            F.Float(2.0f), F.Float(1.0f));
+        FK2Val ExSingle = (F.Param(TEXT("ExcludeB")) == 0);
+        FK2Val RowName = K2Ops::StringToName(F, F.Str(TEXT("DA_GameLevel_0")) + K2Ops::IntToString(F, ClampedLevel));
 
-        F.TryRow(GameLevelsDT, RN, [&](const FK2Val& Row) {
-            FK2Val SParts = F.Call(UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"),
-                                   { Row.Field(TEXT("FamSkillItemsJSON")), F.Str(TEXT("\"SkillItem\": ")), F.Bool(false) });
-            FK2Val CParts = F.Call(UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"),
-                                   { Row.Field(TEXT("ComboPairsJSON")), F.Str(TEXT("\"bRandomPair\": ")), F.Bool(false) });
+        F.TryRow(GameLevelsDT, RowName, [&](const FK2Val& Row) {
+            FK2Val SParts = K2Ops::ParseIntoArray(F, Row.Field(TEXT("FamSkillItemsJSON")), TEXT("\"SkillItem\": "), false);
+            FK2Val CParts = K2Ops::ParseIntoArray(F, Row.Field(TEXT("ComboPairsJSON")),    TEXT("\"bRandomPair\": "), false);
             F.DeclareLocal(TEXT("SIds"),   IntArr);
             F.DeclareLocal(TEXT("SWs"),    FloatArr);
             F.DeclareLocal(TEXT("SCosts"), IntArr);
-            F.DeclareLocal(TEXT("STotW"),  FloatT); F.Set(TEXT("STotW"), F.Float(0.0f));
 
             F.ForRange(F.Int(1), F.ArrLen(SParts), [&](const FK2Val& Idx) {
-                FK2Val It = F.ArrGet(SParts, Idx);
-                FK2Val SID = ExtractIdAfter(F, It, TEXT("DA_FamSkillItem_"));
-                FK2Val SW  = ExtractJsonFloat(F, It, TEXT("\"Weight\": "), TEXT(","), 1.0f) *
-                             SelF(F, F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), { It, F.Str(TEXT("FamAlcoholHalfDouble")) }), HalfM, F.Float(1.0f));
-                FK2Val SC  = ExtractJsonInt(F, It, TEXT("\"ChangeCost\": "), TEXT("}"), 100);
+                FK2Val It  = F.ArrGet(SParts, Idx);
+                FK2Val SID = K2Ops::ExtractIdAfter(F, It, TEXT("DA_FamSkillItem_"));
+                FK2Val SW  = K2Ops::ExtractJsonFloat(F, It, TEXT("\"Weight\": "), TEXT(","), 1.0f)
+                           * K2Ops::SelectFloat(F, K2Ops::StringContains(F, It, F.Str(TEXT("FamAlcoholHalfDouble"))), HalfMult, F.Float(1.0f));
+                FK2Val SC  = K2Ops::ExtractJsonInt(F, It, TEXT("\"ChangeCost\": "), TEXT("}"), 100);
                 FK2Val Elig;
                 F.SelfCall(TEXT("IsFamTrickEligible"), {
-                    FK2Arg::Named(TEXT("TrickID"), SID), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))),
-                    FK2Arg::Named(TEXT("FamAlcoholMax"), F.Param(TEXT("FamAlcoholMax"))), FK2Arg::Out(Elig, TEXT("bEligible")),
+                    FK2Arg::Named(TEXT("TrickID"),           SID),
+                    FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))),
+                    FK2Arg::Named(TEXT("FamAlcoholMax"),     F.Param(TEXT("FamAlcoholMax"))),
+                    FK2Arg::Out(Elig, TEXT("bEligible")),
                 });
-                FK2Val Keep = BAnd(F, BAnd(F, SW > F.Float(0.0f), Elig), !BAnd(F, ExSingle, F.Param(TEXT("ExcludeA")) == SID));
+                FK2Val Keep = F.BoolAnd(F.BoolAnd(SW > 0.0f, Elig), !F.BoolAnd(ExSingle, F.Param(TEXT("ExcludeA")) == SID));
                 F.If(Keep, [&] {
-                    F.ArrAdd(F.Var(TEXT("SIds")), SID); F.ArrAdd(F.Var(TEXT("SWs")), SW); F.ArrAdd(F.Var(TEXT("SCosts")), SC);
-                    F.Set(TEXT("STotW"), F.Var(TEXT("STotW")) + SW);
+                    F.ArrAdd(F.Var(TEXT("SIds")),   SID);
+                    F.ArrAdd(F.Var(TEXT("SWs")),    SW);
+                    F.ArrAdd(F.Var(TEXT("SCosts")), SC);
                 });
             });
 
-            F.DeclareLocal(TEXT("PickedCombo"), BoolT); F.Set(TEXT("PickedCombo"), F.Bool(false));
+            F.Local(TEXT("PickedCombo"), F.Bool(false));
             F.If(F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")) < Row.Field(TEXT("ComboChance")), [&] {
-                F.DeclareLocal(TEXT("CAs"), IntArr); F.DeclareLocal(TEXT("CBs"), IntArr);
-                F.DeclareLocal(TEXT("CCs"), IntArr); F.DeclareLocal(TEXT("CWs"), FloatArr);
-                F.DeclareLocal(TEXT("CTotW"), FloatT); F.Set(TEXT("CTotW"), F.Float(0.0f));
+                F.DeclareLocal(TEXT("CAs"), IntArr);
+                F.DeclareLocal(TEXT("CBs"), IntArr);
+                F.DeclareLocal(TEXT("CCs"), IntArr);
+                F.DeclareLocal(TEXT("CWs"), FloatArr);
                 F.ForRange(F.Int(1), F.ArrLen(CParts), [&](const FK2Val& Idx) {
-                    FK2Val It = F.ArrGet(CParts, Idx);
+                    FK2Val It   = F.ArrGet(CParts, Idx);
                     FK2Val IsRP = F.Call(UKismetStringLibrary::StaticClass(), TEXT("StartsWith"), { It, F.Str(TEXT("true")) });
-                    FK2Val CW = ExtractJsonFloat(F, It, TEXT("\"Weight\": "), TEXT(","), 1.0f) *
-                                SelF(F, F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), { It, F.Str(TEXT("FamAlcoholHalfDouble")) }), HalfM, F.Float(1.0f));
-                    FK2Val CC = ExtractJsonInt(F, It, TEXT("\"ChangeCost\": "), TEXT("}"), 0);
-                    FK2Val LP, RP; Split2(F, It, TEXT("\"PartnerSkillItem\""), LP, RP);
-                    FK2Val CA = SelI(F, IsRP, F.Int(0), ExtractIdAfter(F, LP, TEXT("DA_FamSkillItem_")));
-                    FK2Val CB = SelI(F, IsRP, F.Int(0), ExtractIdAfter(F, RP, TEXT("DA_FamSkillItem_")));
-                    F.DeclareLocal(TEXT("COk"), BoolT); F.Set(TEXT("COk"), F.Bool(false));
-                    F.IfElse(CA == F.Int(0), [&] {
-                        F.Set(TEXT("COk"), F.ArrLen(F.Var(TEXT("SIds"))) >= F.Int(2));
+                    FK2Val CW   = K2Ops::ExtractJsonFloat(F, It, TEXT("\"Weight\": "), TEXT(","), 1.0f)
+                                * K2Ops::SelectFloat(F, K2Ops::StringContains(F, It, F.Str(TEXT("FamAlcoholHalfDouble"))), HalfMult, F.Float(1.0f));
+                    FK2Val CC   = K2Ops::ExtractJsonInt(F, It, TEXT("\"ChangeCost\": "), TEXT("}"), 0);
+                    FK2Val LP, RP;
+                    K2Ops::StringSplit(F, It, TEXT("\"PartnerSkillItem\""), LP, RP);
+                    FK2Val CA = K2Ops::SelectInt(F, IsRP, F.Int(0), K2Ops::ExtractIdAfter(F, LP, TEXT("DA_FamSkillItem_")));
+                    FK2Val CB = K2Ops::SelectInt(F, IsRP, F.Int(0), K2Ops::ExtractIdAfter(F, RP, TEXT("DA_FamSkillItem_")));
+                    F.Local(TEXT("COk"), F.Bool(false));
+                    F.IfElse(CA == 0, [&] {
+                        F.Set(TEXT("COk"), F.ArrLen(F.Var(TEXT("SIds"))) >= 2);
                     }, [&] {
                         FK2Val EA, EB;
-                        F.SelfCall(TEXT("IsFamTrickEligible"), { FK2Arg::Named(TEXT("TrickID"), CA), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))), FK2Arg::Named(TEXT("FamAlcoholMax"), F.Param(TEXT("FamAlcoholMax"))), FK2Arg::Out(EA, TEXT("bEligible")) });
-                        F.SelfCall(TEXT("IsFamTrickEligible"), { FK2Arg::Named(TEXT("TrickID"), CB), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))), FK2Arg::Named(TEXT("FamAlcoholMax"), F.Param(TEXT("FamAlcoholMax"))), FK2Arg::Out(EB, TEXT("bEligible")) });
-                        FK2Val SameEx = BOr(F, BAnd(F, F.Param(TEXT("ExcludeA")) == CA, F.Param(TEXT("ExcludeB")) == CB),
-                                            BAnd(F, F.Param(TEXT("ExcludeA")) == CB, F.Param(TEXT("ExcludeB")) == CA));
-                        F.Set(TEXT("COk"), BAnd(F, BAnd(F, EA, EB), !SameEx));
+                        F.SelfCall(TEXT("IsFamTrickEligible"), {
+                            FK2Arg::Named(TEXT("TrickID"), CA), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))),
+                            FK2Arg::Named(TEXT("FamAlcoholMax"), F.Param(TEXT("FamAlcoholMax"))), FK2Arg::Out(EA, TEXT("bEligible")),
+                        });
+                        F.SelfCall(TEXT("IsFamTrickEligible"), {
+                            FK2Arg::Named(TEXT("TrickID"), CB), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Param(TEXT("FamCurrentAlcohol"))),
+                            FK2Arg::Named(TEXT("FamAlcoholMax"), F.Param(TEXT("FamAlcoholMax"))), FK2Arg::Out(EB, TEXT("bEligible")),
+                        });
+                        FK2Val SameEx = F.BoolOr(
+                            F.BoolAnd(F.Param(TEXT("ExcludeA")) == CA, F.Param(TEXT("ExcludeB")) == CB),
+                            F.BoolAnd(F.Param(TEXT("ExcludeA")) == CB, F.Param(TEXT("ExcludeB")) == CA));
+                        F.Set(TEXT("COk"), F.BoolAnd(F.BoolAnd(EA, EB), !SameEx));
                     });
                     F.If(F.Var(TEXT("COk")), [&] {
-                        F.ArrAdd(F.Var(TEXT("CAs")), CA); F.ArrAdd(F.Var(TEXT("CBs")), CB);
-                        F.ArrAdd(F.Var(TEXT("CCs")), CC); F.ArrAdd(F.Var(TEXT("CWs")), CW);
-                        F.Set(TEXT("CTotW"), F.Var(TEXT("CTotW")) + CW);
+                        F.ArrAdd(F.Var(TEXT("CAs")), CA);
+                        F.ArrAdd(F.Var(TEXT("CBs")), CB);
+                        F.ArrAdd(F.Var(TEXT("CCs")), CC);
+                        F.ArrAdd(F.Var(TEXT("CWs")), CW);
                     });
                 });
-                F.If(F.ArrLen(F.Var(TEXT("CAs"))) > F.Int(0), [&] {
-                    FK2Val RollF = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"),
-                                          { F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")), F.Float(0.0f), F.Float(0.9999f) }) * F.Var(TEXT("CTotW"));
-                    F.DeclareLocal(TEXT("AccC"), FloatT); F.Set(TEXT("AccC"), F.Float(0.0f));
-                    F.ForEach(F.Var(TEXT("CWs")), [&](const FK2Val& Idx, const FK2Val& W) {
-                        F.Set(TEXT("AccC"), F.Var(TEXT("AccC")) + W);
-                        F.If(RollF < F.Var(TEXT("AccC")), [&] {
-                            FK2Val PickA = F.ArrGet(F.Var(TEXT("CAs")), Idx);
-                            F.IfElse(PickA == F.Int(0), [&] {
-                                FK2Val SL = F.ArrLen(F.Var(TEXT("SIds")));
-                                FK2Val I1 = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { F.Int(0), SL - F.Int(1) });
-                                FK2Val I2 = (I1 + F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"), { F.Int(1), SL - F.Int(1) })) % SL;
-                                F.Set(TEXT("OutTrickA"), F.ArrGet(F.Var(TEXT("SIds")), I1));
-                                F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), I2));
-                                FK2Val MatchEx = BAnd(F, BOr(F, BAnd(F, F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeA")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeB"))),
-                                                             BAnd(F, F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeB")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeA")))),
-                                                      SL >= F.Int(3));
-                                F.If(MatchEx, [&] {
-                                    FK2Val N1 = (I2 + F.Int(1)) % SL, N2 = (I2 + F.Int(2)) % SL;
-                                    F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), SelI(F, N1 == I1, N2, N1)));
-                                });
-                                FK2Val CostA, CostB;
-                                F.SelfCall(TEXT("GetFamTrickBaseChangeCost"), { FK2Arg::Named(TEXT("TrickID"), F.Var(TEXT("OutTrickA"))), FK2Arg::Out(CostA, TEXT("BaseCost")) });
-                                F.SelfCall(TEXT("GetFamTrickBaseChangeCost"), { FK2Arg::Named(TEXT("TrickID"), F.Var(TEXT("OutTrickB"))), FK2Arg::Out(CostB, TEXT("BaseCost")) });
-                                F.Set(TEXT("OutBaseChangeCost"), F.Call(MathClass, TEXT("GetRandomPairBaseChangeCost"), { CostA, CostB }));
-                            }, [&] {
-                                F.Set(TEXT("OutTrickA"), PickA);
-                                F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("CBs")), Idx));
-                                F.Set(TEXT("OutBaseChangeCost"), F.ArrGet(F.Var(TEXT("CCs")), Idx));
+                F.If(F.ArrLen(F.Var(TEXT("CAs"))) > 0, [&] {
+                    F.Local(TEXT("ComboIdx"), F.Int(-1));
+                    K2Ops::EmitWeightedPick(F, F.Var(TEXT("CWs")), TEXT("ComboIdx"), TEXT("ComboRule"));
+                    F.If(F.Var(TEXT("ComboIdx")) >= 0, [&] {
+                        FK2Val PickIdx = F.Var(TEXT("ComboIdx"));
+                        FK2Val PickA   = F.ArrGet(F.Var(TEXT("CAs")), PickIdx);
+                        F.IfElse(PickA == 0, [&] {
+                            FK2Val SL = F.ArrLen(F.Var(TEXT("SIds")));
+                            FK2Val I1 = K2Ops::RandomIntInRange(F, F.Int(0), SL - 1);
+                            FK2Val I2 = (I1 + K2Ops::RandomIntInRange(F, F.Int(1), SL - 1)) % SL;
+                            F.Set(TEXT("OutTrickA"), F.ArrGet(F.Var(TEXT("SIds")), I1));
+                            F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), I2));
+                            FK2Val MatchEx = F.BoolAnd(
+                                F.BoolOr(
+                                    F.BoolAnd(F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeA")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeB"))),
+                                    F.BoolAnd(F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeB")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeA")))),
+                                SL >= 3);
+                            F.If(MatchEx, [&] {
+                                FK2Val N1 = (I2 + 1) % SL;
+                                FK2Val N2 = (I2 + 2) % SL;
+                                F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), K2Ops::SelectInt(F, N1 == I1, N2, N1)));
                             });
-                            F.Set(TEXT("bIsCombo"), F.Bool(true));
-                            F.Set(TEXT("PickedCombo"), F.Bool(true));
-                            F.Break();
+                            FK2Val CostA, CostB;
+                            F.SelfCall(TEXT("GetFamTrickBaseChangeCost"), { FK2Arg::Named(TEXT("TrickID"), F.Var(TEXT("OutTrickA"))), FK2Arg::Out(CostA, TEXT("BaseCost")) });
+                            F.SelfCall(TEXT("GetFamTrickBaseChangeCost"), { FK2Arg::Named(TEXT("TrickID"), F.Var(TEXT("OutTrickB"))), FK2Arg::Out(CostB, TEXT("BaseCost")) });
+                            F.Set(TEXT("OutBaseChangeCost"), F.Call(MathClass, TEXT("GetRandomPairBaseChangeCost"), { CostA, CostB }));
+                        }, [&] {
+                            F.Set(TEXT("OutTrickA"),         PickA);
+                            F.Set(TEXT("OutTrickB"),         F.ArrGet(F.Var(TEXT("CBs")), PickIdx));
+                            F.Set(TEXT("OutBaseChangeCost"), F.ArrGet(F.Var(TEXT("CCs")), PickIdx));
                         });
+                        F.Set(TEXT("bIsCombo"),    true);
+                        F.Set(TEXT("PickedCombo"), true);
                     });
                 });
             });
 
             // Single-trick fallback
-            F.IfAnd({ [&] { return !F.Var(TEXT("PickedCombo")); }, [&] { return F.ArrLen(F.Var(TEXT("SIds"))) > F.Int(0); } }, [&] {
-                FK2Val RollS = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"),
-                                      { F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")), F.Float(0.0f), F.Float(0.9999f) }) * F.Var(TEXT("STotW"));
-                F.DeclareLocal(TEXT("AccS"), FloatT); F.Set(TEXT("AccS"), F.Float(0.0f));
-                F.DeclareLocal(TEXT("HitS"), BoolT);  F.Set(TEXT("HitS"), F.Bool(false));
-                F.ForEach(F.Var(TEXT("SWs")), [&](const FK2Val& Idx, const FK2Val& W) {
-                    F.Set(TEXT("AccS"), F.Var(TEXT("AccS")) + W);
-                    F.If(RollS < F.Var(TEXT("AccS")), [&] {
-                        F.Set(TEXT("OutTrickA"),         F.ArrGet(F.Var(TEXT("SIds")), Idx));
-                        F.Set(TEXT("OutTrickB"),         F.Int(0));
-                        F.Set(TEXT("OutBaseChangeCost"), F.ArrGet(F.Var(TEXT("SCosts")), Idx));
-                        F.Set(TEXT("bIsCombo"),          F.Bool(false));
-                        F.Set(TEXT("HitS"),              F.Bool(true));
-                        F.Break();
-                    });
-                });
-                F.If(!F.Var(TEXT("HitS")), [&] {
-                    FK2Val LastI = F.ArrLen(F.Var(TEXT("SIds"))) - F.Int(1);
-                    F.Set(TEXT("OutTrickA"),         F.ArrGet(F.Var(TEXT("SIds")), LastI));
-                    F.Set(TEXT("OutTrickB"),         F.Int(0));
-                    F.Set(TEXT("OutBaseChangeCost"), F.ArrGet(F.Var(TEXT("SCosts")), LastI));
-                    F.Set(TEXT("bIsCombo"),          F.Bool(false));
-                });
+            F.IfAnd({ [&] { return !F.Var(TEXT("PickedCombo")); }, [&] { return F.ArrLen(F.Var(TEXT("SIds"))) > 0; } }, [&] {
+                F.Local(TEXT("SingleIdx"), F.Int(-1));
+                K2Ops::EmitWeightedPick(F, F.Var(TEXT("SWs")), TEXT("SingleIdx"), TEXT("SingleRule"));
+                FK2Val SafeIdx = K2Ops::SelectInt(F, F.Var(TEXT("SingleIdx")) >= 0, F.Var(TEXT("SingleIdx")), F.ArrLen(F.Var(TEXT("SIds"))) - 1);
+                F.Set(TEXT("OutTrickA"),         F.ArrGet(F.Var(TEXT("SIds")),   SafeIdx));
+                F.Set(TEXT("OutTrickB"),         0);
+                F.Set(TEXT("OutBaseChangeCost"), F.ArrGet(F.Var(TEXT("SCosts")), SafeIdx));
+                F.Set(TEXT("bIsCombo"),          false);
             });
         });
         F.End();
@@ -637,21 +565,21 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("Copies3"), IntT),
             FK2ParamSpec::In(TEXT("Roll01"),  FloatT),
         }, &IntT, TEXT("SkillID"));
-        F.DeclareLocal(TEXT("W1"), FloatT); F.Set(TEXT("W1"), F.Float(70.0f));
-        F.DeclareLocal(TEXT("W2"), FloatT); F.Set(TEXT("W2"), F.Float(20.0f));
-        F.DeclareLocal(TEXT("W3"), FloatT); F.Set(TEXT("W3"), F.Float(10.0f));
+        F.Local(TEXT("W1"), F.Float(70.0f));
+        F.Local(TEXT("W2"), F.Float(20.0f));
+        F.Local(TEXT("W3"), F.Float(10.0f));
         const TCHAR* Rows[3] = { TEXT("DA_SkillItemV2_0001"), TEXT("DA_SkillItemV2_0002"), TEXT("DA_SkillItemV2_0003") };
         const TCHAR* WLoc[3] = { TEXT("W1"), TEXT("W2"), TEXT("W3") };
         const TCHAR* CPar[3] = { TEXT("Copies1"), TEXT("Copies2"), TEXT("Copies3") };
         for (int32 i = 0; i < 3; ++i) {
             F.TryRow(SkillCardsDT, F.Name(Rows[i]), [&](const FK2Val& Row) {
-                FK2Val Dec = ExtractJsonFloat(F, Row.Field(TEXT("RawPropsJSON")), TEXT("\"HandCountDrawDecay\": "), TEXT(","), 1.0f);
-                F.Set(WLoc[i], F.Call(MathClass, TEXT("CalcHandCountDrawWeight"), { Row.Field(TEXT("RandomDrawRate")), Dec, F.Param(CPar[i]) }));
+                FK2Val Decay = K2Ops::ExtractJsonFloat(F, Row.Field(TEXT("RawPropsJSON")), TEXT("\"HandCountDrawDecay\": "), TEXT(","), 1.0f);
+                F.Set(WLoc[i], F.Call(MathClass, TEXT("CalcHandCountDrawWeight"), { Row.Field(TEXT("RandomDrawRate")), Decay, F.Param(CPar[i]) }));
             });
         }
         FK2Val W12 = F.Var(TEXT("W1")) + F.Var(TEXT("W2"));
-        FK2Val Tgt = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), { F.Param(TEXT("Roll01")), F.Float(0.0f), F.Float(0.9999f) }) * (W12 + F.Var(TEXT("W3")));
-        F.Return(SelI(F, Tgt < F.Var(TEXT("W1")), F.Int(1), SelI(F, Tgt < W12, F.Int(2), F.Int(3))));
+        FK2Val Target = K2Ops::ClampFloat(F, F.Param(TEXT("Roll01")), F.Float(0.0f), F.Float(0.9999f)) * (W12 + F.Var(TEXT("W3")));
+        F.Return(K2Ops::SelectInt(F, Target < F.Var(TEXT("W1")), F.Int(1), K2Ops::SelectInt(F, Target < W12, F.Int(2), F.Int(3))));
         F.End();
     }
 
@@ -671,18 +599,21 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
         });
         FK2Val SpecSk, BaseSk;
         F.SelfCall(TEXT("GetDrinkMetadata"), {
-            FK2Arg::Named(TEXT("DrinkID"), F.Param(TEXT("DrinkID"))), FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Int(0)),
+            FK2Arg::Named(TEXT("DrinkID"), F.Param(TEXT("DrinkID"))),
+            FK2Arg::Named(TEXT("FamCurrentAlcohol"), F.Int(0)),
             FK2Arg::Out(SpecSk, TEXT("SpecialSkillID")),
         });
         F.SelfCall(TEXT("DrawBaseCardWithDecay"), {
-            FK2Arg::Named(TEXT("Copies1"), F.Param(TEXT("Copies1"))), FK2Arg::Named(TEXT("Copies2"), F.Param(TEXT("Copies2"))),
-            FK2Arg::Named(TEXT("Copies3"), F.Param(TEXT("Copies3"))), FK2Arg::Named(TEXT("Roll01"),  F.Param(TEXT("Roll01"))),
+            FK2Arg::Named(TEXT("Copies1"), F.Param(TEXT("Copies1"))),
+            FK2Arg::Named(TEXT("Copies2"), F.Param(TEXT("Copies2"))),
+            FK2Arg::Named(TEXT("Copies3"), F.Param(TEXT("Copies3"))),
+            FK2Arg::Named(TEXT("Roll01"),  F.Param(TEXT("Roll01"))),
             FK2Arg::Out(BaseSk, TEXT("SkillID")),
         });
         FK2Val Full = F.Param(TEXT("CurrentHandCount")) >= F.Param(TEXT("HandLimit"));
-        F.Set(TEXT("DrawnSkillID"),       SelI(F, SpecSk > F.Int(0), SpecSk, BaseSk));
+        F.Set(TEXT("DrawnSkillID"),       K2Ops::SelectInt(F, SpecSk > 0, SpecSk, BaseSk));
         F.Set(TEXT("bDiscardedForCoins"), Full);
-        F.Set(TEXT("DiscardCoins"),       SelI(F, Full, F.Int(20), F.Int(0)));
+        F.Set(TEXT("DiscardCoins"),       K2Ops::SelectInt(F, Full, F.Int(20), F.Int(0)));
         F.End();
     }
 
@@ -694,22 +625,24 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
             FK2ParamSpec::In(TEXT("HandLimit"),       IntT),
         }, &IntArr, TEXT("InitialCards"));
         F.DeclareLocal(TEXT("Hand"), IntArr);
-        F.DeclareLocal(TEXT("C1"), IntT); F.Set(TEXT("C1"), F.Int(0));
-        F.DeclareLocal(TEXT("C2"), IntT); F.Set(TEXT("C2"), F.Int(0));
-        F.DeclareLocal(TEXT("C3"), IntT); F.Set(TEXT("C3"), F.Int(0));
-        FK2Val RawT = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("TrickCount")) + F.Param(TEXT("TrickCountBonus")), F.Int(0), F.Int(5) });
-        FK2Val Tgt  = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Min"), { RawT, F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { F.Param(TEXT("HandLimit")), F.Int(0) }) });
-        F.ForRange(F.Int(0), Tgt, [&](const FK2Val&) {
+        F.Local(TEXT("C1"), F.Int(0));
+        F.Local(TEXT("C2"), F.Int(0));
+        F.Local(TEXT("C3"), F.Int(0));
+        FK2Val RawT = K2Ops::ClampInt(F, F.Param(TEXT("TrickCount")) + F.Param(TEXT("TrickCountBonus")), F.Int(0), F.Int(5));
+        FK2Val TargetCount = K2Ops::MinInt(F, RawT, K2Ops::MaxInt(F, F.Param(TEXT("HandLimit")), F.Int(0)));
+        F.ForRange(F.Int(0), TargetCount, [&](const FK2Val&) {
             FK2Val Drawn;
             F.SelfCall(TEXT("DrawBaseCardWithDecay"), {
-                FK2Arg::Named(TEXT("Copies1"), F.Var(TEXT("C1"))), FK2Arg::Named(TEXT("Copies2"), F.Var(TEXT("C2"))),
-                FK2Arg::Named(TEXT("Copies3"), F.Var(TEXT("C3"))), FK2Arg::Named(TEXT("Roll01"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"))),
+                FK2Arg::Named(TEXT("Copies1"), F.Var(TEXT("C1"))),
+                FK2Arg::Named(TEXT("Copies2"), F.Var(TEXT("C2"))),
+                FK2Arg::Named(TEXT("Copies3"), F.Var(TEXT("C3"))),
+                FK2Arg::Named(TEXT("Roll01"),  F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat"))),
                 FK2Arg::Out(Drawn, TEXT("SkillID")),
             });
             F.ArrAdd(F.Var(TEXT("Hand")), Drawn);
-            F.Set(TEXT("C1"), F.Var(TEXT("C1")) + SelI(F, Drawn == F.Int(1), F.Int(1), F.Int(0)));
-            F.Set(TEXT("C2"), F.Var(TEXT("C2")) + SelI(F, Drawn == F.Int(2), F.Int(1), F.Int(0)));
-            F.Set(TEXT("C3"), F.Var(TEXT("C3")) + SelI(F, Drawn == F.Int(3), F.Int(1), F.Int(0)));
+            F.Set(TEXT("C1"), F.Var(TEXT("C1")) + K2Ops::SelectInt(F, Drawn == 1, F.Int(1), F.Int(0)));
+            F.Set(TEXT("C2"), F.Var(TEXT("C2")) + K2Ops::SelectInt(F, Drawn == 2, F.Int(1), F.Int(0)));
+            F.Set(TEXT("C3"), F.Var(TEXT("C3")) + K2Ops::SelectInt(F, Drawn == 3, F.Int(1), F.Int(0)));
         });
         F.Return(F.Var(TEXT("Hand")));
         F.End();
@@ -725,28 +658,29 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
         }, &IntT, TEXT("SkillID"));
         F.DeclareLocal(TEXT("CandIDs"), IntArr);
         F.DeclareLocal(TEXT("CandW"),   FloatArr);
-        F.DeclareLocal(TEXT("TotW"),    FloatT); F.Set(TEXT("TotW"), F.Float(0.0f));
-        F.DeclareLocal(TEXT("Res"),     IntT);   F.Set(TEXT("Res"),  F.Int(1));
+        F.Local(TEXT("TotW"), F.Float(0.0f));
+        F.Local(TEXT("Res"),  F.Int(1));
 
         F.ForRange(F.Int(1), F.Int(11), [&](const FK2Val& Sk) {
-            F.TryRow(SkillCardsDT, Make4DigitRow(F, TEXT("DA_SkillItemV2_"), Sk), [&](const FK2Val& Row) {
+            F.TryRow(SkillCardsDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_SkillItemV2_"), Sk), [&](const FK2Val& Row) {
                 FK2Val Rate = Row.Field(TEXT("RandomDrawRate"));
-                F.If(Rate > F.Float(0.0f), [&] {
-                    FK2Val Cop = SelI(F, Sk == F.Int(1), F.Param(TEXT("Copies1")),
-                                      SelI(F, Sk == F.Int(2), F.Param(TEXT("Copies2")),
-                                           SelI(F, Sk == F.Int(3), F.Param(TEXT("Copies3")), F.Int(0))));
-                    FK2Val Dec = ExtractJsonFloat(F, Row.Field(TEXT("RawPropsJSON")), TEXT("\"HandCountDrawDecay\": "), TEXT(","), 1.0f);
-                    FK2Val W = F.Call(MathClass, TEXT("CalcHandCountDrawWeight"), { Rate, Dec, Cop });
-                    F.ArrAdd(F.Var(TEXT("CandIDs")), Sk); F.ArrAdd(F.Var(TEXT("CandW")), W);
+                F.If(Rate > 0.0f, [&] {
+                    FK2Val Copies = K2Ops::SelectInt(F, Sk == 1, F.Param(TEXT("Copies1")),
+                        K2Ops::SelectInt(F, Sk == 2, F.Param(TEXT("Copies2")),
+                            K2Ops::SelectInt(F, Sk == 3, F.Param(TEXT("Copies3")), F.Int(0))));
+                    FK2Val Decay = K2Ops::ExtractJsonFloat(F, Row.Field(TEXT("RawPropsJSON")), TEXT("\"HandCountDrawDecay\": "), TEXT(","), 1.0f);
+                    FK2Val W = F.Call(MathClass, TEXT("CalcHandCountDrawWeight"), { Rate, Decay, Copies });
+                    F.ArrAdd(F.Var(TEXT("CandIDs")), Sk);
+                    F.ArrAdd(F.Var(TEXT("CandW")),   W);
                     F.Set(TEXT("TotW"), F.Var(TEXT("TotW")) + W);
                 });
             });
         });
-        FK2Val Tgt = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), { F.Param(TEXT("Roll01")), F.Float(0.0f), F.Float(0.9999f) }) * F.Var(TEXT("TotW"));
-        F.DeclareLocal(TEXT("Acc"), FloatT); F.Set(TEXT("Acc"), F.Float(0.0f));
+        FK2Val Target = K2Ops::ClampFloat(F, F.Param(TEXT("Roll01")), F.Float(0.0f), F.Float(0.9999f)) * F.Var(TEXT("TotW"));
+        F.Local(TEXT("Acc"), F.Float(0.0f));
         F.ForEach(F.Var(TEXT("CandW")), [&](const FK2Val& Idx, const FK2Val& W) {
             F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + W);
-            F.If(Tgt < F.Var(TEXT("Acc")), [&] {
+            F.If(Target < F.Var(TEXT("Acc")), [&] {
                 F.Set(TEXT("Res"), F.ArrGet(F.Var(TEXT("CandIDs")), Idx));
                 F.Break();
             });
@@ -755,18 +689,9 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
         F.End();
     }
 
-    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(false);
-    }
-    if (!FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = false;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 } // namespace DGRK2

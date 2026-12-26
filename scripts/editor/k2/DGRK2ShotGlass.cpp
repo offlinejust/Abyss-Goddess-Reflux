@@ -1,16 +1,17 @@
 #include "DGRK2SeatAndHands.h"
 #include "K2Builder.h"
-#include "../DGRBlueprintBuilder.h"
+#include "K2CommonOps.h"
+#include "DGRBlueprintBuilder.h"
+#include "infra/DGRAssetInfra.h"
+#include "infra/DGRMaterialBuilder.h"
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationAsset.h"
-#include "AssetRegistryModule.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SCS_Node.h"
-#include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -18,87 +19,29 @@
 #include "FirstPersonStaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
-#include "HAL/FileManager.h"
 #include "Kismet/KismetMathLibrary.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/PackageName.h"
 #include "PlayerCharacter.h"
 
 namespace DGRK2 {
-
 namespace {
 
-FK2Val SGVec(FK2Builder& B, float X, float Y, float Z) {
-    return B.MakeStruct(TBaseStructure<FVector>::Get(), {
-        { TEXT("X"), B.Float(X) }, { TEXT("Y"), B.Float(Y) }, { TEXT("Z"), B.Float(Z) },
-    });
-}
-
-FK2Val SGRot(FK2Builder& B, float Pitch, float Yaw, float Roll) {
-    return B.MakeStruct(TBaseStructure<FRotator>::Get(), {
-        { TEXT("Pitch"), B.Float(Pitch) }, { TEXT("Yaw"), B.Float(Yaw) }, { TEXT("Roll"), B.Float(Roll) },
-    });
-}
-
-FK2Val SGCol(FK2Builder& B, float R, float G, float Bl, float A = 1.0f) {
-    return B.MakeStruct(TBaseStructure<FLinearColor>::Get(), {
-        { TEXT("R"), B.Float(R) }, { TEXT("G"), B.Float(G) }, { TEXT("B"), B.Float(Bl) }, { TEXT("A"), B.Float(A) },
-    });
-}
-
 UMaterialInterface* BuildCardMeshMaterial(FString& OutErr) {
-    const FString FullPkg = TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_CardMesh");
-    UPackage* Pkg = CreatePackage(*FullPkg);
-    if (!Pkg) { OutErr = TEXT("Failed to create package M_DGR_CardMesh"); return nullptr; }
-    Pkg->FullyLoad();
-    if (UObject* Old = StaticFindObjectFast(UObject::StaticClass(), Pkg, TEXT("M_DGR_CardMesh"))) {
-        Old->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
-        Old->ClearFlags(RF_Public | RF_Standalone);
-    }
-    UMaterial* Mat = NewObject<UMaterial>(Pkg, TEXT("M_DGR_CardMesh"), RF_Public | RF_Standalone);
-    if (!Mat) { OutErr = TEXT("Failed to create UMaterial M_DGR_CardMesh"); return nullptr; }
-    Mat->BlendMode = BLEND_Masked;
-    Mat->SetShadingModel(MSM_Unlit);
-    Mat->TwoSided = true;
-    Mat->bDisableDepthTest = false;
-    Mat->OpacityMaskClipValue = 0.35f;
+    Infra::FMaterialGraphBuilder MB;
+    if (!MB.Begin(TEXT("/Game/DGR_Mod/Art/Materials"), TEXT("M_DGR_CardMesh"), OutErr, true)) return nullptr;
+    MB.SetUnlit(BLEND_Masked, true, 0.35f);
+    MB.Mat->bDisableDepthTest = false;
 
-    auto* CardTex = NewObject<UMaterialExpressionTextureSampleParameter2D>(Mat);
-    CardTex->ParameterName = FName(TEXT("CardTex"));
+    UTexture2D* DefTex = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+    auto* CardTex = MB.TextureParam(TEXT("CardTex"), DefTex);
     CardTex->SamplerType = SAMPLERTYPE_Color;
-    if (UTexture2D* DefTex = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"))) {
-        CardTex->Texture = DefTex;
-    }
-    Mat->Expressions.Add(CardTex);
+    auto* TintParam = MB.VectorParam(TEXT("TintColor"), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
+    auto* MulCol = MB.Mul(CardTex, TintParam);
 
-    auto* TintParam = NewObject<UMaterialExpressionVectorParameter>(Mat);
-    TintParam->ParameterName = FName(TEXT("TintColor"));
-    TintParam->DefaultValue = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-    Mat->Expressions.Add(TintParam);
-
-    auto* MulCol = NewObject<UMaterialExpressionMultiply>(Mat);
-    MulCol->A.Connect(0, CardTex);
-    MulCol->B.Connect(0, TintParam);
-    Mat->Expressions.Add(MulCol);
-
-    Mat->EmissiveColor.Connect(0, MulCol);
-    Mat->OpacityMask.Connect(4, CardTex);
-
-    Mat->PostEditChange();
-    Pkg->MarkPackageDirty();
-    FAssetRegistryModule::AssetCreated(Mat);
-    const FString Filename = FPackageName::LongPackageNameToFilename(FullPkg, FPackageName::GetAssetPackageExtension());
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
-    if (!UPackage::SavePackage(Pkg, Mat, RF_Public | RF_Standalone, *Filename, GError, nullptr, false, true, SAVE_NoError)) {
-        OutErr = TEXT("Failed to save M_DGR_CardMesh");
-        return nullptr;
-    }
-    return Mat;
+    MB.Mat->EmissiveColor.Connect(0, MulCol);
+    MB.Mat->OpacityMask.Connect(4, CardTex);
+    return MB.FinalizeAndSave(OutErr);
 }
 
 } // namespace
@@ -158,38 +101,25 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
 
     USCS_Node* FPRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("FPCardFanRoot"), RootNode);
     USCS_Node* TPRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("TPCardFanRoot"), RootNode);
-    for (int32 i = 0; i < 10; ++i) {
-        USCS_Node* FPNode = DGRBP::AddSCSComponent(BP, UFirstPersonStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("FPCard%d"), i), FPRootNode);
-        if (UFirstPersonStaticMeshComponent* FP = Cast<UFirstPersonStaticMeshComponent>(FPNode->ComponentTemplate)) {
-            if (FBoolProperty* PFP = FindFProperty<FBoolProperty>(UFirstPersonStaticMeshComponent::StaticClass(), TEXT("EnabledFPFOV"))) {
-                PFP->SetPropertyValue_InContainer(FP, true);
+    auto InitCardMesh = [&](USCS_Node* Node, bool bFP) {
+        if (UStaticMeshComponent* C = Infra::ConfigureStaticMesh(Node, PlaneSM, FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.0692f, 0.1230f, 1.0f), true, CardMat)) {
+            if (bFP) {
+                if (FBoolProperty* PFP = FindFProperty<FBoolProperty>(UFirstPersonStaticMeshComponent::StaticClass(), TEXT("EnabledFPFOV"))) {
+                    PFP->SetPropertyValue_InContainer(C, true);
+                }
             }
-            FP->SetStaticMesh(PlaneSM);
-            FP->SetMaterial(0, CardMat);
-            FP->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            FP->SetGenerateOverlapEvents(false);
-            FP->SetSimulatePhysics(false);
-            FP->SetCastShadow(false);
-            FP->bCastDynamicShadow = false;
-            FP->SetOnlyOwnerSee(true);
-            FP->SetOwnerNoSee(false);
-            FP->SetRelativeScale3D(FVector(0.0692f, 0.1230f, 1.0f));
-            FP->SetVisibility(false, true);
+            C->SetGenerateOverlapEvents(false);
+            C->SetSimulatePhysics(false);
+            C->SetCastShadow(false);
+            C->bCastDynamicShadow = false;
+            C->SetOnlyOwnerSee(bFP);
+            C->SetOwnerNoSee(!bFP);
+            C->SetVisibility(false, true);
         }
-        USCS_Node* TPNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("TPCard%d"), i), TPRootNode);
-        if (UStaticMeshComponent* TP = Cast<UStaticMeshComponent>(TPNode->ComponentTemplate)) {
-            TP->SetStaticMesh(PlaneSM);
-            TP->SetMaterial(0, CardMat);
-            TP->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            TP->SetGenerateOverlapEvents(false);
-            TP->SetSimulatePhysics(false);
-            TP->SetCastShadow(false);
-            TP->bCastDynamicShadow = false;
-            TP->SetOnlyOwnerSee(false);
-            TP->SetOwnerNoSee(true);
-            TP->SetRelativeScale3D(FVector(0.0692f, 0.1230f, 1.0f));
-            TP->SetVisibility(false, true);
-        }
+    };
+    for (int32 i = 0; i < 10; ++i) {
+        InitCardMesh(DGRBP::AddSCSComponent(BP, UFirstPersonStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("FPCard%d"), i), FPRootNode), true);
+        InitCardMesh(DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(),            *FString::Printf(TEXT("TPCard%d"), i), TPRootNode), false);
     }
 
     // Variables
@@ -227,8 +157,8 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     AddV(TEXT("FanCanAffordCardCost"), BoolT,    TEXT("true"));
     for (int32 i = 0; i < 10; ++i) {
         AddV(*FString::Printf(TEXT("CardPopAlpha%d"), i), FloatT, TEXT("0.0"));
-        AddV(*FString::Printf(TEXT("FPCardMID%d"), i),    MidT);
-        AddV(*FString::Printf(TEXT("TPCardMID%d"), i),    MidT);
+        AddV(*FString::Printf(TEXT("FPCardMID%d"),    i), MidT);
+        AddV(*FString::Printf(TEXT("TPCardMID%d"),    i), MidT);
     }
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
@@ -252,12 +182,6 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                 FK2Arg::Named(TEXT("bWeldSimulatedBodies"), F.Bool(false)),
             });
         };
-        auto SetVis = [&](FName CompV, const FK2Val& bVis, bool bProp = true) {
-            F.CallOn(F.Var(CompV), USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                FK2Arg::Named(TEXT("bNewVisibility"),       bVis),
-                FK2Arg::Named(TEXT("bPropagateToChildren"), F.Bool(bProp)),
-            });
-        };
 
         FK2Val Ch = F.Var(TEXT("AttachedCharacter"));
         F.IfElse(Ch.IsValidObj(), [&] {
@@ -278,37 +202,35 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
 
             for (const TCHAR* ShotV : { TEXT("FPShotMesh"), TEXT("TPShotMesh"), TEXT("FPShotMeshL"), TEXT("TPShotMeshL") }) {
                 F.CallOn(F.Var(ShotV), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-                    FK2Arg::Named(TEXT("NewLocation"), SGVec(F, 0.0f, 0.0f, -6.2f)),
-                    FK2Arg::Named(TEXT("NewRotation"), SGRot(F, 0.0f, 0.0f, 180.0f)),
+                    FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, 0.0f, -6.2f)),
+                    FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, 0.0f, 0.0f, 180.0f)),
                     FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
                     FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
                 });
-                F.CallOn(F.Var(ShotV), USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), {
-                    FK2Arg::Named(TEXT("NewScale3D"), SGVec(F, 0.95f, 0.95f, 0.95f)),
-                });
+                K2Ops::SetComponentRelScale(F, F.Var(ShotV), K2Ops::MakeVector(F, 0.95f, 0.95f, 0.95f));
             }
             for (const TCHAR* FanV : { TEXT("FPCardFanRoot"), TEXT("TPCardFanRoot") }) {
                 F.CallOn(F.Var(FanV), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-                    FK2Arg::Named(TEXT("NewLocation"), SGVec(F, 16.4976f, 5.3237f, -0.9073f)),
-                    FK2Arg::Named(TEXT("NewRotation"), SGRot(F, -63.6276f, 96.9556f, 18.8357f)),
+                    FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 16.4976f, 5.3237f, -0.9073f)),
+                    FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, -63.6276f, 96.9556f, 18.8357f)),
                     FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
                     FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
                 });
             }
 
-            SetVis(TEXT("FPShotMesh"),  F.Var(TEXT("bShotGlassVisible")));
-            SetVis(TEXT("TPShotMesh"),  F.Var(TEXT("bShotGlassVisible")));
-            SetVis(TEXT("FPShotMeshL"), F.Var(TEXT("bLeftShotVisible")));
-            SetVis(TEXT("TPShotMeshL"), F.Var(TEXT("bLeftShotVisible")));
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPShotMesh")),  F.Var(TEXT("bShotGlassVisible")), true);
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPShotMesh")),  F.Var(TEXT("bShotGlassVisible")), true);
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPShotMeshL")), F.Var(TEXT("bLeftShotVisible")),  true);
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPShotMeshL")), F.Var(TEXT("bLeftShotVisible")),  true);
         }, [&] {
             FK2Val Root = F.Var(TEXT("Root"));
             FK2Val None = F.Name(NAME_None);
             for (const TCHAR* CompV : { TEXT("FPShotMesh"), TEXT("TPShotMesh"), TEXT("FPShotMeshL"), TEXT("TPShotMeshL"),
                                         TEXT("FPPropMesh"), TEXT("TPPropMesh"), TEXT("FPCardFanRoot"), TEXT("TPCardFanRoot") }) {
                 AttachComp(CompV, Root, None);
-                SetVis(CompV, F.Bool(false));
+                K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false), true);
             }
-            F.Set(TEXT("CardFanRevealAlpha"), F.Float(0.0f));
+            F.Set(TEXT("CardFanRevealAlpha"), 0.0f);
         });
         F.End();
     }
@@ -320,7 +242,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         R.End();
     }
 
-    // 3. AttachToCharacter(TargetChar, bVisible)
+    // 3. AttachToCharacter, ResetLiquidFull, PlayDrinkLiquidAnim, SetShotHandsVisible, SetShotVisible
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("AttachToCharacter"), Diag, {
             FK2ParamSpec::In(TEXT("TargetChar"), CharT),
@@ -329,12 +251,10 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         F.Call(AActor::StaticClass(), TEXT("SetOwner"), { FK2Arg::Named(TEXT("NewOwner"), F.Param(TEXT("TargetChar"))) });
         F.Set(TEXT("AttachedCharacter"), F.Param(TEXT("TargetChar")));
         F.Set(TEXT("bShotGlassVisible"), F.Param(TEXT("bVisible")));
-        F.Set(TEXT("bLeftShotVisible"),  F.Bool(false));
+        F.Set(TEXT("bLeftShotVisible"),  false);
         F.SelfCall(TEXT("SyncAttachmentAndVisibility"));
         F.End();
     }
-
-    // 4. ResetLiquidFull()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResetLiquidFull"), Diag);
         for (const TCHAR* MeshV : { TEXT("FPShotMesh"), TEXT("TPShotMesh"), TEXT("FPShotMeshL"), TEXT("TPShotMeshL") }) {
@@ -351,8 +271,6 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         }
         F.End();
     }
-
-    // 5. PlayDrinkLiquidAnim(PlayRate)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("PlayDrinkLiquidAnim"), Diag, {
             FK2ParamSpec::In(TEXT("PlayRate"), FloatT),
@@ -369,8 +287,6 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         }
         F.End();
     }
-
-    // 6. SetShotHandsVisible(bRightVisible, bLeftVisible) & SetShotVisible(bVisible)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetShotHandsVisible"), Diag, {
             FK2ParamSpec::In(TEXT("bRightVisible"), BoolT),
@@ -395,7 +311,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         F.End();
     }
 
-    // 7. ShowTrickProp(PropId)
+    // 4. ShowTrickProp(PropId)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ShowTrickProp"), Diag, {
             FK2ParamSpec::In(TEXT("PropId"), NameT),
@@ -410,43 +326,36 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             { TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Coin.SM_DGR_Coin"),                       0.55f },
             { TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Art/Meshes/Props/SM_DGR_Prop_Pistol.SM_DGR_Prop_Pistol"),   1.0f  },
         };
-        FK2Val FalseV = F.Bool(false);
-        F.DeclareLocal(TEXT("L_Matched"), BoolT, &FalseV);
+        F.Local(TEXT("L_Matched"), F.Bool(false));
         for (const FPropSpec& P : Props) {
             F.If(F.Param(TEXT("PropId")) == F.Name(P.Key), [&] {
-                F.Set(TEXT("L_Matched"), F.Bool(true));
+                F.Set(TEXT("L_Matched"), true);
                 FK2Val SM = F.LoadAsset(F.Str(P.MeshPath), UStaticMesh::StaticClass());
                 F.If(SM.IsValidObj(), [&] {
                     for (const TCHAR* CompV : { TEXT("FPPropMesh"), TEXT("TPPropMesh") }) {
                         FK2Val C = F.Var(CompV);
                         F.CallOn(C, UStaticMeshComponent::StaticClass(), TEXT("SetStaticMesh"), { FK2Arg::Named(TEXT("NewMesh"), SM) });
                         F.CallOn(C, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-                            FK2Arg::Named(TEXT("NewLocation"), SGVec(F, 0.0f, 0.0f, 0.0f)),
-                            FK2Arg::Named(TEXT("NewRotation"), SGRot(F, 0.0f, 0.0f, 0.0f)),
+                            FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, 0.0f, 0.0f)),
+                            FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, 0.0f, 0.0f, 0.0f)),
                             FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
                             FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
                         });
-                        F.CallOn(C, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), {
-                            FK2Arg::Named(TEXT("NewScale3D"), SGVec(F, P.Scl, P.Scl, P.Scl)),
-                        });
-                        F.CallOn(C, USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                            FK2Arg::Named(TEXT("bNewVisibility"), F.Bool(true)),
-                        });
+                        K2Ops::SetComponentRelScale(F, C, K2Ops::MakeVector(F, P.Scl, P.Scl, P.Scl));
+                        K2Ops::SetComponentVisibility(F, C, F.Bool(true));
                     }
                 });
             });
         }
         F.If(!F.Var(TEXT("L_Matched")), [&] {
             for (const TCHAR* CompV : { TEXT("FPPropMesh"), TEXT("TPPropMesh") }) {
-                F.CallOn(F.Var(CompV), USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                    FK2Arg::Named(TEXT("bNewVisibility"), F.Bool(false)),
-                });
+                K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false));
             }
         });
         F.End();
     }
 
-    // 8. Card fan setters: SetCardDiscardMask, TriggerCardLaunch, SetCardFanForceHidden
+    // 5. Card fan setters: SetCardDiscardMask, TriggerCardLaunch, SetCardFanForceHidden
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetCardDiscardMask"), Diag, { FK2ParamSpec::In(TEXT("Mask"), IntT) });
         F.Set(TEXT("DiscardMarkedMask"), F.Param(TEXT("Mask")));
@@ -455,7 +364,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TriggerCardLaunch"), Diag, { FK2ParamSpec::In(TEXT("CardIdx"), IntT) });
         F.Set(TEXT("CardLaunchIdx"),   F.Param(TEXT("CardIdx")));
-        F.Set(TEXT("CardLaunchTimer"), F.Float(0.28f));
+        F.Set(TEXT("CardLaunchTimer"), 0.28f);
         F.End();
     }
     {
@@ -464,7 +373,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         F.End();
     }
 
-    // 9. RefreshHandCards(Cards, Ranks, BattlePhase, bHasSeated)
+    // 6. RefreshHandCards(Cards, Ranks, BattlePhase, bHasSeated)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshHandCards"), Diag, {
             FK2ParamSpec::In(TEXT("Cards"),       IntArrT),
@@ -472,23 +381,22 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             FK2ParamSpec::In(TEXT("BattlePhase"), IntT),
             FK2ParamSpec::In(TEXT("bHasSeated"),  BoolT),
         });
-        FK2Val MinCR = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Min"), { F.ArrLen(F.Param(TEXT("Cards"))), F.ArrLen(F.Param(TEXT("Ranks"))) });
-        FK2Val Clp10 = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Min"), { MinCR, F.Int(10) });
+        FK2Val Clp10 = K2Ops::MinInt(F, K2Ops::MinInt(F, F.ArrLen(F.Param(TEXT("Cards"))), F.ArrLen(F.Param(TEXT("Ranks")))), F.Int(10));
         F.Set(TEXT("FanHandCount"),   Clp10);
         F.Set(TEXT("FanBattlePhase"), F.Param(TEXT("BattlePhase")));
         F.Set(TEXT("FanHasSeated"),   F.Param(TEXT("bHasSeated")));
 
         for (int32 i = 0; i < 10; ++i) {
-            const FName FPN(*FString::Printf(TEXT("FPCard%d"), i));
-            const FName TPN(*FString::Printf(TEXT("TPCard%d"), i));
+            const FName FPN(*FString::Printf(TEXT("FPCard%d"),    i));
+            const FName TPN(*FString::Printf(TEXT("TPCard%d"),    i));
             const FName FPMN(*FString::Printf(TEXT("FPCardMID%d"), i));
             const FName TPMN(*FString::Printf(TEXT("TPCardMID%d"), i));
 
             F.IfElse(F.Int(i) < F.Var(TEXT("FanHandCount")), [&] {
                 FK2Val IconPath;
                 F.Call(LocCls, TEXT("GetSkillCardDisplayInfo"), {
-                    FK2Arg::Named(TEXT("SkillID"),         F.ArrGet(F.Param(TEXT("Cards")), F.Int(i))),
-                    FK2Arg::Named(TEXT("Rank"),            F.ArrGet(F.Param(TEXT("Ranks")), F.Int(i))),
+                    FK2Arg::Named(TEXT("SkillID"),         F.ArrGet(F.Param(TEXT("Cards")), i)),
+                    FK2Arg::Named(TEXT("Rank"),            F.ArrGet(F.Param(TEXT("Ranks")), i)),
                     FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
                     FK2Arg::Out(IconPath, TEXT("IconPath")),
                 });
@@ -496,30 +404,26 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                 F.If(Tex.IsValidObj(), [&] {
                     auto ApplyTex = [&](FName CompV, FName MidV) {
                         F.If(!F.Var(MidV).IsValidObj(), [&] {
-                            FK2Val NewMid = F.CallOn(F.Var(CompV), UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
+                            F.Set(MidV, F.CallOn(F.Var(CompV), UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
                                 FK2Arg::Named(TEXT("ElementIndex"), F.Int(0)),
-                            });
-                            F.Set(MidV, NewMid);
+                            }));
                         });
                         F.If(F.Var(MidV).IsValidObj(), [&] {
-                            F.CallOn(F.Var(MidV), UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), {
-                                FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("CardTex"))),
-                                FK2Arg::Named(TEXT("Value"),         Tex),
-                            });
+                            K2Ops::SetMIDTexture(F, F.Var(MidV), TEXT("CardTex"), Tex);
                         });
                     };
                     ApplyTex(FPN, FPMN);
                     ApplyTex(TPN, TPMN);
                 });
             }, [&] {
-                F.CallOn(F.Var(FPN), USceneComponent::StaticClass(), TEXT("SetVisibility"), { FK2Arg::Named(TEXT("bNewVisibility"), F.Bool(false)) });
-                F.CallOn(F.Var(TPN), USceneComponent::StaticClass(), TEXT("SetVisibility"), { FK2Arg::Named(TEXT("bNewVisibility"), F.Bool(false)) });
+                K2Ops::SetComponentVisibility(F, F.Var(FPN), F.Bool(false));
+                K2Ops::SetComponentVisibility(F, F.Var(TPN), F.Bool(false));
             });
         }
         F.End();
     }
 
-    // 10. UpdateCardFanHighlights(CanUse, Sealed, bCanAffordCost, HoveredIdx, SelectedIdx)
+    // 7. UpdateCardFanHighlights(CanUse, Sealed, bCanAffordCost, HoveredIdx, SelectedIdx)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("UpdateCardFanHighlights"), Diag, {
             FK2ParamSpec::In(TEXT("CanUse"),         BoolArrT),
@@ -542,34 +446,25 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                 [&] { return F.Var(FPMN).IsValidObj(); },
                 [&] { return F.Int(i) < F.Var(TEXT("FanHandCount")); },
             }, [&] {
-                FK2Val OkCU = F.Select(F.Int(i) < LenCU, BoolT, [&] { return F.ArrGet(F.Param(TEXT("CanUse")), F.Int(i)); }, [&] { return F.Bool(false); });
-                FK2Val IsSd = F.Select(F.Int(i) < LenSd, BoolT, [&] { return F.ArrGet(F.Param(TEXT("Sealed")), F.Int(i)); }, [&] { return F.Bool(false); });
+                FK2Val OkCU  = F.Select(F.Int(i) < LenCU, BoolT, [&] { return F.ArrGet(F.Param(TEXT("CanUse")), i); }, [&] { return F.Bool(false); });
+                FK2Val IsSd  = F.Select(F.Int(i) < LenSd, BoolT, [&] { return F.ArrGet(F.Param(TEXT("Sealed")), i); }, [&] { return F.Bool(false); });
                 FK2Val EnAll = F.BoolAnd(F.BoolAnd(OkCU, !IsSd), F.Param(TEXT("bCanAffordCost")));
-                FK2Val IsH   = (F.Param(TEXT("HoveredIdx"))  == F.Int(i));
-                FK2Val IsS   = (F.Param(TEXT("SelectedIdx")) == F.Int(i));
+                FK2Val IsH   = (F.Param(TEXT("HoveredIdx"))  == i);
+                FK2Val IsS   = (F.Param(TEXT("SelectedIdx")) == i);
                 FK2Val MBit  = F.Call(UKismetMathLibrary::StaticClass(), TEXT("And_IntInt"), { F.Var(TEXT("DiscardMarkedMask")), F.Int(1 << i) });
-                FK2Val IsM   = (MBit != F.Int(0));
+                FK2Val IsM   = (MBit != 0);
 
-                auto SelC = [&](const FK2Val& Cond, const FK2Val& ColA, const FK2Val& ColB) {
-                    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectColor"), {
-                        FK2Arg::Named(TEXT("A"), ColA), FK2Arg::Named(TEXT("B"), ColB), FK2Arg::Named(TEXT("bPickA"), Cond),
-                    });
-                };
-                FK2Val CBase = SelC(EnAll, SGCol(F, 1.0f, 1.0f, 1.0f),   SGCol(F, 0.42f, 0.42f, 0.48f));
-                FK2Val CHov  = SelC(IsH,   SGCol(F, 1.18f, 1.15f, 1.06f), CBase);
-                FK2Val CSel  = SelC(IsS,   SGCol(F, 1.30f, 1.14f, 0.72f), CHov);
-                FK2Val CFin  = SelC(IsM,   SGCol(F, 1.30f, 0.42f, 0.48f), CSel);
-
-                F.CallOn(F.Var(FPMN), UMaterialInstanceDynamic::StaticClass(), TEXT("SetVectorParameterValue"), {
-                    FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("TintColor"))),
-                    FK2Arg::Named(TEXT("Value"),         CFin),
-                });
+                FK2Val CBase = K2Ops::SelectColor(F, EnAll, K2Ops::MakeLinearColor(F, 1.0f, 1.0f, 1.0f),   K2Ops::MakeLinearColor(F, 0.42f, 0.42f, 0.48f));
+                FK2Val CHov  = K2Ops::SelectColor(F, IsH,   K2Ops::MakeLinearColor(F, 1.18f, 1.15f, 1.06f), CBase);
+                FK2Val CSel  = K2Ops::SelectColor(F, IsS,   K2Ops::MakeLinearColor(F, 1.30f, 1.14f, 0.72f), CHov);
+                FK2Val CFin  = K2Ops::SelectColor(F, IsM,   K2Ops::MakeLinearColor(F, 1.30f, 0.42f, 0.48f), CSel);
+                K2Ops::SetMIDVector(F, F.Var(FPMN), TEXT("TintColor"), CFin);
             });
         }
         F.End();
     }
 
-    // 11. EventGraph: ReceiveBeginPlay & ReceiveTick (in-hand polar \/ card fan animation)
+    // 8. EventGraph: ReceiveBeginPlay & ReceiveTick (in-hand polar \/ card fan animation)
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         E.SelfCall(TEXT("SyncAttachmentAndVisibility"));
@@ -581,104 +476,66 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
 
         FK2Val ShowFan = E.BoolAnd(
             E.BoolAnd(E.BoolAnd(E.Var(TEXT("AttachedCharacter")).IsValidObj(), E.Var(TEXT("FanHasSeated"))),
-                      E.BoolAnd(E.Var(TEXT("FanBattlePhase")) == E.Int(3), E.Var(TEXT("FanHandCount")) > E.Int(0))),
+                      E.BoolAnd(E.Var(TEXT("FanBattlePhase")) == 3, E.Var(TEXT("FanHandCount")) > 0)),
             !E.Var(TEXT("bCardFanForceHidden")));
 
-        FK2Val FanTgt = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-            FK2Arg::Named(TEXT("A"), E.Float(1.0f)), FK2Arg::Named(TEXT("B"), E.Float(0.0f)), FK2Arg::Named(TEXT("bPickA"), ShowFan),
-        });
-        FK2Val FanSpd = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-            FK2Arg::Named(TEXT("A"), E.Float(14.0f)), FK2Arg::Named(TEXT("B"), E.Float(24.0f)), FK2Arg::Named(TEXT("bPickA"), ShowFan),
-        });
-        FK2Val NewAlpha = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
+        E.Set(TEXT("CardFanRevealAlpha"), E.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
             FK2Arg::Named(TEXT("Current"),     E.Var(TEXT("CardFanRevealAlpha"))),
-            FK2Arg::Named(TEXT("Target"),      FanTgt),
+            FK2Arg::Named(TEXT("Target"),      K2Ops::SelectFloat(E, ShowFan, E.Float(1.0f), E.Float(0.0f))),
             FK2Arg::Named(TEXT("DeltaTime"),   Dt),
-            FK2Arg::Named(TEXT("InterpSpeed"), FanSpd),
-        });
-        E.Set(TEXT("CardFanRevealAlpha"), NewAlpha);
+            FK2Arg::Named(TEXT("InterpSpeed"), K2Ops::SelectFloat(E, ShowFan, E.Float(14.0f), E.Float(24.0f))),
+        }));
+        E.Set(TEXT("CardLaunchTimer"), K2Ops::FMax(E, E.Var(TEXT("CardLaunchTimer")) - Dt, E.Float(0.0f)));
 
-        FK2Val NewLT = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), {
-            E.Var(TEXT("CardLaunchTimer")) - Dt, E.Float(0.0f),
-        });
-        E.Set(TEXT("CardLaunchTimer"), NewLT);
-
-        FK2Val AnyRevVis = (E.Var(TEXT("CardFanRevealAlpha")) > E.Float(0.04f));
-        for (const TCHAR* RootV : { TEXT("FPCardFanRoot"), TEXT("TPCardFanRoot") }) {
-            E.CallOn(E.Var(RootV), USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                FK2Arg::Named(TEXT("bNewVisibility"),       AnyRevVis),
-                FK2Arg::Named(TEXT("bPropagateToChildren"), E.Bool(false)),
-            });
-        }
+        FK2Val AnyRevVis = E.Var(TEXT("CardFanRevealAlpha")) > 0.04f;
+        K2Ops::SetComponentVisibility(E, E.Var(TEXT("FPCardFanRoot")), AnyRevVis, false);
+        K2Ops::SetComponentVisibility(E, E.Var(TEXT("TPCardFanRoot")), AnyRevVis, false);
 
         // Two-stage staging: LiftAlpha (0..0.45) + SpreadAlpha (0.40..1.00)
-        FK2Val LiftClp = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), {
-            E.Var(TEXT("CardFanRevealAlpha")) / E.Float(0.45f), E.Float(0.0f), E.Float(1.0f),
-        });
-        FK2Val LiftEase = LiftClp * (E.Float(2.0f) - LiftClp);
-        FK2Val InvLift  = E.Float(1.0f) - LiftEase;
-
-        FK2Val SprClp = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), {
-            (E.Var(TEXT("CardFanRevealAlpha")) - E.Float(0.40f)) / E.Float(0.60f), E.Float(0.0f), E.Float(1.0f),
-        });
+        FK2Val LiftClp    = K2Ops::ClampFloat(E, E.Var(TEXT("CardFanRevealAlpha")) / 0.45f, E.Float(0.0f), E.Float(1.0f));
+        FK2Val InvLift    = E.Float(1.0f) - (LiftClp * (E.Float(2.0f) - LiftClp));
+        FK2Val SprClp     = K2Ops::ClampFloat(E, (E.Var(TEXT("CardFanRevealAlpha")) - 0.40f) / 0.60f, E.Float(0.0f), E.Float(1.0f));
         FK2Val SpreadEase = SprClp * (E.Float(2.0f) - SprClp);
-        FK2Val YHide   = InvLift * E.Float(14.0f);
-        FK2Val ZHide   = InvLift * E.Float(-2.0f);
-        FK2Val HideScl = E.Float(1.0f) - (InvLift * E.Float(0.25f));
-        FK2Val LaunchAct = (E.Var(TEXT("CardLaunchTimer")) > E.Float(0.0f));
-
-        FK2Val HalfCnt = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { E.Var(TEXT("FanHandCount")) - E.Int(1) }) * E.Float(0.5f);
-        FK2Val StepDeg = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-            FK2Arg::Named(TEXT("A"), E.Float(8.5f)), FK2Arg::Named(TEXT("B"), E.Float(13.0f)),
-            FK2Arg::Named(TEXT("bPickA"), E.Var(TEXT("FanHandCount")) > E.Int(5)),
-        });
+        FK2Val YHide      = InvLift * 14.0f;
+        FK2Val ZHide      = InvLift * -2.0f;
+        FK2Val HideScl    = E.Float(1.0f) - (InvLift * 0.25f);
+        FK2Val LaunchAct  = E.Var(TEXT("CardLaunchTimer")) > 0.0f;
+        FK2Val HalfCnt    = K2Ops::IntToFloat(E, E.Var(TEXT("FanHandCount")) - 1) * 0.5f;
+        FK2Val StepDeg    = K2Ops::SelectFloat(E, E.Var(TEXT("FanHandCount")) > 5, E.Float(8.5f), E.Float(13.0f));
 
         for (int32 i = 0; i < 10; ++i) {
-            const FName FPN(*FString::Printf(TEXT("FPCard%d"), i));
-            const FName TPN(*FString::Printf(TEXT("TPCard%d"), i));
+            const FName FPN(*FString::Printf(TEXT("FPCard%d"),      i));
+            const FName TPN(*FString::Printf(TEXT("TPCard%d"),      i));
             const FName PopN(*FString::Printf(TEXT("CardPopAlpha%d"), i));
 
             FK2Val CVis       = E.BoolAnd(E.Int(i) < E.Var(TEXT("FanHandCount")), AnyRevVis);
-            FK2Val IsSel      = (E.Var(TEXT("LocalSelectedCardIdx")) == E.Int(i));
-            FK2Val IsHov      = (E.Var(TEXT("LocalHoveredCardIdx"))  == E.Int(i));
-            FK2Val IsLaunched = E.BoolAnd(LaunchAct, E.Var(TEXT("CardLaunchIdx")) == E.Int(i));
-            FK2Val IsMarked   = (E.Call(UKismetMathLibrary::StaticClass(), TEXT("And_IntInt"), { E.Var(TEXT("DiscardMarkedMask")), E.Int(1 << i) }) != E.Int(0));
+            FK2Val IsSel      = (E.Var(TEXT("LocalSelectedCardIdx")) == i);
+            FK2Val IsHov      = (E.Var(TEXT("LocalHoveredCardIdx"))  == i);
+            FK2Val IsLaunched = E.BoolAnd(LaunchAct, E.Var(TEXT("CardLaunchIdx")) == i);
+            FK2Val IsMarked   = (E.Call(UKismetMathLibrary::StaticClass(), TEXT("And_IntInt"), { E.Var(TEXT("DiscardMarkedMask")), E.Int(1 << i) }) != 0);
 
-            FK2Val PopH = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-                FK2Arg::Named(TEXT("A"), E.Float(0.60f)), FK2Arg::Named(TEXT("B"), E.Float(0.0f)), FK2Arg::Named(TEXT("bPickA"), IsHov),
-            });
-            FK2Val PopSM = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-                FK2Arg::Named(TEXT("A"), E.Float(1.0f)), FK2Arg::Named(TEXT("B"), PopH), FK2Arg::Named(TEXT("bPickA"), E.BoolOr(IsSel, IsMarked)),
-            });
-            FK2Val PopTgt = E.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-                FK2Arg::Named(TEXT("A"), E.Float(2.40f)), FK2Arg::Named(TEXT("B"), PopSM), FK2Arg::Named(TEXT("bPickA"), IsLaunched),
-            });
-            FK2Val PopNow = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
+            FK2Val PopH   = K2Ops::SelectFloat(E, IsHov,                 E.Float(0.60f), E.Float(0.0f));
+            FK2Val PopSM  = K2Ops::SelectFloat(E, E.BoolOr(IsSel, IsMarked), E.Float(1.0f), PopH);
+            FK2Val PopTgt = K2Ops::SelectFloat(E, IsLaunched,            E.Float(2.40f), PopSM);
+            E.Set(PopN, E.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
                 FK2Arg::Named(TEXT("Current"),     E.Var(PopN)),
                 FK2Arg::Named(TEXT("Target"),      PopTgt),
                 FK2Arg::Named(TEXT("DeltaTime"),   Dt),
                 FK2Arg::Named(TEXT("InterpSpeed"), E.Float(16.0f)),
-            });
-            E.Set(PopN, PopNow);
+            }));
 
-            FK2Val PopClp = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), { E.Var(PopN), E.Float(0.0f), E.Float(1.0f) });
-            FK2Val Theta  = ((E.Float(static_cast<float>(i)) - HalfCnt) * StepDeg) * SpreadEase;
-            FK2Val SinT   = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegSin"), { Theta });
-            FK2Val CosT   = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegCos"), { Theta });
-            FK2Val Slide  = E.Var(PopN) * E.Float(3.0f);
-
-            FK2Val CXLoc = (E.Float(14.194f) + Slide) * SinT;
-            FK2Val CYLoc = ((E.Float(14.194f) * (E.Float(1.0f) - CosT)) - (Slide * CosT)) + YHide;
-            FK2Val CZLoc = (E.Float(static_cast<float>(i) * 0.08f) + (PopClp * E.Float(0.45f))) + ZHide;
-            FK2Val MkLoc = E.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), { CXLoc, CYLoc, CZLoc });
-
-            FK2Val YawDeg = Theta * (E.Float(1.0f) - (PopClp * E.Float(0.50f)));
-            FK2Val MkRot  = E.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), { FK2Arg::Named(TEXT("Yaw"), YawDeg) });
-
-            FK2Val SclMult = (E.Float(1.0f) + (PopClp * E.Float(0.16f))) * HideScl;
-            FK2Val MkScl   = E.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), {
-                SclMult * E.Float(0.0692f), SclMult * E.Float(0.1230f), E.Float(1.0f),
-            });
+            FK2Val PopClp  = K2Ops::ClampFloat(E, E.Var(PopN), E.Float(0.0f), E.Float(1.0f));
+            FK2Val Theta   = ((E.Float(static_cast<float>(i)) - HalfCnt) * StepDeg) * SpreadEase;
+            FK2Val SinT    = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegSin"), { Theta });
+            FK2Val CosT    = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegCos"), { Theta });
+            FK2Val Slide   = E.Var(PopN) * 3.0f;
+            FK2Val MkLoc   = K2Ops::MakeVector(E,
+                (E.Float(14.194f) + Slide) * SinT,
+                ((E.Float(14.194f) * (E.Float(1.0f) - CosT)) - (Slide * CosT)) + YHide,
+                (E.Float(static_cast<float>(i) * 0.08f) + (PopClp * 0.45f)) + ZHide);
+            FK2Val MkRot   = K2Ops::MakeRotator(E, E.Float(0.0f), Theta * (E.Float(1.0f) - (PopClp * 0.50f)), E.Float(0.0f));
+            FK2Val SclMult = (E.Float(1.0f) + (PopClp * 0.16f)) * HideScl;
+            FK2Val MkScl   = K2Ops::MakeVector(E, SclMult * 0.0692f, SclMult * 0.1230f, E.Float(1.0f));
 
             for (FName CompV : { FPN, TPN }) {
                 FK2Val C = E.Var(CompV);
@@ -686,32 +543,21 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                     FK2Arg::Named(TEXT("NewLocation"), MkLoc),
                     FK2Arg::Named(TEXT("NewRotation"), MkRot),
                 });
-                E.CallOn(C, USceneComponent::StaticClass(), TEXT("SetRelativeScale3D"), {
-                    FK2Arg::Named(TEXT("NewScale3D"), MkScl),
-                });
-                E.CallOn(C, USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                    FK2Arg::Named(TEXT("bNewVisibility"), CVis),
-                });
+                K2Ops::SetComponentRelScale(E, C, MkScl);
+                K2Ops::SetComponentVisibility(E, C, CVis);
             }
         }
         E.End();
     }
 
-    if (Diag.HasErrors() || !DGRBP::CompileAndSaveBlueprint(BP, OutErr)) {
-        if (OutErr.IsEmpty()) OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true);
-        CDO->bAlwaysRelevant = true;
-        CDO->SetReplicatingMovement(false);
-        CDO->PrimaryActorTick.bCanEverTick = true;
-        CDO->PrimaryActorTick.bStartWithTickEnabled = true;
-    }
-
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    Opts.bDisableReplicateMovement = true;
+    Opts.bOverrideTick = true;
+    Opts.bCanEverTick = true;
+    Opts.bStartWithTickEnabled = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 } // namespace DGRK2

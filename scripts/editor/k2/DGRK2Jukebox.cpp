@@ -1,40 +1,23 @@
 #include "DGRK2Jukebox.h"
 #include "K2Builder.h"
-#include "../DGRBlueprintBuilder.h"
-#include "infra/DGRVanillaStubs.h"
+#include "K2CommonOps.h"
+#include "DGRBlueprintBuilder.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "EVolumeType.h"
 #include "Engine/EngineTypes.h"
-#include "Engine/SCS_Node.h"
 #include "FSDGameUserSettings.h"
 #include "GameFramework/Actor.h"
 #include "InstantUsable.h"
-#include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 
 namespace DGRK2 {
-namespace {
-
-FK2Val SelStr(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val SelFlt(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-
-} // namespace
 
 UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     if (!JukeboxStub || !JukeboxStub->GeneratedClass) {
@@ -56,14 +39,10 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     if (!BP) { OutErr = TEXT("Failed to create BP_DGR_JukeboxController"); return nullptr; }
 
     USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
-    USCS_Node* BgmANode = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("BgmAudioA"), RootNode);
-    USCS_Node* BgmBNode = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("BgmAudioB"), RootNode);
-    auto ConfigAudio = [&](USCS_Node* Node) {
-        if (UAudioComponent* AC = Cast<UAudioComponent>(Node->ComponentTemplate)) {
-            AC->bAutoActivate = false;
+    for (const TCHAR* CompName : { TEXT("BgmAudioA"), TEXT("BgmAudioB") }) {
+        USCS_Node* Node = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), CompName, RootNode);
+        if (UAudioComponent* AC = Infra::ConfigureAudio(Node, MusicJukeboxClass, GenericAtten, false)) {
             AC->VolumeMultiplier = 5.0f;
-            if (MusicJukeboxClass) AC->SoundClassOverride = MusicJukeboxClass;
-            if (GenericAtten) AC->AttenuationSettings = GenericAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
             AC->AttenuationOverrides.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
@@ -71,9 +50,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             AC->AttenuationOverrides.FalloffDistance = 2600.0f;
             AC->AttenuationOverrides.bAttenuateWithLPF = false;
         }
-    };
-    ConfigAudio(BgmANode);
-    ConfigAudio(BgmBNode);
+    }
 
     FK2Diag Diag;
     FK2VarSpec Plain;
@@ -96,39 +73,39 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"), IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("SyncCallCount"),      IntT,  { TEXT("0") },     Diag);
 
-    // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath (pure)
+    // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure]
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveBgmTrackPath"), Diag, {
             FK2ParamSpec::In(TEXT("Level"), IntT),
             FK2ParamSpec::In(TEXT("Phase"), IntT),
             FK2ParamSpec::Out(TEXT("TrackPath"), StrT),
         }, nullptr, NAME_None, FUNC_BlueprintPure);
-        FK2Val L = F.Param(TEXT("Level")), P = F.Param(TEXT("Phase"));
-        FK2Val Base = SelStr(F, L >= F.Int(5), F.Str(TEXT("bgm060")),
-                             SelStr(F, L == F.Int(4), F.Str(TEXT("bgm050")),
-                                    SelStr(F, L == F.Int(3), F.Str(TEXT("bgm040")),
-                                           SelStr(F, L == F.Int(2), F.Str(TEXT("bgm030")), F.Str(TEXT("bgm020"))))));
-        FK2Val Suf  = SelStr(F, P >= F.Int(2), F.Str(TEXT("_4")), SelStr(F, P == F.Int(1), F.Str(TEXT("_2")), F.Str(TEXT("_1"))));
+        FK2Val L = F.Param(TEXT("Level"));
+        FK2Val P = F.Param(TEXT("Phase"));
+        FK2Val Base = K2Ops::SelectString(F, L >= 5, F.Str(TEXT("bgm060")),
+            K2Ops::SelectString(F, L == 4, F.Str(TEXT("bgm050")),
+                K2Ops::SelectString(F, L == 3, F.Str(TEXT("bgm040")),
+                    K2Ops::SelectString(F, L == 2, F.Str(TEXT("bgm030")), F.Str(TEXT("bgm020"))))));
+        FK2Val Suf  = K2Ops::SelectString(F, P >= 2, F.Str(TEXT("_4")), K2Ops::SelectString(F, P == 1, F.Str(TEXT("_2")), F.Str(TEXT("_1"))));
         FK2Val Stem = Base + Suf;
         F.Set(TEXT("TrackPath"), F.Str(TEXT("/Game/DGR_Mod/Audio/BGM/SW_DGR_")) + Stem + F.Str(TEXT(".SW_DGR_")) + Stem);
         F.End();
     }
 
-    UEnum* ColEnum = FindObject<UEnum>(ANY_PACKAGE, TEXT("ECollisionEnabled"));
+    UEnum* ColEnum = StaticEnum<ECollisionEnabled::Type>();
 
-    // 2. ApplyVanillaJukeboxLock(bLock)
+    // 2. ApplyVanillaJukeboxLock(bLock) & 3. ApplyMusicSliderVolume()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyVanillaJukeboxLock"), Diag, { FK2ParamSpec::In(TEXT("bLock"), BoolT) });
         F.If(!F.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
-            FK2Val A = F.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { F.Cls(JukeboxClass) });
-            F.TryCast(A, JukeboxClass, [&](const FK2Val& JB) { F.Set(TEXT("VanillaJukebox"), JB); });
+            F.TryCast(K2Ops::GetActorOfClass(F, JukeboxClass), JukeboxClass, [&](const FK2Val& JB) { F.Set(TEXT("VanillaJukebox"), JB); });
         });
         FK2Val JB = F.Var(TEXT("VanillaJukebox"));
         F.If(JB.IsValidObj(), [&] {
             FK2Val Lk = F.Param(TEXT("bLock"));
             F.Set(TEXT("bVanillaLocked"), Lk);
             F.CallOn(F.ExtGet(JB, JukeboxClass, TEXT("InstantUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"),
-                     { FK2Arg::Named(TEXT("CanUse"), !Lk) });
+                { FK2Arg::Named(TEXT("CanUse"), !Lk) });
             FK2Val DS  = F.ExtGet(JB, JukeboxClass, TEXT("DanceSphere"));
             FK2Val Cue = F.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
             F.IfElse(Lk, [&] {
@@ -141,7 +118,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             }, [&] {
                 F.CallOn(DS, UPrimitiveComponent::StaticClass(), TEXT("SetGenerateOverlapEvents"), { F.Bool(true) });
                 FK2Val MusOn = F.BoolAnd(F.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
-                                         F.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != F.Int(-1));
+                    F.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
                 F.IfElse(MusOn, [&] {
                     F.CallOn(DS, UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), { F.Enum(ColEnum, (int64)ECollisionEnabled::QueryOnly) });
                 }, [&] {
@@ -151,16 +128,14 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         });
         F.End();
     }
-
-    // 3. ApplyMusicSliderVolume()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyMusicSliderVolume"), Diag);
         FK2Val US = F.Call(UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"));
         F.If(US.IsValidObj(), [&] {
-            FK2Val Raw = F.CallOn(US, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"),
-                                  { FK2Arg::Named(TEXT("volumeType"), F.Enum(StaticEnum<EVolumeType>(), (int64)EVolumeType::Music)) });
-            FK2Val Norm = SelFlt(F, Raw > F.Float(1.5f), Raw * F.Float(0.01f), Raw);
-            FK2Val Sc = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"), { Norm, F.Float(0.0f), F.Float(1.0f) }) * F.Float(5.0f);
+            FK2Val Raw  = F.CallOn(US, UFSDGameUserSettings::StaticClass(), TEXT("GetVolume"),
+                { FK2Arg::Named(TEXT("volumeType"), F.Enum(StaticEnum<EVolumeType>(), (int64)EVolumeType::Music)) });
+            FK2Val Norm = K2Ops::SelectFloat(F, Raw > 1.5f, Raw * 0.01f, Raw);
+            FK2Val Sc   = K2Ops::ClampFloat(F, Norm, F.Float(0.0f), F.Float(1.0f)) * 5.0f;
             F.CallOn(F.Var(TEXT("BgmAudioA")), UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), { Sc });
             F.CallOn(F.Var(TEXT("BgmAudioB")), UAudioComponent::StaticClass(), TEXT("SetVolumeMultiplier"), { Sc });
         });
@@ -170,16 +145,16 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     // 4. SyncMusicPlayback() + OnRep_MusicStateCode
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncMusicPlayback"), Diag);
-        F.Set(TEXT("SyncCallCount"), F.Var(TEXT("SyncCallCount")) + F.Int(1));
+        F.Set(TEXT("SyncCallCount"), F.Var(TEXT("SyncCallCount")) + 1);
         FK2Val Code = F.Var(TEXT("MusicStateCode"));
-        FK2Val Act  = Code > F.Int(0);
+        FK2Val Act  = Code > 0;
         F.SelfCall(TEXT("ApplyVanillaJukeboxLock"), { FK2Arg::Named(TEXT("bLock"), Act) });
         F.SelfCall(TEXT("ApplyMusicSliderVolume"));
         F.IfElse(Act, [&] {
             FK2Val Path;
             F.SelfCall(TEXT("ResolveBgmTrackPath"), {
-                FK2Arg::Named(TEXT("Level"), Code / F.Int(10)),
-                FK2Arg::Named(TEXT("Phase"), Code % F.Int(10)),
+                FK2Arg::Named(TEXT("Level"), Code / 10),
+                FK2Arg::Named(TEXT("Phase"), Code % 10),
                 FK2Arg::Out(Path, TEXT("TrackPath")),
             });
             F.If(Path != F.Var(TEXT("CurrentTrackPath")), [&] {
@@ -187,23 +162,29 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                 F.If(Snd.IsValidObj(), [&] {
                     F.Set(TEXT("CurrentTrackPath"), Path);
                     F.Set(TEXT("bUseChannelB"), !F.Var(TEXT("bUseChannelB")));
-                    auto Cross = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
-                        F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"),
-                                 { FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)), FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)) });
+                    auto Crossfade = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
+                        F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
+                            FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)),
+                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
+                        });
                         F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), Snd) });
-                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"),
-                                 { FK2Arg::Named(TEXT("FadeInDuration"), F.Float(0.8f)), FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)) });
+                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
+                            FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
+                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
+                        });
                     };
-                    F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Cross(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
-                                   [&] { Cross(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
+                    F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
+                                                          [&] { Crossfade(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
                 });
             });
         }, [&] {
             for (const TCHAR* V : { TEXT("BgmAudioA"), TEXT("BgmAudioB") }) {
-                F.CallOn(F.Var(V), UAudioComponent::StaticClass(), TEXT("FadeOut"),
-                         { FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.6f)), FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)) });
+                F.CallOn(F.Var(V), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
+                    FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.6f)),
+                    FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
+                });
             }
-            F.Set(TEXT("CurrentTrackPath"), F.Str(TEXT("")));
+            F.Set(TEXT("CurrentTrackPath"), TEXT(""));
         });
         F.End();
     }
@@ -213,47 +194,80 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         R.End();
     }
 
-    // 5. StartRoundBGM(Level, AlcoholPhase), UpdateAlcoholPhase(NewPhase), StopRoundBGM()
+    // 5. StartRoundBGM, UpdateAlcoholPhase, StopRoundBGM
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StartRoundBGM"), Diag, {
-            FK2ParamSpec::In(TEXT("Level"), IntT), FK2ParamSpec::In(TEXT("AlcoholPhase"), IntT),
+            FK2ParamSpec::In(TEXT("Level"), IntT),
+            FK2ParamSpec::In(TEXT("AlcoholPhase"), IntT),
         });
-        FK2Val L = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("Level")), F.Int(1), F.Int(99) });
-        FK2Val P = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("AlcoholPhase")), F.Int(0), F.Int(2) });
-        F.Set(TEXT("ActiveLevel"), L);
+        FK2Val L = K2Ops::ClampInt(F, F.Param(TEXT("Level")),        F.Int(1), F.Int(99));
+        FK2Val P = K2Ops::ClampInt(F, F.Param(TEXT("AlcoholPhase")), F.Int(0), F.Int(2));
+        F.Set(TEXT("ActiveLevel"),        L);
         F.Set(TEXT("ActiveAlcoholPhase"), P);
-        F.Set(TEXT("bDGRMusicActive"), F.Bool(true));
-        F.Set(TEXT("MusicStateCode"), L * F.Int(10) + P);
+        F.Set(TEXT("bDGRMusicActive"),    true);
+        F.Set(TEXT("MusicStateCode"),     (L * 10) + P);
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("UpdateAlcoholPhase"), Diag, { FK2ParamSpec::In(TEXT("NewPhase"), IntT) });
         F.If(F.Var(TEXT("bDGRMusicActive")), [&] {
-            FK2Val P = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("NewPhase")), F.Int(0), F.Int(2) });
+            FK2Val P = K2Ops::ClampInt(F, F.Param(TEXT("NewPhase")), F.Int(0), F.Int(2));
             F.Set(TEXT("ActiveAlcoholPhase"), P);
-            F.Set(TEXT("MusicStateCode"), F.Var(TEXT("ActiveLevel")) * F.Int(10) + P);
+            F.Set(TEXT("MusicStateCode"),     (F.Var(TEXT("ActiveLevel")) * 10) + P);
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopRoundBGM"), Diag);
-        F.Set(TEXT("bDGRMusicActive"), F.Bool(false));
-        F.Set(TEXT("MusicStateCode"), F.Int(0));
+        F.Set(TEXT("bDGRMusicActive"), false);
+        F.Set(TEXT("MusicStateCode"),  0);
         F.End();
     }
 
-    // 6. EventGraph: EnforceStreamerModeGuard, HandleStreamerModeChanged, HandleAudioSettingsChanged, DanceClockA/B, BeginPlay
+    // 6. Single unified dance clock handler + EventGraph delegates
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("HandleDanceClock"), Diag, {
+            FK2ParamSpec::In(TEXT("bFromChannelB"),   BoolT),
+            FK2ParamSpec::In(TEXT("PlaybackPercent"), FltT),
+        });
+        F.If(F.Var(TEXT("bUseChannelB")) == F.Param(TEXT("bFromChannelB")), [&] {
+            F.If(!F.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                F.TryCast(K2Ops::GetActorOfClass(F, FemmeClass), FemmeClass, [&](const FK2Val& FM) { F.Set(TEXT("DanceFemme"), FM); });
+            });
+            FK2Val FM = F.Var(TEXT("DanceFemme"));
+            F.If(FM.IsValidObj(), [&] {
+                FK2Val Lv = F.Var(TEXT("MusicStateCode")) / 10;
+                auto SelectProfile = [&](const float Vals[5]) {
+                    FK2Val R = F.Float(Vals[0]);
+                    for (int32 L = 2; L <= 5; ++L) {
+                        R = K2Ops::SelectFloat(F, Lv >= L, F.Float(Vals[L - 1]), R);
+                    }
+                    return R;
+                };
+                static const float Durs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
+                static const float Bpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
+                static const float Offs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
+                F.CallOn(FM, FemmeClass, TEXT("SetMusicBeatClock"), {
+                    FK2Arg::Named(TEXT("ClockSec"), F.Param(TEXT("PlaybackPercent")) * SelectProfile(Durs)),
+                    FK2Arg::Named(TEXT("Stamp"),    K2Ops::GetAudioTimeSeconds(F)),
+                    FK2Arg::Named(TEXT("Bpm"),      SelectProfile(Bpms)),
+                    FK2Arg::Named(TEXT("Offset"),   SelectProfile(Offs)),
+                });
+            });
+        });
+        F.End();
+    }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("EnforceStreamerModeGuard"), Diag);
         Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
-        Ev.IfAnd({ [&] { return Ev.Var(TEXT("MusicStateCode")) > Ev.Int(0); }, [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); } }, [&] {
-            FK2Val JB  = Ev.Var(TEXT("VanillaJukebox"));
-            FK2Val Cue = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("MusicStateCode")) > 0; }, [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); } }, [&] {
+            FK2Val JB   = Ev.Var(TEXT("VanillaJukebox"));
+            FK2Val Cue  = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
             FK2Val Need = Ev.BoolOr(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
-                                    Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != Ev.Int(-1));
+                Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
             Ev.If(Need, [&] {
                 Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("Stop"));
-                Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + Ev.Int(1));
+                Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + 1);
                 Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
                     Ev.CallOn(JB, JukeboxClass, TEXT("StopJukebox"));
                 });
@@ -264,10 +278,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleStreamerModeChanged"), Diag, { FK2ParamSpec::In(TEXT("NewValue"), BoolT) });
         Ev.SelfCall(TEXT("EnforceStreamerModeGuard"));
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("EnforceStreamerModeGuard"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(0.05f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(false)),
-        });
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(0.05f));
         Ev.End();
     }
     {
@@ -282,27 +293,9 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             FK2ParamSpec::In(TEXT("PlayingSoundWave"), SoundT),
             FK2ParamSpec::In(TEXT("PlaybackPercent"),  FltT),
         });
-        Ev.If(Ev.Var(TEXT("bUseChannelB")) == Ev.Bool(Ch != 0), [&] {
-            Ev.If(!Ev.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
-                FK2Val A = Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(FemmeClass) });
-                Ev.TryCast(A, FemmeClass, [&](const FK2Val& FM) { Ev.Set(TEXT("DanceFemme"), FM); });
-            });
-            FK2Val FM = Ev.Var(TEXT("DanceFemme"));
-            Ev.If(FM.IsValidObj(), [&] {
-                FK2Val Lv = Ev.Var(TEXT("MusicStateCode")) / Ev.Int(10);
-                auto Prof = [&](const float V[5]) {
-                    FK2Val R = Ev.Float(V[0]);
-                    for (int32 L = 2; L <= 5; ++L) R = SelFlt(Ev, Lv >= Ev.Int(L), Ev.Float(V[L - 1]), R);
-                    return R;
-                };
-                const float Durs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
-                const float Bpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
-                const float Offs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
-                Ev.ExtSet(FM, FemmeClass, TEXT("MusicClockSeconds"), Ev.Param(TEXT("PlaybackPercent")) * Prof(Durs));
-                Ev.ExtSet(FM, FemmeClass, TEXT("MusicClockStamp"),   Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetAudioTimeSeconds")));
-                Ev.ExtSet(FM, FemmeClass, TEXT("MusicClockBpm"),     Prof(Bpms));
-                Ev.ExtSet(FM, FemmeClass, TEXT("MusicClockOffset"),  Prof(Offs));
-            });
+        Ev.SelfCall(TEXT("HandleDanceClock"), {
+            FK2Arg::Named(TEXT("bFromChannelB"),   Ev.Bool(Ch != 0)),
+            FK2Arg::Named(TEXT("PlaybackPercent"), Ev.Param(TEXT("PlaybackPercent"))),
         });
         Ev.End();
     }
@@ -311,26 +304,20 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         FK2Val US = Ev.Call(UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"));
         Ev.If(US.IsValidObj(), [&] {
             Ev.BindDelegate(US, UFSDGameUserSettings::StaticClass(), TEXT("OnJukeboxStreamerModeChanged"), TEXT("HandleStreamerModeChanged"));
-            Ev.BindDelegate(US, UFSDGameUserSettings::StaticClass(), TEXT("OnSettingsChanged"), TEXT("HandleAudioSettingsChanged"));
+            Ev.BindDelegate(US, UFSDGameUserSettings::StaticClass(), TEXT("OnSettingsChanged"),            TEXT("HandleAudioSettingsChanged"));
             Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
         });
-        Ev.If(Ev.Var(TEXT("MusicStateCode")) > Ev.Int(0), [&] { Ev.SelfCall(TEXT("SyncMusicPlayback")); });
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("EnforceStreamerModeGuard"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(1.0f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-        });
+        Ev.If(Ev.Var(TEXT("MusicStateCode")) > 0, [&] { Ev.SelfCall(TEXT("SyncMusicPlayback")); });
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(1.0f), true);
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioA")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockA"));
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioB")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockB"));
         Ev.End();
     }
 
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true); CDO->bAlwaysRelevant = true;
-    }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 } // namespace DGRK2
