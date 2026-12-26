@@ -329,6 +329,39 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
         F.End();
     }
 
+    // -------------------------------------------------------------------------
+    // 7. GetSoulUIStrings(CultureOverride: FString) -> localized RU/EN labels for SoulReplaceHUD & Rabbit/Soul prompts
+    // -------------------------------------------------------------------------
+    {
+        FK2Builder F = FK2Builder::BeginFunction(
+            BP, TEXT("GetSoulUIStrings"), Diag,
+            {
+                FK2ParamSpec::In(TEXT("CultureOverride"),    StrT),
+                FK2ParamSpec::Out(TEXT("ReplaceModalTitle"), StrT),
+                FK2ParamSpec::Out(TEXT("CancelLabel"),       StrT),
+                FK2ParamSpec::Out(TEXT("RabbitUsePrompt"),   StrT),
+                FK2ParamSpec::Out(TEXT("SoulDefaultPrompt"), StrT),
+            });
+        FK2Val Col;
+        F.Call(LocClass, TEXT("ResolveDGRLocale"), {
+            FK2Arg::Named(TEXT("InCulture"), F.Param(TEXT("CultureOverride"))),
+            FK2Arg::Out(Col, TEXT("LocaleColumn")),
+        });
+        FK2Val IsRu = F.Call(UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StriStri"), { Col, F.Str(TEXT("ru")) });
+        auto Pick = [&](FName OutVar, const TCHAR* RuTxt, const TCHAR* EnTxt) {
+            F.Set(OutVar, F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
+                FK2Arg::Named(TEXT("A"), F.Str(RuTxt)),
+                FK2Arg::Named(TEXT("B"), F.Str(EnTxt)),
+                FK2Arg::Named(TEXT("bPickA"), IsRu),
+            }));
+        };
+        Pick(TEXT("ReplaceModalTitle"), TEXT("ЛИМИТ ДУШ ЗАПОЛНЕН — ВЫБЕРИТЕ СЛОТ ДЛЯ ЗАМЕНЫ"), TEXT("SOUL CAPACITY FULL — SELECT SLOT TO REPLACE"));
+        Pick(TEXT("CancelLabel"),       TEXT("ОТМЕНА"),                                        TEXT("CANCEL"));
+        Pick(TEXT("RabbitUsePrompt"),   TEXT("Кролик (+50)"),                                  TEXT("Rabbit (+50)"));
+        Pick(TEXT("SoulDefaultPrompt"), TEXT("Душа"),                                          TEXT("Soul"));
+        F.End();
+    }
+
     if (Diag.HasErrors()) {
         OutErr = Diag.FormatSummary();
         return nullptr;

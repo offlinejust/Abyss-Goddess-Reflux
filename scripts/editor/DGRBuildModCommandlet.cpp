@@ -171,7 +171,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* SoulActorBP = DGRK2::BuildSoulActorBlueprint(SoulCatalogBP, BattleMathBP, Err);
     if (!SoulActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulActorBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* RabbitActorBP = DGRK2::BuildRabbitActorBlueprint(Err);
+    UBlueprint* RabbitActorBP = DGRK2::BuildRabbitActorBlueprint(SoulCatalogBP, Err);
     if (!RabbitActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildRabbitActorBlueprint failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* SoulReplaceWBP = DGRK2::BuildSoulReplaceHUDSkeleton(SoulCatalogBP, Err);

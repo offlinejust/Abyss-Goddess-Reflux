@@ -1,4 +1,5 @@
 #include "DGRVerifyStep2Souls.h"
+#include "DGRVerifyStep2Fixes.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -717,6 +718,7 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
         }
     }
 
+    Failures += DGRVerifyStep2Fixes::RunAll(World, InOutMissingFuncCalls);
     return Failures;
 }
 

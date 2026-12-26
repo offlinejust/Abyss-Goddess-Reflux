@@ -359,6 +359,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_OldXP"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_NewXP"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_OldMaxLP"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_EffAlcMax"), IntT, TEXT("15"));
 
         UK2Node_CallFunction* Ensure = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 220, 0);
         DGRBP::Connect(InKey, Ensure->FindPin(TEXT("PlayerKey")));
@@ -396,7 +397,29 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(InHard, CalcL->FindPin(TEXT("bHardMode")));
 
         UK2Node_CallFunction* AddLv = WireMapAdd(G, TEXT("PlayerLiverLevelByKey"), InKey, CalcL->FindPin(TEXT("Level")), nullptr, 2140, 0);
-        UK2Node_CallFunction* AddAM = WireMapAdd(G, TEXT("PlayerAlcoholMaxByKey"), InKey, CalcL->FindPin(TEXT("AlcoholMax")), nullptr, 2420, 0);
+
+        // Preserve active/round soul AlcoholMaxBonus when updating PlayerAlcoholMaxByKey on XP gain/level-up
+        UK2Node_VariableSet* SetBaseAM = DGRBP::AddLocalVarSet(G, G, TEXT("L_EffAlcMax"), 2260, 0);
+        DGRBP::Connect(CalcL->FindPin(TEXT("AlcoholMax")), SetBaseAM->FindPin(TEXT("L_EffAlcMax")));
+        UK2Node_VariableGet* GetSMXP = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 2260, 220);
+        UK2Node_CallFunction* ValSMXP = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2400, 220);
+        DGRBP::Connect(GetSMXP->FindPin(TEXT("SoulAndRabbitManager")), ValSMXP->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMXP = DGRBP::AddBranch(G, 2400, 0);
+        DGRBP::Connect(ValSMXP->GetReturnValuePin(), BrSMXP->GetConditionPin());
+        UK2Node_CallFunction* GetSXP = DGRBP::AddCall(G, SoulMgrClass, TEXT("GetPlayerSoulStatBonuses"), 2560, -140);
+        DGRBP::Connect(GetSMXP->FindPin(TEXT("SoulAndRabbitManager")), GetSXP->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InKey, GetSXP->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* SumAM = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2760, -140);
+        DGRBP::Connect(CalcL->FindPin(TEXT("AlcoholMax")), SumAM->FindPin(TEXT("A")));
+        DGRBP::Connect(GetSXP->FindPin(TEXT("AlcoholMaxBonus")), SumAM->FindPin(TEXT("B")));
+        UK2Node_CallFunction* MaxAM = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), 2900, -140);
+        DGRBP::Connect(SumAM->GetReturnValuePin(), MaxAM->FindPin(TEXT("A")));
+        MaxAM->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+        UK2Node_VariableSet* SetEffAM = DGRBP::AddLocalVarSet(G, G, TEXT("L_EffAlcMax"), 3020, -140);
+        DGRBP::Connect(MaxAM->GetReturnValuePin(), SetEffAM->FindPin(TEXT("L_EffAlcMax")));
+
+        UK2Node_VariableGet* GetEffAM = DGRBP::AddLocalVarGet(G, G, TEXT("L_EffAlcMax"), 2880, 120);
+        UK2Node_CallFunction* AddAM = WireMapAdd(G, TEXT("PlayerAlcoholMaxByKey"), InKey, GetEffAM->FindPin(TEXT("L_EffAlcMax")), nullptr, 3040, 0);
 
         // Add ONLY positive level-up LP delta Max(0, NewMaxLP - OldMaxLP) so spent Iron Will LP never regenerates on XP gain
         UK2Node_CallFunction* FindLP = WireMapFind(G, TEXT("PlayerCurrentLPByKey"), InKey, 3160, 180);
@@ -419,7 +442,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UEdGraphPin* OHL = Res->CreateUserDefinedPin(TEXT("NewHandLimit"), IntT, EGPD_Input);
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_NewXP"), 3800, 140)->FindPin(TEXT("L_NewXP")), OXP);
         DGRBP::Connect(CalcL->FindPin(TEXT("Level")), OLv);
-        DGRBP::Connect(CalcL->FindPin(TEXT("AlcoholMax")), OAM);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_EffAlcMax"), 3800, 190)->FindPin(TEXT("L_EffAlcMax")), OAM);
         DGRBP::Connect(CalcL->FindPin(TEXT("TrickCount")), OTC);
         DGRBP::Connect(CalcL->FindPin(TEXT("HandLimit")), OHL);
 
@@ -427,7 +450,12 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(InKey, SyncXP->FindPin(TEXT("PlayerKey")));
         DGRBP::Exec(Entry, Ensure); DGRBP::Exec(Ensure, SetOX); DGRBP::Exec(SetOX, CalcOld);
         DGRBP::Exec(CalcOld, SetOLP); DGRBP::Exec(SetOLP, QueueXP); DGRBP::Exec(QueueXP,StorePending,UEdGraphSchema_K2::PN_Then);DGRBP::Exec(StorePending,SetNX);DGRBP::Exec(QueueXP,SetNX,UEdGraphSchema_K2::PN_Else); DGRBP::Exec(SetNX, AddX);
-        DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, AddAM);
+        DGRBP::Exec(AddX, CalcL); DGRBP::Exec(CalcL, AddLv); DGRBP::Exec(AddLv, SetBaseAM);
+        DGRBP::Exec(SetBaseAM, BrSMXP);
+        DGRBP::Exec(BrSMXP, GetSXP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(GetSXP, SetEffAM);
+        DGRBP::Exec(SetEffAM, AddAM);
+        DGRBP::Exec(BrSMXP, AddAM, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(AddAM, AddLP);
         DGRBP::Exec(AddLP, SyncXP);
 

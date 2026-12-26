@@ -16,9 +16,11 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/Widget.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFunctionLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetTextLibrary.h"
 #include "WidgetBlueprint.h"
+#include "WindowManager.h"
 
 namespace DGRK2 {
 
@@ -119,6 +121,7 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, FString
     FK2VarSpec Plain;
     FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"), FK2Emitter::PinObject(AActor::StaticClass()), Plain, Diag);
     Plain.DefaultValue = TEXT("-1"); FK2Emitter::AddVariable(WBP, TEXT("PendingSpotIndex"), FK2Emitter::PinInt(), Plain, Diag);
+    Plain.DefaultValue = TEXT("");   FK2Emitter::AddVariable(WBP, TEXT("PendingSoulRow"),   FK2Emitter::PinName(), Plain, Diag);
     Plain.DefaultValue = TEXT("0");  FK2Emitter::AddVariable(WBP, TEXT("CurrentSlotCount"), FK2Emitter::PinInt(), Plain, Diag);
     Plain.DefaultValue = TEXT("");   FK2Emitter::AddVariable(WBP, TEXT("CurrentSoulRows"),  FK2Emitter::PinArray(FK2Emitter::PinName()), Plain, Diag);
 
@@ -134,8 +137,20 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, FString
             FK2ParamSpec::In(TEXT("CurrentRows"),     FK2Emitter::PinArray(FK2Emitter::PinName())),
         });
         F.Set(TEXT("PendingSpotIndex"), F.Param(TEXT("SpotIndex")));
+        F.Set(TEXT("PendingSoulRow"),   F.Param(TEXT("IncomingSoulRow")));
         F.Set(TEXT("CurrentSoulRows"),  F.Param(TEXT("CurrentRows")));
         F.Set(TEXT("CurrentSlotCount"), F.ArrLen(F.Param(TEXT("CurrentRows"))));
+
+        FK2Val LocTitle, LocCancel;
+        F.Call(CatalogClass, TEXT("GetSoulUIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(LocTitle,  TEXT("ReplaceModalTitle")),
+            FK2Arg::Out(LocCancel, TEXT("CancelLabel")),
+        });
+        F.CallOn(F.Var(TEXT("TxtTitle")), UTextBlock::StaticClass(), TEXT("SetText"),
+                 { F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { LocTitle }) });
+        F.CallOn(F.Var(TEXT("TxtCancel")), UTextBlock::StaticClass(), TEXT("SetText"),
+                 { F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { LocCancel }) });
 
         FK2Val IncName, IncDesc;
         F.Call(CatalogClass, TEXT("GetSoulDisplayStrings"), {
@@ -184,18 +199,13 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, FString
         F.End();
     }
 
-    // 2. CloseReplaceModal()
+    // 2. CloseReplaceModal() (stub; finalized with Bridge/WindowManager cursor guard in FinalizeSoulReplaceHUD)
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("CloseReplaceModal"), Diag);
         F.Set(TEXT("PendingSpotIndex"), F.Int(-1));
+        F.Set(TEXT("PendingSoulRow"),   F.Name(NAME_None));
         F.CallOn(F.Var(TEXT("ModalOverlay")), UWidget::StaticClass(), TEXT("SetVisibility"),
                  { F.Enum(StaticEnum<ESlateVisibility>(), (int64)ESlateVisibility::Collapsed) });
-        FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
-        F.If(PC.IsValidObj(), [&] {
-            F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(false));
-            F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"),
-                   { FK2Arg::Named(TEXT("PlayerController"), PC) });
-        });
         F.End();
     }
 
@@ -215,13 +225,56 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
     FK2Diag Diag;
     UClass* BridgeClass = BridgeBP->GeneratedClass;
 
-    // Populate HandleSlotClicked(SlotIndex) -> Bridge->Server_ReplaceSoulSlot(PendingSpotIndex, SlotIndex) + CloseReplaceModal()
+    // Rebuild CloseReplaceModal() with cursor/input-mode guard (do not steal cursor if seated, Session7 HUD active, or DRG window open)
+    {
+        if (UEdGraph* OldClose = FK2Emitter::FindFunctionGraphByName(WBP, TEXT("CloseReplaceModal"))) {
+            FBlueprintEditorUtils::RemoveGraph(WBP, OldClose);
+        }
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("CloseReplaceModal"), Diag);
+        F.Set(TEXT("PendingSpotIndex"), F.Int(-1));
+        F.Set(TEXT("PendingSoulRow"),   F.Name(NAME_None));
+        F.CallOn(F.Var(TEXT("ModalOverlay")), UWidget::StaticClass(), TEXT("SetVisibility"),
+                 { F.Enum(StaticEnum<ESlateVisibility>(), (int64)ESlateVisibility::Collapsed) });
+
+        F.DeclareLocal(TEXT("bKeepCursor"), FK2Emitter::PinBool());
+        F.Set(TEXT("bKeepCursor"), F.Bool(false));
+        F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            F.IfOr({
+                [&] { return F.ExtGet(Br, BridgeClass, TEXT("RepIsSeatedAtCounter")); },
+                [&] { return F.ExtGet(Br, BridgeClass, TEXT("bWasSession7HudCursorActive")); },
+            }, [&] {
+                F.Set(TEXT("bKeepCursor"), F.Bool(true));
+            });
+        });
+        FK2Val WinMgr = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+        F.If(WinMgr.IsValidObj(), [&] {
+            FK2Val AnyOpen = F.CallOn(WinMgr, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen"));
+            F.If(AnyOpen, [&] {
+                F.Set(TEXT("bKeepCursor"), F.Bool(true));
+            });
+        });
+
+        FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
+        F.IfAnd({
+            [&] { return !F.Var(TEXT("bKeepCursor")); },
+            [&] { return PC.IsValidObj(); },
+        }, [&] {
+            F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(false));
+            F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"),
+                   { FK2Arg::Named(TEXT("PlayerController"), PC) });
+        });
+        F.End();
+    }
+
+    // Populate HandleSlotClicked(SlotIndex) -> Bridge->Server_ReplaceSoulSlot(PendingSpotIndex, SlotIndex, PendingSoulRow) + CloseReplaceModal()
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleSlotClicked"), Diag, {
             FK2ParamSpec::In(TEXT("SlotIndex"), FK2Emitter::PinInt()),
         });
         F.DeclareLocal(TEXT("Spot"), FK2Emitter::PinInt());
+        F.DeclareLocal(TEXT("Row"),  FK2Emitter::PinName());
         F.Set(TEXT("Spot"), F.Var(TEXT("PendingSpotIndex")));
+        F.Set(TEXT("Row"),  F.Var(TEXT("PendingSoulRow")));
         F.SelfCall(TEXT("CloseReplaceModal"));
         F.If(F.Var(TEXT("Spot")) >= F.Int(0), [&] {
             F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
@@ -229,6 +282,7 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
                     F.CallOn(Br, BridgeClass, TEXT("Server_ReplaceSoulSlot"), {
                         FK2Arg::Named(TEXT("SpotIndex"), F.Var(TEXT("Spot"))),
                         FK2Arg::Named(TEXT("ReplaceSlotIndex"), F.Param(TEXT("SlotIndex"))),
+                        FK2Arg::Named(TEXT("ExpectedSoulRow"), F.Var(TEXT("Row"))),
                     });
                 }
             });

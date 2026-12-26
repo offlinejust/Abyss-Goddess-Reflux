@@ -132,6 +132,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("IncomingPrice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("CurrentSoulRows"),
                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name, nullptr, EPinContainerType::Array));
+    DGRBP::AddCustomEvent(
+        EG, TEXT("Client_CloseSoulReplaceModal"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2480);
     DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 2100);
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -1359,13 +1361,14 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
     }
 
-    // Server_ReplaceSoulSlot(SpotIndex, ReplaceSlotIndex) -> GM->Server_HandleReplaceSoulSlot(OwnerPlayerState, SpotIndex, ReplaceSlotIndex)
+    // Server_ReplaceSoulSlot(SpotIndex, ReplaceSlotIndex, ExpectedSoulRow) -> GM->Server_HandleReplaceSoulSlot(...)
     {
         const int32 BaseY = 7160;
         UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
             EG, TEXT("Server_ReplaceSoulSlot"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
         UEdGraphPin* PSpot = DGRBP::AddCustomEventParam(EvRpc, TEXT("SpotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
         UEdGraphPin* PSlot = DGRBP::AddCustomEventParam(EvRpc, TEXT("ReplaceSlotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UEdGraphPin* PRow  = DGRBP::AddCustomEventParam(EvRpc, TEXT("ExpectedSoulRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
         UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
         GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
         UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
@@ -1376,6 +1379,7 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
         DGRBP::Connect(PSpot, CallGM->FindPin(TEXT("SpotIndex")));
         DGRBP::Connect(PSlot, CallGM->FindPin(TEXT("ReplaceSlotIndex")));
+        DGRBP::Connect(PRow,  CallGM->FindPin(TEXT("ExpectedSoulRow")));
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
     }
 
@@ -1434,6 +1438,28 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Connect(EvSR->FindPin(TEXT("CurrentSoulRows")), OpenM->FindPin(TEXT("CurrentRows")));
             DGRBP::Exec(BrW, OpenM, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(AddVP, OpenM);
+        }
+    }
+
+    // Client_CloseSoulReplaceModal: closes W_DGR_SoulReplaceHUD on local client if open
+    {
+        UK2Node_CustomEvent* EvSRC = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
+                if (CE->CustomFunctionName == TEXT("Client_CloseSoulReplaceModal")) { EvSRC = CE; break; }
+            }
+        }
+        if (EvSRC) {
+            const int32 SY = 9950;
+            UK2Node_VariableGet* GetW = DGRBP::AddVarGet(EG, TEXT("SoulReplaceHUDWidget"), 240, SY + 120);
+            UK2Node_CallFunction* ValW = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 460, SY + 120);
+            DGRBP::Connect(GetW->FindPin(TEXT("SoulReplaceHUDWidget")), ValW->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrW = DGRBP::AddBranch(EG, 660, SY);
+            DGRBP::Exec(EvSRC, BrW);
+            DGRBP::Connect(ValW->GetReturnValuePin(), BrW->GetConditionPin());
+            UK2Node_CallFunction* CloseM = DGRBP::AddCall(EG, SoulRepClass, TEXT("CloseReplaceModal"), 920, SY);
+            DGRBP::Connect(GetW->FindPin(TEXT("SoulReplaceHUDWidget")), CloseM->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Exec(BrW, CloseM, UEdGraphSchema_K2::PN_Then);
         }
     }
 

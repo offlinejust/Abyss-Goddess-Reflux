@@ -10,6 +10,6 @@ namespace DGRK2 {
 UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* BattleMathBP, FString& OutErr);
 
 // Builds /Game/DGR_Mod/Core/BP_DGR_RabbitActor on FK2Builder.
-UBlueprint* BuildRabbitActorBlueprint(FString& OutErr);
+UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr);
 
 } // namespace DGRK2

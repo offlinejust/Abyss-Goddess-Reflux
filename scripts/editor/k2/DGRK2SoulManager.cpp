@@ -96,13 +96,14 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     AddStub(TEXT("OnIntermissionStarted"), {});
     AddStub(TEXT("SpawnOrQueueCursedSoul"), { FK2ParamSpec::Out(TEXT("AssignedSpot"), IntT) });
     AddStub(TEXT("TryPurchaseSoul"), {
-        FK2ParamSpec::In(TEXT("PlayerKey"), StrT),
-        FK2ParamSpec::In(TEXT("RequesterPS"), PSType),
-        FK2ParamSpec::In(TEXT("RequesterChar"), CharT),
-        FK2ParamSpec::In(TEXT("SpotIndex"), IntT),
+        FK2ParamSpec::In(TEXT("PlayerKey"),        StrT),
+        FK2ParamSpec::In(TEXT("RequesterPS"),      PSType),
+        FK2ParamSpec::In(TEXT("RequesterChar"),    CharT),
+        FK2ParamSpec::In(TEXT("SpotIndex"),        IntT),
         FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT),
-        FK2ParamSpec::Out(TEXT("bSuccess"), BoolT),
-        FK2ParamSpec::Out(TEXT("FailCode"), IntT),
+        FK2ParamSpec::In(TEXT("ExpectedSoulRow"),  NameT),
+        FK2ParamSpec::Out(TEXT("bSuccess"),        BoolT),
+        FK2ParamSpec::Out(TEXT("FailCode"),        IntT),
     });
     AddStub(TEXT("OnNewRoundStarting"), {});
     AddStub(TEXT("OnRoundEndedCleanup"), {});
@@ -338,29 +339,52 @@ bool FinalizeSoulAndRabbitManager(
             F.CallOn(GM, Cls.GM, TEXT("SyncBridgeEconomyFromKey"),
                      { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
 
+            // Resolve TargetChar by PlayerKey if caller passed nullptr (e.g. OnNewRoundStarting / OnRoundEndedCleanup)
+            F.DeclareLocal(TEXT("ResolvedChar"), CharT);
+            F.Set(TEXT("ResolvedChar"), F.Param(TEXT("TargetChar")));
+            F.If(!F.Var(TEXT("ResolvedChar")).IsValidObj(), [&] {
+                FK2Val AllChars;
+                F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
+                    FK2Arg::Named(TEXT("ActorClass"), F.Cls(APlayerCharacter::StaticClass())),
+                    FK2Arg::Out(AllChars, TEXT("OutActors")),
+                });
+                F.ForEach(AllChars, [&](const FK2Val&, const FK2Val& A) {
+                    F.TryCast(A, APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
+                        FK2Val CK;
+                        F.CallOn(GM, Cls.GM, TEXT("ResolvePlayerKeyForChar"), {
+                            FK2Arg::Named(TEXT("TargetChar"), Ch),
+                            FK2Arg::Out(CK, TEXT("PlayerKey")),
+                        });
+                        F.If(CK == F.Param(TEXT("PlayerKey")), [&] {
+                            F.Set(TEXT("ResolvedChar"), Ch);
+                            F.Break();
+                        });
+                    });
+                });
+            });
+
             // Non-combat AlcoholMax update & <= 99% clamp (SPEC.md §6.1)
             F.IfAnd({
                 [&] { return !F.ExtGet(GM, Cls.GM, TEXT("bRoundActive")); },
-                [&] { return F.Param(TEXT("TargetChar")).IsValidObj(); },
+                [&] { return F.Var(TEXT("ResolvedChar")).IsValidObj(); },
             }, [&] {
-                F.IfElse(NewMax < OldMax, [&] {
+                F.If(NewMax < OldMax, [&] {
                     FK2Val CurAlc;
                     F.CallOn(GM, Cls.GM, TEXT("PullCurrentAlcoholFromDRG"), {
-                        FK2Arg::Named(TEXT("TargetChar"), F.Param(TEXT("TargetChar"))),
+                        FK2Arg::Named(TEXT("TargetChar"), F.Var(TEXT("ResolvedChar"))),
                         FK2Arg::Named(TEXT("AlcoholMax"), OldMax),
                         FK2Arg::Out(CurAlc, TEXT("CurrentAlcohol")),
                     });
                     F.CallOn(GM, Cls.GM, TEXT("ApplyNonCombatAlcoholMaxReduction"), {
-                        FK2Arg::Named(TEXT("TargetChar"), F.Param(TEXT("TargetChar"))),
+                        FK2Arg::Named(TEXT("TargetChar"), F.Var(TEXT("ResolvedChar"))),
                         FK2Arg::Named(TEXT("CurrentAlcohol"), CurAlc),
                         FK2Arg::Named(TEXT("NewAlcoholMax"), NewMax),
                     });
-                }, [&] {
-                    FK2Val RawIntox = F.ExtGet(F.Param(TEXT("TargetChar")), APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent"));
-                    F.TryCast(RawIntox, Cls.Intox, [&](const FK2Val& Intox) {
-                        F.CallOn(Intox, Cls.Intox, TEXT("SetDGRBaseAlcoholMax"),
-                                 { FK2Arg::Named(TEXT("BaseAlcoholMax"), NewMax) });
-                    });
+                });
+                FK2Val RawIntox = F.ExtGet(F.Var(TEXT("ResolvedChar")), APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent"));
+                F.TryCast(RawIntox, Cls.Intox, [&](const FK2Val& Intox) {
+                    F.CallOn(Intox, Cls.Intox, TEXT("SetDGRBaseAlcoholMax"),
+                             { FK2Arg::Named(TEXT("BaseAlcoholMax"), NewMax) });
                 });
             });
         });
@@ -423,6 +447,7 @@ bool FinalizeSoulAndRabbitManager(
             FK2ParamSpec::In(TEXT("RequesterChar"),    CharT),
             FK2ParamSpec::In(TEXT("SpotIndex"),        IntT),
             FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT),
+            FK2ParamSpec::In(TEXT("ExpectedSoulRow"),  NameT),
             FK2ParamSpec::Out(TEXT("bSuccess"),        BoolT),
             FK2ParamSpec::Out(TEXT("FailCode"),        IntT),
         });
@@ -464,6 +489,16 @@ bool FinalizeSoulAndRabbitManager(
                                                     { FK2Arg::Named(TEXT("TierIndex"), F.Var(TEXT("CurTier"))) });
                             F.Set(TEXT("EffRow"), TierRow);
                         });
+                    });
+                    // Reject stale-spot replacement race if caller expected a different soul row on SpotIndex
+                    F.IfAnd({
+                        [&] { return !F.Var(TEXT("bRejected")); },
+                        [&] { return F.Param(TEXT("ExpectedSoulRow")) != F.Name(NAME_None); },
+                        [&] { return F.Param(TEXT("ExpectedSoulRow")) != RawRow; },
+                        [&] { return F.Param(TEXT("ExpectedSoulRow")) != F.Var(TEXT("EffRow")); },
+                    }, [&] {
+                        F.Set(TEXT("FailCode"), F.Int(1));
+                        F.Set(TEXT("bRejected"), F.Bool(true));
                     });
 
                     F.If(!F.Var(TEXT("bRejected")), [&] {

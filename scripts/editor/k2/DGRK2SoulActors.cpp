@@ -179,7 +179,7 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
             FK2Arg::Out(IconId, TEXT("IconFlipbookID")),
         });
 
-        F.If(Found, [&] {
+        F.IfElse(Found, [&] {
             FK2Val FbRow = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), { IconId });
             FK2Val FbFound, AtlasPath, Cols, Rows, Frames, Fps;
             F.Call(MathClass, TEXT("GetFlipbookMetadata"), {
@@ -229,6 +229,14 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
             });
             FK2Val LabelTxt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { F.Var(TEXT("Label")) });
             F.CallOn(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { LabelTxt });
+        }, [&] {
+            FK2Val DefPrompt;
+            F.Call(CatalogClass, TEXT("GetSoulUIStrings"), {
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(DefPrompt, TEXT("SoulDefaultPrompt")),
+            });
+            FK2Val DefTxt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { DefPrompt });
+            F.CallOn(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { DefTxt });
         });
         F.End();
     }
@@ -308,7 +316,12 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     return BP;
 }
 
-UBlueprint* BuildRabbitActorBlueprint(FString& OutErr) {
+UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr) {
+    if (!SoulCatalogBP || !SoulCatalogBP->GeneratedClass) {
+        OutErr = TEXT("Null SoulCatalogBP in BuildRabbitActorBlueprint");
+        return nullptr;
+    }
+    UClass* CatalogClass = SoulCatalogBP->GeneratedClass;
     UStaticMesh* PlaneMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
     UMaterialInterface* SubUVMat = DGRBP::RequireAsset<UMaterialInterface>(
         TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"), OutErr);
@@ -376,9 +389,28 @@ UBlueprint* BuildRabbitActorBlueprint(FString& OutErr) {
     }, Diag);
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
-    // 1. ApplyRabbitMaterial()
+    // 1. RefreshLocalizedPrompt(CultureOverride: FString)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshLocalizedPrompt"), Diag, {
+            FK2ParamSpec::In(TEXT("CultureOverride"), FK2Emitter::PinString()),
+        });
+        FK2Val RabPrompt;
+        F.Call(CatalogClass, TEXT("GetSoulUIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+            FK2Arg::Out(RabPrompt, TEXT("RabbitUsePrompt")),
+        });
+        FK2Val Txt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { RabPrompt });
+        F.CallOn(F.Var(TEXT("RabbitUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { Txt });
+        F.ExtSet(F.Var(TEXT("RabbitUsable")), UUsableComponent::StaticClass(), TEXT("UseText"), Txt);
+        F.End();
+    }
+
+    // 2. ApplyRabbitMaterial()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyRabbitMaterial"), Diag);
+        F.If(F.Var(TEXT("bCollected")), [&] {
+            F.CallOn(F.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), { F.Bool(false) });
+        });
         F.If(!F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
             FK2Val NewMID = F.CallOn(F.Var(TEXT("BillboardMesh")), UPrimitiveComponent::StaticClass(),
                                      TEXT("CreateDynamicMaterialInstance"),
@@ -391,7 +423,6 @@ UBlueprint* BuildRabbitActorBlueprint(FString& OutErr) {
             F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
                      TEXT("SetScalarParameterValue"), { F.Name(TEXT("Brightness")), F.Float(0.92f) });
             F.IfElse(F.Var(TEXT("bCollected")), [&] {
-                F.CallOn(F.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), { F.Bool(false) });
                 F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
                          TEXT("SetTextureParameterValue"), { F.Name(TEXT("SubUVTex")), F.Obj(SmokeTex, UTexture2D::StaticClass()) });
                 F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
@@ -462,6 +493,7 @@ UBlueprint* BuildRabbitActorBlueprint(FString& OutErr) {
     {
         FK2Builder BP_Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         BP_Ev.BindDelegate(BP_Ev.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("OnUsedBy"), TEXT("HandleUsableUsed"));
+        BP_Ev.SelfCall(TEXT("RefreshLocalizedPrompt"), { FK2Arg::Named(TEXT("CultureOverride"), BP_Ev.Str(TEXT(""))) });
         BP_Ev.SelfCall(TEXT("ApplyRabbitMaterial"));
         BP_Ev.End();
     }

@@ -477,8 +477,16 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
             });
         });
 
-        // Sync GM AlcoholMax / pending counts for all players
+        // Close any open SoulReplaceHUD modals on all players and sync GM AlcoholMax / pending counts
         F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+            FK2Val BrVals = F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")));
+            F.ForEach(BrVals, [&](const FK2Val&, const FK2Val& BrRaw) {
+                F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
+                        F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                    }
+                });
+            });
             FK2Val AllP = F.MapKeys(F.ExtGet(GM, Cls.GM, TEXT("PlayerLiverXPByKey")));
             F.ForEach(AllP, [&](const FK2Val&, const FK2Val& PK) {
                 F.SelfCall(TEXT("SyncPlayerSoulStateToGM"), {
@@ -523,6 +531,16 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.MapClear(F.Var(TEXT("PendingNextRoundByKey")));
         F.MapClear(F.Var(TEXT("ActiveRoundBuffsByKey")));
         F.MapClear(F.Var(TEXT("CursedTierByKey")));
+        F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+            FK2Val BrVals = F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")));
+            F.ForEach(BrVals, [&](const FK2Val&, const FK2Val& BrRaw) {
+                F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
+                        F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                    }
+                });
+            });
+        });
         F.End();
     }
 
@@ -552,6 +570,7 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                         FK2Arg::Named(TEXT("RequesterChar"),    Ev.Param(TEXT("UserChar"))),
                         FK2Arg::Named(TEXT("SpotIndex"),        Ev.ExtGet(SA, Cls.SoulActor, TEXT("SpotIndex"))),
                         FK2Arg::Named(TEXT("ReplaceSlotIndex"), Ev.Int(-1)),
+                        FK2Arg::Named(TEXT("ExpectedSoulRow"),  Ev.ExtGet(SA, Cls.SoulActor, TEXT("SoulRowName"))),
                     });
                 });
             });

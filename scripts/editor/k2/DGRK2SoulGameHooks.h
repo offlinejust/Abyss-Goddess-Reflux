@@ -21,6 +21,7 @@ inline bool AddGameManagerSoulReplaceHandler(UBlueprint* GMBP, UClass* SoulMgrCl
         FK2ParamSpec::In(TEXT("RequesterPS"),      FK2Emitter::PinObject(APlayerState::StaticClass())),
         FK2ParamSpec::In(TEXT("SpotIndex"),        FK2Emitter::PinInt()),
         FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), FK2Emitter::PinInt()),
+        FK2ParamSpec::In(TEXT("ExpectedSoulRow"),  FK2Emitter::PinName()),
     });
 
     F.IfAnd({
@@ -46,6 +47,7 @@ inline bool AddGameManagerSoulReplaceHandler(UBlueprint* GMBP, UClass* SoulMgrCl
             FK2Arg::Named(TEXT("RequesterChar"),    F.Var(TEXT("ReqChar"))),
             FK2Arg::Named(TEXT("SpotIndex"),        F.Param(TEXT("SpotIndex"))),
             FK2Arg::Named(TEXT("ReplaceSlotIndex"), F.Param(TEXT("ReplaceSlotIndex"))),
+            FK2Arg::Named(TEXT("ExpectedSoulRow"),  F.Param(TEXT("ExpectedSoulRow"))),
         });
     });
     F.End();
