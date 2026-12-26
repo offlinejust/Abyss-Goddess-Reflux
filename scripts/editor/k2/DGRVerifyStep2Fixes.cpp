@@ -631,7 +631,6 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
         UClass* SeatCls  = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
         UClass* EscCls   = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"));
         UClass* ToastCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_LevelUpToast.W_DGR_LevelUpToast_C"));
-        UMaterial* SoulMat = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/UI/M_DGR_SoulSprite_UI.M_DGR_SoulSprite_UI"));
         UAnimSequence* PrayFP = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_PraySoul.1P_DGR_PraySoul"));
         UAnimSequence* PrayTP = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_PraySoul.3P_DGR_PraySoul"));
 
@@ -645,11 +644,11 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
               FString::Printf(TEXT("FeatureC: Codex 48fps SoulAbsorb anims imported (1P=%.2fs, 3P=%.2fs, expected ~4.125s)"),
                               PrayFP ? PrayFP->GetPlayLength() : -1.0f, PrayTP ? PrayTP->GetPlayLength() : -1.0f));
 
-        Check(SoulMat != nullptr && SoulMat->MaterialDomain == MD_UI &&
+        Check(ReplaceCls->FindPropertyByName(TEXT("GhostClipBox")) != nullptr &&
               ReplaceCls->FindPropertyByName(TEXT("ImgSoulGhost")) != nullptr &&
               ReplaceCls->FindPropertyByName(TEXT("TxtShortEffect")) != nullptr &&
               ReplaceCls->FindPropertyByName(TEXT("BtnConfirmAbsorb")) != nullptr,
-              TEXT("Bugs2/5: W_DGR_SoulReplaceHUD has Ghost SubUV UI material (MD_UI), quick-effect card & DGR hand-choice Obi buttons"));
+              TEXT("Bugs2/5: W_DGR_SoulReplaceHUD has GhostClipBox + native UTexture2D SubUV ImgSoulGhost, quick-effect card & DGR hand-choice Obi buttons"));
 
         Check(BridgeCls->FindPropertyByName(TEXT("RepPendingSoulsCount")) != nullptr &&
               BridgeCls->FindPropertyByName(TEXT("RepActiveSoulRowsCsv")) != nullptr &&

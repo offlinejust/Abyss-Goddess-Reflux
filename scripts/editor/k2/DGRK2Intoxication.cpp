@@ -85,6 +85,7 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
     AddV(TEXT("bUseDGRSyncOverride"),    BoolT, TEXT("false"));
     AddV(TEXT("OverrideNextAlcoholPct"), IntT,  TEXT("0"));
     AddV(TEXT("bAtDGRCounter"),          BoolT, TEXT("false"), true, true);
+    AddV(TEXT("bSoulInteractLocked"),    BoolT, TEXT("false"), true, true);
     AddV(TEXT("bDGRRoundActive"),        BoolT, TEXT("false"), true, false);
     AddV(TEXT("DGRPlayerAlcoholMax"),    IntT,  TEXT("15"),    true, false);
     AddV(TEXT("DGRLastKnownPct"),        IntT,  TEXT("0"));
@@ -300,7 +301,9 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
                 FK2Val Sd = Ev.Var(TEXT("Seed"));
 
                 // Movement sway
-                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnoreMovement")); }, [&] { return Ch.IsValidObj(); },
+                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnoreMovement")); },
+                           [&] { return !Ev.Var(TEXT("bSoulInteractLocked")); },
+                           [&] { return Ch.IsValidObj(); },
                            [&] { return Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("CanMove")); } }, [&] {
                     Ev.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ForceIsPressingMovementInputKey"));
                     FK2Val Pow2 = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MultiplyMultiply_FloatFloat"), { MS, Ev.Float(2.0f) });
@@ -316,14 +319,18 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
                     });
                 });
                 // Yaw sway
-                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnoreYaw")); }, [&] { return Ch.IsValidObj(); },
+                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnoreYaw")); },
+                           [&] { return !Ev.Var(TEXT("bSoulInteractLocked")); },
+                           [&] { return Ch.IsValidObj(); },
                            [&] { return Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("CanAim")); } }, [&] {
                     FK2Val Pow2 = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MultiplyMultiply_FloatFloat"), { MS, Ev.Float(2.0f) });
                     FK2Val N = Ev.Call(UNoiseFunctionLibrary::StaticClass(), TEXT("Noise2D"), { Sd * 0.9f, TD * 0.1f });
                     Ev.CallOn(Ch, APawn::StaticClass(), TEXT("AddControllerYawInput"), { N * Pow2 * Ev.Var(TEXT("DrunkenYawNoiseStrength")) });
                 });
                 // Pitch sway
-                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnorePitch")); }, [&] { return Ch.IsValidObj(); },
+                Ev.IfAnd({ [&] { return !Ev.Var(TEXT("IgnorePitch")); },
+                           [&] { return !Ev.Var(TEXT("bSoulInteractLocked")); },
+                           [&] { return Ch.IsValidObj(); },
                            [&] { return Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("CanAim")); } }, [&] {
                     FK2Val Pow3 = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MultiplyMultiply_FloatFloat"), { MS, Ev.Float(3.0f) });
                     FK2Val N = Ev.Call(UNoiseFunctionLibrary::StaticClass(), TEXT("Noise2D"), { Sd * 0.8f, TD * 0.5f });
@@ -346,14 +353,20 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
                 FK2Val Lim = K2Ops::RandomFloatInRange(Ev, Ev.Float(-2.0f), Ev.Float(-4.0f));
                 Ev.If(Ev.Var(TEXT("DrunkEffectCoolDown")) <= Lim, [&] {
                     Ev.Set(TEXT("DrunkEffectCoolDown"), 0.0f);
-                    Ev.IfElse(Ev.Var(TEXT("bAtDGRCounter")), [&] {
+                    Ev.IfElse(Ev.Var(TEXT("bSoulInteractLocked")), [&] {
                         Ev.Set(TEXT("IgnoreMovement"), true);
-                        Ev.Set(TEXT("IgnorePitch"),    false);
-                        Ev.Set(TEXT("IgnoreYaw"),      false);
+                        Ev.Set(TEXT("IgnorePitch"),    true);
+                        Ev.Set(TEXT("IgnoreYaw"),      true);
                     }, [&] {
-                        Ev.Set(TEXT("IgnoreMovement"), Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBoolWithWeight"), { Ev.Float(0.5f) }));
-                        Ev.Set(TEXT("IgnorePitch"),    Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBoolWithWeight"), { Ev.Float(0.5f) }));
-                        Ev.Set(TEXT("IgnoreYaw"),      false);
+                        Ev.IfElse(Ev.Var(TEXT("bAtDGRCounter")), [&] {
+                            Ev.Set(TEXT("IgnoreMovement"), true);
+                            Ev.Set(TEXT("IgnorePitch"),    false);
+                            Ev.Set(TEXT("IgnoreYaw"),      false);
+                        }, [&] {
+                            Ev.Set(TEXT("IgnoreMovement"), Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBoolWithWeight"), { Ev.Float(0.5f) }));
+                            Ev.Set(TEXT("IgnorePitch"),    Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomBoolWithWeight"), { Ev.Float(0.5f) }));
+                            Ev.Set(TEXT("IgnoreYaw"),      false);
+                        });
                     });
                 });
             });
@@ -399,7 +412,7 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
         Ev.End();
     }
 
-    // 7. OnRep_bAtDGRCounter, SetDGRCounterMode, SetDGRRoundActive, SyncDGRAlcohol, CalcSyncedCurrentAlcohol, SetDGRBaseAlcoholMax, ClampNonCombatAlcoholReduction
+    // 7. OnRep_bAtDGRCounter, OnRep_bSoulInteractLocked, SetDGRSoulInteractLock, SetDGRCounterMode, SetDGRRoundActive, SyncDGRAlcohol, CalcSyncedCurrentAlcohol, SetDGRBaseAlcoholMax, ClampNonCombatAlcoholReduction
     {
         FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bAtDGRCounter"), Diag);
         R.IfElse(R.Var(TEXT("bAtDGRCounter")), [&] {
@@ -410,12 +423,33 @@ UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
             R.Set(TEXT("DrunkenPitchNoiseStrength"),   0.125f);
             R.Set(TEXT("BeginShoutIntoxicationLimit"), 2.0f);
         }, [&] {
-            R.Set(TEXT("IgnoreMovement"),              false);
+            R.Set(TEXT("IgnoreMovement"),              R.Var(TEXT("bSoulInteractLocked")));
+            R.Set(TEXT("IgnoreYaw"),                   R.Var(TEXT("bSoulInteractLocked")));
+            R.Set(TEXT("IgnorePitch"),                 R.Var(TEXT("bSoulInteractLocked")));
             R.Set(TEXT("DrunkenYawNoiseStrength"),     0.5f);
             R.Set(TEXT("DrunkenPitchNoiseStrength"),   0.5f);
             R.Set(TEXT("BeginShoutIntoxicationLimit"), 0.5f);
         });
         R.End();
+    }
+    {
+        FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bSoulInteractLocked"), Diag);
+        R.IfElse(R.Var(TEXT("bSoulInteractLocked")), [&] {
+            R.Set(TEXT("IgnoreMovement"), true);
+            R.Set(TEXT("IgnoreYaw"),      true);
+            R.Set(TEXT("IgnorePitch"),    true);
+        }, [&] {
+            R.Set(TEXT("IgnoreMovement"), R.Var(TEXT("bAtDGRCounter")));
+            R.Set(TEXT("IgnoreYaw"),      false);
+            R.Set(TEXT("IgnorePitch"),    false);
+        });
+        R.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetDGRSoulInteractLock"), Diag, { FK2ParamSpec::In(TEXT("bLocked"), BoolT) });
+        F.Set(TEXT("bSoulInteractLocked"), F.Param(TEXT("bLocked")));
+        F.SelfCall(TEXT("OnRep_bSoulInteractLocked"));
+        F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetDGRCounterMode"), Diag, { FK2ParamSpec::In(TEXT("bInAtCounter"), BoolT) });

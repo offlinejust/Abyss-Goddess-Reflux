@@ -1,4 +1,5 @@
 #include "DGRVerifyV1Fixes.h"
+#include "DGRVerifyV1Snap2.h"
 #include "DGRTestHarness.h"
 
 #include "Blueprint/UserWidget.h"
@@ -111,7 +112,6 @@ V MapRead(UObject* Obj, FName MapName, const K& Key, V Def = V()) {
 } // namespace
 
 int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
-    (void)OutMissingFuncCalls;
     int32 Failures = 0;
     auto Check = [&](bool bCond, const FString& Msg) {
         if (bCond) {
@@ -727,6 +727,8 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
               FString::Printf(TEXT("V1Fix Canonical RU 'Фамм': lbl='%s' spk='%s' ui='%s' eject='%s'"),
                               *FemLbl, *FemSpk, *UiTxt, *EjectPref));
     }
+
+    Failures += DGRVerifyV1Snap2::RunAll(World, OutMissingFuncCalls);
 
     return Failures;
 }

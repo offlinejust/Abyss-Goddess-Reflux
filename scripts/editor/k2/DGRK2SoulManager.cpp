@@ -649,6 +649,23 @@ bool FinalizeSoulAndRabbitManager(
                 });
             });
         });
+        // On non-replacement failure (1/2/3/4), close the client's pending PraySoul anim & movement lock immediately
+        F.IfAnd({
+            [&] { return !F.Var(TEXT("bSuccess")); },
+            [&] { return F.Var(TEXT("FailCode")) != 10; },
+            [&] { return F.Param(TEXT("RequesterPS")).IsValidObj(); },
+        }, [&] {
+            F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+                FK2Val BrF;
+                F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrF), [&] {
+                    F.TryCast(BrF, Cls.Bridge, [&](const FK2Val& Br) {
+                        if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
+                            F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                        }
+                    });
+                });
+            });
+        });
         F.End();
     }
 

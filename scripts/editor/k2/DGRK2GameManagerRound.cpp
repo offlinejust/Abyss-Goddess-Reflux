@@ -1,6 +1,7 @@
 #include "DGRK2GameManagerInternal.h"
 
 #include "CharacterIntoxicationComponent.h"
+#include "ECharacterState.h"
 #include "FSDGameState.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -686,6 +687,49 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                 F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("Multicast_PlayDwarfGesture"), {
                     FK2Arg::Named(TEXT("TargetChar"), Ch),
                     FK2Arg::Named(TEXT("GestureId"),  F.Param(TEXT("GestureId"))),
+                });
+            });
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleSoulInteractLock"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+            FK2ParamSpec::In(TEXT("bLocked"),     BoolT),
+        });
+        GMResolveCharFromPS(F, F.Param(TEXT("RequesterPS")), [&](const FK2Val& Ch) {
+            FK2Val SC = F.Var(TEXT("SeatController"));
+            FK2Val bSeated = F.Select(SC.IsValidObj(), BoolT,
+                                      [&] { return F.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")) == Ch; },
+                                      [&] { return F.Bool(false); });
+            F.Local(TEXT("bWasLocked"), F.Bool(false));
+            F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
+                F.Set(TEXT("bWasLocked"), F.ExtGet(IC, C.Intox, TEXT("bSoulInteractLocked")));
+                F.CallOn(IC, C.Intox, TEXT("SetDGRSoulInteractLock"), {
+                    FK2Arg::Named(TEXT("bLocked"), F.Param(TEXT("bLocked"))),
+                });
+            });
+            F.If(!bSeated, [&] {
+                F.IfElse(F.Param(TEXT("bLocked")), [&] {
+                    FK2Val IsWalk = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("IsInState"), {
+                        FK2Arg::Named(TEXT("aState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::Walking))),
+                    });
+                    F.If(IsWalk, [&] {
+                        F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), {
+                            FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))),
+                        });
+                    });
+                }, [&] {
+                    F.If(F.Var(TEXT("bWasLocked")), [&] {
+                        FK2Val IsNoMove = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("IsInState"), {
+                            FK2Arg::Named(TEXT("aState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))),
+                        });
+                        F.If(IsNoMove, [&] {
+                            F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), {
+                                FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::Walking))),
+                            });
+                        });
+                    });
                 });
             });
         });

@@ -442,6 +442,19 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("EnforcePassedOutReviveBlock"), Diag);
         FK2Val Ch = Ev.Param(TEXT("TargetChar"));
         Ev.If(Ch.IsValidObj(), [&] {
+            // Release soul interact lock & close modal if player passes out mid-inspection
+            Ev.TryCast(Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
+                Ev.CallOn(IC, C.Intox, TEXT("SetDGRSoulInteractLock"), { FK2Arg::Named(TEXT("bLocked"), Ev.Bool(false)) });
+            });
+            FK2Val ChPS = Ev.ExtGet(Ch, APawn::StaticClass(), TEXT("PlayerState"));
+            Ev.If(ChPS.IsValidObj(), [&] {
+                FK2Val BrRaw;
+                Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerBridges")), ChPS, BrRaw), [&] {
+                    Ev.TryCast(BrRaw, C.Bridge, [&](const FK2Val& Br) {
+                        Ev.CallOn(Br, C.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                    });
+                });
+            });
             FK2Val Key, Down;
             Ev.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
             Ev.SelfCall(TEXT("IsPlayerDownedInGame"),    { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Down, TEXT("bIsDowned")) });

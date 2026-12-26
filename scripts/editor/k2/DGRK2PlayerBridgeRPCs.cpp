@@ -4,12 +4,15 @@
 #include "K2CommonOps.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Components/Widget.h"
 #include "FSDGameInstance.h"
 #include "FSDSaveGame.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
+#include "WindowManager.h"
 
 namespace DGRK2 {
 namespace {
@@ -75,6 +78,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
     AddServerRpc(TEXT("Server_StopCoinFlip"),               TEXT("Server_HandleStopCoinFlip"),           { FK2ParamSpec::In(TEXT("ClientStopPhase"), IntT) }, true);
     AddServerRpc(TEXT("Server_SetChoiceHandState"),         TEXT("Server_HandleSetChoiceHandState"),     { FK2ParamSpec::In(TEXT("ChoiceGestureId"), NameT) });
     AddServerRpc(TEXT("Server_SetSoulInspectHandState"),    TEXT("Server_HandleSoulInspectHandState"),   { FK2ParamSpec::In(TEXT("GestureId"), NameT) });
+    AddServerRpc(TEXT("Server_SetSoulInteractLock"),        TEXT("Server_HandleSoulInteractLock"),       { FK2ParamSpec::In(TEXT("bLocked"), BoolT) });
     AddServerRpc(TEXT("Server_UseTrickCard"),               TEXT("Server_HandleUseTrickCard"),           { FK2ParamSpec::In(TEXT("HandIndex"), IntT), FK2ParamSpec::In(TEXT("TargetGlassIdx"), IntT) });
     AddServerRpc(TEXT("Server_DiscardCards"),               TEXT("Server_HandleDiscardCards"),           { FK2ParamSpec::In(TEXT("DiscardIndices"), IntArrT) });
     AddServerRpc(TEXT("Server_SelectGlass"),                TEXT("Server_HandleSelectGlass"),            { FK2ParamSpec::In(TEXT("GlassIdx0"), IntT), FK2ParamSpec::In(TEXT("GlassIdx1"), IntT) });
@@ -88,11 +92,36 @@ bool AddPlayerBridgeRPCsAndOnReps(
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_OpenSoulReplaceModal"), Diag, {}, kNetClientRel);
         Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
-                Ev.If(!Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
-                    Ev.TryCast(Ev.CreateWidget(SoulRepClass, PC), SoulRepClass, [&](const FK2Val& W) {
-                        Ev.Set(TEXT("SoulReplaceHUDWidget"), W);
-                        Ev.ExtSet(W, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
-                        Ev.CallOn(W, UUserWidget::StaticClass(), TEXT("AddToViewport"), { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+                Ev.IfElse(WM.IsValidObj(), [&] {
+                    FK2Val W = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+                    FK2Val Already = Ev.Select(W.IsValidObj(), BoolT,
+                                               [&] { return Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("IsWindowOpen"), { W }); },
+                                               [&] { return Ev.Bool(false); });
+                    Ev.If(!Already, [&] {
+                        FK2Val Opened = Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("OpenWindowFromClass"), {
+                            FK2Arg::Named(TEXT("WindowClass"), Ev.Cls(SoulRepClass)),
+                            FK2Arg::Named(TEXT("ZOrder"),      Ev.Int(60)),
+                            FK2Arg::Named(TEXT("ShowCursor"),  Ev.Bool(true)),
+                        });
+                        Ev.TryCast(Opened, SoulRepClass, [&](const FK2Val& SW) {
+                            Ev.Set(TEXT("SoulReplaceHUDWidget"), SW);
+                            Ev.ExtSet(SW, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
+                        });
+                    });
+                    Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
+                        Ev.If(!Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UUserWidget::StaticClass(), TEXT("IsInViewport")), [&] {
+                            Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UUserWidget::StaticClass(), TEXT("AddToViewport"),
+                                      { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                        });
+                    });
+                }, [&] {
+                    Ev.If(!Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
+                        Ev.TryCast(Ev.CreateWidget(SoulRepClass, PC), SoulRepClass, [&](const FK2Val& W) {
+                            Ev.Set(TEXT("SoulReplaceHUDWidget"), W);
+                            Ev.ExtSet(W, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
+                            Ev.CallOn(W, UUserWidget::StaticClass(), TEXT("AddToViewport"), { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                        });
                     });
                 });
                 Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
@@ -104,6 +133,8 @@ bool AddPlayerBridgeRPCsAndOnReps(
                         FK2Arg::Named(TEXT("bNeedsReplace"),   Ev.Param(TEXT("bNeedsReplace"))),
                         FK2Arg::Named(TEXT("CurrentRows"),     Ev.Param(TEXT("CurrentSoulRows"))),
                     });
+                    Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+                    Ev.SelfCall(TEXT("Server_SetSoulInteractLock"),     { FK2Arg::Named(TEXT("bLocked"), Ev.Bool(true)) });
                     Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("ChoiceIdle_Both"))) });
                 });
             });
@@ -112,9 +143,15 @@ bool AddPlayerBridgeRPCsAndOnReps(
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel);
-        Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
-            Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), SoulRepClass, TEXT("CloseReplaceModal"));
-            Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("None"))) });
+        FK2Val SW = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+        Ev.If(SW.IsValidObj(), [&] {
+            FK2Val bActive = Ev.BoolOr(
+                Ev.ExtGet(SW, SoulRepClass, TEXT("bModalVisible")),
+                Ev.ExtGet(SW, SoulRepClass, TEXT("bAbsorbAnimPlaying")));
+            Ev.If(bActive, [&] {
+                Ev.CallOn(SW, SoulRepClass, TEXT("CloseReplaceModal"));
+                Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("None"))) });
+            });
         });
         Ev.End();
     }

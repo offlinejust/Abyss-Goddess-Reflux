@@ -2,12 +2,12 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "K2CommonOps.h"
-#include "infra/DGRMaterialBuilder.h"
 #include "infra/DGRWidgetBuilder.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -18,49 +18,22 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFunctionLibrary.h"
-#include "Kismet/KismetMaterialLibrary.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/KismetInputLibrary.h"
 #include "WidgetBlueprint.h"
 #include "WindowManager.h"
+#include "WindowWidget.h"
 
 namespace DGRK2 {
 
 using namespace K2Ops;
 using namespace Infra;
-
-namespace {
-
-UMaterial* GetOrCreateSoulSpriteUIMaterial(FString& OutErr) {
-    const FString FullPath = TEXT("/Game/DGR_Mod/UI/M_DGR_SoulSprite_UI.M_DGR_SoulSprite_UI");
-    if (UMaterial* Existing = LoadObject<UMaterial>(nullptr, *FullPath)) {
-        if (Existing->MaterialDomain == MD_UI) return Existing;
-    }
-
-    FMaterialGraphBuilder MB;
-    if (!MB.Begin(TEXT("/Game/DGR_Mod/UI"), TEXT("M_DGR_SoulSprite_UI"), OutErr, true)) {
-        return nullptr;
-    }
-    MB.Mat->MaterialDomain = MD_UI;
-    MB.Mat->BlendMode = BLEND_Translucent;
-
-    FSubUVSamplerResult Sub = MB.BuildSubUVSampler(TEXT("SubUVTex"), 0.006f);
-    Sub.ColsParam->DefaultValue = 5.0f;
-    Sub.RowsParam->DefaultValue = 5.0f;
-    if (UTexture2D* DefTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/SubUV/VfxPF/T_DGR_SubUV_PF_GHOST_A.T_DGR_SubUV_PF_GHOST_A"))) {
-        Sub.TextureSample->Texture = DefTex;
-    }
-    MB.Mat->EmissiveColor.Connect(0, Sub.TextureSample);
-    MB.Mat->Opacity.Connect(4, Sub.TextureSample);
-    return Cast<UMaterial>(MB.FinalizeAndSave(OutErr));
-}
-
-} // namespace
 
 UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBlueprint* BattleMathBP, FString& OutErr) {
     if (!SoulCatalogBP || !SoulCatalogBP->GeneratedClass || !BattleMathBP || !BattleMathBP->GeneratedClass) {
@@ -68,17 +41,15 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         return nullptr;
     }
 
-    UMaterial* SoulUIMat = GetOrCreateSoulSpriteUIMaterial(OutErr);
-    if (!SoulUIMat) return nullptr;
-
-    UTexture2D* ObiNormL = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Normal_1W_L.T_DGR_HandObi_Normal_1W_L"));
-    UTexture2D* ObiNormR = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Normal_1W_R.T_DGR_HandObi_Normal_1W_R"));
-    UTexture2D* CoinTex  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
+    UTexture2D* DefGhostTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/SubUV/VfxPF/T_DGR_SubUV_PF_GHOST_A.T_DGR_SubUV_PF_GHOST_A"));
+    UTexture2D* ObiNormL    = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Normal_1W_L.T_DGR_HandObi_Normal_1W_L"));
+    UTexture2D* ObiNormR    = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Normal_1W_R.T_DGR_HandObi_Normal_1W_R"));
+    UTexture2D* CoinTex     = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
 
     FK2Diag Diag;
     UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(FK2Emitter::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_SoulReplaceHUD"),
-        UUserWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWindowWidget::StaticClass(), Diag, BPTYPE_Normal,
         UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
     if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) {
         OutErr = Diag.HasErrors() ? Diag.FormatSummary() : TEXT("Failed to create W_DGR_SoulReplaceHUD");
@@ -87,7 +58,18 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
 
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
-    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
+    // Root MUST be SelfHitTestInvisible so a closed/idle widget can NEVER eat clicks for lower Z-order UIs!
+    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::SelfHitTestInvisible);
+
+    // Full-screen transparent LMB catcher active ONLY while PraySoul absorb animation plays (allows click-to-skip)
+    {
+        UButton* SkipBtn = UI.AddInvisibleButton(TEXT("BtnSkipAbsorbAnim"));
+        SkipBtn->SetVisibility(ESlateVisibility::Collapsed);
+        if (UCanvasPanelSlot* SS = Root->AddChildToCanvas(SkipBtn)) {
+            SS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+            SS->SetOffsets(FMargin(0.0f));
+        }
+    }
 
     // Transparent full-screen container (no dark backdrop covering DRG world or 3D hands)
     UCanvasPanel* ModalOverlay = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ModalOverlay"));
@@ -97,21 +79,33 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         S->SetOffsets(FMargin(0.0f));
     }
 
-    // 1. Floating animated Soul Ghost sprite
-    UImage* ImgSoulGhost = UI.AddImage(TEXT("ImgSoulGhost"), FVector2D(360.0f, 360.0f));
+    // 1. Floating animated Soul Ghost sprite: native UTexture2D SubUV atlas clipped to 360x360 (avoids DRG MD_UI incompatibility)
+    UCanvasPanel* GhostClipBox = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("GhostClipBox"));
+    GhostClipBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+    GhostClipBox->SetClipping(EWidgetClipping::ClipToBounds);
+    if (UCanvasPanelSlot* CS = ModalOverlay->AddChildToCanvas(GhostClipBox)) {
+        CS->SetAnchors(FAnchors(0.5f, 0.42f, 0.5f, 0.42f));
+        CS->SetAlignment(FVector2D(0.5f, 0.5f));
+        CS->SetOffsets(FMargin(0.0f, 0.0f, 360.0f, 360.0f));
+    }
+    UImage* ImgSoulGhost = UI.AddImage(TEXT("ImgSoulGhost"), FVector2D(1800.0f, 1800.0f), DefGhostTex);
     ImgSoulGhost->SetVisibility(ESlateVisibility::HitTestInvisible);
-    if (UCanvasPanelSlot* GS = ModalOverlay->AddChildToCanvas(ImgSoulGhost)) {
-        GS->SetAnchors(FAnchors(0.5f, 0.42f, 0.5f, 0.42f));
-        GS->SetAlignment(FVector2D(0.5f, 0.5f));
-        GS->SetOffsets(FMargin(0.0f, 0.0f, 360.0f, 360.0f));
+    if (UCanvasPanelSlot* GS = GhostClipBox->AddChildToCanvas(ImgSoulGhost)) {
+        GS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
+        GS->SetAlignment(FVector2D(0.0f, 0.0f));
+        GS->SetOffsets(FMargin(0.0f, 0.0f, 1800.0f, 1800.0f));
     }
 
-    // 2. Bottom-center DGR Dialogue Box
+    // 2. Bottom-center DGR Dialogue Box (AutoSize with fixed width so long RU/EN lines never overflow)
     UBorder* DialogueBox = UI.AddCanvasBorder(ModalOverlay, TEXT("DialogueBox"),
-        FAnchors(0.5f, 1.0f, 0.5f, 1.0f), FMargin(0.0f, -190.0f, 760.0f, 148.0f),
-        FVector2D(0.5f, 1.0f), FLinearColor(0.03f, 0.02f, 0.05f, 0.84f), false, FMargin(28.0f, 16.0f), false);
+        FAnchors(0.5f, 1.0f, 0.5f, 1.0f), FMargin(0.0f, -190.0f, 0.0f, 0.0f),
+        FVector2D(0.5f, 1.0f), FLinearColor(0.03f, 0.02f, 0.05f, 0.84f), false, FMargin(28.0f, 16.0f), true);
+    USizeBox* DiagSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DialogueSizeBox"));
+    DiagSizeBox->SetWidthOverride(704.0f);
+    DiagSizeBox->SetMinDesiredHeight(116.0f);
     UVerticalBox* DiagVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DialogueVBox"));
-    DialogueBox->SetContent(DiagVBox);
+    DiagSizeBox->SetContent(DiagVBox);
+    DialogueBox->SetContent(DiagSizeBox);
 
     if (UVerticalBoxSlot* VS = DiagVBox->AddChildToVerticalBox(UI.AddTextBlock(TEXT("TxtTitle"), TEXT("SOUL"), 24, FLinearColor(1.0f, 0.82f, 0.32f, 1.0f), true))) {
         VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
@@ -122,12 +116,16 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         VS->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    // 3. Compact Quick-Effect Info Card
+    // 3. Compact Quick-Effect Info Card (AutoSize + USizeBox width + wrapped coins line so text always fits inside border)
     UBorder* QuickCard = UI.AddCanvasBorder(ModalOverlay, TEXT("QuickEffectCard"),
-        FAnchors(0.5f, 1.0f, 0.5f, 1.0f), FMargin(396.0f, -190.0f, 340.0f, 148.0f),
-        FVector2D(0.0f, 1.0f), FLinearColor(0.05f, 0.04f, 0.09f, 0.88f), false, FMargin(18.0f, 14.0f), false);
+        FAnchors(0.5f, 1.0f, 0.5f, 1.0f), FMargin(396.0f, -190.0f, 0.0f, 0.0f),
+        FVector2D(0.0f, 1.0f), FLinearColor(0.05f, 0.04f, 0.09f, 0.88f), false, FMargin(18.0f, 14.0f), true);
+    USizeBox* QuickSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("QuickSizeBox"));
+    QuickSizeBox->SetWidthOverride(344.0f);
+    QuickSizeBox->SetMinDesiredHeight(120.0f);
     UVerticalBox* QuickVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("QuickVBox"));
-    QuickCard->SetContent(QuickVBox);
+    QuickSizeBox->SetContent(QuickVBox);
+    QuickCard->SetContent(QuickSizeBox);
 
     UTextBlock* TxtShortEffect = UI.AddTextBlock(TEXT("TxtShortEffect"), TEXT(""), 19, FLinearColor(0.55f, 1.0f, 0.72f, 1.0f), true);
     TxtShortEffect->SetAutoWrapText(true);
@@ -135,7 +133,9 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     UTextBlock* TxtIncoming = UI.AddTextBlock(TEXT("TxtIncomingSoul"), TEXT(""), 15, FLinearColor(0.82f, 0.86f, 0.94f, 1.0f), true);
     TxtIncoming->SetAutoWrapText(true);
     if (UVerticalBoxSlot* VS = QuickVBox->AddChildToVerticalBox(TxtIncoming)) VS->SetPadding(FMargin(0, 0, 0, 6));
-    QuickVBox->AddChildToVerticalBox(UI.AddTextBlock(TEXT("TxtCoinsInfo"), TEXT(""), 15, FLinearColor(1.0f, 0.88f, 0.42f, 1.0f), true));
+    UTextBlock* TxtCoins = UI.AddTextBlock(TEXT("TxtCoinsInfo"), TEXT(""), 15, FLinearColor(1.0f, 0.88f, 0.42f, 1.0f), true);
+    TxtCoins->SetAutoWrapText(true);
+    QuickVBox->AddChildToVerticalBox(TxtCoins);
 
     // 4. DGR Hand Choice Obi Banners (Left = Refuse; Right = Absorb + coin price)
     auto MakeHandObi = [&](bool bLeft, const TCHAR* RootN, const TCHAR* ImgN, const TCHAR* TxtN, const TCHAR* BtnN, UTexture2D* NormTex) {
@@ -210,17 +210,24 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     }
 
     UI.MarkAllVariables();
+    TArray<UWidget*> AllWidgets;
+    UI.Tree->GetAllWidgets(AllWidgets);
+    for (UWidget* W : AllWidgets) {
+        if (UButton* B = Cast<UButton>(W)) B->IsFocusable = false;
+    }
 
-    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),     FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("PendingSpotIndex"), FK2Emitter::PinInt(),   { TEXT("-1") },    Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("PendingSoulRow"),   FK2Emitter::PinName(),  { TEXT("") },      Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("CurrentSlotCount"), FK2Emitter::PinInt(),   { TEXT("0") },     Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("CurrentSoulRows"),  FK2Emitter::PinArray(FK2Emitter::PinName()), {}, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("bModalVisible"),    FK2Emitter::PinBool(),  { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("GhostAnimTime"),    FK2Emitter::PinFloat(), { TEXT("0.0") },   Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("GhostFrames"),      FK2Emitter::PinInt(),   { TEXT("24") },    Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("GhostFPS"),         FK2Emitter::PinFloat(), { TEXT("24.0") },  Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("GhostMID"),         FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),       FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("PendingSpotIndex"),   FK2Emitter::PinInt(),   { TEXT("-1") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("PendingSoulRow"),     FK2Emitter::PinName(),  { TEXT("") },      Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("CurrentSlotCount"),   FK2Emitter::PinInt(),   { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("CurrentSoulRows"),    FK2Emitter::PinArray(FK2Emitter::PinName()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bModalVisible"),      FK2Emitter::PinBool(),  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bAbsorbAnimPlaying"), FK2Emitter::PinBool(),  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("GhostAnimTime"),      FK2Emitter::PinFloat(), { TEXT("0.0") },   Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("GhostCols"),          FK2Emitter::PinInt(),   { TEXT("5") },     Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("GhostRows"),          FK2Emitter::PinInt(),   { TEXT("5") },     Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("GhostFrames"),        FK2Emitter::PinInt(),   { TEXT("24") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("GhostFPS"),           FK2Emitter::PinFloat(), { TEXT("24.0") },  Diag);
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
     UClass* CatalogClass = SoulCatalogBP->GeneratedClass;
@@ -236,6 +243,9 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
             FK2ParamSpec::In(TEXT("bNeedsReplace"),   FK2Emitter::PinBool()),
             FK2ParamSpec::In(TEXT("CurrentRows"),     FK2Emitter::PinArray(FK2Emitter::PinName())),
         });
+        ClearSelfTimer(F, TEXT("OnAbsorbAnimFinished"));
+        F.Set(TEXT("bAbsorbAnimPlaying"), false);
+        SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Collapsed);
         F.Set(TEXT("PendingSpotIndex"), F.Param(TEXT("SpotIndex")));
         F.Set(TEXT("PendingSoulRow"),   F.Param(TEXT("IncomingSoulRow")));
         F.Set(TEXT("CurrentSoulRows"),  F.Param(TEXT("CurrentRows")));
@@ -243,12 +253,9 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         F.Set(TEXT("GhostAnimTime"),    0.0f);
         F.Set(TEXT("bModalVisible"),    true);
 
-        // Load animated Ghost SubUV sprite into GhostMID
-        F.If(!F.Var(TEXT("GhostMID")).IsValidObj(), [&] {
-            FK2Val NewM = F.Call(UKismetMaterialLibrary::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
-                FK2Arg::Named(TEXT("Parent"), F.Obj(SoulUIMat, UMaterialInterface::StaticClass())),
-            });
-            F.Set(TEXT("GhostMID"), NewM);
+        // Load animated Ghost SubUV atlas texture directly onto ImgSoulGhost inside ClipToBounds GhostClipBox
+        F.CallOn(F.Var(TEXT("ImgSoulGhost")), UWidget::StaticClass(), TEXT("SetRenderTranslation"), {
+            FK2Arg::Named(TEXT("Translation"), MakeVector2D(F, 0.0f, 0.0f)),
         });
         FK2Val bSpOk, IconId;
         F.Call(CatalogClass, TEXT("GetSoulSpec"), {
@@ -264,14 +271,28 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
                 FK2Arg::Out(Cols, TEXT("Cols")),         FK2Arg::Out(Rows, TEXT("Rows")),
                 FK2Arg::Out(Frames, TEXT("FrameCount")), FK2Arg::Out(Fps, TEXT("FPS")),
             });
-            F.IfAnd({ [&] { return FbOk; }, [&] { return F.Var(TEXT("GhostMID")).IsValidObj(); } }, [&] {
-                F.Set(TEXT("GhostFrames"), Frames);
+            F.If(FbOk, [&] {
+                F.Set(TEXT("GhostCols"),   MaxInt(F, Cols, F.Int(1)));
+                F.Set(TEXT("GhostRows"),   MaxInt(F, Rows, F.Int(1)));
+                F.Set(TEXT("GhostFrames"), MaxInt(F, Frames, F.Int(1)));
                 F.Set(TEXT("GhostFPS"),    Fps);
                 FK2Val Tex = F.LoadAsset(AtlasPath, UTexture2D::StaticClass());
-                F.If(Tex.IsValidObj(), [&] { SetMIDTexture(F, F.Var(TEXT("GhostMID")), TEXT("SubUVTex"), Tex); });
-                SetMIDScalar(F, F.Var(TEXT("GhostMID")), TEXT("Cols"), IntToFloat(F, Cols));
-                SetMIDScalar(F, F.Var(TEXT("GhostMID")), TEXT("Rows"), IntToFloat(F, Rows));
-                F.CallOn(F.Var(TEXT("ImgSoulGhost")), UImage::StaticClass(), TEXT("SetBrushFromMaterial"), { F.Var(TEXT("GhostMID")) });
+                F.If(Tex.IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("ImgSoulGhost")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
+                        FK2Arg::Named(TEXT("Texture"), Tex),
+                        FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
+                    });
+                });
+                FK2Val Slot = F.Call(UWidgetLayoutLibrary::StaticClass(), TEXT("SlotAsCanvasSlot"), {
+                    FK2Arg::Named(TEXT("Widget"), F.Var(TEXT("ImgSoulGhost"))),
+                });
+                F.If(Slot.IsValidObj(), [&] {
+                    F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetSize"), {
+                        FK2Arg::Named(TEXT("InSize"), MakeVector2D(F,
+                            IntToFloat(F, F.Var(TEXT("GhostCols"))) * 360.0f,
+                            IntToFloat(F, F.Var(TEXT("GhostRows"))) * 360.0f)),
+                    });
+                });
             });
         });
 
@@ -349,13 +370,19 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
                 IntToString(F, F.Param(TEXT("IncomingPrice"))), LocFree));
         });
 
-        SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Visible);
+        F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+            F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
+        });
+        SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::SelfHitTestInvisible);
         FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
         F.If(PC.IsValidObj(), [&] {
+            F.CallOn(PC, AController::StaticClass(), TEXT("SetIgnoreMoveInput"), { FK2Arg::Named(TEXT("bNewMoveInput"), F.Bool(true)) });
+            F.CallOn(PC, AController::StaticClass(), TEXT("SetIgnoreLookInput"), { FK2Arg::Named(TEXT("bNewLookInput"), F.Bool(true)) });
             F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(true));
             F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), {
                 FK2Arg::Named(TEXT("PlayerController"), PC),
                 FK2Arg::Named(TEXT("InWidgetToFocus"), F.Self()),
+                FK2Arg::Named(TEXT("bHideCursorDuringCapture"), F.Bool(false)),
             });
         });
         F.End();
@@ -364,29 +391,51 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     // 2. CloseReplaceModal() stub (replaced in FinalizeSoulReplaceHUD)
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("CloseReplaceModal"), Diag);
-        F.Set(TEXT("PendingSpotIndex"), -1);
-        F.Set(TEXT("PendingSoulRow"),   FName(NAME_None));
-        F.Set(TEXT("bModalVisible"),    false);
-        SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Collapsed);
+        F.Set(TEXT("PendingSpotIndex"),   -1);
+        F.Set(TEXT("PendingSoulRow"),     FName(NAME_None));
+        F.Set(TEXT("bModalVisible"),      false);
+        F.Set(TEXT("bAbsorbAnimPlaying"), false);
+        SetWidgetVisibility(F, TEXT("ModalOverlay"),      ESlateVisibility::Collapsed);
+        SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Collapsed);
+        F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+            F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+        });
         F.End();
     }
 
-    // 3. Tick: animate Ghost SubUV sprite
+    // 3. Tick: animate Ghost SubUV sprite via RenderTranslation inside ClipToBounds box
     {
         FK2Builder Tk = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Tick"), Diag);
-        Tk.IfAnd({
-            [&] { return Tk.Var(TEXT("bModalVisible")); },
-            [&] { return Tk.Var(TEXT("GhostMID")).IsValidObj(); },
-        }, [&] {
+        Tk.If(Tk.Var(TEXT("bModalVisible")), [&] {
             Tk.Set(TEXT("GhostAnimTime"), Tk.Var(TEXT("GhostAnimTime")) + Tk.Param(TEXT("InDeltaTime")));
-            FK2Val MaxF = MaxInt(Tk, Tk.Var(TEXT("GhostFrames")), Tk.Int(1));
-            FK2Val Fr = FloorFloat(Tk, Tk.Var(TEXT("GhostAnimTime")) * Tk.Var(TEXT("GhostFPS"))) % MaxF;
-            SetMIDScalar(Tk, Tk.Var(TEXT("GhostMID")), TEXT("FrameIndex"), IntToFloat(Tk, Fr));
+            FK2Val MaxF     = MaxInt(Tk, Tk.Var(TEXT("GhostFrames")), Tk.Int(1));
+            FK2Val SafeCols = MaxInt(Tk, Tk.Var(TEXT("GhostCols")),   Tk.Int(1));
+            FK2Val Fr       = FloorFloat(Tk, Tk.Var(TEXT("GhostAnimTime")) * Tk.Var(TEXT("GhostFPS"))) % MaxF;
+            FK2Val Col      = Fr % SafeCols;
+            FK2Val Row      = Fr / SafeCols;
+            Tk.CallOn(Tk.Var(TEXT("ImgSoulGhost")), UWidget::StaticClass(), TEXT("SetRenderTranslation"), {
+                FK2Arg::Named(TEXT("Translation"), MakeVector2D(Tk,
+                    IntToFloat(Tk, Col) * -360.0f,
+                    IntToFloat(Tk, Row) * -360.0f)),
+            });
         });
         Tk.End();
     }
 
-    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(WBP, Diag) || !FK2Emitter::SaveBlueprint(WBP, Diag)) {
+    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(WBP, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return nullptr;
+    }
+    if (UUserWidget* CDO = Cast<UUserWidget>(WBP->GeneratedClass->GetDefaultObject())) {
+        CDO->bIsFocusable = true;
+        if (FBoolProperty* PClose = FindFProperty<FBoolProperty>(WBP->GeneratedClass, TEXT("bHandleCloseCommand"))) {
+            PClose->SetPropertyValue_InContainer(CDO, true);
+        }
+        if (FBoolProperty* PDown = FindFProperty<FBoolProperty>(WBP->GeneratedClass, TEXT("bResolutionDownscaleWhenOpen"))) {
+            PDown->SetPropertyValue_InContainer(CDO, false);
+        }
+    }
+    if (!FK2Emitter::CompileBlueprint(WBP, Diag) || !FK2Emitter::SaveBlueprint(WBP, Diag)) {
         OutErr = Diag.FormatSummary();
         return nullptr;
     }
@@ -420,50 +469,123 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         });
         F.End();
     }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SendSoulInteractLock"), Diag, {
+            FK2ParamSpec::In(TEXT("bLocked"), FK2Emitter::PinBool()),
+        });
+        F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            if (BridgeClass->FindFunctionByName(TEXT("Server_SetSoulInteractLock"))) {
+                F.CallOn(Br, BridgeClass, TEXT("Server_SetSoulInteractLock"), {
+                    FK2Arg::Named(TEXT("bLocked"), F.Param(TEXT("bLocked"))),
+                });
+            }
+        });
+        F.End();
+    }
 
-    // 1. CloseReplaceModal() with cursor/input-mode guard
+    // 1. CloseReplaceModal() with movement/drunk unlock, WindowManager close, and cursor/input-mode guard
     {
         if (UEdGraph* OldClose = FK2Emitter::FindFunctionGraphByName(WBP, TEXT("CloseReplaceModal"))) {
             FBlueprintEditorUtils::RemoveGraph(WBP, OldClose);
         }
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("CloseReplaceModal"), Diag);
-        F.Set(TEXT("PendingSpotIndex"), -1);
-        F.Set(TEXT("PendingSoulRow"),   FName(NAME_None));
-        F.Set(TEXT("bModalVisible"),    false);
-        SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Collapsed);
+        ClearSelfTimer(F, TEXT("OnAbsorbAnimFinished"));
+        F.Set(TEXT("PendingSpotIndex"),   -1);
+        F.Set(TEXT("PendingSoulRow"),     FName(NAME_None));
+        F.Set(TEXT("bModalVisible"),      false);
+        F.Set(TEXT("bAbsorbAnimPlaying"), false);
+        SetWidgetVisibility(F, TEXT("ModalOverlay"),      ESlateVisibility::Collapsed);
+        SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Collapsed);
+        F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+            F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+        });
+        F.SelfCall(TEXT("SendSoulInteractLock"), { FK2Arg::Named(TEXT("bLocked"), F.Bool(false)) });
 
+        FK2Val WinMgr = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+        F.If(WinMgr.IsValidObj(), [&] {
+            F.If(F.CallOn(WinMgr, UWindowManager::StaticClass(), TEXT("IsWindowOpen"), { F.Self() }), [&] {
+                F.CallOn(WinMgr, UWindowManager::StaticClass(), TEXT("CloseWindow"), { F.Self() });
+            });
+        });
+
+        F.Local(TEXT("bSeated"),     F.Bool(false));
         F.Local(TEXT("bKeepCursor"), F.Bool(false));
         F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
-            F.IfOr({
-                [&] { return F.ExtGet(Br, BridgeClass, TEXT("RepIsSeatedAtCounter")); },
-                [&] { return F.ExtGet(Br, BridgeClass, TEXT("bWasSession7HudCursorActive")); },
-            }, [&] { F.Set(TEXT("bKeepCursor"), true); });
+            F.If(F.ExtGet(Br, BridgeClass, TEXT("RepIsSeatedAtCounter")), [&] {
+                F.Set(TEXT("bSeated"),     true);
+                F.Set(TEXT("bKeepCursor"), true);
+            });
+            F.If(F.ExtGet(Br, BridgeClass, TEXT("bWasSession7HudCursorActive")), [&] {
+                F.Set(TEXT("bKeepCursor"), true);
+            });
         });
-        FK2Val WinMgr = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
         F.If(WinMgr.IsValidObj(), [&] {
             F.If(F.CallOn(WinMgr, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen")), [&] {
                 F.Set(TEXT("bKeepCursor"), true);
             });
         });
         FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
-        F.IfAnd({ [&] { return !F.Var(TEXT("bKeepCursor")); }, [&] { return PC.IsValidObj(); } }, [&] {
-            F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(false));
-            F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), {
-                FK2Arg::Named(TEXT("PlayerController"), PC),
+        F.If(PC.IsValidObj(), [&] {
+            F.If(!F.Var(TEXT("bSeated")), [&] {
+                F.CallOn(PC, AController::StaticClass(), TEXT("ResetIgnoreMoveInput"));
+                F.CallOn(PC, AController::StaticClass(), TEXT("ResetIgnoreLookInput"));
+            });
+            F.If(!F.Var(TEXT("bKeepCursor")), [&] {
+                F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(false));
+                F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameOnly"), {
+                    FK2Arg::Named(TEXT("PlayerController"), PC),
+                });
             });
         });
         F.End();
     }
 
-    // 2. HandleSlotClicked(SlotIndex)
+    // 2. FinishAbsorbAnim(bSkipped): unlocks movement & closes window after PraySoul finishes or LMB skip
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("FinishAbsorbAnim"), Diag, {
+            FK2ParamSpec::In(TEXT("bSkipped"), FK2Emitter::PinBool()),
+        });
+        F.If(F.Var(TEXT("bAbsorbAnimPlaying")), [&] {
+            F.Set(TEXT("bAbsorbAnimPlaying"), false);
+            ClearSelfTimer(F, TEXT("OnAbsorbAnimFinished"));
+            SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Collapsed);
+            F.If(F.Param(TEXT("bSkipped")), [&] {
+                F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(NAME_None)) });
+            });
+            F.SelfCall(TEXT("CloseReplaceModal"));
+        });
+        F.End();
+    }
+
+    // 3. HandleCancelOrEscape(): Refuse if modal open; skip anim if PraySoul is playing
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleCancelOrEscape"), Diag);
+        F.IfElse(F.Var(TEXT("bAbsorbAnimPlaying")), [&] {
+            F.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), F.Bool(true)) });
+        }, [&] {
+            F.If(F.Var(TEXT("bModalVisible")), [&] {
+                F.SelfCall(TEXT("CloseReplaceModal"));
+                F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("ChoiceNo_L"))) });
+            });
+        });
+        F.End();
+    }
+
+    // 4. HandleSlotClicked(SlotIndex): keeps movement locked during PraySoul (4.15s) with LMB skip catcher
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleSlotClicked"), Diag, {
             FK2ParamSpec::In(TEXT("SlotIndex"), FK2Emitter::PinInt()),
         });
         F.Local(TEXT("Spot"), F.Var(TEXT("PendingSpotIndex")));
         F.Local(TEXT("Row"),  F.Var(TEXT("PendingSoulRow")));
-        F.SelfCall(TEXT("CloseReplaceModal"));
-        F.If(F.Var(TEXT("Spot")) >= 0, [&] {
+        F.Set(TEXT("PendingSpotIndex"), -1);
+        F.Set(TEXT("PendingSoulRow"),   FName(NAME_None));
+        F.Set(TEXT("bModalVisible"),    false);
+        SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Collapsed);
+        F.IfElse(F.Var(TEXT("Spot")) >= 0, [&] {
+            F.Set(TEXT("bAbsorbAnimPlaying"), true);
+            SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Visible);
+            SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(4.15f), false);
             F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("PraySoul"))) });
             F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
                 if (BridgeClass->FindFunctionByName(TEXT("Server_ReplaceSoulSlot"))) {
@@ -474,11 +596,46 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
                     });
                 }
             });
+        }, [&] {
+            F.SelfCall(TEXT("CloseReplaceModal"));
         });
         F.End();
     }
 
-    // 3. Obi hover/unhover & click events
+    // 5. WindowWidget ESC overrides: ReceiveCanCloseWindow, OnKeyDown, ReceiveCloseCommand
+    {
+        FK2Builder F = FK2Builder::BeginOverrideFunction(WBP, UWindowWidget::StaticClass(), TEXT("ReceiveCanCloseWindow"), Diag);
+        F.Return(!F.BoolOr(F.Var(TEXT("bModalVisible")), F.Var(TEXT("bAbsorbAnimPlaying"))));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOverrideFunction(WBP, UUserWidget::StaticClass(), TEXT("OnKeyDown"), Diag);
+        FK2Val KeyVal = F.Call(UKismetInputLibrary::StaticClass(), TEXT("GetKey"), {
+            FK2Arg::Named(TEXT("Input"), F.Param(TEXT("InKeyEvent"))),
+        });
+        FK2Val IsEsc = F.Call(UKismetInputLibrary::StaticClass(), TEXT("EqualEqual_KeyKey"), { KeyVal, F.Key(TEXT("Escape")) });
+        F.If(IsEsc, [&] {
+            F.SelfCall(TEXT("HandleCancelOrEscape"));
+            F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Handled")));
+        });
+        F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Unhandled")));
+        F.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UWindowWidget::StaticClass(), TEXT("ReceiveCloseCommand"), Diag);
+        Ev.Call(UWindowWidget::StaticClass(), TEXT("ConsumeCommand"));
+        Ev.SelfCall(TEXT("HandleCancelOrEscape"));
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UWindowWidget::StaticClass(), TEXT("OnClosed"), Diag);
+        Ev.If(Ev.BoolOr(Ev.Var(TEXT("bModalVisible")), Ev.Var(TEXT("bAbsorbAnimPlaying"))), [&] {
+            Ev.SelfCall(TEXT("CloseReplaceModal"));
+        });
+        Ev.End();
+    }
+
+    // 6. Obi hover/unhover, click, timer & LMB skip events
     auto EmitHoverEv = [&](const TCHAR* EvName, const TCHAR* ImgVar, UTexture2D* Tex, const TCHAR* Gesture, bool bGuardVis) {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, EvName, Diag);
         if (Tex) {
@@ -508,18 +665,28 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnCancelClicked"), Diag);
-        Ev.SelfCall(TEXT("CloseReplaceModal"));
-        Ev.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("ChoiceNo_L"))) });
+        Ev.SelfCall(TEXT("HandleCancelOrEscape"));
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnAbsorbAnimFinished"), Diag);
+        Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(false)) });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnSkipAbsorbClicked"), Diag);
+        Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(true)) });
         Ev.End();
     }
     {
         FK2Builder C = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
-        C.BindDelegate(C.Var(TEXT("BtnCancel")),        UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnCancelClicked"));
-        C.BindDelegate(C.Var(TEXT("BtnCancel")),        UButton::StaticClass(), TEXT("OnHovered"),   TEXT("OnLeftHovered"));
-        C.BindDelegate(C.Var(TEXT("BtnCancel")),        UButton::StaticClass(), TEXT("OnUnhovered"), TEXT("OnLeftUnhovered"));
-        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")), UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnConfirmAbsorbClicked"));
-        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")), UButton::StaticClass(), TEXT("OnHovered"),   TEXT("OnRightHovered"));
-        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")), UButton::StaticClass(), TEXT("OnUnhovered"), TEXT("OnRightUnhovered"));
+        C.BindDelegate(C.Var(TEXT("BtnSkipAbsorbAnim")), UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnSkipAbsorbClicked"));
+        C.BindDelegate(C.Var(TEXT("BtnCancel")),         UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnCancelClicked"));
+        C.BindDelegate(C.Var(TEXT("BtnCancel")),         UButton::StaticClass(), TEXT("OnHovered"),   TEXT("OnLeftHovered"));
+        C.BindDelegate(C.Var(TEXT("BtnCancel")),         UButton::StaticClass(), TEXT("OnUnhovered"), TEXT("OnLeftUnhovered"));
+        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")),  UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnConfirmAbsorbClicked"));
+        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")),  UButton::StaticClass(), TEXT("OnHovered"),   TEXT("OnRightHovered"));
+        C.BindDelegate(C.Var(TEXT("BtnConfirmAbsorb")),  UButton::StaticClass(), TEXT("OnUnhovered"), TEXT("OnRightUnhovered"));
         for (int32 i = 0; i < 7; ++i) {
             C.BindDelegate(C.Var(*FString::Printf(TEXT("BtnSlot%d"), i)), UButton::StaticClass(), TEXT("OnClicked"),
                            *FString::Printf(TEXT("OnSlotBtnClicked%d"), i));
