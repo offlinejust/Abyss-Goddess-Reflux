@@ -229,9 +229,18 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.IronWillWBP,   DGRK2::BuildIronWillHUDSkeleton(Err), TEXT("BuildIronWillHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.SurrenderWBP,  DGRK2::BuildSurrenderHUDSkeleton(Err), TEXT("BuildSurrenderHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.PlayerHUDWBP,  DGRK2::BuildPlayerHUDSkeleton(Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err), TEXT("BuildPlayerHUDSkeleton"))) return 1;
-    if (!AssignOrFail(Ctx.GameManagerBP, DGRK2::CreateGameManagerSkeleton(
-            Ctx.BridgeBP, Ctx.FemmeBP, Ctx.BarCounterBP, Ctx.JukeboxCtrlBP,
-            Ctx.BattleMathBP, Ctx.DeckRulesBP, Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.IntoxBP, Ctx.SoulMgrBP, Err),
+    DGRK2::FGameManagerSkeletonDeps GMDeps;
+    GMDeps.BridgeBP      = Ctx.BridgeBP;
+    GMDeps.FemmeBP       = Ctx.FemmeBP;
+    GMDeps.BarCounterBP  = Ctx.BarCounterBP;
+    GMDeps.JukeboxCtrlBP = Ctx.JukeboxCtrlBP;
+    GMDeps.BattleMathBP  = Ctx.BattleMathBP;
+    GMDeps.DeckRulesBP   = Ctx.DeckRulesBP;
+    GMDeps.DrinkVFXBP    = Ctx.DrinkVFXBP;
+    GMDeps.CoinFlipBP    = Ctx.CoinBP;
+    GMDeps.IntoxBP       = Ctx.IntoxBP;
+    GMDeps.SoulMgrBP     = Ctx.SoulMgrBP;
+    if (!AssignOrFail(Ctx.GameManagerBP, DGRK2::CreateGameManagerSkeleton(GMDeps, Err),
             TEXT("CreateGameManagerSkeleton"))) return 1;
 
     // 4. Build single-pass Blueprints referencing GameManager callbacks
@@ -240,11 +249,28 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.BattleCoreBP, DGRK2::BuildBattleCoreBlueprint(Ctx.BattleMathBP, Ctx.DeckRulesBP, Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.GameManagerBP, Err), TEXT("BuildBattleCoreBlueprint"))) return 1;
 
     // 5. Finalize GameManager, PlayerBridge, HUD widgets, SoulManager, and InitSpacerig
-    if (!DGRK2::FinalizeGameManager(
-            Ctx.GameManagerBP, Ctx.BridgeBP, Ctx.FemmeBP, Ctx.BarCounterBP, Ctx.BeerTapsBP,
-            Ctx.JukeboxCtrlBP, Ctx.SeatCtrlBP, Ctx.ShotGlassBP, Ctx.BattleMathBP, Ctx.DeckRulesBP,
-            Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.BattleCoreBP, Ctx.IntoxBP, Ctx.PassedOutBP, Ctx.LocBP,
-            Ctx.SoulMgrBP, Ctx.PlayerHUDWBP, Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err)) {
+    DGRK2::FGameManagerBuildContext GMCtx;
+    GMCtx.GMBP             = Ctx.GameManagerBP;
+    GMCtx.BridgeBP         = Ctx.BridgeBP;
+    GMCtx.FemmeBP          = Ctx.FemmeBP;
+    GMCtx.BarCounterBP     = Ctx.BarCounterBP;
+    GMCtx.BeerTapsBP       = Ctx.BeerTapsBP;
+    GMCtx.JukeboxCtrlBP    = Ctx.JukeboxCtrlBP;
+    GMCtx.SeatCtrlBP       = Ctx.SeatCtrlBP;
+    GMCtx.ShotGlassBP      = Ctx.ShotGlassBP;
+    GMCtx.BattleMathBP     = Ctx.BattleMathBP;
+    GMCtx.DeckRulesBP      = Ctx.DeckRulesBP;
+    GMCtx.DrinkVFXBP       = Ctx.DrinkVFXBP;
+    GMCtx.CoinFlipBP       = Ctx.CoinBP;
+    GMCtx.BattleCoreBP     = Ctx.BattleCoreBP;
+    GMCtx.IntoxBP          = Ctx.IntoxBP;
+    GMCtx.PassedOutBP      = Ctx.PassedOutBP;
+    GMCtx.LocBP            = Ctx.LocBP;
+    GMCtx.SoulMgrBP        = Ctx.SoulMgrBP;
+    GMCtx.PlayerHUDWBP     = Ctx.PlayerHUDWBP;
+    GMCtx.HUDSubtitlesStub = Ctx.HUDSubtitlesStub;
+    GMCtx.UISubtitleStub   = Ctx.UISubtitleStub;
+    if (!DGRK2::FinalizeGameManager(GMCtx, Err)) {
         return FailStep(TEXT("FinalizeGameManager"), Err), 1;
     }
     if (!DGRK2::FinalizePlayerBridge(

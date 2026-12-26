@@ -196,7 +196,6 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
     const FEdGraphPinType StrT  = FK2Emitter::PinString();
     const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    const FEdGraphPinType FltT  = FK2Emitter::PinFloat();
 
     FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"), FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
     FK2Emitter::AddVariable(WBP, TEXT("LastNotice"),   StrT, { TEXT("") }, Diag);
@@ -208,22 +207,6 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         });
         F.Set(TEXT("LastNotice"), F.Param(TEXT("InNotice")));
         SetTextBlockString(F, TEXT("StatusNoticeText"), F.Param(TEXT("InNotice")));
-        F.End();
-    }
-
-    // GetExchangeRate(WonLevel, bHardMode) -> Rate (pure; unified with BattleMath in Phase 1D)
-    {
-        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("GetExchangeRate"), Diag, {
-            FK2ParamSpec::In(TEXT("WonLevel"), IntT),
-            FK2ParamSpec::In(TEXT("bHardMode"), BoolT),
-            FK2ParamSpec::Out(TEXT("Rate"), FltT),
-        }, nullptr, NAME_None, FUNC_BlueprintPure);
-        FK2Val L = F.Param(TEXT("WonLevel"));
-        FK2Val Base = SelectFloat(F, L >= 5, F.Float(25.0f),
-            SelectFloat(F, L == 4, F.Float(18.0f),
-                SelectFloat(F, L == 3, F.Float(12.0f),
-                    SelectFloat(F, L == 2, F.Float(8.0f), F.Float(5.5f)))));
-        F.Set(TEXT("Rate"), Base * SelectFloat(F, F.Param(TEXT("bHardMode")), F.Float(1.25f), F.Float(1.0f)));
         F.End();
     }
 
@@ -272,7 +255,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         SetWidgetEnabled(F, TEXT("BtnCashOut"), F.BoolAnd(F.BoolAnd(F.Param(TEXT("bInIntermission")), F.Param(TEXT("bCanCashOut"))), HasCoins));
 
         FK2Val Rate;
-        F.SelfCall(TEXT("GetExchangeRate"), {
+        F.Call(MathClass, TEXT("GetCashOutExchangeRate"), {
             FK2Arg::Named(TEXT("WonLevel"), F.Param(TEXT("LastWonLevel"))),
             FK2Arg::Named(TEXT("bHardMode"), F.Param(TEXT("bHardMode"))),
             FK2Arg::Out(Rate, TEXT("Rate")),
