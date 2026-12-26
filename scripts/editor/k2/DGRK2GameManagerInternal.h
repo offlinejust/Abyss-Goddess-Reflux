@@ -48,6 +48,7 @@ inline void GMUpdateJukeboxAlcoholPhase(FK2Builder& F, UClass* JBClass, const FK
 inline void GMResolveCharFromPS(FK2Builder& F, const FK2Val& PS, TFunctionRef<void(const FK2Val& Char)> Body) {
     const FName OutCharName = F.Em.NextTempName(TEXT("GM_Char"));
     F.DeclareLocal(OutCharName, FK2Emitter::PinObject(APlayerCharacter::StaticClass()));
+    F.Set(OutCharName, F.NullObj(APlayerCharacter::StaticClass()));
     F.If(PS.IsValidObj(), [&] {
         F.TryCast(F.ExtGet(PS, APlayerState::StaticClass(), TEXT("PawnPrivate")), APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
             F.Set(OutCharName, Ch);

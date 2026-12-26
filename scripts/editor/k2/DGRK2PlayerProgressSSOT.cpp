@@ -71,24 +71,26 @@ bool AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass
         F.End();
     }
 
-    // 1b. FindBridgeByPlayerKey(PlayerKey) -> (bFound, Bridge) [Pure]
+    // 1b. FindBridgeByPlayerKey(PlayerKey) -> (bFound, Bridge)
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("FindBridgeByPlayerKey"), Diag, {
             FK2ParamSpec::In(TEXT("PlayerKey"), StrT),
             FK2ParamSpec::Out(TEXT("bFound"),   BoolT),
             FK2ParamSpec::Out(TEXT("Bridge"),   BridgeT),
-        }, nullptr, NAME_None, FUNC_BlueprintPure);
+        });
         F.Set(TEXT("bFound"), false);
         FK2Val K = F.Param(TEXT("PlayerKey"));
-        F.ForEach(F.MapKeys(F.Var(TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& PS) {
-            FK2Val ResolvedK;
-            F.SelfCall(TEXT("ResolvePlayerKeyForPS"), { FK2Arg::Named(TEXT("TargetPS"), PS), FK2Arg::Out(ResolvedK, TEXT("PlayerKey")) });
-            F.If(ResolvedK == K, [&] {
-                FK2Val Br;
-                F.IfAnd({ [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), PS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
-                    F.Set(TEXT("bFound"), true);
-                    F.Set(TEXT("Bridge"), Br);
-                    F.Break();
+        F.If(GMKeyNonEmpty(F, K), [&] {
+            F.ForEach(F.MapKeys(F.Var(TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& PS) {
+                FK2Val ResolvedK;
+                F.SelfCall(TEXT("ResolvePlayerKeyForPS"), { FK2Arg::Named(TEXT("TargetPS"), PS), FK2Arg::Out(ResolvedK, TEXT("PlayerKey")) });
+                F.If(ResolvedK == K, [&] {
+                    FK2Val Br;
+                    F.IfAnd({ [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), PS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
+                        F.Set(TEXT("bFound"), true);
+                        F.Set(TEXT("Bridge"), Br);
+                        F.Break();
+                    });
                 });
             });
         });
