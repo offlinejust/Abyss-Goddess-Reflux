@@ -2,7 +2,7 @@
 #include "DGRK2BattleCoreInternal.h"
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildPlaybackTiming.h"
+#include "DGRK2FemmeBillboard.h"
 #include "GameFramework/Actor.h"
 #include "PlayerCharacter.h"
 
@@ -136,7 +136,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         R.SelfCall(TEXT("OnTableStateUpdated"));
         R.End();
     }
-    if (!DGRPlaybackTiming::AddDrinkSequenceDuration(BP, OutErr)) return nullptr;
+    if (!DGRK2::AddDrinkSequenceDuration(BP, OutErr)) return nullptr;
 
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("BumpTableStateRevision"), Diag);

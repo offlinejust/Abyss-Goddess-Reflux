@@ -1,11 +1,13 @@
 #include "DGRBuildModCommandlet.h"
 
 #include "DGRBlueprintBuilder.h"
+#include "DGRK2BarCounter.h"
 #include "DGRK2BarMenuPanel.h"
 #include "DGRK2BattleCore.h"
 #include "DGRK2BattleMath.h"
 #include "DGRK2DeckAndRules.h"
 #include "DGRK2DiegeticScreens.h"
+#include "DGRK2FemmeBillboard.h"
 #include "DGRK2GameManager.h"
 #include "DGRK2Intoxication.h"
 #include "DGRK2Jukebox.h"
@@ -13,10 +15,9 @@
 #include "DGRK2PassedOut.h"
 #include "DGRK2PlayerBridge.h"
 #include "DGRK2PlayerHUD.h"
+#include "DGRK2SeatAndHands.h"
 #include "DGRK2SubtitlesAndToast.h"
 #include "DGRK2VFXAndCoin.h"
-#include "DGRBuildFemmeBillboard.h"
-#include "DGRBuildModules.h"
 #include "DGRK2SoulActors.h"
 #include "DGRK2SoulCatalog.h"
 #include "DGRK2SoulManager.h"
@@ -155,13 +156,13 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* SaveBP = BuildClientIdSave(Err);
     if (!SaveBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildClientIdSave failed: %s"), *Err); return 1; }
 
-    UBlueprint* FemmeBP = DGRFemme::BuildFemmeBillboard(Err);
+    UBlueprint* FemmeBP = DGRK2::BuildFemmeBillboard(Err);
     if (!FemmeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildFemmeBillboard failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* SubtitlesWBP = DGRK2::BuildSubtitlesOverlay(Err);
     if (!SubtitlesWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSubtitlesOverlay failed: %s"), *Err); return 1; }
 
-    UBlueprint* BeerTapsBP = DGRModTU::BuildBeerTaps(DrinksBoxStub, Err);
+    UBlueprint* BeerTapsBP = DGRK2::BuildBeerTaps(DrinksBoxStub, Err);
     if (!BeerTapsBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBeerTaps failed: %s"), *Err); return 1; }
 
     UBlueprint* JukeboxCtrlBP = DGRK2::BuildJukeboxController(JukeboxStub, Err);
@@ -173,7 +174,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* SoulCatalogBP = DGRK2::BuildSoulCatalogLibrary(LocBP, Err);
     if (!SoulCatalogBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulCatalogLibrary failed: %s"), *Err); return 1; }
 
-    UBlueprint* ShotGlassBP = DGRModTU::BuildShotGlassItemBlueprint(LocBP, Err);
+    UBlueprint* ShotGlassBP = DGRK2::BuildShotGlassItemBlueprint(LocBP, Err);
     if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
 
     UBlueprint* BattleMathBP = DGRK2::BuildBattleMathLibrary(Err);
@@ -203,7 +204,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* GlassBadgeWBP = DGRK2::BuildGlassBadgeWidget(LocBP, Err);
     if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
 
-    UBlueprint* BarCounterBP = DGRModTU::BuildBarCounter(
+    UBlueprint* BarCounterBP = DGRK2::BuildBarCounter(
         BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
@@ -248,7 +249,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* PassedOutBP = DGRK2::BuildPassedOutBlueprint(GameManagerBP, Err);
     if (!PassedOutBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* SeatCtrlBP = DGRModTU::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
+    UBlueprint* SeatCtrlBP = DGRK2::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
     if (!SeatCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSeatControllerBlueprint failed: %s"), *Err); return 1; }
 
     UBlueprint* BattleCoreBP = DGRK2::BuildBattleCoreBlueprint(

@@ -6,7 +6,6 @@
 #include "DGRK2PlayerProgressSSOT.h"
 #include "DGRK2SoulGameHooks.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildFemmeBillboard.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"

@@ -1,7 +1,6 @@
 #include "DGRK2PlayerHUD.h"
 #include "DGRK2PlayerHUDInternal.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildFemmeBillboard.h"
 
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"

@@ -1,0 +1,20 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UBlueprint;
+class UWidgetBlueprint;
+struct FK2Diag;
+
+namespace DGRK2 {
+
+UBlueprint* BuildBeerTaps(UBlueprint* DrinksBoxStub, FString& OutErr);
+
+UBlueprint* BuildBarCounter(
+    UBlueprint* BeerTapsBP, UBlueprint* DrinksBoxStub, UBlueprint* BartenderStub,
+    UWidgetBlueprint* ScreenLeftWBP, UWidgetBlueprint* ScreenRightWBP,
+    UWidgetBlueprint* GlassBadgeWBP, UBlueprint* LocBP, FString& OutErr);
+
+bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag);
+
+} // namespace DGRK2
