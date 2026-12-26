@@ -17,9 +17,11 @@ namespace {
 
 constexpr uint32 kNetMulticastRel = FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable;
 
-void PlayAudio(FK2Builder& F, const FK2Val& PathStr, bool bIs2D) {
+void PlayAudio(FK2Builder& F, const FK2Val& PathStr, bool bIs2D, float StartTime = 0.0f) {
     F.SelfCall(TEXT("Multicast_PlayCombatAudio"), {
-        FK2Arg::Named(TEXT("SoundAssetPath"), PathStr), FK2Arg::Named(TEXT("bIs2D"), F.Bool(bIs2D)),
+        FK2Arg::Named(TEXT("SoundAssetPath"), PathStr),
+        FK2Arg::Named(TEXT("bIs2D"),          F.Bool(bIs2D)),
+        FK2Arg::Named(TEXT("StartTime"),      F.Float(StartTime)),
     });
 }
 
@@ -97,17 +99,21 @@ FK2Val NormCutInCat(FK2Builder& F, const FK2Val& Raw) {
 
 void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Diag Diag;
-    const FEdGraphPinType NameT = FK2Emitter::PinName(), IntT = FK2Emitter::PinInt(), StrT = FK2Emitter::PinString(), BoolT = FK2Emitter::PinBool();
-    FK2Emitter::AddVariable(GMBP, TEXT("LastAVEventName"),           NameT, { TEXT("None") }, Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("AVEventCount"),              IntT,  { TEXT("0") },    Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("LastPlayedCombatSoundPath"), StrT,  { TEXT("") },     Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("LastPlayedVfxBanner"),       NameT, { TEXT("None") }, Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("LastSpokenLocRow"),          NameT, { TEXT("None") }, Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("PendingTrickVfxRow"),        NameT, { TEXT("None") }, Diag);
-    FK2Emitter::AddVariable(GMBP, TEXT("PendingTrickSEPath"),        StrT,  { TEXT("") },     Diag);
+    const FEdGraphPinType NameT = FK2Emitter::PinName(), IntT = FK2Emitter::PinInt(), StrT = FK2Emitter::PinString(),
+                          BoolT = FK2Emitter::PinBool(), FltT = FK2Emitter::PinFloat();
+    FK2Emitter::AddVariable(GMBP, TEXT("LastAVEventName"),                NameT, { TEXT("None") }, Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("AVEventCount"),                   IntT,  { TEXT("0") },    Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("LastPlayedCombatSoundPath"),      StrT,  { TEXT("") },     Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("LastPlayedCombatSoundStartTime"), FltT,  { TEXT("0.0") },  Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("LastPlayedVfxBanner"),            NameT, { TEXT("None") }, Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("LastSpokenLocRow"),               NameT, { TEXT("None") }, Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("PendingTrickVfxRow"),             NameT, { TEXT("None") }, Diag);
+    FK2Emitter::AddVariable(GMBP, TEXT("PendingTrickSEPath"),             StrT,  { TEXT("") },     Diag);
 
     FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_PlayCombatAudio"), Diag, {
-        FK2ParamSpec::In(TEXT("SoundAssetPath"), StrT), FK2ParamSpec::In(TEXT("bIs2D"), BoolT),
+        FK2ParamSpec::In(TEXT("SoundAssetPath"), StrT),
+        FK2ParamSpec::In(TEXT("bIs2D"),          BoolT),
+        FK2ParamSpec::In(TEXT("StartTime"),      FltT),
     }, kNetMulticastRel).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_SyncTrayGlasses"), Diag, {
         FK2ParamSpec::In(TEXT("bBroken0"), BoolT), FK2ParamSpec::In(TEXT("bBroken1"), BoolT), FK2ParamSpec::In(TEXT("bBroken2"), BoolT),
@@ -197,12 +203,19 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_PlayCombatAudio"), Diag, {}, kNetMulticastRel);
-        FK2Val Path = Ev.Param(TEXT("SoundAssetPath"));
-        Ev.Set(TEXT("LastPlayedCombatSoundPath"), Path);
+        FK2Val Path  = Ev.Param(TEXT("SoundAssetPath"));
+        FK2Val Start = Ev.Param(TEXT("StartTime"));
+        Ev.Set(TEXT("LastPlayedCombatSoundPath"),      Path);
+        Ev.Set(TEXT("LastPlayedCombatSoundStartTime"), Start);
         Ev.If(K2Ops::StringLength(Ev, Path) > 0, [&] {
             Ev.IfElse(Ev.Param(TEXT("bIs2D")), [&] {
                 FK2Val S = Ev.LoadAsset(Path, USoundBase::StaticClass());
-                Ev.If(S.IsValidObj(), [&] { Ev.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), { FK2Arg::Named(TEXT("Sound"), S) }); });
+                Ev.If(S.IsValidObj(), [&] {
+                    Ev.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
+                        FK2Arg::Named(TEXT("Sound"),     S),
+                        FK2Arg::Named(TEXT("StartTime"), Start),
+                    });
+                });
             }, [&] {
                 FK2Val SW = Ev.LoadAsset(Path, USoundWave::StaticClass());
                 Ev.If(SW.IsValidObj(), [&] {
@@ -214,7 +227,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                             FK2Arg::Named(TEXT("NewLocation"), BarLoc), FK2Arg::Named(TEXT("bSweep"), Ev.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), Ev.Bool(true)),
                         });
                         Ev.CallOn(AC, UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), SW) });
-                        Ev.CallOn(AC, UAudioComponent::StaticClass(), TEXT("Play"));
+                        Ev.CallOn(AC, UAudioComponent::StaticClass(), TEXT("Play"),     { FK2Arg::Named(TEXT("StartTime"), Start) });
                     };
                     Ev.IfElse(Ev.Var(TEXT("bUseCombatSfxB")), [&] { PlaySlot(TEXT("CombatSfxAudioB")); }, [&] { PlaySlot(TEXT("CombatSfxAudioA")); });
                 });
@@ -242,6 +255,13 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         FK2Val EvC = F.Param(TEXT("EventCode")), PA = F.Param(TEXT("ParamA")), PB = F.Param(TEXT("ParamB"));
         F.Set(TEXT("AVEventCount"), F.Var(TEXT("AVEventCount")) + 1);
         F.Set(TEXT("LastAVEventName"), EvC);
+
+        // ClearTray
+        F.If(EvC == F.Name(TEXT("ClearTray")), [&] {
+            F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("ClearTray"));
+            });
+        });
 
         // PlayDrinkToBoard
         F.If(EvC == F.Name(TEXT("PlayDrinkToBoard")), [&] {
@@ -315,18 +335,18 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
 
         // UseTrickCard (SkillID 1..10)
         F.If(EvC == F.Name(TEXT("UseTrickCard")), [&] {
-            struct FCardAV { int32 ID; const TCHAR* Gest; const TCHAR* SE; const TCHAR* Vfx; const TCHAR* Voice; const TCHAR* React; };
+            struct FCardAV { int32 ID; const TCHAR* Gest; const TCHAR* SE; float StartSec; const TCHAR* Vfx; const TCHAR* Voice; const TCHAR* React; };
             static const FCardAV Cards[] = {
-                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),             TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_"),         TEXT("None") },
-                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),             TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),             TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"), TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                   TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 6,  TEXT("Breakthrough"), TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer"),               TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),               TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                       TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 9,  TEXT("None"),         TEXT(""),                                                                              TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_"),     TEXT("None") },
-                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),         TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_"),     TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),             0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_"),         TEXT("None") },
+                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),             0.0f,  TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),             0.0f,  TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"), 0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                   0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 6,  TEXT("Breakthrough"), TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer"),               0.0f,  TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),               0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                       0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
+                { 9,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_"),     TEXT("None") },
+                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),         1.28f, TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_"),     TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
             };
             for (const FCardAV& C : Cards) {
                 F.If(PA == C.ID, [&] {
@@ -337,7 +357,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                                        ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
                     }
                     PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
-                    if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false);
+                    if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false, C.StartSec);
                     FK2Val Row; F.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), F.Str(C.Voice)), FK2Arg::Out(Row, TEXT("LocRowName")) });
                     FemmeSpeak(F, Row, 3.0f);
                 });
@@ -488,10 +508,13 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         F.If(EvC == F.Name(TEXT("RoundDraw")), [&] {
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
             FK2Val PukeR = ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Puke")), Lvl, Alc, Rnd);
+            F.If(F.Var(TEXT("JukeboxController")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("JukeboxController")), JBClass, TEXT("StopRoundBGM"));
+            });
             F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
                 F.CallOn(F.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_StartDefeatSequence"), {
                     FK2Arg::Named(TEXT("PukeRow"), PukeR), FK2Arg::Named(TEXT("DrunkHoldRow"), F.Name(TEXT("DA_FamAnim_Idle_A_03"))),
-                    FK2Arg::Named(TEXT("HoldSeconds"), F.Float(4.5f)), FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
+                    FK2Arg::Named(TEXT("HoldSeconds"), F.Float(-1.0f)), FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
                     FK2Arg::Named(TEXT("PukeHoldSec"), F.Float(2.5f)), FK2Arg::Named(TEXT("SparkDelaySec"), F.Float(0.96f)),
                 });
             });
@@ -499,10 +522,13 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             K2Ops::SetSelfTimer(F, TEXT("PlayDelayedDrawSpeech"), F.Float(3.8f));
         });
         F.If(EvC == F.Name(TEXT("RoundBustPlayer")), [&] {
+            F.If(F.Var(TEXT("JukeboxController")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("JukeboxController")), JBClass, TEXT("StopRoundBGM"));
+            });
             F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
                 F.CallOn(F.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_StartDefeatSequence"), {
                     FK2Arg::Named(TEXT("PukeRow"), F.Name(TEXT("DA_FamAnim_Win_00"))), FK2Arg::Named(TEXT("DrunkHoldRow"), F.Name(TEXT("DA_FamAnim_Win_01"))),
-                    FK2Arg::Named(TEXT("HoldSeconds"), F.Float(4.0f)), FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
+                    FK2Arg::Named(TEXT("HoldSeconds"), F.Float(-1.0f)), FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
                     FK2Arg::Named(TEXT("PukeHoldSec"), F.Float(0.0f)), FK2Arg::Named(TEXT("SparkDelaySec"), F.Float(-1.0f)),
                 });
             });

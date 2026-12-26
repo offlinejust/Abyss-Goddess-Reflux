@@ -447,7 +447,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             E.Set(TEXT("GesturePlayCount"),      E.Var(TEXT("GesturePlayCount")) + 1);
             E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), Gest) });
 
-            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")), E.Float(0.75f), E.Float(1.95f));
+            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")), E.Float(0.75f),
+                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("ResetShot")), E.Float(2.10f), E.Float(1.95f)));
             K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), PropT);
 
             FK2Val ChainDrk = E.BoolAnd(E.BoolOr(Gest == E.Name(TEXT("Cheers")), IsCB), ShowG);

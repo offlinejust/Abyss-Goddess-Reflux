@@ -299,10 +299,9 @@ bool AddNativeSubtitleHelpers(
     UClass* UISubClass  = UISubtitleStub->GeneratedClass;
 
     FK2Diag Diag;
-    const FEdGraphPinType StrT  = FK2Emitter::PinString();
-    const FEdGraphPinType IntT  = FK2Emitter::PinInt();
-    const FEdGraphPinType FltT  = FK2Emitter::PinFloat();
-    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
+    const FEdGraphPinType StrT = FK2Emitter::PinString();
+    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    const FEdGraphPinType FltT = FK2Emitter::PinFloat();
     UEnum* VisEnum = StaticEnum<ESlateVisibility>();
 
     FK2Emitter::AddVariable(GMBP, TEXT("LastNativeSubtitleSpeaker"),   StrT, { TEXT("") },  Diag);
@@ -412,16 +411,32 @@ bool AddNativeSubtitleHelpers(
         F.End();
     }
 
-    // 4. ClearNativeFemmeSubtitle()
+    // 4. ClearNativeFemmeSubtitle() — never collapses round vanilla dwarf subtitles
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("ClearNativeFemmeSubtitle"), Diag);
         F.Set(TEXT("ActiveFemmeSubEndTime"), 0.0f);
         F.Set(TEXT("ActiveFemmeSubText"),    TEXT(""));
+        F.Local(TEXT("bRoundHudActive"), F.Bool(false));
 
-        auto CollapseAll = [&](UClass* WCls, const TCHAR* PropName) {
-            F.ForEach(GetWidgets(F, WCls), [&](const FK2Val&, const FK2Val& Item) {
-                F.TryCast(Item, WCls, [&](const FK2Val& W) {
-                    FK2Val Sub = F.ExtGet(W, WCls, PropName);
+        F.ForEach(GetWidgets(F, PHUDClass), [&](const FK2Val&, const FK2Val& Item) {
+            F.TryCast(Item, PHUDClass, [&](const FK2Val& W) {
+                FK2Val Active = F.BoolAnd(
+                    F.CallOn(W, UUserWidget::StaticClass(), TEXT("IsInViewport")),
+                    F.CallOn(W, UWidget::StaticClass(), TEXT("IsVisible")));
+                F.If(Active, [&] { F.Set(TEXT("bRoundHudActive"), true); });
+                FK2Val Sub = F.ExtGet(W, PHUDClass, TEXT("FemmeNativeSubtitle"));
+                F.If(Sub.IsValidObj(), [&] {
+                    F.CallOn(Sub, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                        F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)),
+                    });
+                });
+            });
+        });
+
+        F.If(!F.Var(TEXT("bRoundHudActive")), [&] {
+            F.ForEach(GetWidgets(F, HUDSubClass), [&](const FK2Val&, const FK2Val& Item) {
+                F.TryCast(Item, HUDSubClass, [&](const FK2Val& W) {
+                    FK2Val Sub = F.ExtGet(W, HUDSubClass, TEXT("SubtitleShout"));
                     F.If(Sub.IsValidObj(), [&] {
                         F.CallOn(Sub, UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)),
@@ -429,9 +444,7 @@ bool AddNativeSubtitleHelpers(
                     });
                 });
             });
-        };
-        CollapseAll(PHUDClass,   TEXT("FemmeNativeSubtitle"));
-        CollapseAll(HUDSubClass, TEXT("SubtitleShout"));
+        });
         F.End();
     }
 

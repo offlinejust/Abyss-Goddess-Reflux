@@ -68,8 +68,10 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("VanillaJukebox"),     FK2Emitter::PinObject(JukeboxClass), Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("DanceFemme"),         FK2Emitter::PinObject(FemmeClass),   Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bUseChannelB"),       BoolT, { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("CurrentTrackPath"),   StrT,  { TEXT("") },      Diag);
-    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),     BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("CurrentTrackPath"),    StrT,  { TEXT("") },      Diag);
+    FK2Emitter::AddVariable(BP, TEXT("TrackStartAudioTime"), FltT,  { TEXT("0.0") },   Diag);
+    FK2Emitter::AddVariable(BP, TEXT("CurrentTrackLevel"),   IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),      BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"), IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("SyncCallCount"),      IntT,  { TEXT("0") },     Diag);
 
@@ -142,6 +144,17 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         F.End();
     }
 
+    static const float BgmDurs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
+    static const float BgmBpms[5] = { 125.f, 128.f, 150.f, 128.f, 130.f };
+    static const float BgmOffs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
+    auto SelectProfile = [](FK2Builder& F, const FK2Val& Lv, const float Vals[5]) {
+        FK2Val R = F.Float(Vals[0]);
+        for (int32 L = 2; L <= 5; ++L) {
+            R = K2Ops::SelectFloat(F, Lv >= L, F.Float(Vals[L - 1]), R);
+        }
+        return R;
+    };
+
     // 4. SyncMusicPlayback() + OnRep_MusicStateCode
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncMusicPlayback"), Diag);
@@ -150,14 +163,36 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         FK2Val Act  = Code > 0;
         F.SelfCall(TEXT("ApplyVanillaJukeboxLock"), { FK2Arg::Named(TEXT("bLock"), Act) });
         F.SelfCall(TEXT("ApplyMusicSliderVolume"));
+        F.If(!F.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+            F.TryCast(K2Ops::GetActorOfClass(F, FemmeClass), FemmeClass, [&](const FK2Val& FM) { F.Set(TEXT("DanceFemme"), FM); });
+        });
         F.IfElse(Act, [&] {
+            FK2Val Lv   = Code / 10;
+            FK2Val Now  = K2Ops::GetAudioTimeSeconds(F);
+            FK2Val Dur  = SelectProfile(F, Lv, BgmDurs);
+            FK2Val Bpm  = SelectProfile(F, Lv, BgmBpms);
+            FK2Val Off  = SelectProfile(F, Lv, BgmOffs);
             FK2Val Path;
             F.SelfCall(TEXT("ResolveBgmTrackPath"), {
-                FK2Arg::Named(TEXT("Level"), Code / 10),
+                FK2Arg::Named(TEXT("Level"), Lv),
                 FK2Arg::Named(TEXT("Phase"), Code % 10),
                 FK2Arg::Out(Path, TEXT("TrackPath")),
             });
             F.If(Path != F.Var(TEXT("CurrentTrackPath")), [&] {
+                FK2Val SameLv  = F.BoolAnd(Lv == F.Var(TEXT("CurrentTrackLevel")), F.Var(TEXT("CurrentTrackLevel")) > 0);
+                FK2Val Elapsed = K2Ops::FMax(F, Now - F.Var(TEXT("TrackStartAudioTime")), F.Float(0.0f));
+                FK2Val Wrapped = Elapsed - (K2Ops::IntToFloat(F, K2Ops::FloorFloat(F, Elapsed / Dur)) * Dur);
+                F.Local(TEXT("L_StartT"), K2Ops::SelectFloat(F, SameLv, Wrapped, F.Float(0.0f)));
+                F.Set(TEXT("TrackStartAudioTime"), Now - F.Var(TEXT("L_StartT")));
+                F.Set(TEXT("CurrentTrackLevel"),   Lv);
+                F.If(F.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetMusicBeatClock"), {
+                        FK2Arg::Named(TEXT("ClockSec"), F.Var(TEXT("L_StartT"))),
+                        FK2Arg::Named(TEXT("Stamp"),    Now),
+                        FK2Arg::Named(TEXT("Bpm"),      Bpm),
+                        FK2Arg::Named(TEXT("Offset"),   Off),
+                    });
+                });
                 FK2Val Snd = F.LoadAsset(Path, USoundBase::StaticClass());
                 F.If(Snd.IsValidObj(), [&] {
                     F.Set(TEXT("CurrentTrackPath"), Path);
@@ -171,6 +206,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                         F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
                             FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
                             FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
+                            FK2Arg::Named(TEXT("StartTime"),       F.Var(TEXT("L_StartT"))),
                         });
                     };
                     F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
@@ -184,7 +220,17 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                     FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
                 });
             }
-            F.Set(TEXT("CurrentTrackPath"), TEXT(""));
+            F.Set(TEXT("CurrentTrackPath"),    TEXT(""));
+            F.Set(TEXT("CurrentTrackLevel"),   0);
+            F.Set(TEXT("TrackStartAudioTime"), 0.0f);
+            F.If(F.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetMusicBeatClock"), {
+                    FK2Arg::Named(TEXT("ClockSec"), F.Float(0.0f)),
+                    FK2Arg::Named(TEXT("Stamp"),    F.Float(0.0f)),
+                    FK2Arg::Named(TEXT("Bpm"),      F.Float(0.0f)),
+                    FK2Arg::Named(TEXT("Offset"),   F.Float(0.0f)),
+                });
+            });
         });
         F.End();
     }
@@ -236,22 +282,15 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             });
             FK2Val FM = F.Var(TEXT("DanceFemme"));
             F.If(FM.IsValidObj(), [&] {
-                FK2Val Lv = F.Var(TEXT("MusicStateCode")) / 10;
-                auto SelectProfile = [&](const float Vals[5]) {
-                    FK2Val R = F.Float(Vals[0]);
-                    for (int32 L = 2; L <= 5; ++L) {
-                        R = K2Ops::SelectFloat(F, Lv >= L, F.Float(Vals[L - 1]), R);
-                    }
-                    return R;
-                };
-                static const float Durs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
-                static const float Bpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
-                static const float Offs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
+                FK2Val Lv   = F.Var(TEXT("MusicStateCode")) / 10;
+                FK2Val Now  = K2Ops::GetAudioTimeSeconds(F);
+                FK2Val ClkS = F.Param(TEXT("PlaybackPercent")) * SelectProfile(F, Lv, BgmDurs);
+                F.Set(TEXT("TrackStartAudioTime"), Now - ClkS);
                 F.CallOn(FM, FemmeClass, TEXT("SetMusicBeatClock"), {
-                    FK2Arg::Named(TEXT("ClockSec"), F.Param(TEXT("PlaybackPercent")) * SelectProfile(Durs)),
-                    FK2Arg::Named(TEXT("Stamp"),    K2Ops::GetAudioTimeSeconds(F)),
-                    FK2Arg::Named(TEXT("Bpm"),      SelectProfile(Bpms)),
-                    FK2Arg::Named(TEXT("Offset"),   SelectProfile(Offs)),
+                    FK2Arg::Named(TEXT("ClockSec"), ClkS),
+                    FK2Arg::Named(TEXT("Stamp"),    Now),
+                    FK2Arg::Named(TEXT("Bpm"),      SelectProfile(F, Lv, BgmBpms)),
+                    FK2Arg::Named(TEXT("Offset"),   SelectProfile(F, Lv, BgmOffs)),
                 });
             });
         });

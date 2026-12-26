@@ -147,7 +147,7 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
 
         K2Ops::SetComponentVisibility(E, E.Var(RN), WantLift);
         FK2Val AnimReady = E.BoolAnd(!IsShuf, E.Var(TEXT("RefillElapsed")) >= 0.32f);
-        K2Ops::SetComponentVisibility(E, E.Var(BdgN), E.BoolAnd(E.Var(TEXT("bIsSideB")), E.BoolAnd(E.Var(WdgN), AnimReady)));
+        K2Ops::SetComponentVisibility(E, E.Var(BdgN), E.BoolAnd(Alive, E.BoolAnd(E.Var(WdgN), AnimReady)));
     }
 
     E.End();

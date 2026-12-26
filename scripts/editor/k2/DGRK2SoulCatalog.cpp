@@ -323,7 +323,7 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
             { TEXT("FreeShortLabel"),      TEXT("Бесплатно"),                                     TEXT("Free") },
             { TEXT("NoSlotLabel"),         TEXT("Не занимает слот"),                              TEXT("No slot used") },
             { TEXT("SlotsPrefix"),         TEXT("Слоты душ: "),                                   TEXT("Soul slots: ") },
-            { TEXT("SoulsEjectedPrefix"),  TEXT("Фемм изрыгнула душ: "),                          TEXT("Femme ejected souls: ") },
+            { TEXT("SoulsEjectedPrefix"),  TEXT("Фамм изрыгнула душ: "),                          TEXT("Femme ejected souls: ") },
             { TEXT("SoulsEjectedSub"),     TEXT("Осмотрите подсвеченные объекты в баре"),         TEXT("Inspect highlighted objects in Abyss Bar") },
             { TEXT("SoulAbsorbedSuffix"),  TEXT(" — поглощена!"),                                 TEXT(" — absorbed!") },
         };

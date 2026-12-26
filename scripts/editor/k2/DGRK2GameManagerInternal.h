@@ -44,6 +44,23 @@ inline void GMUpdateJukeboxAlcoholPhase(FK2Builder& F, UClass* JBClass, const FK
     });
 }
 
+inline void GMRestartRoundBGM(FK2Builder& F, UClass* JBClass, UClass* CoreClass) {
+    FK2Val JB = F.Var(TEXT("JukeboxController"));
+    F.If(JB.IsValidObj(), [&] {
+        FK2Val BC = F.Var(TEXT("BattleCore"));
+        FK2Val CurA = F.Select(BC.IsValidObj(), FK2Emitter::PinInt(),
+                               [&] { return F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol")); }, [&] { return F.Int(0); });
+        FK2Val MaxA = F.Select(BC.IsValidObj(), FK2Emitter::PinInt(),
+                               [&] { return F.ExtGet(BC, CoreClass, TEXT("FamAlcoholMax")); }, [&] { return F.Int(6); });
+        FK2Val Pct  = K2Ops::IntToFloat(F, CurA) / K2Ops::IntToFloat(F, K2Ops::MaxInt(F, MaxA, F.Int(1)));
+        FK2Val Ph   = K2Ops::SelectInt(F, Pct >= 0.67f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.34f, F.Int(1), F.Int(0)));
+        F.CallOn(JB, JBClass, TEXT("StartRoundBGM"), {
+            FK2Arg::Named(TEXT("Level"),        F.Var(TEXT("CurrentLevel"))),
+            FK2Arg::Named(TEXT("AlcoholPhase"), Ph),
+        });
+    });
+}
+
 // Resolves APlayerCharacter* from an APlayerState* via PawnPrivate first, falling back to GetOwner()->GetPawn().
 inline void GMResolveCharFromPS(FK2Builder& F, const FK2Val& PS, TFunctionRef<void(const FK2Val& Char)> Body) {
     const FName OutCharName = F.Em.NextTempName(TEXT("GM_Char"));

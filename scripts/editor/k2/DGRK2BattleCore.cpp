@@ -154,6 +154,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
+        K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));
         F.If(F.Var(TEXT("DrinkVFXController")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("ResetMaltRockbearerScale"));
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("Multicast_ClearShotVFX"));
@@ -559,6 +560,9 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         });
         F.End();
     }
+
+    // Forward-declare cross-TU function called by BuildBattleCoreTricksAndBoard (defined in BuildBattleCoreTurnsAndCheer)
+    FK2Builder::BeginFunction(BP, TEXT("ResolvePlayerBustOutcome"), Diag).End();
 
     FBattleCoreCtx Ctx{ BP, SkillCardsDT, MathClass, DeckClass, VFXClass, CoinClass, GMClass, &Diag };
     BuildBattleCoreTricksAndBoard(Ctx);

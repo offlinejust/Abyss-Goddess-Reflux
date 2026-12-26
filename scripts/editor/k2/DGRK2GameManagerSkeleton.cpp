@@ -135,7 +135,6 @@ UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FStr
 
     AddVar(TEXT("RoundStartCoinsByKey"),     StrIntM);
     AddVar(TEXT("RoundStartLiverXPByKey"),   StrIntM);
-    AddVar(TEXT("RoundStartLPByKey"),        StrIntM);
     AddVar(TEXT("RoundStartAlcPenaltyByKey"),StrIntM);
     AddVar(TEXT("LastTrackedIntoxPctByKey"), StrIntM);
     AddVar(TEXT("LastTrackedIntoxTimeByKey"),StrFltM);

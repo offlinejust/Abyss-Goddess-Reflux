@@ -2,7 +2,9 @@
 
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/SceneComponent.h"
+#include "Components/Widget.h"
 #include "FirstPersonSkeletalMeshComponent.h"
 
 namespace DGRK2 {
@@ -243,6 +245,68 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
             });
         }, [&] {
             SetWidgetVisibility(F, TEXT("CardTooltipBox"), ESlateVisibility::Collapsed);
+        });
+        F.End();
+    }
+
+    // UpdateCardHoverCostBadge() — shows Trick Tax coin cost above hovered 3D card
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("UpdateCardHoverCostBadge"), Diag);
+        F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            FK2Val CostVal = F.ExtGet(Br, C.Bridge, TEXT("RepTrickUseCoinCost"));
+            FK2Val HovIdx  = F.Var(TEXT("LocalHoveredCardIdx"));
+            FK2Val ShowOk  = F.BoolAnd(
+                F.BoolAnd(F.Var(TEXT("CachedBattlePhase")) == 3, !F.Var(TEXT("bDiscardMode"))),
+                F.BoolAnd(F.BoolAnd(HovIdx >= 0, HovIdx < F.Var(TEXT("LocalHandLen"))), CostVal > 0));
+            F.IfElse(ShowOk, [&] {
+                FK2Val CanAff = F.ExtGet(Br, C.Bridge, TEXT("HellCoins")) >= CostVal;
+                SetTextBlockString(F, TEXT("TxtCardHoverCost"), F.Str(TEXT("-")) + IntToString(F, CostVal));
+                F.IfElse(CanAff, [&] {
+                    SetTextColor(F, TEXT("TxtCardHoverCost"), MakeLinearColor(F, 1.0f, 0.85f, 0.25f, 1.0f));
+                }, [&] {
+                    SetTextColor(F, TEXT("TxtCardHoverCost"), MakeLinearColor(F, 1.0f, 0.25f, 0.25f, 1.0f));
+                });
+                SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::HitTestInvisible);
+
+                FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
+                F.If(PC.IsValidObj(), [&] {
+                    F.If(!F.Var(TEXT("CachedShotGlass")).IsValidObj(), [&] {
+                        F.Set(TEXT("CachedShotGlass"), GetActorOfClass(F, C.Shot));
+                    });
+                    F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
+                        for (int32 i = 0; i < 10; ++i) {
+                            const FName FPN(*FString::Printf(TEXT("FPCard%d"), i));
+                            F.If(HovIdx == i, [&] {
+                                FK2Val CLoc = F.CallOn(F.ExtGet(SG, C.Shot, FPN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
+                                FK2Val Corr = F.Call(UFirstPersonSkeletalMeshComponent::StaticClass(), TEXT("CalcFirstPersonFOVPositionCorrection"), {
+                                    FK2Arg::Named(TEXT("PlayerController"), PC),
+                                    FK2Arg::Named(TEXT("origPos"), CLoc),
+                                });
+                                FK2Val ScrPos;
+                                FK2Val ProjOk = F.Call(UWidgetLayoutLibrary::StaticClass(), TEXT("ProjectWorldLocationToWidgetPosition"), {
+                                    FK2Arg::Named(TEXT("PlayerController"),        PC),
+                                    FK2Arg::Named(TEXT("WorldLocation"),           Corr),
+                                    FK2Arg::Out(ScrPos,                            TEXT("ScreenPosition")),
+                                    FK2Arg::Named(TEXT("bPlayerViewportRelative"), F.Bool(true)),
+                                });
+                                F.If(ProjOk, [&] {
+                                    FK2Val SlotObj = F.ExtGet(F.Var(TEXT("BoxCardHoverCost")), UWidget::StaticClass(), TEXT("Slot"));
+                                    F.TryCast(SlotObj, UCanvasPanelSlot::StaticClass(), [&](const FK2Val& CSlot) {
+                                        FK2Val Pos = MakeVector2D(F, ScrPos.Field(TEXT("X")), ScrPos.Field(TEXT("Y")) - 34.0f);
+                                        F.CallOn(CSlot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"), {
+                                            FK2Arg::Named(TEXT("InPosition"), Pos),
+                                        });
+                                    });
+                                });
+                            });
+                        }
+                    });
+                });
+            }, [&] {
+                SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
+            });
+        }, [&] {
+            SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
         });
         F.End();
     }

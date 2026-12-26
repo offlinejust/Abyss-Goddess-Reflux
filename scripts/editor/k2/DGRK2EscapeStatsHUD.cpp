@@ -238,10 +238,13 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         SetTextBlockString(F, TEXT("TxtBuffsBody"), F.Var(TEXT("BuffsOut")));
 
         // Core liver stats block
-        FK2Val EffAlc = MaxInt(F, F.Param(TEXT("AlcoholMax")), BaseAlc);
+        FK2Val RawAlc = MaxInt(F, F.Param(TEXT("AlcoholMax")), BaseAlc);
+        FK2Val Pen    = MaxInt(F, F.Param(TEXT("AlcPenalty")), F.Int(0));
+        FK2Val EffAlc = MaxInt(F, RawAlc - Pen, F.Int(1));
+        FK2Val PenSuf = SelectString(F, Pen > 0, F.Str(TEXT(", -")) + IntToString(F, Pen), F.Str(TEXT("")));
         FK2Val StatsBody =
             LocPick(TEXT("Уровень печени: "), TEXT("Liver Level: ")) + IntToString(F, Lv) + TEXT(" (XP ") + IntToString(F, CurXP) + TEXT("/") + IntToString(F, ReqXP) + TEXT(")\n")
-            + LocPick(TEXT("Предел опьянения: "), TEXT("Alcohol Max: ")) + IntToString(F, EffAlc) + LocPick(TEXT(" (база "), TEXT(" (base ")) + IntToString(F, BaseAlc) + TEXT(")\n")
+            + LocPick(TEXT("Предел опьянения: "), TEXT("Alcohol Max: ")) + IntToString(F, EffAlc) + LocPick(TEXT(" (база "), TEXT(" (base ")) + IntToString(F, BaseAlc) + PenSuf + TEXT(")\n")
             + LocPick(TEXT("Лимит руки: "), TEXT("Hand Limit: ")) + IntToString(F, BaseHand + F.Var(TEXT("PassHandB")))
             + LocPick(TEXT("  |  Трюки: "), TEXT("  |  Tricks: ")) + IntToString(F, Tricks) + TEXT("\n")
             + LocPick(TEXT("Бесплатные замены: "), TEXT("Free rerolls: ")) + IntToString(F, F.Var(TEXT("PassFreeB")))

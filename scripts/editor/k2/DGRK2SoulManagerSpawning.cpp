@@ -468,6 +468,10 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
             F.ForEach(F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& BrRaw) {
                 F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveSoulRowsCsv"),  F.Str(TEXT("")));
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepPendingSoulRowsCsv"), F.Str(TEXT("")));
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveBuffRowsCsv"),  F.Str(TEXT("")));
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepCardRanksCsv"),       F.Str(TEXT("")));
                     if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
                         F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
                     }
@@ -587,7 +591,19 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
 
             F.ForEach(F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& BrRaw) {
                 F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
-                    F.If(F.ExtGet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey")) == PKey, [&] {
+                    F.Local(TEXT("BrKey"), F.ExtGet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey")));
+                    F.If(K2Ops::StringLength(F, F.Var(TEXT("BrKey"))) == 0, [&] {
+                        FK2Val ResK;
+                        F.CallOn(GM, Cls.GM, TEXT("ResolvePlayerKeyForPS"), {
+                            FK2Arg::Named(TEXT("TargetPS"), F.ExtGet(Br, Cls.Bridge, TEXT("OwnerPlayerState"))),
+                            FK2Arg::Out(ResK, TEXT("PlayerKey")),
+                        });
+                        F.If(K2Ops::StringLength(F, ResK) > 0, [&] {
+                            F.Set(TEXT("BrKey"), ResK);
+                            F.ExtSet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey"), ResK);
+                        });
+                    });
+                    F.If(F.BoolAnd(K2Ops::StringLength(F, PKey) > 0, F.Var(TEXT("BrKey")) == PKey), [&] {
                         F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveSoulRowsCsv"),  ActCsv);
                         F.ExtSet(Br, Cls.Bridge, TEXT("RepPendingSoulRowsCsv"), PendCsv);
                         F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveBuffRowsCsv"),  BuffCsv);

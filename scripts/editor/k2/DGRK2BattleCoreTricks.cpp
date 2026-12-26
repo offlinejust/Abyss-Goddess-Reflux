@@ -150,6 +150,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
+        K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));
         F.SelfCall(TEXT("EnsureCardRanksInit"));
 
         F.Set(TEXT("CurrentLevel"), F.Param(TEXT("Level")));
@@ -429,7 +430,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             F.Local(TEXT("NewIce"), Ice + 1);
             F.IfElse(F.Var(TEXT("NewIce")) >= 3, [&] {
                 F.SelfCall(TEXT("SSOT_SetPenalties"), {
-                    FK2Arg::Named(TEXT("Penalty"),          Pen),
+                    FK2Arg::Named(TEXT("Penalty"),          F.Int(-1)),
                     FK2Arg::Named(TEXT("IcepickCount"),     F.Var(TEXT("NewIce"))),
                     FK2Arg::Named(TEXT("bIronWillBlocked"), F.Bool(true)),
                 });
@@ -452,7 +453,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 FK2Val PA  = K2Ops::SelectInt(F, Rk == 0, F.Int(3), K2Ops::SelectInt(F, Rk == 1, F.Int(2), F.Int(1)));
                 F.Set(TEXT("PlayerCurrentAlcohol"), K2Ops::MaxInt(F, F.Var(TEXT("PlayerCurrentAlcohol")) - Red, F.Int(0)));
                 F.SelfCall(TEXT("SSOT_SetPenalties"), {
-                    FK2Arg::Named(TEXT("Penalty"),          Pen),
+                    FK2Arg::Named(TEXT("Penalty"),          F.Int(-1)),
                     FK2Arg::Named(TEXT("IcepickCount"),     F.Var(TEXT("NewIce"))),
                     FK2Arg::Named(TEXT("bIronWillBlocked"), Blk),
                 });
@@ -460,17 +461,12 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 FK2Val EM;
                 F.SelfCall(TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EM, TEXT("MaxAlc")) });
                 F.IfElse(F.Var(TEXT("PlayerCurrentAlcohol")) >= EM, [&] {
-                    F.Set(TEXT("LastRoundOutcome"), 3);
-                    F.SelfCall(TEXT("SSOT_BustPlayer"));
-                    F.Set(TEXT("BattlePhase"), 12);
-                    F.SelfCall(TEXT("CleanupRoundVisuals"));
-                    F.SelfCall(TEXT("BumpTableStateRevision"));
-                    NotifyAV(F, C.GMClass, TEXT("RoundBustPlayer"), F.Int(0), F.Int(0));
+                    F.SelfCall(TEXT("ResolvePlayerBustOutcome"));
                     F.Return();
                 }, [&] {
                     F.SelfCall(TEXT("SSOT_SyncIntox"), {
                         FK2Arg::Named(TEXT("CurrentAlcohol"), F.Var(TEXT("PlayerCurrentAlcohol"))),
-                        FK2Arg::Named(TEXT("AlcoholMax"),     F.Var(TEXT("PlayerAlcoholMax"))),
+                        FK2Arg::Named(TEXT("AlcoholMax"),     EM),
                         FK2Arg::Named(TEXT("bIsBust"),        F.Bool(false)),
                     });
                 });

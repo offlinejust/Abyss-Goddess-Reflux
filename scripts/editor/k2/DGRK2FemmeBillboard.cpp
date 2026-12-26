@@ -104,6 +104,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("bExitCombatOnClipEnd"),   BoolT, TEXT("false"), true, false);
     AddV(TEXT("bHoldLastFrame"),         BoolT, TEXT("false"), true, false);
     AddV(TEXT("bDefeatSequenceActive"),  BoolT, TEXT("false"), true, false);
+    AddV(TEXT("bDefeatHoldIndefinite"),  BoolT, TEXT("false"), true, false);
     AddV(TEXT("DefeatHoldClipRow"),      NmT,   TEXT("None"), true, false);
     AddV(TEXT("DefeatHoldRemaining"),    FltT,  TEXT("0.0"), true, false);
     AddV(TEXT("PukeHoldRemaining"),      FltT,  TEXT("0.0"), true, false);
@@ -434,6 +435,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("FinishDefeatSequence"), Diag);
         F.Local(TEXT("L_GoBackroom"), F.Var(TEXT("bGoBackroomAfterDefeat")));
         F.Set(TEXT("bDefeatSequenceActive"),  false);
+        F.Set(TEXT("bDefeatHoldIndefinite"),  false);
         F.Set(TEXT("DefeatHoldRemaining"),    0.0f);
         F.Set(TEXT("PukeHoldRemaining"),      0.0f);
         F.SelfCall(TEXT("StopPukeSparks"));
@@ -453,7 +455,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.IfElse(F.Var(TEXT("bDefeatSequenceActive")), [&] {
             F.SelfCall(TEXT("StopPukeSparks"));
             F.Set(TEXT("PukeHoldRemaining"), 0.0f);
-            FK2Val DoHold = F.BoolAnd(F.Var(TEXT("DefeatHoldClipRow")) != F.Name(NAME_None), F.Var(TEXT("DefeatHoldRemaining")) > 0.0f);
+            FK2Val DoHold = F.BoolAnd(
+                F.Var(TEXT("DefeatHoldClipRow")) != F.Name(NAME_None),
+                F.BoolOr(F.Var(TEXT("bDefeatHoldIndefinite")), F.Var(TEXT("DefeatHoldRemaining")) > 0.0f));
             F.IfElse(DoHold, [&] {
                 F.Set(TEXT("L_Next"), F.Var(TEXT("DefeatHoldClipRow")));
                 F.Set(TEXT("DefeatHoldClipRow"), F.Name(NAME_None));

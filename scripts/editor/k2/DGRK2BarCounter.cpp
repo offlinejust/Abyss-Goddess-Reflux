@@ -440,6 +440,8 @@ UBlueprint* BuildBarCounter(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ClearTray"), Diag);
+        F.Set(TEXT("RepHoveredGlassIdx"), -1);
+        F.Set(TEXT("RepSelectedGlass0"),  -1);
         for (int32 i = 0; i < 3; ++i) {
             F.Set(*FString::Printf(TEXT("GlassTaken%d"),    i), true);
             F.Set(*FString::Printf(TEXT("bWantBadgeVis%d"), i), false);
@@ -503,7 +505,9 @@ UBlueprint* BuildBarCounter(
         FK2Val MinA = K2Ops::MinInt(F, F.ArrLen(F.Param(TEXT("BoardDrinkIDs"))),
             K2Ops::MinInt(F, F.ArrLen(F.Param(TEXT("BoardGlassOpened"))), F.ArrLen(F.Param(TEXT("BoardGlassBroken")))));
         F.If(MinA >= 3, [&] {
-            FK2Val IsP1  = F.Param(TEXT("BattlePhase")) == 1;
+            FK2Val Ph        = F.Param(TEXT("BattlePhase"));
+            FK2Val IsP1      = Ph == 1;
+            FK2Val InBoardPh = F.BoolAnd(Ph >= 1, Ph <= 6);
             FK2Val HasR1 = F.BoolOr(F.Param(TEXT("TrickA")) == 1, F.Param(TEXT("TrickB")) == 1);
             FK2Val HasR2 = F.BoolOr(F.Param(TEXT("TrickA")) == 2, F.Param(TEXT("TrickB")) == 2);
             FK2Val Mult3 = K2Ops::SelectInt(F, HasR2, F.Int(3), K2Ops::SelectInt(F, HasR1, F.Int(2), F.Int(1)));
@@ -512,10 +516,13 @@ UBlueprint* BuildBarCounter(
             for (int32 i = 0; i < 3; ++i) {
                 const FName BName(*FString::Printf(TEXT("GlassBadge%d"),    i));
                 const FName WName(*FString::Printf(TEXT("bWantBadgeVis%d"), i));
+                const FName TName(*FString::Printf(TEXT("GlassTaken%d"),    i));
                 FK2Val GID = F.ArrGet(F.Param(TEXT("BoardDrinkIDs")),    i);
                 FK2Val GOp = F.ArrGet(F.Param(TEXT("BoardGlassOpened")), i);
                 FK2Val GBr = F.ArrGet(F.Param(TEXT("BoardGlassBroken")), i);
-                FK2Val Want = F.BoolAnd(F.Var(TEXT("bIsSideB")), F.BoolAnd(F.BoolOr(GOp, IsP1), !GBr));
+                FK2Val NotGone = F.BoolAnd(!GBr, !F.Var(TName));
+                FK2Val Want = F.BoolAnd(F.BoolAnd(F.Var(TEXT("bIsSideB")), InBoardPh),
+                                        F.BoolAnd(F.BoolOr(GOp, IsP1), NotGone));
                 F.Set(WName, Want);
                 K2Ops::SetComponentVisibility(F, F.Var(BName), F.BoolAnd(F.Var(WName), AnimOk));
                 FK2Val BUO = F.CallOn(F.Var(BName), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));

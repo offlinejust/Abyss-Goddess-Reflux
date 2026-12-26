@@ -125,6 +125,7 @@ bool AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass
                 FK2Arg::Named(TEXT("PlayerKey"), K),
                 FK2Arg::Out(TotPen, TEXT("TotalPenalty")),
             });
+            F.ExtSet(Br, BridgeClass, TEXT("RegisteredPlayerKey"),     K);
             F.ExtSet(Br, BridgeClass, TEXT("HellCoins"),               MapGetInt(F,  TEXT("PlayerHellCoinsByKey"), K));
             F.ExtSet(Br, BridgeClass, TEXT("bHasPaidEntry"),           MapGetBool(F, TEXT("PlayerHasPaidEntryByKey"), K));
             F.ExtSet(Br, BridgeClass, TEXT("bParticipatedInWonRound"), MapGetBool(F, TEXT("PlayerParticipatedWonByKey"), K));
@@ -363,7 +364,9 @@ bool AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass
         });
         FK2Val K = F.Param(TEXT("PlayerKey"));
         F.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), K) });
-        F.MapAdd(F.Var(TEXT("PlayerRoundAlcPenaltyByKey")), K, F.Param(TEXT("Penalty")));
+        F.If(F.Param(TEXT("Penalty")) >= 0, [&] {
+            F.MapAdd(F.Var(TEXT("PlayerRoundAlcPenaltyByKey")), K, F.Param(TEXT("Penalty")));
+        });
         F.MapAdd(F.Var(TEXT("PlayerIcepickCountByKey")),    K, F.Param(TEXT("IcepickCount")));
         F.MapAdd(F.Var(TEXT("PlayerIronWillBlockedByKey")), K, F.Param(TEXT("bIronWillBlocked")));
         F.End();

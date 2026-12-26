@@ -29,12 +29,15 @@ void SetActorLocTeleport(FK2Builder& F, const FK2Val& Loc) {
 }
 
 FK2Val ComputeBeatSyncedFrameTime(FK2Builder& F, const FK2Val& NormalElapsed) {
-    FK2Val Now    = K2Ops::GetAudioTimeSeconds(F);
-    FK2Val Age    = Now - F.Var(TEXT("MusicClockStamp"));
-    FK2Val Fresh  = F.BoolAnd(Age >= 0.0f, Age < 0.25f);
-    FK2Val Valid  = F.BoolAnd(F.BoolAnd(F.Var(TEXT("bCurrentLooping")), Fresh), F.Var(TEXT("MusicClockBpm")) > 0.0f);
-    FK2Val SafeS  = K2Ops::FMax(F, (F.Var(TEXT("MusicClockSeconds")) + Age) - F.Var(TEXT("MusicClockOffset")), F.Float(0.0f));
-    FK2Val Scaled = SafeS * (F.Var(TEXT("MusicClockBpm")) / 120.0f);
+    FK2Val Now     = K2Ops::GetAudioTimeSeconds(F);
+    FK2Val Age     = Now - F.Var(TEXT("MusicClockStamp"));
+    FK2Val IsIdle  = F.BoolAnd(!F.Var(TEXT("bDefeatSequenceActive")),
+                               F.Var(TEXT("CurrentClipRowName")) == F.Var(TEXT("CurrentIdleRowName")));
+    FK2Val Valid   = F.BoolAnd(F.BoolAnd(F.Var(TEXT("bCurrentLooping")), IsIdle),
+                               F.BoolAnd(Age >= 0.0f, F.Var(TEXT("MusicClockBpm")) > 0.0f));
+    FK2Val SafeS   = K2Ops::FMax(F, (F.Var(TEXT("MusicClockSeconds")) + Age) - F.Var(TEXT("MusicClockOffset")), F.Float(0.0f));
+    FK2Val Divisor = K2Ops::SelectFloat(F, F.Var(TEXT("TotalFrames")) >= 48, F.Float(180.0f), F.Float(120.0f));
+    FK2Val Scaled  = SafeS * (F.Var(TEXT("MusicClockBpm")) / Divisor);
     return K2Ops::SelectFloat(F, Valid, Scaled, NormalElapsed);
 }
 
@@ -166,6 +169,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         }, McFlags);
         E.SelfCall(TEXT("StopPukeSparks"));
         E.Set(TEXT("bDefeatSequenceActive"),  true);
+        E.Set(TEXT("bDefeatHoldIndefinite"),  E.Param(TEXT("HoldSeconds")) < 0.0f);
         E.Set(TEXT("bCombatMode"),            true);
         E.Set(TEXT("bExitCombatOnClipEnd"),   false);
         E.Set(TEXT("bHoldLastFrame"),         false);
@@ -183,11 +187,27 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("Multicast_CancelDefeatSequence"), Diag, {}, McFlags);
         E.SelfCall(TEXT("StopPukeSparks"));
         E.Set(TEXT("bDefeatSequenceActive"),  false);
+        E.Set(TEXT("bDefeatHoldIndefinite"),  false);
         E.Set(TEXT("DefeatHoldRemaining"),    0.0f);
         E.Set(TEXT("PukeHoldRemaining"),      0.0f);
         E.Set(TEXT("DefeatHoldClipRow"),      E.Name(NAME_None));
         E.Set(TEXT("bGoBackroomAfterDefeat"), false);
         E.Set(TEXT("bHoldLastFrame"),         false);
+        E.End();
+    }
+    {
+        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("Multicast_ReleaseDefeatHold"), Diag, {
+            FK2ParamSpec::In(TEXT("HoldSeconds"), FltT),
+        }, McFlags);
+        E.Set(TEXT("bDefeatHoldIndefinite"), false);
+        E.IfElse(E.Param(TEXT("HoldSeconds")) <= 0.0f, [&] {
+            E.Set(TEXT("DefeatHoldRemaining"), 0.0f);
+            E.If(E.Var(TEXT("bDefeatSequenceActive")), [&] {
+                E.SelfCall(TEXT("FinishDefeatSequence"));
+            });
+        }, [&] {
+            E.Set(TEXT("DefeatHoldRemaining"), E.Param(TEXT("HoldSeconds")));
+        });
         E.End();
     }
 
@@ -404,10 +424,12 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                 F.Set(TEXT("L_Trans"), true);
             });
         }, [&] {
-            F.Set(TEXT("DefeatHoldRemaining"), F.Var(TEXT("DefeatHoldRemaining")) - Dt);
-            F.If(F.BoolAnd(F.Var(TEXT("DefeatHoldRemaining")) <= 0.0f, F.Param(TEXT("bCycleEnd"))), [&] {
-                F.SelfCall(TEXT("FinishDefeatSequence"));
-                F.Set(TEXT("L_Trans"), true);
+            F.If(!F.Var(TEXT("bDefeatHoldIndefinite")), [&] {
+                F.Set(TEXT("DefeatHoldRemaining"), F.Var(TEXT("DefeatHoldRemaining")) - Dt);
+                F.If(F.BoolAnd(F.Var(TEXT("DefeatHoldRemaining")) <= 0.0f, F.Param(TEXT("bCycleEnd"))), [&] {
+                    F.SelfCall(TEXT("FinishDefeatSequence"));
+                    F.Set(TEXT("L_Trans"), true);
+                });
             });
         });
         F.Return(F.Var(TEXT("L_Trans")));

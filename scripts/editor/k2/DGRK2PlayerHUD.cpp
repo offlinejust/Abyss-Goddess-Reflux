@@ -212,12 +212,30 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         CS->SetHorizontalAlignment(HAlign_Center);
     }
 
+    // Trick Tax hover cost badge (Phase 3 card hover when RepTrickUseCoinCost > 0)
+    UBorder* CostBadge = UI.AddCanvasBorder(Root, TEXT("BoxCardHoverCost"),
+        FAnchors(0.0f, 0.0f, 0.0f, 0.0f), FMargin(0.0f), FVector2D(0.5f, 1.0f),
+        FLinearColor(0.08f, 0.05f, 0.07f, 0.94f), true, FMargin(10.0f, 4.0f), true);
+    CostBadge->SetVisibility(ESlateVisibility::Collapsed);
+    UTextBlock* CostTxt = UI.AddTextBlock(TEXT("TxtCardHoverCost"), TEXT("-10"), 20, Theme.Gold);
+    CostTxt->SetJustification(ETextJustify::Center);
+    CostBadge->AddChild(CostTxt);
+
     // DGR Hand Choice Overlays (Left & Right Obi banners)
     BuildHandChoiceObi(UI, Root, true);
     BuildHandChoiceObi(UI, Root, false);
 
-    // Round-only native subtitles (Femme top-center, Dwarf bottom-center; HUDSubtitlesStub used in Phase 2 #5)
-    (void)HUDSubtitlesStub;
+    // Round subtitles: vanilla DRG HUD_Subtitles for dwarf shouts + top-center native UI_Subtitle for Femme
+    if (HUDSubtitlesStub && HUDSubtitlesStub->GeneratedClass) {
+        if (UUserWidget* VanillaSub = UI.Tree->ConstructWidget<UUserWidget>(
+                TSubclassOf<UWidget>(HUDSubtitlesStub->GeneratedClass.Get()), TEXT("RoundVanillaHUDSubtitles"))) {
+            VanillaSub->SetVisibility(ESlateVisibility::HitTestInvisible);
+            if (UCanvasPanelSlot* S = Root->AddChildToCanvas(VanillaSub)) {
+                S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+                S->SetOffsets(FMargin(0.0f));
+            }
+        }
+    }
     if (UISubtitleStub && UISubtitleStub->GeneratedClass) {
         if (UUserWidget* FemmeSub = UI.Tree->ConstructWidget<UUserWidget>(
                 TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("FemmeNativeSubtitle"))) {
@@ -226,16 +244,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
                 S->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
                 S->SetOffsets(FMargin(0.0f, 36.0f, 0.0f, 0.0f));
                 S->SetAlignment(FVector2D(0.5f, 0.0f));
-                S->SetAutoSize(true);
-            }
-        }
-        if (UUserWidget* DwarfSub = UI.Tree->ConstructWidget<UUserWidget>(
-                TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("DwarfNativeSubtitle"))) {
-            DwarfSub->SetVisibility(ESlateVisibility::Collapsed);
-            if (UCanvasPanelSlot* S = Root->AddChildToCanvas(DwarfSub)) {
-                S->SetAnchors(FAnchors(0.5f, 1.0f, 0.5f, 1.0f));
-                S->SetOffsets(FMargin(0.0f, -140.0f, 0.0f, 0.0f));
-                S->SetAlignment(FVector2D(0.5f, 1.0f));
                 S->SetAutoSize(true);
             }
         }
@@ -267,8 +275,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("CachedBarCounter"), ActT);
     AddV(TEXT("CachedShotGlass"), ActT);
     AddV(TEXT("bLastHandHasCards"), BoolT, TEXT("false"));
-    AddV(TEXT("bDwarfSubBound"), BoolT, TEXT("false"));
-    AddV(TEXT("BoundCommComp"), FK2Emitter::PinObject(UCommunicationComponent::StaticClass()));
     AddV(TEXT("bHandChoicePending"), BoolT, TEXT("false"));
     AddV(TEXT("bNoGestureLock"), BoolT, TEXT("false"));
     AddV(TEXT("PendingHandChoiceMode"), IntT, TEXT("0"));
@@ -331,6 +337,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         FK2ParamSpec::In(TEXT("InCore"), ActT),
     });
     StubFn(TEXT("UpdateCardTooltip"));
+    StubFn(TEXT("UpdateCardHoverCostBadge"));
     StubFn(TEXT("HandleGlassClicked"), { FK2ParamSpec::In(TEXT("GlassIdx"), IntT) });
     StubFn(TEXT("RaycastWorldTargets"), {
         FK2ParamSpec::Out(TEXT("OutGlassIdx"), IntT),
@@ -340,7 +347,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     StubFn(TEXT("SendChoiceHandState"), { FK2ParamSpec::In(TEXT("GestureId"), NmT) });
     StubFn(TEXT("UpdateHandVisualState"), { FK2ParamSpec::In(TEXT("bIsLeft"), BoolT) });
     StubFn(TEXT("SyncChoiceModeUI"));
-    StubFn(TEXT("EnsureDwarfSubtitleBound"));
     StubFn(TEXT("SyncShotGlassCardHighlights"));
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
@@ -403,47 +409,6 @@ bool FinalizePlayerHUD(
         F.End();
     }
 
-    // 0b. HandleLocalDwarfShout + EnsureDwarfSubtitleBound
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandleLocalDwarfShout"), Diag, {
-            FK2ParamSpec::In(TEXT("InSender"),   FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
-            FK2ParamSpec::In(TEXT("InText"),     FK2Emitter::PinText()),
-            FK2ParamSpec::In(TEXT("InDuration"), FK2Emitter::PinFloat()),
-        });
-        Ev.If(Ev.Var(TEXT("bLastVisible")), [&] {
-            FK2Val Settings = Ev.Call(UFSDGameUserSettings::StaticClass(), TEXT("GetFSDGameUserSettings"));
-            Ev.If(Settings.IsValidObj(), [&] {
-                FK2Val ShowSub = Ev.CallOn(Settings, UFSDGameUserSettings::StaticClass(), TEXT("GetShowSubtitles"));
-                Ev.IfAnd({
-                    [&] { return ShowSub; },
-                    [&] { return Ev.Var(TEXT("DwarfNativeSubtitle")).IsValidObj(); },
-                }, [&] {
-                    Ev.CallOn(Ev.Var(TEXT("DwarfNativeSubtitle")), C.UISub, TEXT("ShoutStart"), {
-                        FK2Arg::Named(TEXT("InSender"),   Ev.Param(TEXT("InSender"))),
-                        FK2Arg::Named(TEXT("InText"),     Ev.Param(TEXT("InText"))),
-                        FK2Arg::Named(TEXT("InDuration"), Ev.Param(TEXT("InDuration"))),
-                    });
-                });
-            });
-        });
-        Ev.End();
-
-        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("EnsureDwarfSubtitleBound"), Diag);
-        F.If(!F.Var(TEXT("bDwarfSubBound")), [&] {
-            FK2Val Pawn = F.Call(UGameplayStatics::StaticClass(), TEXT("GetPlayerPawn"), { F.Int(0) });
-            F.TryCast(Pawn, APlayerCharacter::StaticClass(), [&](const FK2Val& Char) {
-                FK2Val Comm = F.CallOn(Char, APlayerCharacter::StaticClass(), TEXT("GetCommunicationComponent"));
-                F.If(Comm.IsValidObj(), [&] {
-                    F.BindDelegate(Comm, UCommunicationComponent::StaticClass(), TEXT("OnPlayerShout"),   TEXT("HandleLocalDwarfShout"));
-                    F.BindDelegate(Comm, UCommunicationComponent::StaticClass(), TEXT("OnSubtitleShout"), TEXT("HandleLocalDwarfShout"));
-                    F.Set(TEXT("BoundCommComp"),  Comm);
-                    F.Set(TEXT("bDwarfSubBound"), true);
-                });
-            });
-        });
-        F.End();
-    }
-
     // 1. RefreshFromBattleState(InBridge, InGM, InCore)
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshFromBattleState"), Diag, {
@@ -468,7 +433,6 @@ bool FinalizePlayerHUD(
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
                         });
-                        F.SelfCall(TEXT("EnsureDwarfSubtitleBound"));
 
                         F.Set(TEXT("L_Phase"), F.ExtGet(Cr, C.Core, TEXT("BattlePhase")));
                         F.If(F.Var(TEXT("L_Phase")) != F.Var(TEXT("CachedBattlePhase")), [&] {
@@ -623,6 +587,7 @@ bool FinalizePlayerHUD(
                             });
                         });
                         F.SelfCall(TEXT("UpdateCardTooltip"));
+                        F.SelfCall(TEXT("UpdateCardHoverCostBadge"));
                     }, [&] {
                         F.Set(TEXT("bConfirmStopOpen"),     false);
                         F.Set(TEXT("bGlassPickActive"),     false);
@@ -637,7 +602,8 @@ bool FinalizePlayerHUD(
                             F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                             F.CallOn(SG, C.Shot, TEXT("SetCardDiscardMask"),    { FK2Arg::Named(TEXT("Mask"), F.Int(0)) });
                         });
-                        SetWidgetVisibility(F, TEXT("BoxConfirmStop"), ESlateVisibility::Collapsed);
+                        SetWidgetVisibility(F, TEXT("BoxConfirmStop"),   ESlateVisibility::Collapsed);
+                        SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
                         F.SelfCall(TEXT("SyncChoiceModeUI"));
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),

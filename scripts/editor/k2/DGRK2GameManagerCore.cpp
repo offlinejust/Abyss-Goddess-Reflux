@@ -98,8 +98,17 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         F.If(PS.IsValidObj(), [&] {
             FK2Val Key = F.CallOn(PS, APlayerState::StaticClass(), TEXT("GetPlayerName")) + TEXT("_") + F.Param(TEXT("InClientGuid"));
             F.MapAdd(F.Var(TEXT("PlayerKeysByState")), PS, Key);
+            FK2Val Br;
+            F.IfAnd({ [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), PS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
+                F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), Key);
+            });
             F.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
             F.SelfCall(TEXT("SyncBridgeEconomyFromKey"),        { FK2Arg::Named(TEXT("PlayerKey"), Key) });
+            F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("SyncPlayerBridgeSoulCSVs"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), Key),
+                });
+            });
             F.Print(F.Str(TEXT("[DGR_MOD] Registered PlayerKey=")) + Key, false);
         });
         F.End();
@@ -151,6 +160,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     F.TryCast(F.CallOn(PS, AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
                         FK2Val Br = F.SpawnActor(C.Bridge, K2Ops::MakeTransform(F, FVector::ZeroVector), { FK2Arg::Named(TEXT("Owner"), PC) });
                         F.ExtSet(Br, C.Bridge, TEXT("OwnerPlayerState"), PS);
+                        FK2Val RegK;
+                        F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
+                            F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), RegK);
+                        });
                         F.MapAdd(F.Var(TEXT("PlayerBridges")), PS, Br);
                         F.BindDelegate(PS, AActor::StaticClass(), TEXT("OnDestroyed"), TEXT("HandlePlayerStateDestroyed"));
                         F.TryCast(PC, AFSDPlayerController::StaticClass(), [&](const FK2Val& FPC) {
@@ -301,6 +314,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                             });
                             Ev.ExtSet(BC, C.Core, TEXT("PlayerCurrentAlcohol"), CurA);
                             Ev.If(Ev.ExtGet(BC, C.Core, TEXT("BattlePhase")) == 12, [&] {
+                                Ev.If(Ev.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                                    Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+                                });
+                                GMRestartRoundBGM(Ev, C.Jukebox, C.Core);
                                 Ev.CallOn(BC, C.Core, TEXT("EnterPlayDrinkToBoard"));
                             });
                             Ev.SelfCall(TEXT("SyncActivePlayerHUDState"));
@@ -437,7 +454,11 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleDGRTeamPassedOut"), Diag);
-        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bInDGRGame")), !Ev.Var(TEXT("bWipeCountdownActive"))), [&] {
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        FK2Val HasSeated = Ev.Select(SC.IsValidObj(), BoolT,
+                                     [&] { return Ev.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")).IsValidObj(); },
+                                     [&] { return Ev.Bool(false); });
+        Ev.If(Ev.BoolAnd(Ev.BoolAnd(Ev.Var(TEXT("bInDGRGame")), !Ev.Var(TEXT("bWipeCountdownActive"))), !HasSeated), [&] {
             FK2Val HasLP; Ev.SelfCall(TEXT("HasAnyDownedPlayerAvailableLP"), { FK2Arg::Out(HasLP, TEXT("bHasLP")) });
             Ev.IfElse(HasLP, [&] {
                 FK2Val WipeSec; Ev.Call(C.Math, TEXT("GetMainGameRuleConfig"), { FK2Arg::Out(WipeSec, TEXT("WipeCountdownSec")) });
@@ -454,7 +475,11 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TickWipeCountdown"), Diag);
-        Ev.IfElse(Ev.Var(TEXT("bWipeCountdownActive")), [&] {
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        FK2Val HasSeated = Ev.Select(SC.IsValidObj(), BoolT,
+                                     [&] { return Ev.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")).IsValidObj(); },
+                                     [&] { return Ev.Bool(false); });
+        Ev.IfElse(Ev.BoolAnd(Ev.Var(TEXT("bWipeCountdownActive")), !HasSeated), [&] {
             FK2Val AllPO; Ev.SelfCall(TEXT("IsAllPlayersPassedOut"), { FK2Arg::Out(AllPO, TEXT("bAllPassedOut")) });
             Ev.IfElse(AllPO, [&] {
                 FK2Val HasLP; Ev.SelfCall(TEXT("HasAnyDownedPlayerAvailableLP"), { FK2Arg::Out(HasLP, TEXT("bHasLP")) });

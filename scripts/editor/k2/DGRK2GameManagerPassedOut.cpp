@@ -201,6 +201,8 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("TriggerRunDefeat"), Diag, { FK2ParamSpec::In(TEXT("bUseMedBay"), BoolT) });
         F.SelfCall(TEXT("CancelWipeCountdown"));
+        F.Set(TEXT("bRoundActive"), false);
+        F.SelfCall(TEXT("CommitPendingLiverXP"));
         F.SelfCall(TEXT("ResetRunProgressPreserveMeta"));
         F.Set(TEXT("bInDGRGame"),           false);
         F.Set(TEXT("LastDefeatUsedMedBay"), F.Param(TEXT("bUseMedBay")));
@@ -252,6 +254,7 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
         F.Set(TEXT("bRunInProgress"),  false);
         F.Set(TEXT("bInIntermission"), false);
         F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_ReleaseDefeatHold"), { FK2Arg::Named(TEXT("HoldSeconds"), F.Float(4.0f)) });
             F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("ReturnFromBackroom"), { FK2Arg::Named(TEXT("bEnterCombatOnArrival"), F.Bool(false)) });
         });
         F.End();
@@ -276,6 +279,7 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("OnPlayerSeatedAtCounter"), Diag, { FK2ParamSpec::In(TEXT("SeatedChar"), CharT) });
         FK2Val Ch = F.Param(TEXT("SeatedChar"));
         F.If(Ch.IsValidObj(), [&] {
+            F.SelfCall(TEXT("CancelWipeCountdown"));
             FK2Val Key; F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
             F.IfElse(GMKeyNonEmpty(F, Key), [&] {
                 F.Set(TEXT("CounterHolderPlayerId"), Key);
@@ -415,6 +419,15 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
                         F.ExtSet(BC, C.Core, TEXT("PlayerCurrentAlcohol"), F.Int(0));
                     });
                     F.Set(TEXT("IronWillActivationCount"), F.Var(TEXT("IronWillActivationCount")) + 1);
+                    F.SelfCall(TEXT("SyncBridgeEconomyFromKey"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
+                    F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    F.SelfCall(TEXT("SyncDiegeticScreenState"));
+                    F.If(F.Var(TEXT("bRoundActive")), [&] {
+                        F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                            F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+                        });
+                        GMRestartRoundBGM(F, C.Jukebox, C.Core);
+                    });
                     F.Set(TEXT("bActivated"), true);
                 });
             });

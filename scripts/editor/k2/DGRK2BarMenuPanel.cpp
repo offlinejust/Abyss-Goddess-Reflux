@@ -163,7 +163,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
     }
 
     UHorizontalBox* MetaStatsRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MetaStatsRow"));
-    if (UHorizontalBoxSlot* MS = MetaStatsRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtMetaStatsLine1"), TEXT("Опьянение: 15  |  Рука: 2  |  Трюки: 0"), 12, FLinearColor(0.88f, 0.90f, 0.96f, 1.0f)))) {
+    if (UHorizontalBoxSlot* MS = MetaStatsRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtMetaStatsLine1"), TEXT("Опьянение: 15  |  Рука: 2"), 12, FLinearColor(0.88f, 0.90f, 0.96f, 1.0f)))) {
         MS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         MS->SetHorizontalAlignment(HAlign_Left);
         MS->SetVerticalAlignment(VAlign_Center);
@@ -228,7 +228,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
             FK2ParamSpec::In(TEXT("AlcPenalty"),      IntT),
         });
         FK2Val HardLblS, ContPref, LvlShort, RndShort, StartLbl, CashPref, CoinsShort, CredSuf, CashIdle;
-        FK2Val LvPref, MaxLbl, AlcPref, HandPref, TrkPref, IWPref, CoinsPref, SoulsPref;
+        FK2Val LvPref, MaxLbl, AlcPref, HandPref, IWPref, CoinsPref, SoulsPref;
         F.Call(LocClass, TEXT("GetBarMenuStrings"), {
             FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
             FK2Arg::Out(HardLblS,   TEXT("HardModeLabel")),    FK2Arg::Out(ContPref,  TEXT("ContinuePrefix")),
@@ -237,9 +237,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
             FK2Arg::Out(CoinsShort, TEXT("CoinsShort")),       FK2Arg::Out(CredSuf,   TEXT("CreditsSuffix")),
             FK2Arg::Out(CashIdle,   TEXT("CashOutIdleLabel")), FK2Arg::Out(LvPref,    TEXT("LiverLevelPrefix")),
             FK2Arg::Out(MaxLbl,     TEXT("MaxLabel")),         FK2Arg::Out(AlcPref,   TEXT("MetaAlcPrefix")),
-            FK2Arg::Out(HandPref,   TEXT("MetaHandPrefix")),   FK2Arg::Out(TrkPref,   TEXT("MetaTricksPrefix")),
-            FK2Arg::Out(IWPref,     TEXT("MetaIWPrefix")),     FK2Arg::Out(CoinsPref, TEXT("MetaCoinsPrefix")),
-            FK2Arg::Out(SoulsPref,  TEXT("MetaSoulsPrefix")),
+            FK2Arg::Out(HandPref,   TEXT("MetaHandPrefix")),   FK2Arg::Out(IWPref,    TEXT("MetaIWPrefix")),
+            FK2Arg::Out(CoinsPref,  TEXT("MetaCoinsPrefix")),  FK2Arg::Out(SoulsPref, TEXT("MetaSoulsPrefix")),
         });
 
         SetTextBlockString(F, TEXT("HardModeLabel"), HardLblS);
@@ -266,15 +265,14 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         SetTextBlockString(F, TEXT("CashOutText"), SelectString(F, HasCoins, CashActiveS, CashIdle));
         F.SelfCall(TEXT("ShowNotice"), { FK2Arg::Named(TEXT("InNotice"), F.Str(TEXT(""))) });
 
-        FK2Val Lv, CurXP, ReqXP, Prog01, AlcMax, HLim, TrkCnt, MaxLP, SoulCap;
+        FK2Val Lv, CurXP, ReqXP, Prog01, AlcMax, HLim, MaxLP, SoulCap;
         F.Call(MathClass, TEXT("CalcLiverXPProgress"), {
             FK2Arg::Named(TEXT("TotalXP"), F.Param(TEXT("LiverXP"))),
             FK2Arg::Named(TEXT("bHardMode"), F.Param(TEXT("bHardMode"))),
             FK2Arg::Out(Lv, TEXT("Level")),             FK2Arg::Out(CurXP, TEXT("CurInLevelXP")),
             FK2Arg::Out(ReqXP, TEXT("ReqForNextXP")),   FK2Arg::Out(Prog01, TEXT("Progress01")),
             FK2Arg::Out(AlcMax, TEXT("AlcoholMax")),    FK2Arg::Out(HLim, TEXT("HandLimit")),
-            FK2Arg::Out(TrkCnt, TEXT("TrickCount")),    FK2Arg::Out(MaxLP, TEXT("MaxLP")),
-            FK2Arg::Out(SoulCap, TEXT("SoulCapacity")),
+            FK2Arg::Out(MaxLP, TEXT("MaxLP")),          FK2Arg::Out(SoulCap, TEXT("SoulCapacity")),
         });
         SetTextBlockString(F, TEXT("TxtLiverLevel"), LvPref + IntToString(F, Lv));
         SetTextBlockString(F, TEXT("TxtLiverXP"), SelectString(F, ReqXP <= 0, MaxLbl,
@@ -283,7 +281,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
 
         FK2Val EffAlc = MaxInt(F, AlcMax - F.Param(TEXT("AlcPenalty")), F.Int(1));
         SetTextBlockString(F, TEXT("TxtMetaStatsLine1"),
-            AlcPref + IntToString(F, EffAlc) + TEXT("  |  ") + HandPref + IntToString(F, HLim) + TEXT("  |  ") + TrkPref + IntToString(F, TrkCnt));
+            AlcPref + IntToString(F, EffAlc) + TEXT("  |  ") + HandPref + IntToString(F, HLim));
 
         FK2Val PendSuf = SelectString(F, F.Param(TEXT("PendingSouls")) > 0,
             F.Str(TEXT(" (+")) + IntToString(F, F.Param(TEXT("PendingSouls"))) + TEXT(")"), F.Str(TEXT("")));

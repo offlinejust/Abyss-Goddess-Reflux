@@ -434,30 +434,16 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtConfirmStop"), 24 }, { TEXT("TxtStopCoin"), 18 },
             { TEXT("TxtSuggestedRule"), 18 }, { TEXT("TxtSuggestedRuleDesc"), 14 },
             { TEXT("TxtCardTooltipTitle"), 16 }, { TEXT("TxtCardTooltipDesc"), 13 },
+            { TEXT("TxtCardHoverCost"), 20 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
         });
         SetImageFromPath(Ev, TEXT("ImgCoinLeft"),  Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgCoinRight"), Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
-        Ev.SelfCall(TEXT("EnsureDwarfSubtitleBound"));
         Ev.End();
     }
 
-    // 14. Event Destruct (unbind dwarf shout delegates)
-    {
-        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Destruct"), Diag);
-        Ev.IfAnd({
-            [&] { return Ev.Var(TEXT("bDwarfSubBound")); },
-            [&] { return Ev.Var(TEXT("BoundCommComp")).IsValidObj(); },
-        }, [&] {
-            Ev.UnbindDelegate(Ev.Var(TEXT("BoundCommComp")), UCommunicationComponent::StaticClass(), TEXT("OnPlayerShout"),   TEXT("HandleLocalDwarfShout"));
-            Ev.UnbindDelegate(Ev.Var(TEXT("BoundCommComp")), UCommunicationComponent::StaticClass(), TEXT("OnSubtitleShout"), TEXT("HandleLocalDwarfShout"));
-            Ev.Set(TEXT("bDwarfSubBound"), false);
-        });
-        Ev.End();
-    }
-
-    // 15. Event Tick (hand hover lift + 3D raycast hover sync)
+    // 14. Event Tick (hand hover lift + 3D raycast hover sync + Trick Tax badge projection)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Tick"), Diag);
         Ev.If(Ev.Var(TEXT("bLastVisible")), [&] {
@@ -498,6 +484,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
                     Ev.SelfCall(TEXT("SyncShotGlassCardHighlights"));
                     Ev.SelfCall(TEXT("UpdateCardTooltip"));
                 });
+                Ev.SelfCall(TEXT("UpdateCardHoverCostBadge"));
             });
         });
         Ev.End();

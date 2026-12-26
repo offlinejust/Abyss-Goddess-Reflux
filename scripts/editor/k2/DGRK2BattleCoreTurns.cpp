@@ -125,15 +125,24 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.End();
     }
 
-    // 17a. Decomposed Post-Cheer Phase helpers: ResolvePlayerBustOutcome, ResolveRoundOutcome, RunDrawCardPhase, AdvanceToRuleOrNextTurn
+    // 17a. Decomposed Post-Cheer Phase helpers: CompletePendingBustPlayer, ResolvePlayerBustOutcome, ResolveRoundOutcome, RunDrawCardPhase, AdvanceToRuleOrNextTurn
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CompletePendingBustPlayer"), Diag);
+        F.SelfCall(TEXT("SSOT_BustPlayer"));
+        F.SelfCall(TEXT("CleanupRoundVisuals"));
+        F.SelfCall(TEXT("BumpTableStateRevision"));
+        F.End();
+    }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolvePlayerBustOutcome"), Diag);
         F.Set(TEXT("LastRoundOutcome"), 3);
-        F.SelfCall(TEXT("SSOT_BustPlayer"));
         F.Set(TEXT("BattlePhase"), 12);
-        F.SelfCall(TEXT("CleanupRoundVisuals"));
-        F.SelfCall(TEXT("BumpTableStateRevision"));
         NotifyAV(F, C.GMClass, TEXT("RoundBustPlayer"), F.Int(0), F.Int(0));
+        F.IfElse(F.Var(TEXT("CheerHoldSeconds")) > 0.0f, [&] {
+            K2Ops::SetSelfTimer(F, TEXT("CompletePendingBustPlayer"), F.Float(1.85f));
+        }, [&] {
+            F.SelfCall(TEXT("CompletePendingBustPlayer"));
+        });
         F.End();
     }
     {
@@ -343,10 +352,14 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.End();
     }
 
-    // 17b. RunPostCheerPhases() : BustCheck(8) -> DrawCard(9) -> SuggestChangeRules(10) / ReduceAlcohol(11)
+    // 17b. RunPostCheerPhases() : ClearTray -> BustCheck(8) -> DrawCard(9) -> SuggestChangeRules(10) / ReduceAlcohol(11)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RunPostCheerPhases"), Diag);
         F.Set(TEXT("BattlePhase"), 8);
+        F.ForRange(F.Int(0), K2Ops::MinInt(F, F.ArrLen(F.Var(TEXT("BoardGlassOpened"))), F.Int(3)), [&](const FK2Val& Idx) {
+            F.ArrSet(F.Var(TEXT("BoardGlassOpened")), Idx, F.Bool(false), true);
+        });
+        NotifyAV(F, C.GMClass, TEXT("ClearTray"), F.Int(0), F.Int(0));
         F.Local(TEXT("Mult"), GetCoinMult(F));
         FK2Val MaxAlc;
         F.SelfCall(TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(MaxAlc, TEXT("MaxAlc")) });
