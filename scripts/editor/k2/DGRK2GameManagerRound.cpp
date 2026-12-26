@@ -186,6 +186,9 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             });
             F.SelfCall(TEXT("WakeAllDownedInPlaceAt99"));
             F.SelfCall(TEXT("RollbackAllParticipantsToRoundStart"));
+            F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+            });
             F.SelfCall(TEXT("EndRoundToSideA"));
             F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("OnRoundEndedCleanup")); });
             F.SelfCall(TEXT("Multicast_ClearSubtitles"));
@@ -280,13 +283,16 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                 F.Set(TEXT("bHardMode"), ReqHard);
                                 F.Set(TEXT("bRunInProgress"), true);
                                 F.ForEach(F.MapKeys(F.Var(TEXT("PlayerLiverXPByKey"))), [&](const FK2Val&, const FK2Val& K) {
-                                    FK2Val XP, InitLP;
+                                    FK2Val XP, InitLv, InitAlc, InitLP;
                                     F.MapTryGet(F.Var(TEXT("PlayerLiverXPByKey")), K, XP);
                                     F.Call(C.Math, TEXT("CalcLiverLevelFromXP"), {
                                         FK2Arg::Named(TEXT("TotalXP"), XP), FK2Arg::Named(TEXT("bHardMode"), ReqHard),
+                                        FK2Arg::Out(InitLv, TEXT("Level")), FK2Arg::Out(InitAlc, TEXT("AlcoholMax")),
                                         FK2Arg::Out(InitLP, TEXT("LP")),
                                     });
-                                    F.MapAdd(F.Var(TEXT("PlayerCurrentLPByKey")), K, InitLP);
+                                    F.MapAdd(F.Var(TEXT("PlayerLiverLevelByKey")), K, InitLv);
+                                    F.MapAdd(F.Var(TEXT("PlayerAlcoholMaxByKey")), K, InitAlc);
+                                    F.MapAdd(F.Var(TEXT("PlayerCurrentLPByKey")),  K, InitLP);
                                     F.SelfCall(TEXT("SyncBridgeEconomyFromKey"), { FK2Arg::Named(TEXT("PlayerKey"), K) });
                                 });
                             });

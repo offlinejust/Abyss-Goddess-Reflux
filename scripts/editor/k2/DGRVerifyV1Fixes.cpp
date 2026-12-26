@@ -283,7 +283,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             bReleasedOk = bFlagCleared && !GetBool(Femme, TEXT("bDefeatSequenceActive"));
         }
 
-        // Also verify RoundBustPlayer stops BGM and sets indefinite hold
+        // Also verify RoundBustPlayer stops BGM, sets indefinite hold, and Server_HandleStopGame clears hold & combat mode
         StartBGM.Exec();
         DGRK2::FDGRFunctionCall AvBust(GM, TEXT("NotifyBattlePhaseAV"));
         AvBust.Set<FName>(TEXT("EventCode"), FName(TEXT("RoundBustPlayer")));
@@ -292,9 +292,22 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         AvBust.Exec();
         const bool bBustStopAndHold = !GetBool(JB, TEXT("bDGRMusicActive")) && bIndefProp && GetBool(Femme, TEXT("bDefeatHoldIndefinite"));
 
-        Check(bBgmStoppedDraw && bIndefActive && bStillHolding && bReleasedOk && bBustStopAndHold,
-              FString::Printf(TEXT("V1Fix #3: Draw/Bust hold & BGM stop (bgmDraw=%d indef=%d stillHold=%d relOk=%d bustOk=%d)"),
-                              bBgmStoppedDraw ? 1 : 0, bIndefActive ? 1 : 0, bStillHolding ? 1 : 0, bReleasedOk ? 1 : 0, bBustStopAndHold ? 1 : 0));
+        AActor* Seat3 = World->SpawnActor<AActor>(SeatCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        APlayerCharacter* Ch3 = DummyCharCls ? World->SpawnActor<APlayerCharacter>(DummyCharCls, FVector::ZeroVector, FRotator::ZeroRotator, SP) : nullptr;
+        APlayerState* PS3 = World->SpawnActor<APlayerState>(APlayerState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        if (Ch3) Ch3->SetPlayerState(PS3);
+        SetObj(GM,    TEXT("SeatController"),  Seat3);
+        SetObj(Seat3, TEXT("SeatedCharacter"), Ch3);
+        SetBool(GM,   TEXT("bInDGRGame"),      true);
+        DGRK2::FDGRFunctionCall StopG(GM, TEXT("Server_HandleStopGame"));
+        StopG.Set<UObject*>(TEXT("RequesterPS"), PS3);
+        StopG.Exec();
+        const bool bStopClearsHold = !GetBool(Femme, TEXT("bDefeatHoldIndefinite")) && !GetBool(Femme, TEXT("bDefeatSequenceActive")) && !GetBool(Femme, TEXT("bCombatMode"));
+        if (Ch3) Ch3->Destroy();
+
+        Check(bBgmStoppedDraw && bIndefActive && bStillHolding && bReleasedOk && bBustStopAndHold && bStopClearsHold,
+              FString::Printf(TEXT("V1Fix #3: Draw/Bust hold, BGM stop & StopGame release (bgmDraw=%d indef=%d stillHold=%d relOk=%d bustOk=%d stopClr=%d)"),
+                              bBgmStoppedDraw ? 1 : 0, bIndefActive ? 1 : 0, bStillHolding ? 1 : 0, bReleasedOk ? 1 : 0, bBustStopAndHold ? 1 : 0, bStopClearsHold ? 1 : 0));
     }
 
     // ------------------------------------------------------------------------
@@ -322,11 +335,19 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                     UTextBlock* CostTB = Cast<UTextBlock>(GetObj(Hud, TEXT("TxtCardHoverCost")));
                     UWidget* BoxW      = Cast<UWidget>(GetObj(Hud, TEXT("BoxCardHoverCost")));
                     const bool bText10 = CostTB && CostTB->GetText().ToString().Contains(TEXT("10"));
+                    // Headless has no PC projection, so BoxCardHoverCost must stay Collapsed rather than floating at (0,0)
+                    const bool bCollapsedNoProj = BoxW && BoxW->GetVisibility() == ESlateVisibility::Collapsed;
 
+                    // Confirm Stop modal open must also suppress badge
+                    SetBool(Hud, TEXT("bConfirmStopOpen"), true);
+                    UpdCost.Exec();
+                    const bool bCollapsedModal = BoxW && BoxW->GetVisibility() == ESlateVisibility::Collapsed;
+
+                    SetBool(Hud, TEXT("bConfirmStopOpen"), false);
                     SetProp<int32>(Br, TEXT("RepTrickUseCoinCost"), 0);
                     UpdCost.Exec();
                     const bool bHidWhen0 = BoxW && BoxW->GetVisibility() == ESlateVisibility::Collapsed;
-                    bBadgeLogicOk = bText10 && bHidWhen0;
+                    bBadgeLogicOk = bText10 && bCollapsedNoProj && bCollapsedModal && bHidWhen0;
                 }
             }
         }
@@ -487,22 +508,26 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         Roll.Exec();
         const int32 LpAfterRollback = MapRead<FString, int32>(GM, TEXT("PlayerCurrentLPByKey"), TEXT("Fix9P"), -1);
 
-        // 9b: Starting a new HardMode run recomputes LP via XPToThisLevelHard (XP=65 -> Lv3 LP=1 Normal, Lv2 LP=0 Hard)
+        // 9b: Starting a new HardMode run recomputes LP, Level, and AlcoholMax via XPToThisLevelHard (XP=65 -> Lv2, AlcMax=16, LP=0)
         SetBool(GM, TEXT("bRunInProgress"), false);
         SetBool(GM, TEXT("bRoundActive"),   false);
         MapInsert<APlayerState*, FString>(GM, TEXT("PlayerKeysByState"), PS, TEXT("Fix9P"));
         MapInsert<FString, bool>(GM, TEXT("PlayerHasPaidEntryByKey"), TEXT("Fix9P"), true);
-        MapInsert<FString, int32>(GM, TEXT("PlayerLiverXPByKey"),   TEXT("Fix9P"), 65);
-        MapInsert<FString, int32>(GM, TEXT("PlayerCurrentLPByKey"), TEXT("Fix9P"), 1);
+        MapInsert<FString, int32>(GM, TEXT("PlayerLiverXPByKey"),    TEXT("Fix9P"), 65);
+        MapInsert<FString, int32>(GM, TEXT("PlayerLiverLevelByKey"), TEXT("Fix9P"), 3);
+        MapInsert<FString, int32>(GM, TEXT("PlayerAlcoholMaxByKey"), TEXT("Fix9P"), 17);
+        MapInsert<FString, int32>(GM, TEXT("PlayerCurrentLPByKey"),  TEXT("Fix9P"), 1);
         DGRK2::FDGRFunctionCall StartHard(GM, TEXT("Server_HandleStartOrContinueRequest"));
         StartHard.Set<UObject*>(TEXT("RequesterPS"), PS);
         CallSetBool(StartHard, TEXT("bRequestedHardMode"), true);
         StartHard.Exec();
-        const int32 LpAfterHardStart = MapRead<FString, int32>(GM, TEXT("PlayerCurrentLPByKey"), TEXT("Fix9P"), -1);
+        const int32 LpAfterHardStart  = MapRead<FString, int32>(GM, TEXT("PlayerCurrentLPByKey"),  TEXT("Fix9P"), -1);
+        const int32 LvAfterHardStart  = MapRead<FString, int32>(GM, TEXT("PlayerLiverLevelByKey"), TEXT("Fix9P"), -1);
+        const int32 AlcAfterHardStart = MapRead<FString, int32>(GM, TEXT("PlayerAlcoholMaxByKey"), TEXT("Fix9P"), -1);
 
-        Check(bNoRoundStartLP && LpAfterRollback == 1 && LpAfterHardStart == 0,
-              FString::Printf(TEXT("V1Fix #9: LP not rolled back & HardMode start=0 (noProp=%d afterRoll=%d afterHard=%d)"),
-                              bNoRoundStartLP ? 1 : 0, LpAfterRollback, LpAfterHardStart));
+        Check(bNoRoundStartLP && LpAfterRollback == 1 && LpAfterHardStart == 0 && LvAfterHardStart == 2 && AlcAfterHardStart == 16,
+              FString::Printf(TEXT("V1Fix #9: LP not rolled back & HardMode syncs Lv/Alc/LP (noProp=%d afterRoll=%d hardLP=%d hardLv=%d hardAlc=%d)"),
+                              bNoRoundStartLP ? 1 : 0, LpAfterRollback, LpAfterHardStart, LvAfterHardStart, AlcAfterHardStart));
     }
 
     // ------------------------------------------------------------------------

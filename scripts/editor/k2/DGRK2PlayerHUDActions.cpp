@@ -255,9 +255,9 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
         F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
             FK2Val CostVal = F.ExtGet(Br, C.Bridge, TEXT("RepTrickUseCoinCost"));
             FK2Val HovIdx  = F.Var(TEXT("LocalHoveredCardIdx"));
-            FK2Val ShowOk  = F.BoolAnd(
-                F.BoolAnd(F.Var(TEXT("CachedBattlePhase")) == 3, !F.Var(TEXT("bDiscardMode"))),
-                F.BoolAnd(F.BoolAnd(HovIdx >= 0, HovIdx < F.Var(TEXT("LocalHandLen"))), CostVal > 0));
+            FK2Val ModeOk  = F.BoolAnd(F.BoolAnd(F.Var(TEXT("CachedBattlePhase")) == 3, !F.Var(TEXT("bDiscardMode"))),
+                                       !F.Var(TEXT("bConfirmStopOpen")));
+            FK2Val ShowOk  = F.BoolAnd(ModeOk, F.BoolAnd(F.BoolAnd(HovIdx >= 0, HovIdx < F.Var(TEXT("LocalHandLen"))), CostVal > 0));
             F.IfElse(ShowOk, [&] {
                 FK2Val CanAff = F.ExtGet(Br, C.Bridge, TEXT("HellCoins")) >= CostVal;
                 SetTextBlockString(F, TEXT("TxtCardHoverCost"), F.Str(TEXT("-")) + IntToString(F, CostVal));
@@ -266,8 +266,8 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                 }, [&] {
                     SetTextColor(F, TEXT("TxtCardHoverCost"), MakeLinearColor(F, 1.0f, 0.25f, 0.25f, 1.0f));
                 });
-                SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::HitTestInvisible);
 
+                F.Local(TEXT("L_Placed"), F.Bool(false));
                 FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
                 F.If(PC.IsValidObj(), [&] {
                     F.If(!F.Var(TEXT("CachedShotGlass")).IsValidObj(), [&] {
@@ -296,12 +296,14 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                                         F.CallOn(CSlot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"), {
                                             FK2Arg::Named(TEXT("InPosition"), Pos),
                                         });
+                                        F.Set(TEXT("L_Placed"), true);
                                     });
                                 });
                             });
                         }
                     });
                 });
+                SetWidgetVisibilityIf(F, TEXT("BoxCardHoverCost"), F.Var(TEXT("L_Placed")), ESlateVisibility::HitTestInvisible);
             }, [&] {
                 SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
             });
