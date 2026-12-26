@@ -206,6 +206,10 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!IntoxBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIntoxicationComponentBlueprint failed: %s"), *Err); return 1; }
 
     // 3. Create skeletons for cyclic Blueprints (declarations only, zero graph post-patching)
+    //    Create SoulAndRabbitManager skeleton BEFORE PlayerBridge so UE4 never recompiles stale on-disk SoulMgr against new Bridge
+    UBlueprint* SoulMgrBP = DGRK2::CreateSoulAndRabbitManagerSkeleton(Err);
+    if (!SoulMgrBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateSoulAndRabbitManagerSkeleton failed: %s"), *Err); return 1; }
+
     UBlueprint* BridgeBP = DGRModTU::CreatePlayerBridgeSkeleton(Err);
     if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
 
@@ -221,12 +225,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* PlayerHUDWBP = DGRModTU::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UBlueprint* SoulMgrBP = DGRK2::CreateSoulAndRabbitManagerSkeleton(Err);
-    if (!SoulMgrBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateSoulAndRabbitManagerSkeleton failed: %s"), *Err); return 1; }
-
     UBlueprint* GameManagerBP = DGRModTU::CreateGameManagerSkeleton(
         BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
-        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, Err);
+        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, SoulMgrBP, Err);
     if (!GameManagerBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateGameManagerSkeleton failed: %s"), *Err); return 1; }
 
     // 4. Build single-pass Blueprints that reference GameManager callbacks
@@ -244,13 +245,13 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!DGRModTU::FinalizeGameManager(
             GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
             SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
-            IntoxBP, PassedOutBP, LocBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
+            IntoxBP, PassedOutBP, LocBP, SoulMgrBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
         return 1;
     }
 
     if (!DGRModTU::FinalizePlayerBridge(
-            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, BarOrderMenuStub, Err)) {
+            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, SoulReplaceWBP, BarOrderMenuStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
         return 1;
     }

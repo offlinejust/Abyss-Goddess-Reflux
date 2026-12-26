@@ -650,6 +650,66 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 Check(!Col2.GetBool(TEXT("ReturnValue")), TEXT("Task 3: Double-collect on Rabbit rejected cleanly"));
             }
 
+            // =====================================================================
+            // Task 4: End-to-End Integration (GM, PlayerBridge, BattleCore, SSOT)
+            // =====================================================================
+            {
+                UClass* BridgeCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+                Check(GMCls->FindPropertyByName(TEXT("SoulAndRabbitManager")) != nullptr &&
+                      GMCls->FindFunctionByName(TEXT("Server_HandleReplaceSoulSlot")) != nullptr,
+                      TEXT("Task 4: GameManager exposes SoulAndRabbitManager & Server_HandleReplaceSoulSlot"));
+                Check(BridgeCls != nullptr &&
+                      BridgeCls->FindFunctionByName(TEXT("Server_ReplaceSoulSlot")) != nullptr &&
+                      BridgeCls->FindFunctionByName(TEXT("Client_OpenSoulReplaceModal")) != nullptr,
+                      TEXT("Task 4: PlayerBridge exposes Server_ReplaceSoulSlot & Client_OpenSoulReplaceModal"));
+                Check(CoreCls->FindPropertyByName(TEXT("LastBaseVictoryReward")) != nullptr,
+                      TEXT("Task 4: BattleCore exposes LastBaseVictoryReward"));
+
+                // Wire GM->SoulAndRabbitManager = Mgr and verify co-op Miser01 x2 isolation in AwardVictoryToParticipants
+                SetObjP(GM, TEXT("SoulAndRabbitManager"), Mgr);
+                FStep2Call Clr4(Mgr, TEXT("ResetForNewRun"), InOutMissingFuncCalls);
+                Clr4.Exec();
+                SetupPlayer(KeyA, true, 100);
+                SetupPlayer(KeyB, true, 100);
+
+                // Only Player B buys Miser01 -> OnNewRoundStarting promotes it for B only
+                SpawnFixed(TEXT("DA_Soul_Common_Miser01"), 50, 0, false, false);
+                bool bOkM = false; int32 CodeM = -1;
+                Buy(KeyB, 0, -1, bOkM, CodeM); // B coins: 100 -> 50
+                FStep2Call StartM(Mgr, TEXT("OnNewRoundStarting"), InOutMissingFuncCalls);
+                StartM.Exec();
+
+                // Both A and B participate in round, then AwardVictoryToParticipants(50, 1)
+                for (const FString& PK : { KeyA, KeyB }) {
+                    FStep2Call MkP(GM, TEXT("MarkPlayerParticipatedInRound"), InOutMissingFuncCalls);
+                    MkP.Set<FString>(TEXT("PlayerKey"), PK);
+                    MkP.Exec();
+                }
+                FStep2Call AwV(GM, TEXT("AwardVictoryToParticipants"), InOutMissingFuncCalls);
+                AwV.Set<int32>(TEXT("RewardCoins"), 50);
+                AwV.Set<int32>(TEXT("WonLevel"), 1);
+                AwV.Exec();
+                Check(GetCoins(KeyA) == 150 && GetCoins(KeyB) == 150,
+                      FString::Printf(TEXT("Task 4: Co-op Miser01 isolation: A=100+50=%d, B=50+100=%d"),
+                                      GetCoins(KeyA), GetCoins(KeyB)));
+
+                // Verify TrySpawnOrQueueCursedSoul on GM spawns real soul actor via SoulAndRabbitManager
+                FStep2Call SpCS(GM, TEXT("TrySpawnOrQueueCursedSoul"), InOutMissingFuncCalls);
+                SpCS.Exec();
+                FArrayProperty* ActArrP = CastField<FArrayProperty>(Mgr->GetClass()->FindPropertyByName(TEXT("SpawnedSoulActors")));
+                const TArray<AActor*>* SpawnedArr = ActArrP ? ActArrP->ContainerPtrToValuePtr<TArray<AActor*>>(Mgr) : nullptr;
+                Check(SpawnedArr != nullptr && SpawnedArr->Num() == 1,
+                      FString::Printf(TEXT("Task 4: GM->TrySpawnOrQueueCursedSoul spawned 1 real SoulActor (got %d)"),
+                                      SpawnedArr ? SpawnedArr->Num() : -1));
+
+                // Verify ResetRunProgressPreserveMeta resets SoulAndRabbitManager & clears actors
+                FStep2Call RstGM(GM, TEXT("ResetRunProgressPreserveMeta"), InOutMissingFuncCalls);
+                RstGM.Exec();
+                Check(SpawnedArr != nullptr && SpawnedArr->Num() == 0,
+                      FString::Printf(TEXT("Task 4: ResetRunProgressPreserveMeta cleared SoulAndRabbitManager actors (got %d)"),
+                                      SpawnedArr ? SpawnedArr->Num() : -1));
+            }
+
             Mgr->Destroy();
             Core->Destroy();
             Deck->Destroy();

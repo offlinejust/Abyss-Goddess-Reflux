@@ -21,13 +21,13 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
 UBlueprint* CreateGameManagerSkeleton(UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
                                       UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP, UBlueprint* BattleMathBP,
                                       UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
-                                      UBlueprint* IntoxBP, FString& OutErr);
+                                      UBlueprint* IntoxBP, UBlueprint* SoulMgrBP, FString& OutErr);
 bool FinalizeGameManager(UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
                          UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP,
                          UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP, UBlueprint* BattleMathBP,
                          UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
                          UBlueprint* BattleCoreBP, UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
-                         UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub,
+                         UBlueprint* SoulMgrBP, UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub,
                          UWidgetBlueprint* UISubtitleStub, FString& OutErr);
 
 UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr);
@@ -44,7 +44,8 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr);
 bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
                           UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                           UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-                          UWidgetBlueprint* LevelUpToastWBP, UBlueprint* BarOrderMenuStub, FString& OutErr);
+                          UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
+                          UBlueprint* BarOrderMenuStub, FString& OutErr);
 
 UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub,
                                          FString& OutErr);

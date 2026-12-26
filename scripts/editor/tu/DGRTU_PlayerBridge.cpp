@@ -11,10 +11,11 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
                           UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                           UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-                          UWidgetBlueprint* LevelUpToastWBP, UBlueprint* BarOrderMenuStub, FString& OutErr) {
+                          UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
+                          UBlueprint* BarOrderMenuStub, FString& OutErr) {
     return DGRPlayerBridge::FinalizePlayerBridge(
         BridgeBP, GMBP, SaveBP, BarMenuPanelWBP, IronWillHUD, SurrenderHUD,
-        PlayerHUDWBP, LevelUpToastWBP, BarOrderMenuStub, OutErr);
+        PlayerHUDWBP, LevelUpToastWBP, SoulReplaceWBP, BarOrderMenuStub, OutErr);
 }
 
 } // namespace DGRModTU

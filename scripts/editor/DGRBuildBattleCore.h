@@ -310,6 +310,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
     DGRBP::AddVariable(BP, TEXT("LastRoundOutcome"), IntT, TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("bLastIsOverkill"), BoolT, TEXT("false"), true, false);
     DGRBP::AddVariable(BP, TEXT("LastVictoryReward"), IntT, TEXT("0"), true, false);
+    DGRBP::AddVariable(BP, TEXT("LastBaseVictoryReward"), IntT, TEXT("0"), true, false);
     DGRBP::AddVariable(BP, TEXT("bFinalVerdictRollbackTriggered"), BoolT, TEXT("false"), false, false);
     DGRBP::AddVariable(BP, TEXT("CheerHoldSeconds"), FloatT, TEXT("4.85"), false, false);
     DGRBP::AddVariable(BP, TEXT("LastComputedCheerHoldSec"), FloatT, TEXT("0.0"), false, false);
@@ -1550,6 +1551,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         UK2Node_VariableSet* S15 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 3540, 0, TEXT("0"));
         UK2Node_VariableSet* S16 = SetVarVal(G, TEXT("bLastIsOverkill"), nullptr, 3740, 0, TEXT("false"));
         UK2Node_VariableSet* S17 = SetVarVal(G, TEXT("LastVictoryReward"), nullptr, 3940, 0, TEXT("0"));
+        UK2Node_VariableSet* S17base = SetVarVal(G, TEXT("LastBaseVictoryReward"), nullptr, 3995, 0, TEXT("0"));
         UK2Node_VariableSet* S17b = SetVarVal(G, TEXT("bFinalVerdictRollbackTriggered"), nullptr, 4050, 0, TEXT("false"));
         UK2Node_VariableSet* S18 = SetVarVal(G, TEXT("PlayerAlcoholMax"), MathMaxInt(G, InPMax, 1, 4040, 140), 4160, 0);
         UK2Node_VariableSet* S19 = SetVarVal(G, TEXT("PlayerTrickCount"), InTrk, 4380, 0);
@@ -1572,7 +1574,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
         DGRBP::Exec(S4, S5); DGRBP::Exec(S5, S6); DGRBP::Exec(S6, S7); DGRBP::Exec(S7, S8);
         DGRBP::Exec(S8, S9); DGRBP::Exec(S9, S10); DGRBP::Exec(S10, S11); DGRBP::Exec(S11, ClrRndP); DGRBP::Exec(ClrRndP, S12);
         DGRBP::Exec(S12, S15); DGRBP::Exec(S15, S16);
-        DGRBP::Exec(S16, S17); DGRBP::Exec(S17, S17b); DGRBP::Exec(S17b, S18); DGRBP::Exec(S18, S19); DGRBP::Exec(S19, S20);
+        DGRBP::Exec(S16, S17); DGRBP::Exec(S17, S17base); DGRBP::Exec(S17base, S17b); DGRBP::Exec(S17b, S18); DGRBP::Exec(S18, S19); DGRBP::Exec(S19, S20);
         DGRBP::Exec(S20, CallCfgS); DGRBP::Exec(CallCfgS, S21); DGRBP::Exec(S21, CallXP); DGRBP::Exec(CallXP, S23);
 
         // Build initial hand into local arrays and push to GM SSOT
@@ -2845,7 +2847,17 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             DGRBP::Connect(GetVarPin(G, TEXT("PlayerCoinMultSoul"), 4380, YV + 340), CallRew->FindPin(TEXT("CoinMult2")));
             DGRBP::Exec(BrFamB, CallRew, UEdGraphSchema_K2::PN_Then);
 
+            // Base shared victory reward (CoinMult2=1.0) so each co-op participant applies their own Miser01 x2
+            UK2Node_CallFunction* CallRewBase = DGRBP::AddCall(G, MathClass, TEXT("CalcVictoryCoinReward"), 4900, YV);
+            DGRBP::Connect(GetVarPin(G, TEXT("PlayerCurrentAlcohol"), 4720, YV + 100), CallRewBase->FindPin(TEXT("PlayerCurrentAlcohol")));
+            DGRBP::Connect(GetVarPin(G, TEXT("FamCurrentAlcohol"), 4720, YV + 160), CallRewBase->FindPin(TEXT("FamCurrentAlcohol")));
+            DGRBP::Connect(GetVarPin(G, TEXT("FamAlcoholMax"), 4720, YV + 220), CallRewBase->FindPin(TEXT("FamAlcoholMax")));
+            CallRewBase->FindPin(TEXT("bPlayerIsBust"))->DefaultValue = TEXT("false");
+            DGRBP::Connect(GetLocPin(G, TEXT("L_Mult"), 4720, YV + 280), CallRewBase->FindPin(TEXT("CoinMult1")));
+            CallRewBase->FindPin(TEXT("CoinMult2"))->DefaultValue = TEXT("1.0");
+
             UK2Node_VariableSet* V2 = SetVarVal(G, TEXT("LastVictoryReward"), CallRew->FindPin(TEXT("Reward")), 5200, YV);
+            UK2Node_VariableSet* V2b = SetVarVal(G, TEXT("LastBaseVictoryReward"), CallRewBase->FindPin(TEXT("Reward")), 5330, YV);
             UK2Node_VariableSet* V3 = SetVarVal(G, TEXT("bLastIsOverkill"), CallRew->FindPin(TEXT("bIsFamOverkill")), 5460, YV);
             // Clear ONLY round-scoped penalty (0017 Femme's Blessing); preserve Cool Off run penalty (Bug #7)
             UK2Node_CallFunction* VClrP = DGRBP::AddSelfCall(G, TEXT("SSOT_ClearRoundAlcPenalty"), 5620, YV);
@@ -2859,7 +2871,7 @@ inline UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint
             VSync->FindPin(TEXT("bIsBust"))->DefaultValue = TEXT("false");
             UK2Node_VariableSet* V7 = SetVarVal(G, TEXT("LastRoundOutcome"), nullptr, 6360, YV, TEXT("2"));
             UK2Node_VariableSet* V8 = SetVarVal(G, TEXT("BattlePhase"), nullptr, 6600, YV, TEXT("12"));
-            DGRBP::Exec(CallRew, V2); DGRBP::Exec(V2, V3); DGRBP::Exec(V3, VClrP); DGRBP::Exec(VClrP, V4);
+            DGRBP::Exec(CallRew, CallRewBase); DGRBP::Exec(CallRewBase, V2); DGRBP::Exec(V2, V2b); DGRBP::Exec(V2b, V3); DGRBP::Exec(V3, VClrP); DGRBP::Exec(VClrP, V4);
             DGRBP::Exec(V4, VSync); DGRBP::Exec(VSync, V7); DGRBP::Exec(V7, V8);
 
             // Unlock Astarquila (120) if won with Pukey Kiss (0009)

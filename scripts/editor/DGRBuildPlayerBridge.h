@@ -125,6 +125,13 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     UK2Node_CustomEvent* EvCancelPay = DGRBP::AddCustomEvent(
         EG, TEXT("Client_CancelEntryPayment"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2040);
     DGRBP::AddCustomEventParam(EvCancelPay, TEXT("Reason"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String));
+    UK2Node_CustomEvent* EvSoulRep = DGRBP::AddCustomEvent(
+        EG, TEXT("Client_OpenSoulReplaceModal"), FUNC_Net | FUNC_NetClient | FUNC_NetReliable, 0, 2380);
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("SpotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("IncomingSoulRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("IncomingPrice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("CurrentSoulRows"),
+                               DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name, nullptr, EPinContainerType::Array));
     DGRBP::AddCustomEvent(EG, TEXT("TryInjectBarMenuPanel"), 0, 0, 2100);
     {
         UK2Node_FunctionEntry* Entry = nullptr;
@@ -148,9 +155,9 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
                                  UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                                  UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-                                 UWidgetBlueprint* LevelUpToastWBP,
+                                 UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
                                  UBlueprint* BarOrderMenuStub, FString& OutErr) {
-    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !LevelUpToastWBP || !BarOrderMenuStub) {
+    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !BarOrderMenuStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
@@ -166,11 +173,13 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     UClass* SurClass = SurrenderHUD->GeneratedClass;
     UClass* PHUDClass = PlayerHUDWBP->GeneratedClass;
     UClass* ToastClass = LevelUpToastWBP->GeneratedClass;
+    UClass* SoulRepClass = SoulReplaceWBP->GeneratedClass;
 
     DGRBP::AddVariable(BridgeBP, TEXT("IronWillHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, IWClass));
     DGRBP::AddVariable(BridgeBP, TEXT("SurrenderHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SurClass));
     DGRBP::AddVariable(BridgeBP, TEXT("PlayerHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, PHUDClass));
     DGRBP::AddVariable(BridgeBP, TEXT("LevelUpToastWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ToastClass));
+    DGRBP::AddVariable(BridgeBP, TEXT("SoulReplaceHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SoulRepClass));
     DGRBP::AddVariable(BridgeBP, TEXT("bWasSession7HudCursorActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
     if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
 
@@ -1348,6 +1357,84 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(PH, CallGM->FindPin(TEXT("HoveredIdx")));
         DGRBP::Connect(PS, CallGM->FindPin(TEXT("Selected0Idx")));
         DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+    }
+
+    // Server_ReplaceSoulSlot(SpotIndex, ReplaceSlotIndex) -> GM->Server_HandleReplaceSoulSlot(OwnerPlayerState, SpotIndex, ReplaceSlotIndex)
+    {
+        const int32 BaseY = 7160;
+        UK2Node_CustomEvent* EvRpc = DGRBP::AddCustomEvent(
+            EG, TEXT("Server_ReplaceSoulSlot"), FUNC_Net | FUNC_NetServer | FUNC_NetReliable, 0, BaseY);
+        UEdGraphPin* PSpot = DGRBP::AddCustomEventParam(EvRpc, TEXT("SpotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UEdGraphPin* PSlot = DGRBP::AddCustomEventParam(EvRpc, TEXT("ReplaceSlotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+        UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 280, BaseY);
+        GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
+        UK2Node_DynamicCast* CastGM = DGRBP::AddCast(EG, GMClass, 580, BaseY);
+        DGRBP::Connect(GetGM->GetReturnValuePin(), CastGM->GetCastSourcePin());
+        UK2Node_VariableGet* GetPS = DGRBP::AddVarGet(EG, TEXT("OwnerPlayerState"), 600, BaseY + 140);
+        UK2Node_CallFunction* CallGM = DGRBP::AddCall(EG, GMClass, TEXT("Server_HandleReplaceSoulSlot"), 900, BaseY);
+        DGRBP::Connect(CastGM->GetCastResultPin(), CallGM->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetPS->FindPin(TEXT("OwnerPlayerState")), CallGM->FindPin(TEXT("RequesterPS")));
+        DGRBP::Connect(PSpot, CallGM->FindPin(TEXT("SpotIndex")));
+        DGRBP::Connect(PSlot, CallGM->FindPin(TEXT("ReplaceSlotIndex")));
+        DGRBP::Exec(EvRpc, GetGM); DGRBP::Exec(GetGM, CastGM); DGRBP::Exec(CastGM, CallGM);
+    }
+
+    // Client_OpenSoulReplaceModal: lazily creates W_DGR_SoulReplaceHUD on local client and opens slot selector
+    {
+        UK2Node_CustomEvent* EvSR = nullptr;
+        for (UEdGraphNode* N : EG->Nodes) {
+            if (UK2Node_CustomEvent* CE = Cast<UK2Node_CustomEvent>(N)) {
+                if (CE->CustomFunctionName == TEXT("Client_OpenSoulReplaceModal")) { EvSR = CE; break; }
+            }
+        }
+        if (EvSR) {
+            const int32 SY = 9600;
+            UK2Node_CallFunction* GetOwn = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("GetOwner"), 180, SY + 140);
+            UK2Node_DynamicCast* CastPC = DGRBP::AddCast(EG, APlayerController::StaticClass(), 360, SY);
+            DGRBP::Connect(GetOwn->GetReturnValuePin(), CastPC->GetCastSourcePin());
+            DGRBP::Exec(EvSR, CastPC);
+
+            UK2Node_CallFunction* IsLoc = DGRBP::AddCall(EG, AController::StaticClass(), TEXT("IsLocalController"), 620, SY + 140);
+            DGRBP::Connect(CastPC->GetCastResultPin(), IsLoc->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_IfThenElse* BrLoc = DGRBP::AddBranch(EG, 800, SY);
+            DGRBP::Exec(CastPC, BrLoc);
+            DGRBP::Connect(IsLoc->GetReturnValuePin(), BrLoc->GetConditionPin());
+
+            UK2Node_VariableGet* GetW = DGRBP::AddVarGet(EG, TEXT("SoulReplaceHUDWidget"), 980, SY + 140);
+            UK2Node_CallFunction* ValW = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 1180, SY + 140);
+            DGRBP::Connect(GetW->FindPin(TEXT("SoulReplaceHUDWidget")), ValW->FindPin(TEXT("Object")));
+            UK2Node_IfThenElse* BrW = DGRBP::AddBranch(EG, 1360, SY);
+            DGRBP::Exec(BrLoc, BrW, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Connect(ValW->GetReturnValuePin(), BrW->GetConditionPin());
+
+            UK2Node_CallFunction* CrW = DGRBP::AddCall(EG, UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), 1600, SY - 120);
+            CrW->FindPin(TEXT("WidgetType"))->DefaultObject = SoulRepClass;
+            DGRBP::Connect(CastPC->GetCastResultPin(), CrW->FindPin(TEXT("OwningPlayer")));
+            UK2Node_DynamicCast* CastW = DGRBP::AddCast(EG, SoulRepClass, 1900, SY - 120);
+            DGRBP::Connect(CrW->GetReturnValuePin(), CastW->GetCastSourcePin());
+            UK2Node_VariableSet* SetW = DGRBP::AddVarSet(EG, TEXT("SoulReplaceHUDWidget"), 2160, SY - 120);
+            DGRBP::Connect(CastW->GetCastResultPin(), SetW->FindPin(TEXT("SoulReplaceHUDWidget")));
+            UK2Node_Self* SelfSR = DGRBP::SpawnNode<UK2Node_Self>(EG, 2360, SY - 220);
+            SelfSR->AllocateDefaultPins();
+            UK2Node_VariableSet* SetBrW = DGRBP::AddVarSet(EG, TEXT("OwningBridge"), 2420, SY - 120, SoulRepClass);
+            DGRBP::Connect(CastW->GetCastResultPin(), SetBrW->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(SelfSR->FindPin(UEdGraphSchema_K2::PN_Self), SetBrW->FindPin(TEXT("OwningBridge")));
+            UK2Node_CallFunction* AddVP = DGRBP::AddCall(EG, UUserWidget::StaticClass(), TEXT("AddToViewport"), 2700, SY - 120);
+            DGRBP::Connect(CastW->GetCastResultPin(), AddVP->FindPin(UEdGraphSchema_K2::PN_Self));
+            AddVP->FindPin(TEXT("ZOrder"))->DefaultValue = TEXT("60");
+            DGRBP::Exec(BrW, CrW, UEdGraphSchema_K2::PN_Else);
+            DGRBP::Exec(CrW, CastW); DGRBP::Exec(CastW, SetW); DGRBP::Exec(SetW, SetBrW); DGRBP::Exec(SetBrW, AddVP);
+
+            UK2Node_VariableGet* GetW2 = DGRBP::AddVarGet(EG, TEXT("SoulReplaceHUDWidget"), 2900, SY + 140);
+            UK2Node_CallFunction* OpenM = DGRBP::AddCall(EG, SoulRepClass, TEXT("OpenReplaceModal"), 3060, SY);
+            DGRBP::Connect(GetW2->FindPin(TEXT("SoulReplaceHUDWidget")), OpenM->FindPin(UEdGraphSchema_K2::PN_Self));
+            DGRBP::Connect(EvSR->FindPin(TEXT("SpotIndex")), OpenM->FindPin(TEXT("SpotIndex")));
+            DGRBP::Connect(EvSR->FindPin(TEXT("IncomingSoulRow")), OpenM->FindPin(TEXT("IncomingSoulRow")));
+            DGRBP::Connect(EvSR->FindPin(TEXT("IncomingPrice")), OpenM->FindPin(TEXT("IncomingPrice")));
+            DGRBP::Connect(EvSR->FindPin(TEXT("CurrentSoulRows")), OpenM->FindPin(TEXT("CurrentRows")));
+            DGRBP::Exec(BrW, OpenM, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(AddVP, OpenM);
+        }
     }
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BridgeBP);

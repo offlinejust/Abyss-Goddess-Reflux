@@ -3,6 +3,7 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlayerProgressSSOT.h"
+#include "DGRK2SoulGameHooks.h"
 #include "DGRBuildCombatAV.h"
 #include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
@@ -66,9 +67,9 @@ inline UBlueprint* CreateGameManagerSkeleton(
     UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
     UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
-    UBlueprint* CoinFlipBP, UBlueprint* IntoxBP, FString& OutErr) {
+    UBlueprint* CoinFlipBP, UBlueprint* IntoxBP, UBlueprint* SoulMgrBP, FString& OutErr) {
     if (!BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !JukeboxCtrlBP ||
-        !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !IntoxBP) {
+        !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !IntoxBP || !SoulMgrBP) {
         OutErr = TEXT("Null dependency passed to CreateGameManagerSkeleton");
         return nullptr;
     }
@@ -89,6 +90,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     UClass* VFXClass = DrinkVFXBP->GeneratedClass;
     UClass* CoinClass = CoinFlipBP->GeneratedClass;
     UClass* IntoxClass = IntoxBP->GeneratedClass;
+    UClass* SoulMgrClass = SoulMgrBP->GeneratedClass;
     (void)BattleMathBP;
 
     USCS_Node* GMRootNode = DGRBP::AddSCSComponent(GMBP, USceneComponent::StaticClass(), TEXT("Root"));
@@ -164,6 +166,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     DGRBP::AddVariable(GMBP, TEXT("DeckAndRules"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, DeckClass), TEXT(""), true, false);
     DGRBP::AddVariable(GMBP, TEXT("DrinkVFXController"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, VFXClass), TEXT(""), true, false);
     DGRBP::AddVariable(GMBP, TEXT("CoinFlipActor"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, CoinClass), TEXT(""), true, false);
+    DGRBP::AddVariable(GMBP, TEXT("SoulAndRabbitManager"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SoulMgrClass), TEXT(""), true, false);
 
     // --- Variables: PassedOut & Wipe ---
     DGRBP::AddVariable(GMBP, TEXT("bInDGRGame"),
@@ -415,7 +418,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
 
     // --- Single Source of Truth (*ByKey) per-player progress functions (callable by BattleCore) ---
     DGRPlayerProgressSSOT::AddSSOTLeafFunctions(
-        GMBP, BattleMathBP->GeneratedClass, DeckRulesBP->GeneratedClass, BridgeClass);
+        GMBP, BattleMathBP->GeneratedClass, DeckRulesBP->GeneratedClass, BridgeClass, SoulMgrClass);
 
     if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return nullptr;
     return GMBP;
@@ -1336,7 +1339,7 @@ inline bool AddIntoxAndPassedOutFunctions(
 inline bool AddSession7SystemFunctions(
     UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass, UClass* CoreClass,
     UClass* SeatCtrlClass, UClass* JukeboxCtrlClass, UClass* IntoxClass, UClass* PassedOutClass,
-    UClass* FemmeClass, FString& OutErr) {
+    UClass* FemmeClass, UClass* SoulMgrClass, FString& OutErr) {
     UClass* SeatClass = SeatCtrlClass; (void)SeatClass; (void)PassedOutClass;
     // --- Session 7 Systems functions ---
     // 4b. TickFemmeIdleSobering(DeltaSeconds: float) — SPEC.md §6.3
@@ -1601,7 +1604,19 @@ inline bool AddSession7SystemFunctions(
         UK2Node_VariableSet* SetCnt = DGRBP::AddVarSet(G, TEXT("CursedSoulSpawnCount"), 2260, -160);
         DGRBP::Connect(IncCnt->GetReturnValuePin(), SetCnt->FindPin(TEXT("CursedSoulSpawnCount")));
         DGRBP::Exec(AddId, SetCnt);
-        DGRBP::Exec(SetCnt, Res);
+
+        // Delegate real world actor spawn to SoulAndRabbitManager when present
+        UK2Node_VariableGet* GetSMCS = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 2260, -340);
+        UK2Node_CallFunction* ValSMCS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2400, -340);
+        DGRBP::Connect(GetSMCS->FindPin(TEXT("SoulAndRabbitManager")), ValSMCS->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMCS = DGRBP::AddBranch(G, 2420, -160);
+        DGRBP::Connect(ValSMCS->GetReturnValuePin(), BrSMCS->GetConditionPin());
+        UK2Node_CallFunction* CallSMCS = DGRBP::AddCall(G, SoulMgrClass, TEXT("SpawnOrQueueCursedSoul"), 2560, -240);
+        DGRBP::Connect(GetSMCS->FindPin(TEXT("SoulAndRabbitManager")), CallSMCS->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(SetCnt, BrSMCS);
+        DGRBP::Exec(BrSMCS, CallSMCS, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMCS, Res);
+        DGRBP::Exec(BrSMCS, Res, UEdGraphSchema_K2::PN_Else);
 
         // All 8 spots full -> PendingCursedSoulQueue++ -> return -1
         UK2Node_VariableGet* GetQ = DGRBP::AddVarGet(G, TEXT("PendingCursedSoulQueue"), 760, 320);
@@ -2219,8 +2234,20 @@ inline bool AddSession7SystemFunctions(
         UK2Node_CallFunction* ValDeck = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2700, 140);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), ValDeck->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrDeck = DGRBP::AddBranch(G, 2880, 0);
-        DGRBP::Exec(ClrCI, BrDeck);
         DGRBP::Connect(ValDeck->GetReturnValuePin(), BrDeck->GetConditionPin());
+
+        // Also reset SoulAndRabbitManager (despawn all souls & Rabbit, clear run soul maps & queues)
+        UK2Node_VariableGet* GetSMR = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 2280, -240);
+        UK2Node_CallFunction* ValSMR = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2440, -240);
+        DGRBP::Connect(GetSMR->FindPin(TEXT("SoulAndRabbitManager")), ValSMR->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMR = DGRBP::AddBranch(G, 2600, -240);
+        DGRBP::Connect(ValSMR->GetReturnValuePin(), BrSMR->GetConditionPin());
+        UK2Node_CallFunction* CallSMR = DGRBP::AddCall(G, SoulMgrClass, TEXT("ResetForNewRun"), 2820, -280);
+        DGRBP::Connect(GetSMR->FindPin(TEXT("SoulAndRabbitManager")), CallSMR->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(ClrCI, BrSMR);
+        DGRBP::Exec(BrSMR, CallSMR, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMR, BrDeck);
+        DGRBP::Exec(BrSMR, BrDeck, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_CallFunction* ResetDeck = DGRBP::AddCall(G, DeckClass, TEXT("ResetToInitialDeck"), 3120, -60);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), ResetDeck->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -2547,7 +2574,15 @@ inline bool AddSession7SystemFunctions(
 
         UK2Node_CallFunction* Wake99 = DGRBP::AddSelfCall(G, TEXT("WakeAllDownedInPlaceAt99"), 4600, 420);
         UK2Node_CallFunction* RollStop = DGRBP::AddSelfCall(G, TEXT("RollbackAllParticipantsToRoundStart"), 4740, 420);
-        UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 5020, 420);
+        // Expire NextRound buffs on StopGame while preserving Cursed Souls in Abyss Bar (SPEC.md §7)
+        UK2Node_VariableGet* GetSMSt = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 4760, 620);
+        UK2Node_CallFunction* ValSMSt = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4900, 620);
+        DGRBP::Connect(GetSMSt->FindPin(TEXT("SoulAndRabbitManager")), ValSMSt->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMSt = DGRBP::AddBranch(G, 4900, 420);
+        DGRBP::Connect(ValSMSt->GetReturnValuePin(), BrSMSt->GetConditionPin());
+        UK2Node_CallFunction* CallSMSt = DGRBP::AddCall(G, SoulMgrClass, TEXT("OnRoundEndedCleanup"), 5040, 560);
+        DGRBP::Connect(GetSMSt->FindPin(TEXT("SoulAndRabbitManager")), CallSMSt->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* EndSideA = DGRBP::AddSelfCall(G, TEXT("EndRoundToSideA"), 5200, 420);
         UK2Node_CallFunction* ClrSubs = DGRBP::AddSelfCall(G, TEXT("Multicast_ClearSubtitles"), 5300, 420);
 
         UK2Node_VariableGet* GetCnt = DGRBP::AddVarGet(G, TEXT("StopGameTriggerCount"), 5160, 560);
@@ -2576,7 +2611,10 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(CleanBC, Wake99);
         DGRBP::Exec(BrBC, Wake99, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(Wake99, RollStop);
-        DGRBP::Exec(RollStop, EndSideA);
+        DGRBP::Exec(RollStop, BrSMSt);
+        DGRBP::Exec(BrSMSt, CallSMSt, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMSt, EndSideA);
+        DGRBP::Exec(BrSMSt, EndSideA, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(EndSideA, ClrSubs);
         DGRBP::Exec(ClrSubs, SetCnt);
         DGRBP::Exec(SetCnt, SetOk);
@@ -2837,7 +2875,7 @@ inline bool AddSession7SystemFunctions(
 
 inline bool AddBarAndRoundFunctions(
     UBlueprint* GMBP, UClass* CounterClass, UClass* JukeboxCtrlClass, UClass* SeatCtrlClass,
-    UClass* BridgeClass, UClass* FemmeClass, UClass* MathClass, UClass* CoreClass, UClass* IntoxClass, FString& OutErr) {
+    UClass* BridgeClass, UClass* FemmeClass, UClass* MathClass, UClass* CoreClass, UClass* IntoxClass, UClass* SoulMgrClass, FString& OutErr) {
     (void)OutErr;
 
     // 0. PullCurrentAlcoholFromDRG(TargetChar, AlcoholMax) -> int32 CurrentAlcohol (defined first so round/seat flows call it directly)
@@ -3159,11 +3197,33 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(CallLv->FindPin(TEXT("HandLimit")), CallStartR->FindPin(TEXT("InPlayerHandLimit")));
         DGRBP::Connect(GetStartC->FindPin(TEXT("Coins")), CallStartR->FindPin(TEXT("InPlayerCoins")));
         DGRBP::Connect(GetStartXP->FindPin(TEXT("TotalXP")), CallStartR->FindPin(TEXT("InPlayerTotalXP")));
-        DGRBP::Exec(CallLv, CallStartR);
+
+        // Despawn intermission souls & Rabbit, promote PendingNextRound -> ActiveRoundBuffs, populate BoostedSpecialDrinkIDs
+        UK2Node_VariableGet* GetSMN = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 8460, -260);
+        UK2Node_CallFunction* ValSMN = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 8600, -260);
+        DGRBP::Connect(GetSMN->FindPin(TEXT("SoulAndRabbitManager")), ValSMN->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMN = DGRBP::AddBranch(G, 8520, -40);
+        DGRBP::Connect(ValSMN->GetReturnValuePin(), BrSMN->GetConditionPin());
+        UK2Node_CallFunction* CallSMNewR = DGRBP::AddCall(G, SoulMgrClass, TEXT("OnNewRoundStarting"), 8660, -240);
+        DGRBP::Connect(GetSMN->FindPin(TEXT("SoulAndRabbitManager")), CallSMNewR->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Exec(CallLv, BrSMN);
+        DGRBP::Exec(BrSMN, CallSMNewR, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMNewR, CallStartR);
+        DGRBP::Exec(BrSMN, CallStartR, UEdGraphSchema_K2::PN_Else);
+
+        // Apply active player's soul bonuses (AlcoholMax, HandLimit, FreeChange, ReqOffset, CoinMult) to BattleCore
+        UK2Node_IfThenElse* BrSMApp = DGRBP::AddBranch(G, 8720, -40);
+        DGRBP::Connect(ValSMN->GetReturnValuePin(), BrSMApp->GetConditionPin());
+        UK2Node_CallFunction* CallSMApp = DGRBP::AddCall(G, SoulMgrClass, TEXT("ApplyActivePlayerBonusesToBattleCore"), 8820, -260);
+        DGRBP::Connect(GetSMN->FindPin(TEXT("SoulAndRabbitManager")), CallSMApp->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(ResStartK->FindPin(TEXT("PlayerKey")), CallSMApp->FindPin(TEXT("PlayerKey")));
 
         // Initialize fresh hands for ALL players with HasPaidEntry == true at round start (SPEC.md §8.2)
-        UK2Node_CallFunction* InitAllH = DGRBP::AddSelfCall(G, TEXT("InitAllPaidPlayersHands"), 8800, -160);
-        DGRBP::Exec(CallStartR, InitAllH);
+        UK2Node_CallFunction* InitAllH = DGRBP::AddSelfCall(G, TEXT("InitAllPaidPlayersHands"), 8960, -160);
+        DGRBP::Exec(CallStartR, BrSMApp);
+        DGRBP::Exec(BrSMApp, CallSMApp, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMApp, InitAllH);
+        DGRBP::Exec(BrSMApp, InitAllH, UEdGraphSchema_K2::PN_Else);
 
         // Sync BattleCore->PlayerCurrentAlcohol using EFFECTIVE max (Bug #7) & sync Intox base max
         UK2Node_VariableGet* GetIntStart = DGRBP::AddVarGet(G, TEXT("IntoxicationComponent"), 8740, 140, APlayerCharacter::StaticClass());
@@ -3172,7 +3232,9 @@ inline bool AddBarAndRoundFunctions(
         DGRBP::Connect(GetIntStart->FindPin(TEXT("IntoxicationComponent")), CastIntStart->GetCastSourcePin());
         UK2Node_CallFunction* SetBaseStart = DGRBP::AddCall(G, IntoxClass, TEXT("SetDGRBaseAlcoholMax"), 8920, -140);
         DGRBP::Connect(CastIntStart->GetCastResultPin(), SetBaseStart->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(CallLv->FindPin(TEXT("AlcoholMax")), SetBaseStart->FindPin(TEXT("BaseAlcoholMax")));
+        UK2Node_VariableGet* GetBCPMaxS = DGRBP::AddVarGet(G, TEXT("PlayerAlcoholMax"), 8840, 180, CoreClass);
+        DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), GetBCPMaxS->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(GetBCPMaxS->FindPin(TEXT("PlayerAlcoholMax")), SetBaseStart->FindPin(TEXT("BaseAlcoholMax")));
         UK2Node_CallFunction* EffMaxStart = DGRBP::AddCall(G, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), 8920, 80);
         DGRBP::Connect(GetBCStart->FindPin(TEXT("BattleCore")), EffMaxStart->FindPin(UEdGraphSchema_K2::PN_Self));
         UK2Node_CallFunction* PullStartAlc = DGRBP::AddSelfCall(G, TEXT("PullCurrentAlcoholFromDRG"), 9060, -40);
@@ -4060,7 +4122,7 @@ inline bool AddCoreAndEventGraph(
     UBlueprint* GMBP, UClass* BridgeClass, UClass* FemmeClass, UClass* SubtitlesClass,
     UClass* CounterClass, UClass* JukeboxCtrlClass, UClass* SeatCtrlClass,
     UClass* MathClass, UClass* DeckClass, UClass* VFXClass, UClass* CoinClass, UClass* CoreClass,
-    UClass* IntoxClass, UClass* LocClass, UK2Node_CustomEvent* EvMcSpeak, UK2Node_CustomEvent* EvCloseMenus,
+    UClass* IntoxClass, UClass* LocClass, UClass* SoulMgrClass, UK2Node_CustomEvent* EvMcSpeak, UK2Node_CustomEvent* EvCloseMenus,
     UK2Node_CustomEvent* EvInitS5, UK2Node_CustomEvent* EvInitS6, FString& OutErr) {
     (void)SubtitlesClass;
     // --- Session 4 core functions + EventGraph (BeginPlay, Lloyd hide, TipJar, Greet, PollPlayerArray) ---
@@ -4993,14 +5055,25 @@ inline bool AddCoreAndEventGraph(
         UK2Node_VariableSet* SetPMaxCU = DGRBP::AddVarSet(EG, TEXT("PlayerAlcoholMax"), 4160, 3900, CoreClass);
         DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), SetPMaxCU->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CalcLvCU->FindPin(TEXT("AlcoholMax")), SetPMaxCU->FindPin(TEXT("PlayerAlcoholMax")));
-        // Sync IntoxicationComponent base alcohol max (Bug #7)
+        // Co-op relay: apply newly seated dwarf's personal soul bonuses onto BattleCore
+        UK2Node_VariableGet* GetSMCU = DGRBP::AddVarGet(EG, TEXT("SoulAndRabbitManager"), 4160, 3660);
+        UK2Node_CallFunction* ValSMCU = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 4300, 3660);
+        DGRBP::Connect(GetSMCU->FindPin(TEXT("SoulAndRabbitManager")), ValSMCU->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMCU = DGRBP::AddBranch(EG, 4220, 3900);
+        DGRBP::Connect(ValSMCU->GetReturnValuePin(), BrSMCU->GetConditionPin());
+        UK2Node_CallFunction* CallSMCU = DGRBP::AddCall(EG, SoulMgrClass, TEXT("ApplyActivePlayerBonusesToBattleCore"), 4380, 3560);
+        DGRBP::Connect(GetSMCU->FindPin(TEXT("SoulAndRabbitManager")), CallSMCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(FindRegCU->FindPin(TEXT("Value")), CallSMCU->FindPin(TEXT("PlayerKey")));
+        // Sync IntoxicationComponent base alcohol max (with soul bonuses)
         UK2Node_VariableGet* GetIntCU = DGRBP::AddVarGet(EG, TEXT("IntoxicationComponent"), 4120, 4040, APlayerCharacter::StaticClass());
         DGRBP::Connect(UsedUserPin, GetIntCU->FindPin(UEdGraphSchema_K2::PN_Self));
-        UK2Node_DynamicCast* CastIntCU = DGRBP::AddCast(EG, IntoxClass, 4200, 3900);
+        UK2Node_DynamicCast* CastIntCU = DGRBP::AddCast(EG, IntoxClass, 4340, 3900);
         DGRBP::Connect(GetIntCU->FindPin(TEXT("IntoxicationComponent")), CastIntCU->GetCastSourcePin());
-        UK2Node_CallFunction* SetBaseCU = DGRBP::AddCall(EG, IntoxClass, TEXT("SetDGRBaseAlcoholMax"), 4280, 3840);
+        UK2Node_VariableGet* GetBCPMaxCU = DGRBP::AddVarGet(EG, TEXT("PlayerAlcoholMax"), 4240, 4120, CoreClass);
+        DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), GetBCPMaxCU->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* SetBaseCU = DGRBP::AddCall(EG, IntoxClass, TEXT("SetDGRBaseAlcoholMax"), 4420, 3840);
         DGRBP::Connect(CastIntCU->GetCastResultPin(), SetBaseCU->FindPin(UEdGraphSchema_K2::PN_Self));
-        DGRBP::Connect(CalcLvCU->FindPin(TEXT("AlcoholMax")), SetBaseCU->FindPin(TEXT("BaseAlcoholMax")));
+        DGRBP::Connect(GetBCPMaxCU->FindPin(TEXT("PlayerAlcoholMax")), SetBaseCU->FindPin(TEXT("BaseAlcoholMax")));
         // Sync BattleCore->PlayerCurrentAlcohol using EFFECTIVE max (Item 12a)
         UK2Node_CallFunction* EffMaxCU = DGRBP::AddCall(EG, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), 4320, 3760);
         DGRBP::Connect(GetBCCU->FindPin(TEXT("BattleCore")), EffMaxCU->FindPin(UEdGraphSchema_K2::PN_Self));
@@ -5032,13 +5105,16 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(BrBCCU, SetDrCU, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetDrCU, InitHCU); DGRBP::Exec(InitHCU, SnapLateCU); DGRBP::Exec(SnapLateCU, SetAKCU);
         DGRBP::Exec(SetAKCU, GetXPCU); DGRBP::Exec(GetXPCU, CalcLvCU);
-        DGRBP::Exec(CalcLvCU, SetPMaxCU); DGRBP::Exec(SetPMaxCU, CastIntCU);
+        DGRBP::Exec(CalcLvCU, SetHLimCU); DGRBP::Exec(SetHLimCU, SetTrkCU); DGRBP::Exec(SetTrkCU, SetLvCU);
+        DGRBP::Exec(SetLvCU, SetPMaxCU); DGRBP::Exec(SetPMaxCU, BrSMCU);
+        DGRBP::Exec(BrSMCU, CallSMCU, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMCU, CastIntCU);
+        DGRBP::Exec(BrSMCU, CastIntCU, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(CastIntCU, SetBaseCU); DGRBP::Exec(SetBaseCU, EffMaxCU);
         DGRBP::Exec(CastIntCU, EffMaxCU, UEdGraphSchema_K2::PN_CastFailed);
         DGRBP::Exec(EffMaxCU, PullAlcCU);
-        DGRBP::Exec(PullAlcCU, SetCurAlcCU); DGRBP::Exec(SetCurAlcCU, SetHLimCU);
-        DGRBP::Exec(SetHLimCU, SetTrkCU); DGRBP::Exec(SetTrkCU, SetLvCU);
-        DGRBP::Exec(SetLvCU, BrResumeCU);
+        DGRBP::Exec(PullAlcCU, SetCurAlcCU);
+        DGRBP::Exec(SetCurAlcCU, BrResumeCU);
         DGRBP::Exec(BrResumeCU, CallResumeCU, UEdGraphSchema_K2::PN_Then);
         UK2Node_CallFunction* SyncHudCU = DGRBP::AddSelfCall(EG, TEXT("SyncActivePlayerHUDState"), 6420, 3900);
         UK2Node_CallFunction* SyncScrCU = DGRBP::AddSelfCall(EG, TEXT("SyncDiegeticScreenState"), 6720, 3900);
@@ -5112,8 +5188,19 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Connect(SpawnCore->GetResultPin(), LinkCoin->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(SpawnCoin->GetResultPin(), LinkCoin->FindPin(TEXT("CoinFlipActor")));
 
+        // Spawn BP_DGR_SoulAndRabbitManager and bind GM, DeckAndRules, BattleCore
+        UK2Node_SpawnActorFromClass* SpawnSoulMgr = DGRBP::AddSpawnActor(
+            EG, SoulMgrClass, 3920, 4400, FVector(2323.0f, -610.0f, -687.0f), FRotator::ZeroRotator);
+        UK2Node_VariableSet* SetSoulMgr = DGRBP::AddVarSet(EG, TEXT("SoulAndRabbitManager"), 4060, 4400);
+        DGRBP::Connect(SpawnSoulMgr->GetResultPin(), SetSoulMgr->FindPin(TEXT("SoulAndRabbitManager")));
+        UK2Node_CallFunction* InitSoulMgr = DGRBP::AddCall(EG, SoulMgrClass, TEXT("InitManager"), 4220, 4400);
+        DGRBP::Connect(SpawnSoulMgr->GetResultPin(), InitSoulMgr->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(SelfNode->FindPin(UEdGraphSchema_K2::PN_Self), InitSoulMgr->FindPin(TEXT("InGM")));
+        DGRBP::Connect(SpawnDeck->GetResultPin(), InitSoulMgr->FindPin(TEXT("InDeck")));
+        DGRBP::Connect(SpawnCore->GetResultPin(), InitSoulMgr->FindPin(TEXT("InCore")));
+
         UK2Node_CallFunction* PrintS6 = DGRBP::AddPrint(
-            EG, TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController and CoinFlipActor spawned"), 4120, 4400, false);
+            EG, TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController, CoinFlipActor and SoulAndRabbitManager spawned"), 4400, 4400, false);
 
         DGRBP::Exec(EvInitS6, SpawnDeck);
         DGRBP::Exec(SpawnDeck, SetDeck);
@@ -5127,7 +5214,10 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(LinkGM, LinkDeck);
         DGRBP::Exec(LinkDeck, LinkVFX);
         DGRBP::Exec(LinkVFX, LinkCoin);
-        DGRBP::Exec(LinkCoin, PrintS6);
+        DGRBP::Exec(LinkCoin, SpawnSoulMgr);
+        DGRBP::Exec(SpawnSoulMgr, SetSoulMgr);
+        DGRBP::Exec(SetSoulMgr, InitSoulMgr);
+        DGRBP::Exec(InitSoulMgr, PrintS6);
         UK2Node_CallFunction* StartSoberT = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), 4460, 4400);
         UK2Node_Self* SelfSoberT = DGRBP::SpawnNode<UK2Node_Self>(EG, 4280, 4540);
         SelfSoberT->AllocateDefaultPins();
@@ -5201,11 +5291,31 @@ inline bool AddCoreAndEventGraph(
         UK2Node_CallFunction* ClrPenVic = DGRBP::AddSelfCall(EG, TEXT("ClearAllPlayersRoundPenalties"), 2640, 4760);
         UK2Node_CallFunction* Wake99Vic = DGRBP::AddSelfCall(EG, TEXT("WakeAllDownedInPlaceAt99"), 2900, 4760);
         UK2Node_VariableGet* GetBCVic = DGRBP::AddVarGet(EG, TEXT("BattleCore"), 3020, 4960);
-        UK2Node_VariableGet* GetRewVic = DGRBP::AddVarGet(EG, TEXT("LastVictoryReward"), 3180, 4960, CoreClass);
+        UK2Node_VariableGet* GetRewVic = DGRBP::AddVarGet(EG, TEXT("LastBaseVictoryReward"), 3180, 4960, CoreClass);
         DGRBP::Connect(GetBCVic->FindPin(TEXT("BattleCore")), GetRewVic->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_VariableGet* GetRewFb = DGRBP::AddVarGet(EG, TEXT("LastVictoryReward"), 3180, 5020, CoreClass);
+        DGRBP::Connect(GetBCVic->FindPin(TEXT("BattleCore")), GetRewFb->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* HasBaseR = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 3300, 4960);
+        DGRBP::Connect(GetRewVic->FindPin(TEXT("LastBaseVictoryReward")), HasBaseR->FindPin(TEXT("A")));
+        HasBaseR->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UK2Node_CallFunction* PickRewV = DGRBP::AddCall(EG, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), 3420, 4980);
+        DGRBP::Connect(HasBaseR->GetReturnValuePin(), PickRewV->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(GetRewVic->FindPin(TEXT("LastBaseVictoryReward")), PickRewV->FindPin(TEXT("A")));
+        DGRBP::Connect(GetRewFb->FindPin(TEXT("LastVictoryReward")), PickRewV->FindPin(TEXT("B")));
         UK2Node_CallFunction* AwardVic = DGRBP::AddSelfCall(EG, TEXT("AwardVictoryToParticipants"), 3200, 4760);
-        DGRBP::Connect(GetRewVic->FindPin(TEXT("LastVictoryReward")), AwardVic->FindPin(TEXT("RewardCoins")));
+        DGRBP::Connect(PickRewV->GetReturnValuePin(), AwardVic->FindPin(TEXT("RewardCoins")));
         DGRBP::Connect(WonPin, AwardVic->FindPin(TEXT("WonLevel")));
+
+        // After awarding victory (including personal Miser01 x2), expire round buffs & spawn intermission souls + 30% Rabbit
+        UK2Node_VariableGet* GetSMVic = DGRBP::AddVarGet(EG, TEXT("SoulAndRabbitManager"), 3340, 4560);
+        UK2Node_CallFunction* ValSMVic = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 3480, 4560);
+        DGRBP::Connect(GetSMVic->FindPin(TEXT("SoulAndRabbitManager")), ValSMVic->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMVic = DGRBP::AddBranch(EG, 3420, 4760);
+        DGRBP::Connect(ValSMVic->GetReturnValuePin(), BrSMVic->GetConditionPin());
+        UK2Node_CallFunction* CallSMClean = DGRBP::AddCall(EG, SoulMgrClass, TEXT("OnRoundEndedCleanup"), 3540, 4440);
+        DGRBP::Connect(GetSMVic->FindPin(TEXT("SoulAndRabbitManager")), CallSMClean->FindPin(UEdGraphSchema_K2::PN_Self));
+        UK2Node_CallFunction* CallSMInter = DGRBP::AddCall(EG, SoulMgrClass, TEXT("OnIntermissionStarted"), 3740, 4440);
+        DGRBP::Connect(GetSMVic->FindPin(TEXT("SoulAndRabbitManager")), CallSMInter->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Exec(SetRInc, ClrPenVic);
         DGRBP::Exec(SetLInc, ClrPenVic);
         DGRBP::Exec(ClrPenVic, Wake99Vic);
@@ -5238,12 +5348,16 @@ inline bool AddCoreAndEventGraph(
         DGRBP::Exec(BrOKVic, SetLustUnl, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(SetLustUnl, BrFemOK);
         DGRBP::Exec(BrFemOK, CallPukeOK, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(CallPukeOK, CallEnd);
-        DGRBP::Exec(BrFemOK, CallEnd, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CallPukeOK, BrSMVic);
+        DGRBP::Exec(BrFemOK, BrSMVic, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrOKVic, BrFemNorm, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrFemNorm, CallPukeNorm, UEdGraphSchema_K2::PN_Then);
-        DGRBP::Exec(CallPukeNorm, CallEnd);
-        DGRBP::Exec(BrFemNorm, CallEnd, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(CallPukeNorm, BrSMVic);
+        DGRBP::Exec(BrFemNorm, BrSMVic, UEdGraphSchema_K2::PN_Else);
+        DGRBP::Exec(BrSMVic, CallSMClean, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(CallSMClean, CallSMInter);
+        DGRBP::Exec(CallSMInter, CallEnd);
+        DGRBP::Exec(BrSMVic, CallEnd, UEdGraphSchema_K2::PN_Else);
     }
     UK2Node_CustomEvent* EvEnf = nullptr;
     UK2Node_CustomEvent* EvTeam = nullptr;
@@ -5553,11 +5667,11 @@ inline bool FinalizeGameManager(
     UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP, UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* BattleCoreBP,
-    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
+    UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP, UBlueprint* SoulMgrBP,
     UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
     if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
         !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
-        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !PlayerHUDWBP || !HUDSubtitlesStub || !UISubtitleStub) {
+        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !SoulMgrBP || !PlayerHUDWBP || !HUDSubtitlesStub || !UISubtitleStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizeGameManager");
         return false;
     }
@@ -5576,6 +5690,7 @@ inline bool FinalizeGameManager(
     UClass* CoreClass = BattleCoreBP->GeneratedClass;
     UClass* IntoxClass = IntoxBP->GeneratedClass;
     UClass* PassedOutClass = PassedOutBP->GeneratedClass;
+    UClass* SoulMgrClass = SoulMgrBP->GeneratedClass;
     (void)SubtitlesClass;
 
     // Add typed SeatController and BattleCore variables now that their classes exist
@@ -5622,10 +5737,11 @@ inline bool FinalizeGameManager(
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
     if (!DGRNativeSubtitles::AddNativeSubtitleHelpers(GMBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
-    if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, OutErr)) return false;
+    if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, SoulMgrClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
-    if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, OutErr)) return false;
-    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, IntoxClass, LocBP->GeneratedClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, SoulMgrClass, OutErr)) return false;
+    if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, IntoxClass, LocBP->GeneratedClass, SoulMgrClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
+    if (!DGRK2::AddGameManagerSoulReplaceHandler(GMBP, SoulMgrClass, OutErr)) return false;
     // Body of Multicast_ClearSubtitles: clear vanilla HUD_Subtitles::SubtitleShout
     {
         UK2Node_CallFunction* CallClrNative = DGRBP::AddSelfCall(EG, TEXT("ClearNativeFemmeSubtitle"), 260, 3900);

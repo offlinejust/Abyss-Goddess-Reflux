@@ -68,7 +68,7 @@ inline UK2Node_CallFunction* WireMapFind(UEdGraph* G, const TCHAR* MapName, UEdG
     return FindN;
 }
 
-inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass, UClass* BridgeClass) {
+inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* DeckClass, UClass* BridgeClass, UClass* SoulMgrClass) {
     const FEdGraphPinType IntT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int);
     const FEdGraphPinType BoolT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean);
     const FEdGraphPinType StrT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_String);
@@ -904,6 +904,8 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_InitS"), BoolArrT);
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_InitR"), IntArrT);
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Idx"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_SoulHLimB"), IntT, TEXT("0"));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_SoulDrawB"), IntT, TEXT("0"));
 
         UK2Node_CallFunction* Ensure = DGRBP::AddSelfCall(G, TEXT("EnsurePlayerProgressInitialized"), 200, 0);
         DGRBP::Connect(InKey, Ensure->FindPin(TEXT("PlayerKey")));
@@ -939,14 +941,38 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Connect(GetXP->FindPin(TEXT("TotalXP")), CalcLv->FindPin(TEXT("TotalXP")));
         DGRBP::Connect(GetHard->FindPin(TEXT("bHardMode")), CalcLv->FindPin(TEXT("bHardMode")));
 
-        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 2520, 0);
+        // Apply Silver/Gold HandLimitBonus and Blessed01 BlessedDrawBonus if SoulAndRabbitManager is valid
+        UK2Node_VariableGet* GetSMH = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 1920, 220);
+        UK2Node_CallFunction* ValSMH = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2080, 220);
+        DGRBP::Connect(GetSMH->FindPin(TEXT("SoulAndRabbitManager")), ValSMH->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMH = DGRBP::AddBranch(G, 1980, 0);
+        DGRBP::Connect(ValSMH->GetReturnValuePin(), BrSMH->GetConditionPin());
+
+        UK2Node_CallFunction* GetSoulB = DGRBP::AddCall(G, SoulMgrClass, TEXT("GetPlayerSoulStatBonuses"), 2160, -120);
+        DGRBP::Connect(GetSMH->FindPin(TEXT("SoulAndRabbitManager")), GetSoulB->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(InKey, GetSoulB->FindPin(TEXT("PlayerKey")));
+        UK2Node_VariableSet* SetSHB = DGRBP::AddLocalVarSet(G, G, TEXT("L_SoulHLimB"), 2380, -160);
+        DGRBP::Connect(GetSoulB->FindPin(TEXT("HandLimitBonus")), SetSHB->FindPin(TEXT("L_SoulHLimB")));
+        UK2Node_VariableSet* SetSDB = DGRBP::AddLocalVarSet(G, G, TEXT("L_SoulDrawB"), 2380, -60);
+        DGRBP::Connect(GetSoulB->FindPin(TEXT("BlessedDrawBonus")), SetSDB->FindPin(TEXT("L_SoulDrawB")));
+
+        UK2Node_CallFunction* EffHLim = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2380, 140);
+        DGRBP::Connect(CalcLv->FindPin(TEXT("HandLimit")), EffHLim->FindPin(TEXT("A")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_SoulHLimB"), 2200, 140)->FindPin(TEXT("L_SoulHLimB")), EffHLim->FindPin(TEXT("B")));
+
+        UK2Node_CallFunction* BuildH = DGRBP::AddCall(G, DeckClass, TEXT("BuildInitialHand"), 2560, 0);
         DGRBP::Connect(GetDeck->FindPin(TEXT("DeckAndRules")), BuildH->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(CalcLv->FindPin(TEXT("TrickCount")), BuildH->FindPin(TEXT("TrickCount")));
-        BuildH->FindPin(TEXT("TrickCountBonus"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(CalcLv->FindPin(TEXT("HandLimit")), BuildH->FindPin(TEXT("HandLimit")));
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_SoulDrawB"), 2380, 220)->FindPin(TEXT("L_SoulDrawB")), BuildH->FindPin(TEXT("TrickCountBonus")));
+        DGRBP::Connect(EffHLim->GetReturnValuePin(), BuildH->FindPin(TEXT("HandLimit")));
         DGRBP::Exec(BrDeckValid, GetXP, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(GetXP, CalcLv);
-        DGRBP::Exec(CalcLv, BuildH);
+        DGRBP::Exec(CalcLv, BrSMH);
+        DGRBP::Exec(BrSMH, GetSoulB, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(GetSoulB, SetSHB);
+        DGRBP::Exec(SetSHB, SetSDB);
+        DGRBP::Exec(SetSDB, BuildH);
+        DGRBP::Exec(BrSMH, BuildH, UEdGraphSchema_K2::PN_Else);
 
         UK2Node_VariableSet* SetIC = DGRBP::AddLocalVarSet(G, G, TEXT("L_InitC"), 2820, 0);
         DGRBP::Connect(BuildH->FindPin(TEXT("InitialCards")), SetIC->FindPin(TEXT("L_InitC")));
@@ -1012,6 +1038,7 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Keys"), StrArrT);
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_Idx"), IntT, TEXT("0"));
         DGRBP::AddLocalVariable(GMBP, G, TEXT("L_CurK"), StrT, TEXT(""));
+        DGRBP::AddLocalVariable(GMBP, G, TEXT("L_PlayerRew"), IntT, TEXT("0"));
 
         UK2Node_VariableGet* GetPMap = DGRBP::AddVarGet(G, TEXT("PlayerParticipatedRoundByKey"), 160, 160);
         UK2Node_CallFunction* MKeys = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Keys"), 360, 0);
@@ -1045,18 +1072,45 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         DGRBP::Exec(SetCK, BrPart);
         DGRBP::Connect(FindP->FindPin(TEXT("Value")), BrPart->GetConditionPin());
 
-        // Participant == true: HellCoins += RewardCoins (clamped), PlayerParticipatedWonByKey = true, sync bridge
-        UK2Node_CallFunction* GetC = DGRBP::AddSelfCall(G, TEXT("GetPlayerCoins"), 2600, -80);
+        // Participant == true: HellCoins += floor(RewardCoins * PersonalMiserMult), PlayerParticipatedWonByKey = true, sync bridge
+        UK2Node_VariableSet* InitPRew = DGRBP::AddLocalVarSet(G, G, TEXT("L_PlayerRew"), 2480, -80);
+        DGRBP::Connect(InRew, InitPRew->FindPin(TEXT("L_PlayerRew")));
+
+        UK2Node_VariableGet* GetSMV = DGRBP::AddVarGet(G, TEXT("SoulAndRabbitManager"), 2480, 220);
+        UK2Node_CallFunction* ValSMV = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 2640, 220);
+        DGRBP::Connect(GetSMV->FindPin(TEXT("SoulAndRabbitManager")), ValSMV->FindPin(TEXT("Object")));
+        UK2Node_IfThenElse* BrSMV = DGRBP::AddBranch(G, 2580, -80);
+        DGRBP::Connect(ValSMV->GetReturnValuePin(), BrSMV->GetConditionPin());
+
+        UK2Node_CallFunction* GetMultV = DGRBP::AddCall(G, SoulMgrClass, TEXT("GetPlayerVictoryCoinMult"), 2720, -220);
+        DGRBP::Connect(GetSMV->FindPin(TEXT("SoulAndRabbitManager")), GetMultV->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(CKPin, GetMultV->FindPin(TEXT("PlayerKey")));
+        UK2Node_CallFunction* RewF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), 2860, -140);
+        DGRBP::Connect(InRew, RewF->FindPin(TEXT("InInt")));
+        UK2Node_CallFunction* MulF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), 3000, -160);
+        DGRBP::Connect(RewF->GetReturnValuePin(), MulF->FindPin(TEXT("A")));
+        DGRBP::Connect(GetMultV->GetReturnValuePin(), MulF->FindPin(TEXT("B")));
+        UK2Node_CallFunction* FlrRew = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("FFloor"), 3140, -160);
+        DGRBP::Connect(MulF->GetReturnValuePin(), FlrRew->FindPin(TEXT("A")));
+        UK2Node_VariableSet* SetPRewM = DGRBP::AddLocalVarSet(G, G, TEXT("L_PlayerRew"), 3040, -240);
+        DGRBP::Connect(FlrRew->GetReturnValuePin(), SetPRewM->FindPin(TEXT("L_PlayerRew")));
+
+        UK2Node_CallFunction* GetC = DGRBP::AddSelfCall(G, TEXT("GetPlayerCoins"), 2800, -80);
         DGRBP::Connect(CKPin, GetC->FindPin(TEXT("PlayerKey")));
-        UK2Node_CallFunction* AddRew = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2860, 80);
+        UK2Node_CallFunction* AddRew = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 2980, 80);
         DGRBP::Connect(GetC->FindPin(TEXT("Coins")), AddRew->FindPin(TEXT("A")));
-        DGRBP::Connect(InRew, AddRew->FindPin(TEXT("B")));
-        UK2Node_CallFunction* SetW = WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), CKPin, nullptr, TEXT("true"), 2900, -80);
-        UK2Node_CallFunction* SetC = DGRBP::AddSelfCall(G, TEXT("SetPlayerCoins"), 3220, -80);
+        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_PlayerRew"), 2820, 120)->FindPin(TEXT("L_PlayerRew")), AddRew->FindPin(TEXT("B")));
+        UK2Node_CallFunction* SetW = WireMapAdd(G, TEXT("PlayerParticipatedWonByKey"), CKPin, nullptr, TEXT("true"), 3040, -80);
+        UK2Node_CallFunction* SetC = DGRBP::AddSelfCall(G, TEXT("SetPlayerCoins"), 3340, -80);
         DGRBP::Connect(CKPin, SetC->FindPin(TEXT("PlayerKey")));
         DGRBP::Connect(AddRew->GetReturnValuePin(), SetC->FindPin(TEXT("NewCoins")));
 
-        DGRBP::Exec(BrPart, GetC, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(BrPart, InitPRew, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(InitPRew, BrSMV);
+        DGRBP::Exec(BrSMV, GetMultV, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(GetMultV, SetPRewM);
+        DGRBP::Exec(SetPRewM, GetC);
+        DGRBP::Exec(BrSMV, GetC, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(GetC, SetW);
         DGRBP::Exec(SetW, SetC);
 
