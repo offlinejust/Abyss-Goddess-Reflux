@@ -117,7 +117,7 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_ScreenLeft"); return nullptr; }
 
     UWidgetTree* T = WBP->WidgetTree;
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
 
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     T->RootWidget = Root;
@@ -244,7 +244,7 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_ScreenRight"); return nullptr; }
 
     UWidgetTree* T = WBP->WidgetTree;
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
 
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas")); T->RootWidget = Root;
@@ -379,7 +379,7 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_GlassBadge"); return nullptr; }
 
     UWidgetTree* T = WBP->WidgetTree;
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas")); T->RootWidget = Root;
     UBorder* Plate = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BadgePlate"));
     Plate->SetBrushColor(FLinearColor(0.02f, 0.01f, 0.04f, 0.78f)); Plate->SetPadding(FMargin(12.0f, 8.0f));
@@ -443,7 +443,7 @@ UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_Card3D"); return nullptr; }
 
     UWidgetTree* T = WBP->WidgetTree;
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas")); T->RootWidget = Root;
 
     UBorder* Outer = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BorderOuterFrame"));

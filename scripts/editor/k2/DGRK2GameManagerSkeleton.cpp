@@ -51,7 +51,7 @@ UBlueprint* CreateGameManagerSkeleton(
 
     USCS_Node* RootNode = DGRBP::AddSCSComponent(GMBP, USceneComponent::StaticClass(), TEXT("Root"));
     USoundClass* SfxCls = DGRBP::GetOrCreateVanillaSfxSoundClass();
-    USoundAttenuation* GenAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
+    USoundAttenuation* GenAtten = Cast<USoundAttenuation>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
     for (const TCHAR* CompName : { TEXT("CombatSfxAudioA"), TEXT("CombatSfxAudioB") }) {
         USCS_Node* N = DGRBP::AddSCSComponent(GMBP, UAudioComponent::StaticClass(), CompName, RootNode);

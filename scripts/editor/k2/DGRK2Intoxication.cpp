@@ -1,7 +1,7 @@
 #include "DGRK2Intoxication.h"
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildSession7Stubs.h"
+#include "infra/DGRVanillaStubs.h"
 #include "K2Builder.h"
 
 #include "CharacterIntoxicationComponent.h"
@@ -26,16 +26,16 @@
 namespace DGRK2 {
 
 UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr) {
-    UCurveFloat* CurveIntox = DGRStubsS7::GetOrCreateSimpleAssetStub<UCurveFloat>(
+    UCurveFloat* CurveIntox = DGRStubs::GetOrCreateSimpleAssetStub<UCurveFloat>(
         TEXT("/Game/GameElements/Bar"), TEXT("Curve_Intoxication"), OutErr);
-    UCurveFloat* CurveVFX = DGRStubsS7::GetOrCreateSimpleAssetStub<UCurveFloat>(
+    UCurveFloat* CurveVFX = DGRStubs::GetOrCreateSimpleAssetStub<UCurveFloat>(
         TEXT("/Game/GameElements/Bar"), TEXT("Curve_Intoxication_VFX"), OutErr);
-    UMaterial* PPDrunken = DGRStubsS7::GetOrCreateSimpleAssetStub<UMaterial>(
+    UMaterial* PPDrunken = DGRStubs::GetOrCreateSimpleAssetStub<UMaterial>(
         TEXT("/Game/Character/Outline"), TEXT("PP_Drunken"), OutErr);
-    UDialogDataAsset* DrunkShout = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(
+    UDialogDataAsset* DrunkShout = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(
         TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_RandomShouts"), OutErr);
-    UBlueprint* LibIntoxBP = DGRStubsS7::GetOrCreateLibIntoxicationStub(OutErr);
-    UDrinkableDataAsset* SyncDrinkAsset = DGRStubsS7::CreateOrUpdateDGRSyncAlcoholAsset(OutErr);
+    UBlueprint* LibIntoxBP = DGRStubs::GetOrCreateLibIntoxicationStub(OutErr);
+    UDrinkableDataAsset* SyncDrinkAsset = DGRStubs::CreateOrUpdateDGRSyncAlcoholAsset(OutErr);
     if (!CurveIntox || !CurveVFX || !PPDrunken || !DrunkShout || !LibIntoxBP || !LibIntoxBP->GeneratedClass || !SyncDrinkAsset) {
         return nullptr;
     }

@@ -1,7 +1,7 @@
 #include "DGRK2SeatAndHands.h"
 #include "K2Builder.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
+#include "infra/DGRVanillaStubs.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"

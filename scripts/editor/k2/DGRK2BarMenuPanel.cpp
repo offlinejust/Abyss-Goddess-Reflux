@@ -62,7 +62,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create UWidgetBlueprint W_DGR_BarMenuPanel"); return nullptr; }
 
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
         if (!TB || !NativeFont) return;

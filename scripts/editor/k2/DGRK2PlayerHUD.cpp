@@ -91,7 +91,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     }
 
     UWidgetTree* T = WBP->WidgetTree;
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     UTexture2D* BtnNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Normal.T_DGR_UI_Btn_Normal"));
     UTexture2D* BtnHov  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Hovered.T_DGR_UI_Btn_Hovered"));

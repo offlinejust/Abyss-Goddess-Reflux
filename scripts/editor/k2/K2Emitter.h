@@ -38,7 +38,7 @@ struct FK2Val {
     bool IsValid() const { return Pin != nullptr || bIsLiteral; }
     bool IsLiteral() const { return bIsLiteral && Pin == nullptr; }
 
-    // Fluent operators (implemented in K2Builder.cpp; require Owner != nullptr)
+    // Fluent operators (implemented in K2Builder.cpp / K2Builder.h; require Owner != nullptr)
     FK2Val operator+(const FK2Val& Rhs) const;
     FK2Val operator-(const FK2Val& Rhs) const;
     FK2Val operator*(const FK2Val& Rhs) const;
@@ -52,6 +52,37 @@ struct FK2Val {
     FK2Val operator<=(const FK2Val& Rhs) const;
     FK2Val operator>(const FK2Val& Rhs) const;
     FK2Val operator>=(const FK2Val& Rhs) const;
+
+    // Scalar literal overloads (inline in K2Builder.h)
+    FK2Val operator+(int32 Rhs) const;
+    FK2Val operator-(int32 Rhs) const;
+    FK2Val operator*(int32 Rhs) const;
+    FK2Val operator/(int32 Rhs) const;
+    FK2Val operator%(int32 Rhs) const;
+    FK2Val operator==(int32 Rhs) const;
+    FK2Val operator!=(int32 Rhs) const;
+    FK2Val operator<(int32 Rhs) const;
+    FK2Val operator<=(int32 Rhs) const;
+    FK2Val operator>(int32 Rhs) const;
+    FK2Val operator>=(int32 Rhs) const;
+
+    FK2Val operator+(float Rhs) const;
+    FK2Val operator-(float Rhs) const;
+    FK2Val operator*(float Rhs) const;
+    FK2Val operator/(float Rhs) const;
+    FK2Val operator==(float Rhs) const;
+    FK2Val operator!=(float Rhs) const;
+    FK2Val operator<(float Rhs) const;
+    FK2Val operator<=(float Rhs) const;
+    FK2Val operator>(float Rhs) const;
+    FK2Val operator>=(float Rhs) const;
+
+    FK2Val operator+(const TCHAR* Rhs) const;
+    FK2Val operator==(const TCHAR* Rhs) const;
+    FK2Val operator!=(const TCHAR* Rhs) const;
+
+    FK2Val operator==(FName Rhs) const;
+    FK2Val operator!=(FName Rhs) const;
 
     FK2Val Field(FName FieldName) const;
     FK2Val IsValidObj() const;

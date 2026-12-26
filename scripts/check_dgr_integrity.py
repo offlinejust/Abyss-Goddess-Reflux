@@ -27,6 +27,8 @@ LEGACY_FILES = [
     "DGRBuildSession7Commandlet.cpp",
     "DGRBuildPassedOutManager.h",
     "DGRBuildSession7Systems.h",
+    "DGRBuildSession5Stubs.h",
+    "DGRBuildSession7Stubs.h",
 ]
 
 STAGE1_TABLES = [
@@ -101,6 +103,7 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     find_eg_re = re.compile(r"\bFBlueprintEditorUtils::FindEventGraph\b")
     dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
+    manual_k2_re = re.compile(r"\bDGRBP::(?:AddCall|AddSelfCall|AddArrayCall|AddBranch|AddSequence|AddCast|AddSpawnActor|AddVarGet|AddVarSet|Connect|Exec|SpawnNode)\s*\(")
 
     find_eg_whitelist = {"DGRBlueprintBuilder.h", "K2Emitter.cpp"}
     k2_dir = EDITOR_DIR / "k2"
@@ -122,6 +125,8 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
                 errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph / FK2Emitter::RequireEventGraph) at {rel}:{idx}: {stripped}")
             if dead_dt_re.search(line):
                 errors.append(f"[ALL] Dead DataTable load cast to (void) at {rel}:{idx}: {stripped}")
+            if manual_k2_re.search(line):
+                errors.append(f"[ALL] Forbidden manual K2 wiring (use FK2Builder) at {rel}:{idx}: {stripped}")
             if req_fg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
                 # Verify fail-fast return on the same or next 2 non-empty lines
                 window = "\n".join(lines[idx - 1 : min(len(lines), idx + 3)])

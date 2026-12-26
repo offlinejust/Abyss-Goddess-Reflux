@@ -1,7 +1,7 @@
 #include "DGRK2Jukebox.h"
 #include "K2Builder.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
+#include "infra/DGRVanillaStubs.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -46,9 +46,9 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"), OutErr);
     if (!FemmeClass) return nullptr;
 
-    USoundClass* MusicJukeboxClass = Cast<USoundClass>(DGRFemme::GetOrCreateVanillaStubAsset(
+    USoundClass* MusicJukeboxClass = Cast<USoundClass>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/SoundClasses"), TEXT("Music_JukeBox"), USoundClass::StaticClass()));
-    USoundAttenuation* GenericAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
+    USoundAttenuation* GenericAtten = Cast<USoundAttenuation>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
 
     UBlueprint* BP = DGRBP::CreateFreshBlueprint(

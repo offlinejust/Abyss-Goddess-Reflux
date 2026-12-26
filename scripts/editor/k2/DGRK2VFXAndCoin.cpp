@@ -1,7 +1,6 @@
 #include "DGRK2VFXAndCoin.h"
 #include "K2Builder.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"

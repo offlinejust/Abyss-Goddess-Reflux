@@ -1,8 +1,7 @@
 #include "DGRK2PassedOut.h"
 #include "K2Builder.h"
 #include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
-#include "../DGRBuildSession7Stubs.h"
+#include "infra/DGRVanillaStubs.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -39,61 +38,6 @@
 #include "WidgetBlueprint.h"
 
 namespace DGRK2 {
-namespace {
-
-UBlueprint* GetOrCreateNativeHoldStub(FString& OutErr) {
-    const TCHAR* Path = TEXT("/Game/UI/MainOnscreenHUD/HUD_Hold_Activation.HUD_Hold_Activation");
-    if (UBlueprint* Old = LoadObject<UBlueprint>(nullptr, Path)) {
-        if (Old->GeneratedClass &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown"))->FindPropertyByName(TEXT("Finished")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("CancelCountDown")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("CancelCountDown"))->FindPropertyByName(TEXT("HideCountDown"))) {
-            return Old;
-        }
-    }
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/UI/MainOnscreenHUD"), TEXT("HUD_Hold_Activation"),
-        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
-    if (!BP) { OutErr = TEXT("Native hold activation stub creation failed"); return nullptr; }
-
-    FK2Diag Diag;
-    FK2VarSpec Plain;
-    const FEdGraphPinType TextT  = FK2Emitter::PinText();
-    const FEdGraphPinType FloatT = FK2Emitter::PinFloat();
-    const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
-    FK2Emitter::AddVariable(BP, TEXT("ActionHeader"), TextT, Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InputText"),    TextT, Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("Icon"),         FK2Emitter::PinObject(UTexture2D::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("IconTint"),     FK2Emitter::PinByte(), { TEXT("5") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("HoldDuration"), FloatT, { TEXT("0.5") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("CountDownDuration"), FloatT, { TEXT("0.0") }, Diag);
-    DGRStubs::AddMulticastDelegateStub(BP, TEXT("OnHoldingFinished"), {});
-
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetHolding"), Diag, { FK2ParamSpec::In(TEXT("IsHolding"), BoolT) });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetCountDown"), Diag, {
-            FK2ParamSpec::In(TEXT("InTime"), FloatT),
-            FK2ParamSpec::In(TEXT("InTotalDuration"), FloatT),
-            FK2ParamSpec::Out(TEXT("Finished"), BoolT),
-        });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CancelCountDown"), Diag, {
-            FK2ParamSpec::In(TEXT("HideCountDown"), BoolT),
-        });
-        F.End();
-    }
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
-}
-
-} // namespace
 
 // ============================================================================
 // 1. /Game/Character/States/BP_PassedOut (parent: UPassedOutStateComponent)
@@ -105,12 +49,12 @@ UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& OutErr) 
     }
     UClass* GMClass = GameManagerBP->GeneratedClass;
 
-    UDialogDataAsset* ReviveShout    = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_Revived"), OutErr);
-    UDialogDataAsset* EnterShout     = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_PassingOut"), OutErr);
-    UDialogDataAsset* AttentionShout = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk"), OutErr);
-    UDialogDataAsset* WakeCabinShout = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig"), TEXT("Shout_WakingUpInCabin_Drunk"), OutErr);
-    UBlueprint* GlassBaseBP = DGRStubsS7::GetOrCreateBarGlassPhysicsBaseStub(OutErr);
-    UBlueprint* IJukeboxBP  = DGRStubsS7::GetOrCreateIJukeboxStub(OutErr);
+    UDialogDataAsset* ReviveShout    = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_Revived"), OutErr);
+    UDialogDataAsset* EnterShout     = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_PassingOut"), OutErr);
+    UDialogDataAsset* AttentionShout = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk"), OutErr);
+    UDialogDataAsset* WakeCabinShout = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig"), TEXT("Shout_WakingUpInCabin_Drunk"), OutErr);
+    UBlueprint* GlassBaseBP = DGRStubs::GetOrCreateBarGlassPhysicsBaseStub(OutErr);
+    UBlueprint* IJukeboxBP  = DGRStubs::GetOrCreateIJukeboxStub(OutErr);
     if (!ReviveShout || !EnterShout || !AttentionShout || !WakeCabinShout || !GlassBaseBP || !IJukeboxBP) return nullptr;
     UClass* GlassBaseClass = GlassBaseBP->GeneratedClass;
     UClass* IJukeboxClass  = IJukeboxBP->GeneratedClass;
@@ -326,7 +270,7 @@ UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& OutErr) 
 // 2. W_DGR_IronWillHUD (wraps vanilla HUD_Hold_Activation)
 // ============================================================================
 UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
-    UBlueprint* NativeBP = GetOrCreateNativeHoldStub(OutErr);
+    UBlueprint* NativeBP = DGRStubs::GetOrCreateNativeHoldStub(OutErr);
     if (!NativeBP) return nullptr;
     UClass* Native = NativeBP->GeneratedClass.Get();
 
@@ -347,7 +291,7 @@ UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
     SetTextProp(TEXT("ActionHeader"), FText::ChangeKey(TEXT(""), TEXT("8F2D6B9E4B9A8B703961DDBDD306510C"), FText::FromString(TEXT("Iron Will!"))));
     SetTextProp(TEXT("InputText"),    FText::ChangeKey(TEXT(""), TEXT("B106127E44FDA9A109BF0E9C4530D05D"), FText::FromString(TEXT("Hold [Jump]"))));
     if (FByteProperty* P = FindFProperty<FByteProperty>(Native, TEXT("IconTint"))) P->SetPropertyValue_InContainer(Child, 5);
-    UObject* Icon = DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks"), TEXT("Icon_Iron_Will"), UTexture2D::StaticClass());
+    UObject* Icon = DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks"), TEXT("Icon_Iron_Will"), UTexture2D::StaticClass());
     if (FObjectPropertyBase* P = FindFProperty<FObjectPropertyBase>(Native, TEXT("Icon"))) P->SetObjectPropertyValue_InContainer(Child, Icon);
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Child)) {
         S->SetAnchors(FAnchors(0.5f, 0.80f)); S->SetAlignment(FVector2D(0.5f, 0.5f)); S->SetAutoSize(true);
@@ -412,7 +356,7 @@ UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
 
 bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr) {
     if (!WBP || !BridgeBP || !BridgeBP->GeneratedClass) { OutErr = TEXT("Native Iron Will finalize missing assets"); return false; }
-    UBlueprint* NativeBP = GetOrCreateNativeHoldStub(OutErr);
+    UBlueprint* NativeBP = DGRStubs::GetOrCreateNativeHoldStub(OutErr);
     if (!NativeBP) return false;
     UClass* Native      = NativeBP->GeneratedClass.Get();
     UClass* BridgeClass = BridgeBP->GeneratedClass;
@@ -466,7 +410,7 @@ UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
         UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_SurrenderHUD"); return nullptr; }
 
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
+    UFont* NativeFont = Cast<UFont>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
     auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
         if (!TB || !NativeFont) return;
