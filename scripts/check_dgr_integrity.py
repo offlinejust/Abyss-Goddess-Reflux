@@ -81,7 +81,7 @@ STAGE3_TABLES = [
 def read_editor_sources() -> dict[Path, str]:
     sources: dict[Path, str] = {}
     for ext in ("*.h", "*.cpp"):
-        for p in sorted(EDITOR_DIR.glob(ext)):
+        for p in sorted(EDITOR_DIR.rglob(ext)):
             sources[p] = p.read_text(encoding="utf-8", errors="ignore")
     return sources
 
@@ -102,9 +102,14 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
 
+    find_eg_whitelist = {"DGRBlueprintBuilder.h", "K2Emitter.cpp"}
+    k2_dir = EDITOR_DIR / "k2"
+
     for path, text in sources.items():
         rel = path.relative_to(REPO_ROOT).as_posix()
         lines = text.splitlines()
+        if k2_dir in path.parents and len(lines) > 800:
+            errors.append(f"[ALL] Anti-monolith violation: {rel} has {len(lines)} lines (limit <= 800)")
         for idx, line in enumerate(lines, 1):
             stripped = line.strip()
             if stripped.startswith("//"):
@@ -113,8 +118,8 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
                 errors.append(f"[ALL] Forbidden pixel-coordinate node search at {rel}:{idx}: {stripped}")
             if find_fg_re.search(line):
                 errors.append(f"[ALL] Forbidden FindFunctionGraph (use RequireFunctionGraph/RequireEmptyFunctionGraph) at {rel}:{idx}: {stripped}")
-            if find_eg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
-                errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph) at {rel}:{idx}: {stripped}")
+            if find_eg_re.search(line) and path.name not in find_eg_whitelist:
+                errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph / FK2Emitter::RequireEventGraph) at {rel}:{idx}: {stripped}")
             if dead_dt_re.search(line):
                 errors.append(f"[ALL] Dead DataTable load cast to (void) at {rel}:{idx}: {stripped}")
             if req_fg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
@@ -156,13 +161,23 @@ def find_loaded_datatables(sources: dict[Path, str]) -> set[str]:
     return loaded
 
 
+def _collect_matching_sources(sources: dict[Path, str], prefixes: tuple[str, ...]) -> tuple[set[Path], str]:
+    matched_paths: set[Path] = set()
+    parts: list[str] = []
+    for p, txt in sources.items():
+        if any(p.name.startswith(pref) for pref in prefixes):
+            matched_paths.add(p)
+            parts.append(txt)
+    return matched_paths, "\n".join(parts)
+
+
 def check_stage1(sources: dict[Path, str], loaded_dts: set[str], errors: list[str]) -> None:
     for dt in STAGE1_TABLES:
         if dt not in loaded_dts:
             errors.append(f"[STAGE 1] Required DataTable not loaded via LoadObject/RequireAsset<UDataTable>: {dt}")
 
-    bridge_text = sources.get(EDITOR_DIR / "DGRBuildPlayerBridge.h", "")
-    barmenu_text = sources.get(EDITOR_DIR / "DGRBuildBarMenuPanel.h", "")
+    _, bridge_text = _collect_matching_sources(sources, ("DGRBuildPlayerBridge", "DGRK2PlayerBridge"))
+    _, barmenu_text = _collect_matching_sources(sources, ("DGRBuildBarMenuPanel", "DGRK2BarMenuPanel"))
     for rpc in ("Server_RequestStartOrContinueGame", "Server_RequestCashOut"):
         if f'TEXT("{rpc}")' not in bridge_text:
             errors.append(f"[STAGE 1] BarMenuPanel RPC not declared on BP_DGR_PlayerBridge: {rpc}")
@@ -178,28 +193,37 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
         if dt not in loaded_dts:
             errors.append(f"[STAGE 2] Required combat localization DataTable not loaded: {dt}")
 
-    bridge_path = EDITOR_DIR / "DGRBuildPlayerBridge.h"
-    bridge_text = sources.get(bridge_path, "")
+    bridge_paths, bridge_text = _collect_matching_sources(sources, ("DGRBuildPlayerBridge", "DGRK2PlayerBridge"))
     for rpc in STAGE2_COMBAT_RPCS:
         if f'TEXT("{rpc}")' not in bridge_text:
             errors.append(f"[STAGE 2] Combat RPC missing on BP_DGR_PlayerBridge: {rpc}")
 
     # Every declared Server_* RPC on BP_DGR_PlayerBridge must have a real UI/gameplay caller
-    declared_rpcs = set(re.findall(r'(?:AddCustomEvent\([^,]+,\s*|AddBridgeRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
-    other_text = "\n".join(txt for p, txt in sources.items() if p != bridge_path)
+    declared_rpcs = set(
+        re.findall(
+            r'(?:AddCustomEvent\([^,]+,\s*|BeginCustomEvent\(\s*|AddBridgeRpc\(\s*|AddServerRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)',
+            bridge_text,
+        )
+    )
+    other_text = "\n".join(txt for p, txt in sources.items() if p not in bridge_paths)
     for rpc in sorted(declared_rpcs):
         if rpc in ("Server_RegisterClientId", "Server_ConfirmEntryPaid"):
-            if not re.search(rf'AddSelfCall\([^,]+,\s*TEXT\("{re.escape(rpc)}"\)', bridge_text) and f'TEXT("{rpc}")' not in other_text:
+            if (
+                not re.search(rf'(?:AddSelfCall\([^,]+,\s*|SelfCall\(\s*)TEXT\("{re.escape(rpc)}"\)', bridge_text)
+                and f'TEXT("{rpc}")' not in other_text
+            ):
                 errors.append(f"[STAGE 2] Internal Bridge RPC has no caller: {rpc}")
             continue
         if f'TEXT("{rpc}")' not in other_text:
             errors.append(f"[STAGE 2] Declared Server RPC on BP_DGR_PlayerBridge has no UI/gameplay caller: {rpc}")
 
-    # Every *ByKey TMap that is read (Map_Find / Map_Keys) must have at least one runtime writer (Map_Add)
+    # Every *ByKey TMap that is read (Map_Find / Map_Keys / MapTryGet / MapKeys) must have at least one runtime writer (Map_Add / MapAdd)
     raw_text = "\n".join(sources.values())
     all_text = re.sub(r"/\*.*?\*/", "", raw_text, flags=re.DOTALL)
     all_text = re.sub(r"//[^\n]*", "", all_text)
-    bykey_vars = set(re.findall(r'AddVariable\([^,]+,\s*TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text))
+    bykey_vars = set(
+        re.findall(r'(?:AddVariable\([^,]+,\s*|AddVar\([^,]+,\s*|AddMapVar\([^,]+,\s*)TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text)
+    )
     for var in sorted(bykey_vars):
         has_read = False
         has_write = False
@@ -219,6 +243,10 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
         if re.search(rf'WireMapFind\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
             has_read = True
         if re.search(rf'WireMapAdd\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_write = True
+        if re.search(rf'(?:MapTryGet|MapKeys|MapGet(?:Int|Bool|Str)?)\s*\([^;]*?TEXT\("{re.escape(var)}"\)', all_text):
+            has_read = True
+        if re.search(rf'MapAdd\s*\([^;]*?TEXT\("{re.escape(var)}"\)', all_text):
             has_write = True
         if has_read and not has_write:
             errors.append(f"[STAGE 2] Read-only *ByKey TMap without runtime Map_Add writer: {var}")
@@ -272,11 +300,14 @@ def check_pak_contents(pak_path: Path, stage: int, errors: list[str]) -> None:
         if get_res.returncode != 0 or b"InitSpacerig_C" not in get_res.stdout:
             errors.append("[PAK] FSD/AssetRegistry.bin does not contain InitSpacerig_C registration")
 
-    # Forbid leaked vanilla editor stubs
-    for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "BP_JukeBox", "BP_PlayerController_SpaceRig"):
+    # Forbid leaked vanilla editor stubs or transient K2Tests assets
+    for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "BP_JukeBox", "BP_PlayerController_SpaceRig", "HUD_Subtitles", "UI_Subtitle"):
         leaked = [e for e in entries if e.endswith(f"/{stub}.uasset") and "DGR_Mod" not in e]
         if leaked:
             errors.append(f"[PAK] Leaked vanilla stub in pak: {leaked[0]}")
+    leaked_k2_tests = [e for e in entries if e.startswith("FSD/Content/DGR_Mod/K2Tests/")]
+    if leaked_k2_tests:
+        errors.append(f"[PAK] Leaked transient K2Tests asset in pak: {leaked_k2_tests[0]}")
 
     # Check Lloyd data-only overrides count (>= 25 files under Content/Character/Shouts or Content/Audio/...)
     override_count = sum(

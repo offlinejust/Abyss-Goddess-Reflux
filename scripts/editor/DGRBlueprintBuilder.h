@@ -26,6 +26,7 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Knot.h"
 #include "K2Node_MakeStruct.h"
+#include "K2Node_Self.h"
 #include "K2Node_SpawnActorFromClass.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
@@ -36,7 +37,10 @@
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/KismetTextLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/TextBlock.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -598,6 +602,23 @@ inline UK2Node_DynamicCast* AddSoftLoadObject(UEdGraph* Graph, UEdGraphPin* Path
     return CastObj;
 }
 
+inline USoundClass* GetOrCreateVanillaSfxSoundClass() {
+    const FString FullPath = TEXT("/Game/Audio/SoundControl/SoundClasses/SFX.SFX");
+    if (USoundClass* Existing = LoadObject<USoundClass>(nullptr, *FullPath)) {
+        return Existing;
+    }
+    UPackage* Pkg = CreatePackage(TEXT("/Game/Audio/SoundControl/SoundClasses/SFX"));
+    if (!Pkg) return nullptr;
+    USoundClass* Obj = NewObject<USoundClass>(Pkg, TEXT("SFX"), RF_Public | RF_Standalone);
+    if (!Obj) return nullptr;
+    FAssetRegistryModule::AssetCreated(Obj);
+    Pkg->MarkPackageDirty();
+    const FString File = FPackageName::LongPackageNameToFilename(Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+    UPackage::SavePackage(Pkg, Obj, RF_Public | RF_Standalone, *File, GError, nullptr, false, true, SAVE_NoError);
+    return Obj;
+}
+
 inline UEdGraphNode* AddPlaySound2DByPath(UEdGraph* Graph, UEdGraphPin* PathStrPin, int32 X, int32 Y,
                                           UEdGraphNode* Prev, FName PrevPin = UEdGraphSchema_K2::PN_Then) {
     UK2Node_CallFunction* LenN = AddCall(Graph, UKismetStringLibrary::StaticClass(), TEXT("Len"), X, Y + 140);
@@ -684,4 +705,30 @@ inline UEdGraphNode* AddSetTextStr(UEdGraph* Graph, const TCHAR* WidgetVarName, 
     return Merge;
 }
 
+inline UObject* GetOrCreateVanillaStubAsset(const FString& PackagePath, const FString& AssetName, UClass* AssetClass) {
+    const FString FullObjPath = FString::Printf(TEXT("%s/%s.%s"), *PackagePath, *AssetName, *AssetName);
+    if (UObject* Existing = LoadObject<UObject>(nullptr, *FullObjPath)) {
+        return Existing;
+    }
+    const FString FullPkgName = PackagePath / AssetName;
+    UPackage* Pkg = CreatePackage(*FullPkgName);
+    if (!Pkg) return nullptr;
+    UObject* Obj = NewObject<UObject>(Pkg, AssetClass, FName(*AssetName), RF_Public | RF_Standalone);
+    if (!Obj) return nullptr;
+    Pkg->MarkPackageDirty();
+    const FString Filename = FPackageName::LongPackageNameToFilename(
+        FullPkgName, FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+    FAssetRegistryModule::AssetCreated(Obj);
+    UPackage::SavePackage(Pkg, Obj, RF_Public | RF_Standalone, *Filename,
+                          GError, nullptr, false, true, SAVE_NoError);
+    return Obj;
+}
+
 } // namespace DGRBP
+
+namespace DGRFemme {
+inline UObject* GetOrCreateVanillaStubAsset(const FString& PackagePath, const FString& AssetName, UClass* AssetClass) {
+    return DGRBP::GetOrCreateVanillaStubAsset(PackagePath, AssetName, AssetClass);
+}
+} // namespace DGRFemme

@@ -1,0 +1,36 @@
+[
+  {
+    "rig": "1P",
+    "bones": 61,
+    "duration_s": 4.125,
+    "fbx_fps": 48,
+    "max_fbx_roundtrip_cm": 0.0011163225331187845,
+    "max_quaternion_norm_error": 1.1920928955078125e-07,
+    "max_bone_rotation_step_deg": 8.340419981357087,
+    "max_step_at": [
+      73,
+      "Dwarf_ArmRHand"
+    ],
+    "checked_frames": 199,
+    "hierarchy_preserved": true,
+    "hold_drift_cm": 0.0,
+    "status": "PASS"
+  },
+  {
+    "rig": "3P",
+    "bones": 83,
+    "duration_s": 4.125,
+    "fbx_fps": 48,
+    "max_fbx_roundtrip_cm": 0.0006130909539556301,
+    "max_quaternion_norm_error": 1.1920928955078125e-07,
+    "max_bone_rotation_step_deg": 8.488357609911331,
+    "max_step_at": [
+      70,
+      "Dwarf_ArmR22"
+    ],
+    "checked_frames": 199,
+    "hierarchy_preserved": true,
+    "hold_drift_cm": 0.0,
+    "status": "PASS"
+  }
+]

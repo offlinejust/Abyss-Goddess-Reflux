@@ -229,7 +229,7 @@ def pack_frames_to_pages(frames: list[Image.Image], base_name: str, out_dir: Pat
     return pages_meta
 
 
-def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) -> tuple[dict, dict]:
+def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 24) -> tuple[dict, dict]:
     stem = mp4_path.stem
     probe = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -237,10 +237,14 @@ def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) 
         "-of", "json", str(mp4_path)
     ], text=True))["streams"][0]
     w, h = int(probe["width"]), int(probe["height"])
+    dur_s = float(probe.get("duration") or 0.0)
+    eff_fps = target_fps
+    if dur_s > 0.0 and dur_s * eff_fps > 124.0:
+        eff_fps = max(15, int(124.0 // dur_s))
 
     cmd = [
         "ffmpeg", "-v", "error", "-i", str(mp4_path),
-        "-vf", f"fps={target_fps}",
+        "-vf", f"fps={eff_fps}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
     ]
     raw = subprocess.check_output(cmd)
@@ -269,7 +273,7 @@ def process_one_mp4(mp4_path: Path, tile_size: int = 512, target_fps: int = 15) 
         "orig_width": w,
         "orig_height": h,
         "tile_size": tile_size,
-        "fps": target_fps,
+        "fps": eff_fps,
         "total_frames": n_frames,
         "pages": pages,
     }
@@ -451,6 +455,7 @@ def main():
     parser.add_argument("--workers", type=int, default=max(2, (os.cpu_count() or 4) - 1))
     parser.add_argument("--only", type=str, default="", help="Comma-separated clip_ids to test subset")
     parser.add_argument("--skip-mp4", action="store_true", help="Reuse existing FamMP4 entries from subuv_manifest.json")
+    parser.add_argument("--only-vfx-banners", action="store_true", help="Rebuild only 9 VFX_FamTrickBanner atlases and keep other entries")
     args = parser.parse_args()
 
     only_set = set(x.strip() for x in args.only.split(",") if x.strip())
@@ -460,7 +465,20 @@ def main():
     manifest_entries = []
     chroma_entries = []
 
-    if args.skip_mp4:
+    if args.only_vfx_banners:
+        with open(OUT_DATA / "subuv_manifest.json", "r", encoding="utf-8") as f:
+            prev_m = json.load(f)
+        manifest_entries = [e for e in prev_m["entries"] if e["category"] != "VFX_FamTrickBanner"]
+        with open(OUT_DATA / "chromakey_report.json", "r", encoding="utf-8") as f:
+            chroma_entries = json.load(f)["clips"]
+        banner_entries = [e for e in COMBAT_VFX_PF if e[0] == "FamTrickBanner"]
+        print(f"[SubUV] Rebuilding only {len(banner_entries)} VFX_FamTrickBanner atlases @ 512px...")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
+            futs = [ex.submit(process_vfx_pf, e, 512, 24.0) for e in banner_entries]
+            for fut in concurrent.futures.as_completed(futs):
+                manifest_entries.append(fut.result())
+        print(f"  VFX_FamTrickBanner rebuild done: {len(banner_entries)}")
+    elif args.skip_mp4:
         with open(OUT_DATA / "subuv_manifest.json", "r", encoding="utf-8") as f:
             prev_m = json.load(f)
         manifest_entries = [e for e in prev_m["entries"] if e["category"] == "FamMP4"]
@@ -484,7 +502,7 @@ def main():
                 if done % 10 == 0 or done == len(mp4_paths):
                     print(f"  MP4 progress: {done}/{len(mp4_paths)} (last={m['clip_id']}, frames={m['total_frames']}, fringe={c['green_fringe_pct']}%)")
 
-    if not only_set:
+    if not only_set and not args.only_vfx_banners:
         print(f"[SubUV] Processing {len(FAM_TWOLAYER_PF)} two-layer Fam PaperFlipbooks...")
         for e in FAM_TWOLAYER_PF:
             m = process_twolayer_pf(e, tile_size=512)
@@ -493,7 +511,15 @@ def main():
 
         print(f"[SubUV] Processing {len(COMBAT_VFX_PF)} combat VFX/Soul/Banner PaperFlipbooks...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-            futs = [ex.submit(process_vfx_pf, e, 256, 15.0) for e in COMBAT_VFX_PF]
+            futs = [
+                ex.submit(
+                    process_vfx_pf,
+                    e,
+                    512 if e[0] == "FamTrickBanner" else 256,
+                    24.0,
+                )
+                for e in COMBAT_VFX_PF
+            ]
             for fut in concurrent.futures.as_completed(futs):
                 m = fut.result()
                 manifest_entries.append(m)

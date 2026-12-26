@@ -1,0 +1,14 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UBlueprint;
+struct FK2Diag;
+
+namespace DGRK2 {
+
+bool AddPlayerBridgeRPCsAndOnReps(
+    UBlueprint* BP, UClass* GMClass, UClass* SoulRepClass,
+    UClass* ToastClass, UClass* SoulCatalogClass, FK2Diag& Diag);
+
+} // namespace DGRK2

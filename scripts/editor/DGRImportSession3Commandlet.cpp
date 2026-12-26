@@ -68,7 +68,7 @@ TSharedPtr<FJsonObject> LoadJsonObject(const FString& FilePath) {
     return OutObj;
 }
 
-UTexture2D* ImportTexturePNG(const FString& DiskPath, const FString& UEFolder, const FString& AssetName, bool bNoMipmaps) {
+UTexture2D* ImportTexturePNG(const FString& DiskPath, const FString& UEFolder, const FString& AssetName, bool bNoMipmaps, TextureGroup LodGroup = TEXTUREGROUP_UI) {
     TArray<uint8> Bytes;
     if (!FFileHelper::LoadFileToArray(Bytes, *DiskPath)) {
         UE_LOG(LogDGRSession3, Error, TEXT("Failed to read PNG: %s"), *DiskPath);
@@ -84,7 +84,7 @@ UTexture2D* ImportTexturePNG(const FString& DiskPath, const FString& UEFolder, c
     Factory->SuppressImportOverwriteDialog();
     Factory->NoCompression = false;
     Factory->MipGenSettings = bNoMipmaps ? TMGS_NoMipmaps : TMGS_FromTextureGroup;
-    Factory->LODGroup = TEXTUREGROUP_UI;
+    Factory->LODGroup = LodGroup;
 
     const uint8* Ptr = Bytes.GetData();
     UObject* Imported = Factory->FactoryCreateBinary(
@@ -99,7 +99,7 @@ UTexture2D* ImportTexturePNG(const FString& DiskPath, const FString& UEFolder, c
     }
     Tex->CompressionSettings = TC_Default;
     Tex->MipGenSettings = bNoMipmaps ? TMGS_NoMipmaps : TMGS_FromTextureGroup;
-    Tex->LODGroup = TEXTUREGROUP_UI;
+    Tex->LODGroup = LodGroup;
     Tex->SRGB = true;
     Tex->AddressX = TA_Clamp;
     Tex->AddressY = TA_Clamp;
@@ -312,9 +312,27 @@ UMaterial* CreateFemmeSubUVMaterial(const FString& PackagePath, const FString& A
     RowIdx->Input.Expression = DivFrameCols;
     Mat->Expressions.Add(RowIdx);
 
-    // SubU = (U + ColIdx) / Cols, SubV = (V + RowIdx) / Rows
+    // Inset U/V inside tile by ~3 texels (0.006) to prevent bilinear/mipmap wrap bleed from neighbor tile rows
+    auto* SafeScale = NewObject<UMaterialExpressionConstant>(Mat); SafeScale->R = 0.988f; Mat->Expressions.Add(SafeScale);
+    auto* SafeBias = NewObject<UMaterialExpressionConstant>(Mat); SafeBias->R = 0.006f; Mat->Expressions.Add(SafeBias);
+
+    auto* UMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    UMul->A.Expression = UMask; UMul->B.Expression = SafeScale;
+    Mat->Expressions.Add(UMul);
+    auto* USafe = NewObject<UMaterialExpressionAdd>(Mat);
+    USafe->A.Expression = UMul; USafe->B.Expression = SafeBias;
+    Mat->Expressions.Add(USafe);
+
+    auto* VMul = NewObject<UMaterialExpressionMultiply>(Mat);
+    VMul->A.Expression = VMask; VMul->B.Expression = SafeScale;
+    Mat->Expressions.Add(VMul);
+    auto* VSafe = NewObject<UMaterialExpressionAdd>(Mat);
+    VSafe->A.Expression = VMul; VSafe->B.Expression = SafeBias;
+    Mat->Expressions.Add(VSafe);
+
+    // SubU = (U_safe + ColIdx) / Cols, SubV = (V_safe + RowIdx) / Rows
     auto* UAdd = NewObject<UMaterialExpressionAdd>(Mat);
-    UAdd->A.Expression = UMask;
+    UAdd->A.Expression = USafe;
     UAdd->B.Expression = ColIdx;
     Mat->Expressions.Add(UAdd);
 
@@ -324,7 +342,7 @@ UMaterial* CreateFemmeSubUVMaterial(const FString& PackagePath, const FString& A
     Mat->Expressions.Add(SubU);
 
     auto* VAdd = NewObject<UMaterialExpressionAdd>(Mat);
-    VAdd->A.Expression = VMask;
+    VAdd->A.Expression = VSafe;
     VAdd->B.Expression = RowIdx;
     Mat->Expressions.Add(VAdd);
 
@@ -444,8 +462,16 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     const FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
     const FString DataDir = FPaths::Combine(RepoRoot, TEXT("assets_src/data"));
     const bool bSpritesOnly = FParse::Param(*Params, TEXT("SpritesOnly"));
+    const bool bTablesOnly = FParse::Param(*Params, TEXT("TablesOnly"));
+    const bool bVfxBannersOnly = FParse::Param(*Params, TEXT("VfxBannersOnly"));
+    const bool bBgmVoiceOnly = FParse::Param(*Params, TEXT("BgmVoiceOnly"));
+    const bool bEyeTexOnly = FParse::Param(*Params, TEXT("EyeTexOnly"));
+    const bool bCardsOnly = FParse::Param(*Params, TEXT("CardsOnly"));
+    const bool bSelective = bSpritesOnly || bTablesOnly || bVfxBannersOnly || bBgmVoiceOnly || bEyeTexOnly || bCardsOnly;
 
-    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s, SpritesOnly=%d) ==="), *RepoRoot, bSpritesOnly ? 1 : 0);
+    UE_LOG(LogDGRSession3, Display, TEXT("=== DGRImportSession3Commandlet START (Repo=%s, Selective=%d, Sprites=%d, Cards=%d, Tables=%d, VfxBanners=%d, BgmVoice=%d, EyeTex=%d) ==="),
+           *RepoRoot, bSelective ? 1 : 0, bSpritesOnly ? 1 : 0, bCardsOnly ? 1 : 0, bTablesOnly ? 1 : 0,
+           bVfxBannersOnly ? 1 : 0, bBgmVoiceOnly ? 1 : 0, bEyeTexOnly ? 1 : 0);
 
     int32 ImportedSubUV = 0;
     int32 ImportedSprites = 0;
@@ -454,13 +480,16 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     int32 Errors = 0;
 
     // 1. Import SubUV Atlases
-    if (!bSpritesOnly) {
+    if (!bSelective || bVfxBannersOnly) {
     if (TSharedPtr<FJsonObject> SubUVManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("subuv_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (SubUVManifest->TryGetArrayField(TEXT("entries"), Entries)) {
             for (const auto& EntryVal : *Entries) {
                 const TSharedPtr<FJsonObject> Entry = EntryVal->AsObject();
                 const FString Cat = Entry->GetStringField(TEXT("category"));
+                if (bVfxBannersOnly && Cat != TEXT("VFX_FamTrickBanner")) {
+                    continue;
+                }
                 FString UESub = TEXT("VfxPF");
                 if (Cat == TEXT("FamMP4")) UESub = TEXT("FamMP4");
                 else if (Cat == TEXT("FamPaperFlipbook")) UESub = TEXT("FamPF");
@@ -489,13 +518,17 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported SubUV atlases: %d (Errors=%d)"), ImportedSubUV, Errors);
 
     // 2. Import Sprites (Mouth, Rabbit, Icons)
+    if (!bSelective || bSpritesOnly || bCardsOnly) {
     if (TSharedPtr<FJsonObject> SpritesManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("sprites_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (SpritesManifest->TryGetArrayField(TEXT("entries"), Entries)) {
             for (const auto& EntryVal : *Entries) {
                 const TSharedPtr<FJsonObject> Entry = EntryVal->AsObject();
-                const FString DiskPath = FPaths::Combine(RepoRoot, Entry->GetStringField(TEXT("file")));
                 const FString UEFolder = Entry->GetStringField(TEXT("ue_folder"));
+                if (bCardsOnly && !bSpritesOnly && !UEFolder.EndsWith(TEXT("/Icons/Cards"))) {
+                    continue;
+                }
+                const FString DiskPath = FPaths::Combine(RepoRoot, Entry->GetStringField(TEXT("file")));
                 const FString AssetName = Entry->GetStringField(TEXT("asset_name"));
                 if (ImportTexturePNG(DiskPath, UEFolder, AssetName, true)) {
                     ++ImportedSprites;
@@ -507,15 +540,28 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     } else {
         ++Errors;
     }
+    }
+    if (bEyeTexOnly) {
+        const FString EyeDisk = FPaths::Combine(RepoRoot, TEXT("assets_src/textures/T_DGR_Eye_BaseColor.png"));
+        if (ImportTexturePNG(EyeDisk, TEXT("/Game/DGR_Mod/Art/Textures"), TEXT("T_DGR_Eye_BaseColor"), false, TEXTUREGROUP_World)) {
+            ++ImportedSprites;
+        } else {
+            ++Errors;
+        }
+    }
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported Sprites: %d (Errors=%d)"), ImportedSprites, Errors);
 
     // 3. Import Combat Audio (WAV -> USoundWave with Ogg Vorbis compression on Cook)
-    if (!bSpritesOnly) {
+    if (!bSelective || bBgmVoiceOnly) {
     if (TSharedPtr<FJsonObject> AudioManifest = LoadJsonObject(FPaths::Combine(DataDir, TEXT("audio_manifest.json")))) {
         const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
         if (AudioManifest->TryGetArrayField(TEXT("entries"), Entries)) {
             for (const auto& EntryVal : *Entries) {
                 const TSharedPtr<FJsonObject> Entry = EntryVal->AsObject();
+                const FString Cat = Entry->GetStringField(TEXT("category"));
+                if (bBgmVoiceOnly && Cat != TEXT("BGM") && Cat != TEXT("Voice_Gameplay")) {
+                    continue;
+                }
                 const FString DiskPath = FPaths::Combine(RepoRoot, Entry->GetStringField(TEXT("file")));
                 const FString UEFolder = Entry->GetStringField(TEXT("ue_folder"));
                 const FString AssetName = Entry->GetStringField(TEXT("asset_name"));
@@ -532,8 +578,10 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
         ++Errors;
     }
     UE_LOG(LogDGRSession3, Display, TEXT("[Session3] Imported Audio SoundWaves: %d (Errors=%d)"), ImportedAudio, Errors);
+    }
 
     // 4. Create UUserDefinedStructs & UDataTables
+    if (!bSelective || bTablesOnly) {
     const FString StructFolder = TEXT("/Game/DGR_Mod/Data/Structs");
     const FString TableFolder = TEXT("/Game/DGR_Mod/Data/Tables");
     UUserDefinedStruct* SharedLocStruct = nullptr;
@@ -592,8 +640,10 @@ int32 UDGRImportSession3Commandlet::Main(const FString& Params) {
     }
 
     // 5. Create SubUV + Mouth Overlay Material
-    if (!CreateFemmeSubUVMaterial(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_FemmeBillboard_SubUV"))) {
-        ++Errors;
+    if (!bSelective) {
+        if (!CreateFemmeSubUVMaterial(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_FemmeBillboard_SubUV"))) {
+            ++Errors;
+        }
     }
     }
 

@@ -1,0 +1,94 @@
+{
+  "p": {
+    "x": 7.388935702738278,
+    "y": -2.6273775238363974,
+    "offset": -0.6486390252310936,
+    "tilt": -0.25545443586543937,
+    "up": 0.562846922123665,
+    "curl": 50,
+    "spread": 15,
+    "thumb_in": 0.28407099161710014,
+    "thumb_front": 0.35975560131325973,
+    "roll_R": -8.53390078333392,
+    "roll_L": -35.22968137717051,
+    "fingers": {
+      "R": {
+        "index": [
+          50,
+          60,
+          15,
+          -15
+        ],
+        "middle": [
+          50,
+          70,
+          15,
+          -5
+        ],
+        "ring": [
+          51,
+          60,
+          15,
+          5
+        ],
+        "pinky": [
+          49,
+          70,
+          15,
+          15
+        ]
+      },
+      "L": {
+        "index": [
+          50,
+          60,
+          15,
+          15
+        ],
+        "middle": [
+          50,
+          60,
+          15,
+          5
+        ],
+        "ring": [
+          50,
+          67,
+          15,
+          -5
+        ],
+        "pinky": [
+          50,
+          59,
+          15,
+          -15
+        ]
+      }
+    },
+    "clasp_yaw_deg": 0,
+    "clasp_pitch_deg": 0,
+    "fp_offset_x_cm": 0,
+    "fp_offset_z_cm": 0
+  },
+  "c": 0,
+  "details": {
+    "intersections": 0,
+    "self_intersections": {
+      "R": 0,
+      "L": 5
+    },
+    "self_hand_intersections": {
+      "R": 0,
+      "L": 0
+    },
+    "self_regions": {
+      "R": {},
+      "L": {
+        "Dwarf_ArmL1 / Dwarf_ArmLShoulder": 3,
+        "Dwarf_ArmLShoulder / Dwarf_ArmL1": 2
+      }
+    },
+    "bone_regions": {}
+  },
+  "status": "exported; evaluated-skin contact checks passed; visual approval pending"
+}

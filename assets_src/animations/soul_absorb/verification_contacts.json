@@ -1,0 +1,113 @@
+[
+  {
+    "rig": "1P",
+    "samples_checked": 397,
+    "max_skin_roundtrip_error_cm": 0.002116749752246782,
+    "collision_samples": [],
+    "final_contact": {
+      "intersections": 0,
+      "nearest_by_region_cm": {
+        "R_thumb": 3.6154229640960693,
+        "R_pinky": 0.6142984628677368,
+        "R_ring": 0.08774977922439575,
+        "R_index": 0.8819071650505066,
+        "R_palm": 4.206811428070068,
+        "R_middle": 0.6715073585510254,
+        "L_thumb": 0.9469716548919678,
+        "L_pinky": 0.06244707852602005,
+        "L_ring": 0.08403878659009933,
+        "L_index": 2.76417875289917,
+        "L_palm": 2.038276195526123,
+        "L_middle": 0.9370361566543579
+      },
+      "penetration_energy_cm2": 0.0,
+      "max_sample_penetration_cm": 0.0,
+      "separation_directions": {
+        "R": [
+          0,
+          0,
+          0
+        ],
+        "L": [
+          0,
+          0,
+          0
+        ]
+      },
+      "self_intersections": {
+        "R": 0,
+        "L": 5
+      },
+      "self_hand_intersections": {
+        "R": 0,
+        "L": 0
+      },
+      "self_regions": {
+        "R": {},
+        "L": {
+          "Dwarf_ArmL1 / Dwarf_ArmLShoulder": 3,
+          "Dwarf_ArmLShoulder / Dwarf_ArmL1": 2
+        }
+      },
+      "bone_regions": {}
+    },
+    "status": "PASS"
+  },
+  {
+    "rig": "3P",
+    "samples_checked": 397,
+    "max_skin_roundtrip_error_cm": 0.0016570107713869545,
+    "collision_samples": [],
+    "final_contact": {
+      "intersections": 0,
+      "nearest_by_region_cm": {
+        "R_pinky": 0.5748502612113953,
+        "R_ring": 0.11447492241859436,
+        "R_palm": 4.740011692047119,
+        "R_thumb": 3.731886863708496,
+        "R_index": 0.9274085760116577,
+        "R_middle": 0.9662918448448181,
+        "L_pinky": 0.13871707022190094,
+        "L_palm": 1.9110876321792603,
+        "L_ring": 0.07849780470132828,
+        "L_middle": 1.031491756439209,
+        "L_index": 2.8116161823272705,
+        "L_thumb": 0.9684338569641113
+      },
+      "penetration_energy_cm2": 0.0,
+      "max_sample_penetration_cm": 0.0,
+      "separation_directions": {
+        "R": [
+          0,
+          0,
+          0
+        ],
+        "L": [
+          0,
+          0,
+          0
+        ]
+      },
+      "self_intersections": {
+        "R": 15,
+        "L": 23
+      },
+      "self_hand_intersections": {
+        "R": 0,
+        "L": 0
+      },
+      "self_regions": {
+        "R": {
+          "Dwarf_ArmR1 / Dwarf_ArmR1": 10,
+          "Dwarf_ArmRShoulder / Dwarf_ArmR1": 5
+        },
+        "L": {
+          "Dwarf_ArmL1 / Dwarf_ArmL1": 12,
+          "Dwarf_ArmLShoulder / Dwarf_ArmL1": 11
+        }
+      },
+      "bone_regions": {}
+    },
+    "status": "PASS"
+  }
+]

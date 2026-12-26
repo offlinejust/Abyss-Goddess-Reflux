@@ -1,0 +1,113 @@
+{
+  "id": "PraySoul",
+  "asset_version": "0.1.0-snapshot.2",
+  "fps": 48,
+  "duration_s": 4.125,
+  "loop": false,
+  "root_motion": false,
+  "quality_status": "geometry verified; visual approval pending",
+  "integration_allowed": true,
+  "installed": false,
+  "files": [
+    {
+      "path": "assets_src/animations/soul_absorb/1P_build_report.json",
+      "bytes": 192,
+      "sha256": "30b570bb4af64bc4f5a39ca46b116ab2f7ddd63ffe93c899339d6d37b93a41a6"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/1P_DGR_SoulAbsorb.blend",
+      "bytes": 7730544,
+      "sha256": "17c486966121156aa7b7c4d10728b074b7c6d8744cf3d5fc06277b9eb4ad4298"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/1P_DGR_SoulAbsorb.fbx",
+      "bytes": 1291468,
+      "sha256": "d628a8701df7132809bf2bd93b4ef555abefdec365f506ac92c8dab26472585f"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/3P_build_report.json",
+      "bytes": 192,
+      "sha256": "8fe578fbb86520820c3b406c869e5e83c2c5a2d4d1e9bc29a032470ed5d5198d"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/3P_DGR_SoulAbsorb.blend",
+      "bytes": 11908400,
+      "sha256": "94a4eedfacb14f7d54e0327ba50d2bfcf6e312d37373291410581324cbf1cd72"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/3P_DGR_SoulAbsorb.fbx",
+      "bytes": 2070876,
+      "sha256": "1448968d622be38613b8d57449c8c1c862efd0e360159172d5d6bccd70c200d6"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/README.md",
+      "bytes": 4018,
+      "sha256": "d0d8553a135aebe4259e1b9ec50874b1e8fc63709d3bdc2f1a3748dd38e0b27e"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/SoulAbsorb_comparison.jpg",
+      "bytes": 252349,
+      "sha256": "173fbde4e173890b798a3239d6833d11b92ebc6a0d4ff87b9d18b68f5a481eda"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/SoulAbsorb_comparison.mp4",
+      "bytes": 298555,
+      "sha256": "d9bc5032506a604353084c14b7ab47d0b9dd4ef73564b7abef849f3057ff5ca5"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/STATUS.md",
+      "bytes": 421,
+      "sha256": "5fc2bc3f814d476c7be8e500d5ae062a0d119b5baf8682c89817c8645c979306"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/verification.json",
+      "bytes": 867,
+      "sha256": "8c2174a442581adc0870852bc3843bfc22e94ac83efb50b2cc0367c477680034"
+    },
+    {
+      "path": "assets_src/animations/soul_absorb/verification_contacts.json",
+      "bytes": 2833,
+      "sha256": "52a44fba7e1ace2475754a8874ceec59e1f24a8f478d8035e66ad6e7e2b3b597"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/build_soul_absorb_v2.py",
+      "bytes": 3416,
+      "sha256": "514ccd9c0c9eda8ae55d4f62e2417eebe8f58e597baa0dbc2f163973541182dc"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/soul_prayer_pose.py",
+      "bytes": 4422,
+      "sha256": "bd7d0cb7a3a848970358d8deb4c016e293fe1d61563003e7650e50808da61db9"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/soul_contact.py",
+      "bytes": 4931,
+      "sha256": "7dcc2cb219bdcc0752ca2671ecbc1d5073e62a06a9e1c0671cde1ccf7fca56ab"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/export_soul_fbx.py",
+      "bytes": 950,
+      "sha256": "aec0ab1078a0a4be5bbf3e3b83ec0c7728fc079d8798f8fe36408a0ecf05c25f"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/verify_soul_contacts.py",
+      "bytes": 2760,
+      "sha256": "75a1a2348cd229a4e577943562cf494ebe907ecabbb2c7817e3b83c4eba66846"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/verify_soul_absorb.py",
+      "bytes": 3265,
+      "sha256": "399a51d5be1985438d27c7402a4759a31ec6fb85f7965c44780bfce0b99fdede"
+    },
+    {
+      "path": "assets_src/blender/dgr_hands/compose_soul_preview.py",
+      "bytes": 1809,
+      "sha256": "46898ba7e9db310e655c1d0b252f6056b4aed8b1c32af993d43eab44f857c9b7"
+    },
+    {
+      "path": "assets_src/data/soul_prayer_contact_pose.json",
+      "bytes": 1738,
+      "sha256": "fb1374b691fade354d0664954588cc1dedf8fa7bc02e8802b4d465b4dc7b4bbd"
+    }
+  ]
+}

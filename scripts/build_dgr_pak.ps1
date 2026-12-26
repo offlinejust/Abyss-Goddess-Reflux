@@ -40,16 +40,25 @@ using UnrealBuildTool;
 public class FSDSDKEditor : ModuleRules {
     public FSDSDKEditor(ReadOnlyTargetRules Target) : base(Target) {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        OptimizeCode = CodeOptimization.Never;
+        bUseUnity = false;
+        PrivateIncludePaths.Add(ModuleDirectory + "/Private");
+        if (System.IO.Directory.Exists(ModuleDirectory + "/Private/k2")) {
+            PrivateIncludePaths.Add(ModuleDirectory + "/Private/k2");
+        }
         PrivateDependencyModuleNames.AddRange(new string[] {
             "Core", "CoreUObject", "Engine", "UnrealEd", "AudioEditor", "BlueprintGraph", "Kismet", "KismetCompiler",
             "AssetTools", "AssetRegistry", "Json", "ImageWrapper", "RenderCore", "RHI",
-            "FSD", "UMG", "UMGEditor", "Slate", "SlateCore", "Niagara"
+            "FSD", "UMG", "UMGEditor", "Slate", "SlateCore", "Niagara", "InputCore"
         });
     }
 }
 '@
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($BuildCsPath, $BuildCsContent, $utf8NoBom)
+if (-not [System.IO.File]::Exists($BuildCsPath) -or
+    [System.IO.File]::ReadAllText($BuildCsPath) -cne $BuildCsContent) {
+    [System.IO.File]::WriteAllText($BuildCsPath, $BuildCsContent, $utf8NoBom)
+}
 
 $CmdSrcDir = Join-Path $RepoRoot 'scripts\editor'
 $CmdDstDir = Join-Path $TemplateDir 'Source\FSDSDKEditor\Private'
@@ -65,8 +74,46 @@ foreach ($obsolete in @(
     if (Test-Path $obsPath) { Remove-Item $obsPath -Force }
 }
 
-Get-ChildItem -Path $CmdSrcDir -File | Where-Object { $_.Extension -in '.h', '.cpp' } | ForEach-Object {
-    Copy-Item $_.FullName $CmdDstDir -Force
+$expectedRelPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$treeTopologyChanged = $false
+Get-ChildItem -Path $CmdSrcDir -File -Recurse | Where-Object { $_.Extension -in '.h', '.cpp' } | ForEach-Object {
+    $relPath = $_.FullName.Substring($CmdSrcDir.Length).TrimStart('\', '/')
+    [void]$expectedRelPaths.Add($relPath)
+    $dstPath = Join-Path $CmdDstDir $relPath
+    $dstParent = Split-Path -Parent $dstPath
+    if (-not (Test-Path -LiteralPath $dstParent)) {
+        New-Item -ItemType Directory -Force -Path $dstParent | Out-Null
+    }
+    $existed = Test-Path -LiteralPath $dstPath
+    $sourceChanged = -not $existed
+    if (-not $sourceChanged) {
+        $sourceChanged = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -ne
+                         (Get-FileHash -LiteralPath $dstPath -Algorithm SHA256).Hash
+    }
+    if ($sourceChanged) {
+        Copy-Item -LiteralPath $_.FullName -Destination $dstPath -Force
+        # Restored/previously edited source can be older than its compiled object.
+        # UBT must see changed contents as new input, regardless of the source timestamp.
+        (Get-Item -LiteralPath $dstPath).LastWriteTime = Get-Date
+        if (-not $existed) { $treeTopologyChanged = $true }
+    }
+}
+
+# Prune stale synced files inside managed subdirs (k2/, tu/) that were deleted in scripts/editor/
+foreach ($managedSub in @('k2', 'tu')) {
+    $subDst = Join-Path $CmdDstDir $managedSub
+    if (Test-Path -LiteralPath $subDst) {
+        Get-ChildItem -Path $subDst -File -Recurse | Where-Object { $_.Extension -in '.h', '.cpp' } | ForEach-Object {
+            $relPath = $_.FullName.Substring($CmdDstDir.Length).TrimStart('\', '/')
+            if (-not $expectedRelPaths.Contains($relPath)) {
+                Remove-Item -LiteralPath $_.FullName -Force
+                $treeTopologyChanged = $true
+            }
+        }
+    }
+}
+if ($treeTopologyChanged) {
+    (Get-Item -LiteralPath $BuildCsPath).LastWriteTime = Get-Date
 }
 
 $IniPath = Join-Path $TemplateDir 'Config\DefaultEngine.ini'
@@ -129,6 +176,10 @@ $RequiredCookedMod = @(
     'Core\BP_DGR_SeatController.uasset',
     'Core\BPFL_DGR_BattleMath.uasset',
     'Core\BPFL_DGR_Localization.uasset',
+    'Core\BPFL_DGR_SoulCatalog.uasset',
+    'Core\BP_DGR_SoulActor.uasset',
+    'Core\BP_DGR_RabbitActor.uasset',
+    'Core\BP_DGR_SoulAndRabbitManager.uasset',
     'Core\BP_DGR_DeckAndRules.uasset',
     'Core\BP_DGR_DrinkVFXController.uasset',
     'Core\BP_DGR_CoinFlipActor.uasset',
@@ -139,9 +190,19 @@ $RequiredCookedMod = @(
     'UI\W_DGR_BarMenuPanel.uasset',
     'UI\W_DGR_IronWillHUD.uasset',
     'UI\W_DGR_SurrenderHUD.uasset',
+    'UI\W_DGR_SoulReplaceHUD.uasset',
     'UI\W_DGR_PlayerHUD.uasset',
+    'UI\W_DGR_ScreenLeft.uasset',
+    'UI\W_DGR_ScreenRight.uasset',
     'Media\Sprites\FamStand\T_FAM_STAND1_I_TYPEA.uasset',
-    'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset'
+    'Media\Sprites\FamStand\T_FAM_STAND2_I_TYPEA.uasset',
+    'Art\Meshes\Props\SM_DGR_Prop_Lighter.uasset',
+    'UI\HandChoice\T_DGR_HandObi_Normal_1W_L.uasset',
+    'UI\HandChoice\T_DGR_HandObi_Coin.uasset',
+    'UI\Common\T_DGR_UI_DialogueBox.uasset',
+    'UI\Common\T_DGR_UI_Btn_Normal.uasset',
+    'Animations\FP\1P_DGR_HoldShot_Montage.uasset',
+    'Animations\FP\1P_DGR_ChoiceIdle_Both_Montage.uasset'
 )
 foreach ($rel in $RequiredCookedMod) {
     $u = Join-Path $CookedModDir $rel
@@ -177,9 +238,11 @@ $PakPath = if ($OutPak) { $OutPak } else { Join-Path $DistDir "DGR_Mod_Stage${St
 if (Test-Path $StagingDir) { Remove-Item $StagingDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $StagingDir 'FSD\Content\DGR_Mod') | Out-Null
 
-# Stage cooked mod files
+# Stage cooked mod files (never include K2Tests!)
 if ($IncludeMedia) {
     Copy-Item (Join-Path $CookedModDir '*') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Recurse -Force
+    $k2TestStage = Join-Path $StagingDir 'FSD\Content\DGR_Mod\K2Tests'
+    if (Test-Path -LiteralPath $k2TestStage) { Remove-Item -LiteralPath $k2TestStage -Recurse -Force }
 } else {
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uasset') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force
     Copy-Item (Join-Path $CookedModDir 'InitSpacerig.uexp') (Join-Path $StagingDir 'FSD\Content\DGR_Mod') -Force

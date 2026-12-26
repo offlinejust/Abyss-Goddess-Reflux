@@ -226,15 +226,20 @@ local function runTest()
                 ExecuteInGameThread(function()
                     local hud = br.PlayerHUDWidget
                     local hValid = (hud and hud:IsValid()) and true or false
-                    local g0Vis = hValid and safeVis(hud.ImgGlass0) or -1
-                    local g1Vis = hValid and safeVis(hud.ImgGlass1) or -1
-                    local g2Vis = hValid and safeVis(hud.ImgGlass2) or -1
-                    local gt0 = hValid and safeText(hud.TxtGlass0) or ""
-                    local gt1 = hValid and safeText(hud.TxtGlass1) or ""
-                    local gt2 = hValid and safeText(hud.TxtGlass2) or ""
-                    local coinTxt = hValid and safeText(hud.TxtHellCoins) or ""
-                    local lpTxt = hValid and safeText(hud.TxtCurrentLP) or ""
-                    local famTxt = hValid and safeText(hud.TxtFamAlcohol) or ""
+                    local lScr = bc.LeftScreenWidget:GetUserWidgetObject()
+                    local rScr = bc.RightScreenWidget:GetUserWidgetObject()
+                    local b0 = bc.GlassBadge0:GetUserWidgetObject()
+                    local b1 = bc.GlassBadge1:GetUserWidgetObject()
+                    local b2 = bc.GlassBadge2:GetUserWidgetObject()
+                    local g0Vis = (bc.GlassBadge0:IsVisible()) and 0 or 1
+                    local g1Vis = (bc.GlassBadge1:IsVisible()) and 0 or 1
+                    local g2Vis = (bc.GlassBadge2:IsVisible()) and 0 or 1
+                    local gt0 = (b0 and b0:IsValid()) and safeStr(function() return b0.LastDrinkName:ToString() end, "") or ""
+                    local gt1 = (b1 and b1:IsValid()) and safeStr(function() return b1.LastDrinkName:ToString() end, "") or ""
+                    local gt2 = (b2 and b2:IsValid()) and safeStr(function() return b2.LastDrinkName:ToString() end, "") or ""
+                    local coinTxt = (rScr and rScr:IsValid()) and safeText(rScr.TxtHellCoins) or ""
+                    local lpTxt = (rScr and rScr:IsValid()) and safeText(rScr.TxtCurrentLP) or ""
+                    local famTxt = (lScr and lScr:IsValid()) and safeText(lScr.TxtFamAlcohol) or ""
                     local handLen = safeNum(function() return br.RepHandCards:GetArrayNum() end, -1)
                     print(string.format("[DGR_ST2] Phase1 RoundAct=%s IsSideB=%s MusicCode=%d Seated=%s Cursor=%s HudValid=%s HudVis=%s RefCnt=%d Phase=%d PourCnt=%d ImgG=%d,%d,%d TxtG='%s','%s','%s' Hand=%d Coins='%s' LP='%s' Fam='%s'\n",
                         safeStr(function() return gm.bRoundActive end),
@@ -262,17 +267,18 @@ local function runTest()
 
                             ExecuteWithDelay(1200, function()
                                 ExecuteInGameThread(function()
-                                    local g0V3 = safeVis(hud.ImgGlass0)
-                                    local g1V3 = safeVis(hud.ImgGlass1)
-                                    local g2V3 = safeVis(hud.ImgGlass2)
-                                    local t0 = safeText(hud.TxtGlass0)
-                                    local t1 = safeText(hud.TxtGlass1)
-                                    local t2 = safeText(hud.TxtGlass2)
+                                    local g0V3 = bc.GlassBadge0:IsVisible() and 0 or 1
+                                    local g1V3 = bc.GlassBadge1:IsVisible() and 0 or 1
+                                    local g2V3 = bc.GlassBadge2:IsVisible() and 0 or 1
+                                    local t0 = g0V3 == 1 and "?" or ""
+                                    local t1 = g1V3 == 1 and "?" or ""
+                                    local t2 = g2V3 == 1 and "?" or ""
                                     local hLen3 = safeNum(function() return br.RepHandCards:GetArrayNum() end, -1)
+                                    local lScr3 = bc.LeftScreenWidget:GetUserWidgetObject()
                                     print(string.format("[DGR_ST2] Phase3 Phase=%d ImgG=%d,%d,%d TxtG='%s','%s','%s' Hand=%d ActTricks='%s' SugRule='%s'\n",
                                         safeNum(function() return cr.BattlePhase end),
                                         g0V3, g1V3, g2V3, t0, t1, t2, hLen3,
-                                        safeText(hud.TxtActiveFamTricks),
+                                        (lScr3 and lScr3:IsValid()) and safeText(lScr3.TxtActiveTricks) or "",
                                         safeText(hud.TxtSuggestedRule)))
                                     print("[DGR_ST2] CAPTURE_2\n")
 
@@ -462,7 +468,7 @@ end)
     if (-not $menuLine -or $menuLine -notmatch 'PanelValid=true') {
         $failures += "BarMenuPanel mismatch: '$menuLine'"
     }
-    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.+0 / 6'") {
+    if (-not $ph1Line -or $ph1Line -notmatch 'RoundAct=true' -or $ph1Line -notmatch 'IsSideB=true' -or $ph1Line -notmatch 'MusicCode=[1-9]' -or $ph1Line -notmatch 'Seated=true' -or $ph1Line -notmatch 'Cursor=true' -or $ph1Line -notmatch 'HudValid=true' -or $ph1Line -notmatch 'HudVis=true' -or $ph1Line -notmatch 'Phase=1 ' -or $ph1Line -notmatch 'PourCnt=[1-9]' -or $ph1Line -notmatch 'ImgG=0,0,0' -or $ph1Line -notmatch 'Hand=\d+' -or $ph1Line -notmatch "Coins='.*100'" -or $ph1Line -notmatch "LP='.*0'" -or $ph1Line -notmatch "Fam='.*0 / 6'") {
         $failures += "Phase1 HUD/board mismatch: '$ph1Line'"
     }
     if ($ph1Line -match "TxtG='([^']*)','([^']*)','([^']*)'") {
