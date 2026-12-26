@@ -1,7 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildBattleMath.h"
+#include "DGRLegacyMathHelpers.h"
 #include "DGRBuildSession5Stubs.h"
 
 #include "Components/SceneComponent.h"

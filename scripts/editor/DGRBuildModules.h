@@ -30,10 +30,8 @@ bool FinalizeGameManager(UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* Fem
                          UBlueprint* SoulMgrBP, UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub,
                          UWidgetBlueprint* UISubtitleStub, FString& OutErr);
 
-UBlueprint* BuildIntoxicationComponentBlueprint(FString& OutErr);
 UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr);
 UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& OutErr);
-UBlueprint* BuildLocalizationLibrary(FString& OutErr);
 
 UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr);
 bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr);

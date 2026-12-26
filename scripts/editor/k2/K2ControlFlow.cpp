@@ -84,6 +84,9 @@ FK2Builder FK2Builder::BeginFunction(
         B.RetLocalName = B.AllocTempVar(TEXT("ret"), *OptReturnType);
         B.Em.ApplyValToPin(B.GetTempVar(B.RetLocalName, *OptReturnType), RetPin, TEXT("BeginFunction.RetPin"));
     }
+    if (InParams.Num() > 0 || OptReturnType != nullptr) {
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+    }
     return B;
 }
 
@@ -209,6 +212,7 @@ FK2Builder FK2Builder::BeginCustomEvent(UBlueprint* BP, FName Name, FK2Diag& Dia
             }
             B.Params.Add(P.Name, B.MakeVal(Pin, P.PinType));
         }
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     }
     return B;
 }

@@ -1,8 +1,10 @@
 #include "DGRBuildModCommandlet.h"
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildBattleMath.h"
-#include "DGRBuildDeckAndRules.h"
+#include "DGRK2BattleMath.h"
+#include "DGRK2DeckAndRules.h"
+#include "DGRK2Intoxication.h"
+#include "DGRK2Localization.h"
 #include "DGRBuildDiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
 #include "DGRBuildModules.h"
@@ -157,7 +159,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* JukeboxCtrlBP = DGRModTU::BuildJukeboxController(JukeboxStub, Err);
     if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
 
-    UBlueprint* LocBP = DGRModTU::BuildLocalizationLibrary(Err);
+    UBlueprint* LocBP = DGRK2::BuildLocalizationLibrary(Err);
     if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
 
     UBlueprint* SoulCatalogBP = DGRK2::BuildSoulCatalogLibrary(LocBP, Err);
@@ -166,7 +168,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* ShotGlassBP = DGRModTU::BuildShotGlassItemBlueprint(LocBP, Err);
     if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* BattleMathBP = DGRBattleMath::BuildBattleMathLibrary(Err);
+    UBlueprint* BattleMathBP = DGRK2::BuildBattleMathLibrary(Err);
     if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
 
     UBlueprint* SoulActorBP = DGRK2::BuildSoulActorBlueprint(SoulCatalogBP, BattleMathBP, Err);
@@ -197,7 +199,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
     if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
 
-    UBlueprint* DeckRulesBP = DGRDeckRules::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
+    UBlueprint* DeckRulesBP = DGRK2::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
     if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
 
     UBlueprint* DrinkVFXBP = DGRModTU::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
@@ -206,7 +208,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* CoinBP = DGRModTU::BuildCoinFlipActorBlueprint(Err);
     if (!CoinBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCoinFlipActorBlueprint failed: %s"), *Err); return 1; }
 
-    UBlueprint* IntoxBP = DGRModTU::BuildIntoxicationComponentBlueprint(Err);
+    UBlueprint* IntoxBP = DGRK2::BuildIntoxicationComponentBlueprint(Err);
     if (!IntoxBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIntoxicationComponentBlueprint failed: %s"), *Err); return 1; }
 
     // 3. Create skeletons for cyclic Blueprints (declarations only, zero graph post-patching)

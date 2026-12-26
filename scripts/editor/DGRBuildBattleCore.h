@@ -4,7 +4,7 @@
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildPlaybackTiming.h"
 #include "DGRBuildCardRequirements.h"
-#include "DGRBuildDeckAndRules.h"
+#include "DGRLegacyMathHelpers.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
