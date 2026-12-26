@@ -1,31 +1,24 @@
 #include "DGRK2PlayerBridgeInternal.h"
+
 #include "K2Builder.h"
+#include "K2CommonOps.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Components/Widget.h"
 #include "FSDGameInstance.h"
 #include "FSDSaveGame.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetStringLibrary.h"
+#include "WindowManager.h"
 
 namespace DGRK2 {
 namespace {
 
 constexpr uint32 kNetClientRel = FUNC_Net | FUNC_NetClient | FUNC_NetReliable;
 constexpr uint32 kNetServerRel = FUNC_Net | FUNC_NetServer | FUNC_NetReliable;
-
-void AddSimpleServerRpc(UBlueprint* BP, UClass* GMClass, FK2Diag& Diag, const TCHAR* RpcName, const TCHAR* GMFn) {
-    FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, RpcName, Diag, {}, kNetServerRel);
-    FK2Val GMA = Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) });
-    Ev.TryCast(GMA, GMClass, [&](const FK2Val& GM) {
-        Ev.CallOn(GM, GMClass, GMFn, { FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))) });
-    }, [&] {
-        Ev.Print(Ev.Str(FString::Printf(TEXT("[DGR ERROR] %s: BP_DGR_GameManager not found"), RpcName)), false);
-    });
-    Ev.End();
-}
 
 } // namespace
 
@@ -37,144 +30,98 @@ bool AddPlayerBridgeRPCsAndOnReps(
     const FEdGraphPinType NameT   = FK2Emitter::PinName();
     const FEdGraphPinType IntArrT = FK2Emitter::PinArray(IntT);
 
+    // Table-driven Server RPC helper — first arg is always TEXT("Server_...") for check_dgr_integrity.py
+    auto AddServerRpc = [&](const TCHAR* RpcName, const TCHAR* GMFn,
+                            const TArray<FK2ParamSpec>& ExtraParams = {},
+                            bool bLogMissing = false,
+                            TFunction<void(FK2Builder&)> OnMissing = nullptr) {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, RpcName, Diag, ExtraParams, kNetServerRel);
+        auto OnFound = [&](const FK2Val& GM) {
+            TArray<FK2Arg> Args;
+            Args.Add(FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))));
+            for (const FK2ParamSpec& P : ExtraParams) {
+                Args.Add(FK2Arg::Named(P.Name, Ev.Param(P.Name)));
+            }
+            Ev.CallOn(GM, GMClass, GMFn, Args);
+        };
+        if (OnMissing) {
+            Ev.TryCast(K2Ops::GetActorOfClass(Ev, GMClass), GMClass, OnFound, [&] { OnMissing(Ev); });
+        } else if (bLogMissing) {
+            Ev.TryCast(K2Ops::GetActorOfClass(Ev, GMClass), GMClass, OnFound, [&] {
+                Ev.Print(Ev.Str(FString::Printf(TEXT("[DGR ERROR] %s: BP_DGR_GameManager not found"), RpcName)), false);
+            });
+        } else {
+            Ev.TryCast(K2Ops::GetActorOfClass(Ev, GMClass), GMClass, OnFound);
+        }
+        Ev.End();
+    };
+
     // --- All Server RPCs ---
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_RequestStartOrContinueGame"), Diag,
-                                                     { FK2ParamSpec::In(TEXT("bRequestedHardMode"), BoolT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleStartOrContinueRequest"), {
-                FK2Arg::Named(TEXT("RequesterPS"),        Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("bRequestedHardMode"), Ev.Param(TEXT("bRequestedHardMode"))),
-            });
+    AddServerRpc(TEXT("Server_RequestStartOrContinueGame"), TEXT("Server_HandleStartOrContinueRequest"), { FK2ParamSpec::In(TEXT("bRequestedHardMode"), BoolT) });
+    AddServerRpc(TEXT("Server_RequestCashOut"),             TEXT("Server_HandleCashOutRequest"),         {}, true);
+    AddServerRpc(TEXT("Server_ActivateIronWill"),           TEXT("Server_HandleActivateIronWill"),       {}, true);
+    AddServerRpc(TEXT("Server_Surrender"),                  TEXT("Server_HandleSurrender"),              {}, true);
+    AddServerRpc(TEXT("Server_StopGame"),                   TEXT("Server_HandleStopGame"),               {}, true);
+    AddServerRpc(TEXT("Server_PlayBoard"),                  TEXT("Server_HandlePlayBoard"),              {}, true);
+    AddServerRpc(TEXT("Server_ProceedToSelectGlass"),       TEXT("Server_HandleProceedToSelectGlass"),   {}, true);
+    AddServerRpc(TEXT("Server_RerollBoard"),                TEXT("Server_HandleRerollBoard"),            {}, true);
+    AddServerRpc(TEXT("Server_StandUp"),                    TEXT("Server_HandleStandUp"),                {}, true);
+    AddServerRpc(TEXT("Server_AcceptSuggestedRule"),        TEXT("Server_HandleAcceptSuggestedRule"),    {}, true);
+    AddServerRpc(TEXT("Server_RerollSuggestedRule"),        TEXT("Server_HandleRerollSuggestedRule"),    {}, true);
+    AddServerRpc(TEXT("Server_DrawRestartRound"),           TEXT("Server_HandleDrawRestartRound"),       {}, true);
+    AddServerRpc(TEXT("Server_DrawContinueLater"),          TEXT("Server_HandleDrawContinueLater"),      {}, true);
+    AddServerRpc(TEXT("Server_ConfirmEntryPaid"),           TEXT("Server_HandleConfirmEntryPaid"),       {}, false, [](FK2Builder& Ev) {
+        Ev.SelfCall(TEXT("Client_CancelEntryPayment"), {
+            FK2Arg::Named(TEXT("Reason"), Ev.Str(TEXT("Менеджер игры недоступен — оплата входа возвращена"))),
         });
-        Ev.End();
-    }
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_RequestCashOut"),       TEXT("Server_HandleCashOutRequest"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_ActivateIronWill"),     TEXT("Server_HandleActivateIronWill"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_Surrender"),            TEXT("Server_HandleSurrender"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_StopGame"),             TEXT("Server_HandleStopGame"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_PlayBoard"),            TEXT("Server_HandlePlayBoard"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_ProceedToSelectGlass"), TEXT("Server_HandleProceedToSelectGlass"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_RerollBoard"),          TEXT("Server_HandleRerollBoard"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_StandUp"),              TEXT("Server_HandleStandUp"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_AcceptSuggestedRule"),  TEXT("Server_HandleAcceptSuggestedRule"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_RerollSuggestedRule"),  TEXT("Server_HandleRerollSuggestedRule"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_DrawRestartRound"),     TEXT("Server_HandleDrawRestartRound"));
-    AddSimpleServerRpc(BP, GMClass, Diag, TEXT("Server_DrawContinueLater"),    TEXT("Server_HandleDrawContinueLater"));
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_ConfirmEntryPaid"), Diag, {}, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleConfirmEntryPaid"), { FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))) });
-        }, [&] {
-            Ev.SelfCall(TEXT("Client_CancelEntryPayment"), { FK2Arg::Named(TEXT("Reason"), Ev.Str(TEXT("Менеджер игры недоступен — оплата входа возвращена"))) });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_StopCoinFlip"), Diag, { FK2ParamSpec::In(TEXT("ClientStopPhase"), IntT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleStopCoinFlip"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("ClientStopPhase"), Ev.Param(TEXT("ClientStopPhase"))),
-            });
-        }, [&] { Ev.Print(Ev.Str(TEXT("[DGR ERROR] Server_StopCoinFlip: BP_DGR_GameManager not found")), false); });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_SetChoiceHandState"), Diag, { FK2ParamSpec::In(TEXT("ChoiceGestureId"), NameT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleSetChoiceHandState"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("ChoiceGestureId"), Ev.Param(TEXT("ChoiceGestureId"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_SetSoulInspectHandState"), Diag, { FK2ParamSpec::In(TEXT("GestureId"), NameT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleSoulInspectHandState"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("GestureId"), Ev.Param(TEXT("GestureId"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_UseTrickCard"), Diag, {
-            FK2ParamSpec::In(TEXT("HandIndex"), IntT), FK2ParamSpec::In(TEXT("TargetGlassIdx"), IntT),
-        }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleUseTrickCard"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("HandIndex"), Ev.Param(TEXT("HandIndex"))),
-                FK2Arg::Named(TEXT("TargetGlassIdx"), Ev.Param(TEXT("TargetGlassIdx"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DiscardCards"), Diag, { FK2ParamSpec::In(TEXT("DiscardIndices"), IntArrT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleDiscardCards"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("DiscardIndices"), Ev.Param(TEXT("DiscardIndices"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_SelectGlass"), Diag, {
-            FK2ParamSpec::In(TEXT("GlassIdx0"), IntT), FK2ParamSpec::In(TEXT("GlassIdx1"), IntT),
-        }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleSelectGlass"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("GlassIdx0"), Ev.Param(TEXT("GlassIdx0"))),
-                FK2Arg::Named(TEXT("GlassIdx1"), Ev.Param(TEXT("GlassIdx1"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_SetHoveredGlass"), Diag, {
-            FK2ParamSpec::In(TEXT("HoveredIdx"), IntT), FK2ParamSpec::In(TEXT("Selected0Idx"), IntT),
-        }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleSetHoveredGlass"), {
-                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("HoveredIdx"), Ev.Param(TEXT("HoveredIdx"))),
-                FK2Arg::Named(TEXT("Selected0Idx"), Ev.Param(TEXT("Selected0Idx"))),
-            });
-        });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_ReplaceSoulSlot"), Diag, {
-            FK2ParamSpec::In(TEXT("SpotIndex"), IntT), FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT),
-            FK2ParamSpec::In(TEXT("ExpectedSoulRow"), NameT),
-        }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-            Ev.CallOn(GM, GMClass, TEXT("Server_HandleReplaceSoulSlot"), {
-                FK2Arg::Named(TEXT("RequesterPS"),      Ev.Var(TEXT("OwnerPlayerState"))),
-                FK2Arg::Named(TEXT("SpotIndex"),        Ev.Param(TEXT("SpotIndex"))),
-                FK2Arg::Named(TEXT("ReplaceSlotIndex"), Ev.Param(TEXT("ReplaceSlotIndex"))),
-                FK2Arg::Named(TEXT("ExpectedSoulRow"),  Ev.Param(TEXT("ExpectedSoulRow"))),
-            });
-        });
-        Ev.End();
-    }
+    });
+    AddServerRpc(TEXT("Server_StopCoinFlip"),               TEXT("Server_HandleStopCoinFlip"),           { FK2ParamSpec::In(TEXT("ClientStopPhase"), IntT) }, true);
+    AddServerRpc(TEXT("Server_SetChoiceHandState"),         TEXT("Server_HandleSetChoiceHandState"),     { FK2ParamSpec::In(TEXT("ChoiceGestureId"), NameT) });
+    AddServerRpc(TEXT("Server_SetSoulInspectHandState"),    TEXT("Server_HandleSoulInspectHandState"),   { FK2ParamSpec::In(TEXT("GestureId"), NameT) });
+    AddServerRpc(TEXT("Server_SetSoulInteractLock"),        TEXT("Server_HandleSoulInteractLock"),       { FK2ParamSpec::In(TEXT("bLocked"), BoolT) });
+    AddServerRpc(TEXT("Server_UseTrickCard"),               TEXT("Server_HandleUseTrickCard"),           { FK2ParamSpec::In(TEXT("HandIndex"), IntT), FK2ParamSpec::In(TEXT("TargetGlassIdx"), IntT) });
+    AddServerRpc(TEXT("Server_DiscardCards"),               TEXT("Server_HandleDiscardCards"),           { FK2ParamSpec::In(TEXT("DiscardIndices"), IntArrT) });
+    AddServerRpc(TEXT("Server_SelectGlass"),                TEXT("Server_HandleSelectGlass"),            { FK2ParamSpec::In(TEXT("GlassIdx0"), IntT), FK2ParamSpec::In(TEXT("GlassIdx1"), IntT) });
+    AddServerRpc(TEXT("Server_SetHoveredGlass"),            TEXT("Server_HandleSetHoveredGlass"),        { FK2ParamSpec::In(TEXT("HoveredIdx"), IntT), FK2ParamSpec::In(TEXT("Selected0Idx"), IntT) });
+    AddServerRpc(TEXT("Server_ReplaceSoulSlot"),            TEXT("Server_HandleReplaceSoulSlot"),        {
+        FK2ParamSpec::In(TEXT("SpotIndex"), IntT), FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT), FK2ParamSpec::In(TEXT("ExpectedSoulRow"), NameT),
+    });
 
     // --- Client RPCs: Soul Replace Modal, Economy (SaveGame), Toasts ---
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_OpenSoulReplaceModal"), Diag, {}, kNetClientRel);
         Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
-                Ev.If(!Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
-                    Ev.TryCast(Ev.CreateWidget(SoulRepClass, PC), SoulRepClass, [&](const FK2Val& W) {
-                        Ev.Set(TEXT("SoulReplaceHUDWidget"), W);
-                        Ev.ExtSet(W, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
-                        Ev.CallOn(W, UUserWidget::StaticClass(), TEXT("AddToViewport"), { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+                Ev.IfElse(WM.IsValidObj(), [&] {
+                    FK2Val W = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+                    FK2Val Already = Ev.Select(W.IsValidObj(), BoolT,
+                                               [&] { return Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("IsWindowOpen"), { W }); },
+                                               [&] { return Ev.Bool(false); });
+                    Ev.If(!Already, [&] {
+                        FK2Val Opened = Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("OpenWindowFromClass"), {
+                            FK2Arg::Named(TEXT("WindowClass"), Ev.Cls(SoulRepClass)),
+                            FK2Arg::Named(TEXT("ZOrder"),      Ev.Int(60)),
+                            FK2Arg::Named(TEXT("ShowCursor"),  Ev.Bool(true)),
+                        });
+                        Ev.TryCast(Opened, SoulRepClass, [&](const FK2Val& SW) {
+                            Ev.Set(TEXT("SoulReplaceHUDWidget"), SW);
+                            Ev.ExtSet(SW, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
+                        });
+                    });
+                    Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
+                        Ev.If(!Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UUserWidget::StaticClass(), TEXT("IsInViewport")), [&] {
+                            Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UUserWidget::StaticClass(), TEXT("AddToViewport"),
+                                      { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                        });
+                    });
+                }, [&] {
+                    Ev.If(!Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
+                        Ev.TryCast(Ev.CreateWidget(SoulRepClass, PC), SoulRepClass, [&](const FK2Val& W) {
+                            Ev.Set(TEXT("SoulReplaceHUDWidget"), W);
+                            Ev.ExtSet(W, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
+                            Ev.CallOn(W, UUserWidget::StaticClass(), TEXT("AddToViewport"), { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(60)) });
+                        });
                     });
                 });
                 Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
@@ -186,6 +133,8 @@ bool AddPlayerBridgeRPCsAndOnReps(
                         FK2Arg::Named(TEXT("bNeedsReplace"),   Ev.Param(TEXT("bNeedsReplace"))),
                         FK2Arg::Named(TEXT("CurrentRows"),     Ev.Param(TEXT("CurrentSoulRows"))),
                     });
+                    Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+                    Ev.SelfCall(TEXT("Server_SetSoulInteractLock"),     { FK2Arg::Named(TEXT("bLocked"), Ev.Bool(true)) });
                     Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("ChoiceIdle_Both"))) });
                 });
             });
@@ -194,9 +143,15 @@ bool AddPlayerBridgeRPCsAndOnReps(
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel);
-        Ev.If(Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
-            Ev.CallOn(Ev.Var(TEXT("SoulReplaceHUDWidget")), SoulRepClass, TEXT("CloseReplaceModal"));
-            Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("None"))) });
+        FK2Val SW = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+        Ev.If(SW.IsValidObj(), [&] {
+            FK2Val bActive = Ev.BoolOr(
+                Ev.ExtGet(SW, SoulRepClass, TEXT("bModalVisible")),
+                Ev.ExtGet(SW, SoulRepClass, TEXT("bAbsorbAnimPlaying")));
+            Ev.If(bActive, [&] {
+                Ev.CallOn(SW, SoulRepClass, TEXT("CloseReplaceModal"));
+                Ev.SelfCall(TEXT("Server_SetSoulInspectHandState"), { FK2Arg::Named(TEXT("GestureId"), Ev.Name(TEXT("None"))) });
+            });
         });
         Ev.End();
     }
@@ -208,7 +163,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
         };
         Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetGameInstance")), UFSDGameInstance::StaticClass(), [&](const FK2Val& GI) {
             FK2Val SG = Ev.ExtGet(GI, UFSDGameInstance::StaticClass(), TEXT("SaveGame"));
-            Ev.IfAnd({ [&] { return SG.IsValidObj(); }, [&] { return Ev.Param(TEXT("CreditsPayout")) > Ev.Int(0); } }, [&] {
+            Ev.IfAnd({ [&] { return SG.IsValidObj(); }, [&] { return Ev.Param(TEXT("CreditsPayout")) > 0; } }, [&] {
                 Ev.CallOn(SG, UFSDSaveGame::StaticClass(), TEXT("AddCredits"), { FK2Arg::Named(TEXT("amount"), Ev.Param(TEXT("CreditsPayout"))) });
                 Ev.CallOn(SG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"));
                 Ev.SelfCall(TEXT("Client_RefreshBarMenuPanel"));
@@ -219,10 +174,10 @@ bool AddPlayerBridgeRPCsAndOnReps(
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_RequestEntryPayment"), Diag, {}, kNetClientRel);
         Ev.If(Ev.BoolAnd(!Ev.Var(TEXT("bHasPaidEntry")), !Ev.Var(TEXT("bEntryPaymentPending"))), [&] {
-            Ev.Set(TEXT("bEntryPaymentPending"), Ev.Bool(true));
+            Ev.Set(TEXT("bEntryPaymentPending"), true);
             auto OnNoSG = [&] {
-                Ev.Set(TEXT("bEntryPaymentPending"), Ev.Bool(false));
-                Ev.Set(TEXT("LastPendingEntryCost"), Ev.Int(0));
+                Ev.Set(TEXT("bEntryPaymentPending"), false);
+                Ev.Set(TEXT("LastPendingEntryCost"), 0);
                 Ev.Print(Ev.Str(TEXT("[DGR ERROR] Client_RequestEntryPayment failed: invalid FSDGameInstance or SaveGame")), false);
                 Ev.SelfCall(TEXT("Client_ShowBarMenuNotice"), { FK2Arg::Named(TEXT("Notice"), Ev.Str(TEXT("Ошибка оплаты входа (SaveGame недоступен)"))) });
             };
@@ -235,10 +190,11 @@ bool AddPlayerBridgeRPCsAndOnReps(
                         Ev.CallOn(SG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"));
                         Ev.SelfCall(TEXT("Server_ConfirmEntryPaid"));
                     }, [&] {
-                        Ev.Set(TEXT("bEntryPaymentPending"), Ev.Bool(false));
-                        Ev.Set(TEXT("LastPendingEntryCost"), Ev.Int(0));
-                        FK2Val CS = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Cost });
-                        Ev.SelfCall(TEXT("Client_ShowBarMenuNotice"), { FK2Arg::Named(TEXT("Notice"), Ev.Str(TEXT("Недостаточно кредитов (нужно ")) + CS + Ev.Str(TEXT(")"))) });
+                        Ev.Set(TEXT("bEntryPaymentPending"), false);
+                        Ev.Set(TEXT("LastPendingEntryCost"), 0);
+                        Ev.SelfCall(TEXT("Client_ShowBarMenuNotice"), {
+                            FK2Arg::Named(TEXT("Notice"), Ev.Str(TEXT("Недостаточно кредитов (нужно ")) + K2Ops::IntToString(Ev, Cost) + TEXT(")")),
+                        });
                     });
                 }, OnNoSG);
             }, OnNoSG);
@@ -247,8 +203,8 @@ bool AddPlayerBridgeRPCsAndOnReps(
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_CancelEntryPayment"), Diag, {}, kNetClientRel);
-        Ev.Set(TEXT("bEntryPaymentPending"), Ev.Bool(false));
-        Ev.If(Ev.Var(TEXT("LastPendingEntryCost")) > Ev.Int(0), [&] {
+        Ev.Set(TEXT("bEntryPaymentPending"), false);
+        Ev.If(Ev.Var(TEXT("LastPendingEntryCost")) > 0, [&] {
             auto OnErr = [&] { Ev.Print(Ev.Str(TEXT("[DGR ERROR] Client_CancelEntryPayment: failed to refund credits (invalid SaveGame)")), false); };
             Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetGameInstance")), UFSDGameInstance::StaticClass(), [&](const FK2Val& GI) {
                 FK2Val SG = Ev.ExtGet(GI, UFSDGameInstance::StaticClass(), TEXT("SaveGame"));
@@ -257,7 +213,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
                     Ev.CallOn(SG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"));
                 }, OnErr);
             }, OnErr);
-            Ev.Set(TEXT("LastPendingEntryCost"), Ev.Int(0));
+            Ev.Set(TEXT("LastPendingEntryCost"), 0);
         });
         Ev.SelfCall(TEXT("Client_ShowBarMenuNotice"), { FK2Arg::Named(TEXT("Notice"), Ev.Param(TEXT("Reason"))) });
         Ev.End();
@@ -302,16 +258,16 @@ bool AddPlayerBridgeRPCsAndOnReps(
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"), Diag, {}, kNetClientRel);
-        Ev.If(Ev.Param(TEXT("SoulCount")) > Ev.Int(0), [&] {
+        Ev.If(Ev.Param(TEXT("SoulCount")) > 0, [&] {
             Ev.If(Ev.SelfCall(TEXT("EnsureToastWidgetReady")), [&] {
                 FK2Val EjPref, EjSub;
                 Ev.Call(SoulCatalogClass, TEXT("GetSoulUIStrings"), {
                     FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
                     FK2Arg::Out(EjPref, TEXT("SoulsEjectedPrefix")), FK2Arg::Out(EjSub, TEXT("SoulsEjectedSub")),
                 });
-                FK2Val CntS = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Ev.Param(TEXT("SoulCount")) });
                 Ev.CallOn(Ev.Var(TEXT("LevelUpToastWidget")), ToastClass, TEXT("EnqueueCustomToast"), {
-                    FK2Arg::Named(TEXT("Header"), EjPref + CntS), FK2Arg::Named(TEXT("Line1"), EjSub),
+                    FK2Arg::Named(TEXT("Header"), EjPref + K2Ops::IntToString(Ev, Ev.Param(TEXT("SoulCount")))),
+                    FK2Arg::Named(TEXT("Line1"), EjSub),
                     FK2Arg::Named(TEXT("Line2"), Ev.Str(TEXT(""))), FK2Arg::Named(TEXT("Line3"), Ev.Str(TEXT(""))),
                     FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("eject"))),
                 });
@@ -330,8 +286,8 @@ bool AddPlayerBridgeRPCsAndOnReps(
     }
     {
         FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bHasPaidEntry"), Diag);
-        R.Set(TEXT("bEntryPaymentPending"), R.Bool(false));
-        R.Set(TEXT("LastPendingEntryCost"), R.Int(0));
+        R.Set(TEXT("bEntryPaymentPending"), false);
+        R.Set(TEXT("LastPendingEntryCost"), 0);
         R.SelfCall(TEXT("Client_RefreshBarMenuPanel"));
         R.End();
     }

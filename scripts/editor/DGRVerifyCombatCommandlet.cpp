@@ -1,5 +1,6 @@
 #include "DGRVerifyCombatCommandlet.h"
 #include "DGRVerifyStep2Souls.h"
+#include "DGRVerifyV1Fixes.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -1630,7 +1631,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                   FString::Printf(TEXT("W_DGR_PlayerHUD Phase5 refresh: bGlassPickActive=%d CachedBattlePhase=%d CatcherVisible=%d"),
                                                   GPA ? 1 : 0, CPh, CatcherVis ? 1 : 0));
 
-                            // Phase 1 -> TxtRerollCost shows "20"
+                            // Phase 1 -> live Hand Choice Obi TxtCoinLeft shows "20"
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 1);
                             {
                                 FBPFuncCall Rf1(LiveHUD, TEXT("RefreshFromBattleState"));
@@ -1639,10 +1640,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                 Rf1.SetParam<UObject*>(TEXT("InCore"), AVCore);
                                 Rf1.Execute();
                             }
-                            UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtRerollCost"))) : nullptr;
+                            UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtCoinLeft"))) : nullptr;
                             const FString RrCostStr = RrCostTB ? RrCostTB->GetText().ToString() : TEXT("<null>");
                             Check(RrCostStr == TEXT("20"),
-                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtRerollCost == '20' (got '%s')"), *RrCostStr));
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '20' (got '%s')"), *RrCostStr));
 
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), SavedPh);
                         }
@@ -1837,7 +1838,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                      TEXT("HandleGlassHovered"), TEXT("HandleGlassUnhovered"),
                      TEXT("HandleWorldPickClicked"), TEXT("UpdateCardTooltip"),
                      TEXT("HandleStopCoinClicked"), TEXT("OnKeyDown"),
-                     TEXT("OnClick_PlayBoard"), TEXT("OnClick_StandUp"),
+                     TEXT("OnClick_HandLeft"), TEXT("OnClick_HandRight"), TEXT("OnClick_StandUp"),
                      TEXT("OnClick_StopGame"), TEXT("OnClick_WorldPick"),
                      TEXT("ExecuteDeferredStandUp"), TEXT("ReceiveCanCloseWindow"),
                      TEXT("ReceiveCloseCommand"), TEXT("RaycastWorldTargets"),
@@ -1870,8 +1871,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     if (WN == TEXT("BtnWorldPickCatcher")) HasPickCatcher = true;
                     if (WN == TEXT("CardTooltipBox")) HasCardTooltip = true;
                     if (WN == TEXT("BoxConfirmStop")) HasConfirmStop = true;
-                    if (WN == TEXT("BtnConfirmStopYes")) HasConfirmYes = true;
-                    if (WN == TEXT("BtnConfirmStopNo")) HasConfirmNo = true;
+                    if (WN == TEXT("BtnHandLeft")) HasConfirmYes = true;
+                    if (WN == TEXT("BtnHandRight")) HasConfirmNo = true;
                     if (UButton* B = Cast<UButton>(W)) {
                         if (B->IsFocusable) FocusableButtons++;
                     }
@@ -1879,7 +1880,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
             Check(!HasRedundantUI, TEXT("W_DGR_PlayerHUD has NO TopBar/RowPlayerStatus/BtnGlass0/RowCards"));
             Check(HasPickCatcher && HasCardTooltip, TEXT("W_DGR_PlayerHUD has BtnWorldPickCatcher and CardTooltipBox"));
-            Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop/Yes/No)"));
+            Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop + 3D Hand Choice Obi)"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
             if (UFunction* RayFn = PHUDCls->FindFunctionByName(TEXT("RaycastWorldTargets"))) {
@@ -1894,13 +1895,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws2);
                 for (UWidget* W : Ws2) {
                     if (!W) continue;
-                    if (W->GetName() == TEXT("BoxRerollCoinIcon")) HasRrCoinBox = true;
-                    if (W->GetName() == TEXT("ImgRerollCoinIcon")) HasRrCoinImg = true;
-                    if (W->GetName() == TEXT("TxtRerollCost")) HasRrCostTxt = true;
+                    if (W->GetName() == TEXT("BoxCoinLeft")) HasRrCoinBox = true;
+                    if (W->GetName() == TEXT("ImgCoinLeft")) HasRrCoinImg = true;
+                    if (W->GetName() == TEXT("TxtCoinLeft")) HasRrCostTxt = true;
                 }
             }
             Check(HasRrCoinBox && HasRrCoinImg && HasRrCostTxt,
-                  TEXT("W_DGR_PlayerHUD BtnRerollBoard has BoxRerollCoinIcon/ImgRerollCoinIcon/TxtRerollCost"));
+                  TEXT("W_DGR_PlayerHUD Hand Choice Obi has BoxCoinLeft/ImgCoinLeft/TxtCoinLeft"));
         }
 
         // 11. v0.23.0: Diegetic 3D screens (W_DGR_ScreenLeft/Right + UWidgetComponent), BarMenu localization & Femme overkill/backroom
@@ -2021,9 +2022,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 const FString SpkRu = GetRu.GetParam<FString>(TEXT("FemmeSpeakerName"));
                 Check(StartEn == TEXT("Start Game") && CashEn == TEXT("Cash Out Hell Coins") && StartRu != StartEn && StartRu.Len() > 0,
                       FString::Printf(TEXT("GetBarMenuStrings localized en='%s'/'%s' ru='%s'"), *StartEn, *CashEn, *StartRu));
-                Check(FemmeEn == TEXT("Femme: ") && FemmeRu != FemmeEn && FemmeRu.Contains(TEXT("Фемм")),
+                Check(FemmeEn == TEXT("Femme: ") && FemmeRu != FemmeEn && FemmeRu.Contains(TEXT("Фамм")),
                       FString::Printf(TEXT("GetBarMenuStrings FemmeLabel en='%s' ru='%s'"), *FemmeEn, *FemmeRu));
-                Check(SpkEn == TEXT("Femme") && SpkRu.Contains(TEXT("Фемм")),
+                Check(SpkEn == TEXT("Femme") && SpkRu.Contains(TEXT("Фамм")),
                       FString::Printf(TEXT("GetBarMenuStrings FemmeSpeakerName en='%s' ru='%s'"), *SpkEn, *SpkRu));
 
                 FBPFuncCall GetUI(LocCDO, TEXT("GetLocalizedRowFromTable"));
@@ -2032,8 +2033,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 GetUI.SetParam<FString>(TEXT("CultureOverride"), FString(TEXT("ru")));
                 GetUI.Execute();
                 const FString UIFemmeRu = GetUI.GetParam<FString>(TEXT("LocalizedText"));
-                Check(GetUI.GetBool(TEXT("bFound")) && UIFemmeRu.Contains(TEXT("Фемм")) && !UIFemmeRu.Contains(TEXT("Фамм")),
-                      FString::Printf(TEXT("DT_DGR_Loc_UI SYS_05BTN_BOARD_000 ru='%s' (expected Фемм)"), *UIFemmeRu));
+                Check(GetUI.GetBool(TEXT("bFound")) && UIFemmeRu.Contains(TEXT("Фамм")) && !UIFemmeRu.Contains(TEXT("Фемм")),
+                      FString::Printf(TEXT("DT_DGR_Loc_UI SYS_05BTN_BOARD_000 ru='%s' (expected Фамм)"), *UIFemmeRu));
             }
 
             // Spawn BarCounter + GM + Core + FemmeBillboard for diegetic screen & backroom tests
@@ -2668,9 +2669,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
             FBPFuncCall RollC(GM, TEXT("RollbackAllParticipantsToRoundStart"));
             RollC.Execute();
-            Check(ReadStrIntMap(TEXT("PlayerCurrentLPByKey"), CK) == 3 &&
+            Check(ReadStrIntMap(TEXT("PlayerCurrentLPByKey"), CK) == 1 &&
                   ReadStrIntMap(TEXT("PlayerRunAlcPenaltyByKey"), CK) == 2,
-                  FString::Printf(TEXT("snap12 Item 2/3: Rollback restored LP=%d (exp 3) RunAlcPenalty=%d (exp 2)"),
+                  FString::Printf(TEXT("v1.0.0 #9 / snap12 Item 2/3: Rollback keeps spent LP=%d (exp 1) & restores RunAlcPenalty=%d (exp 2)"),
                                   ReadStrIntMap(TEXT("PlayerCurrentLPByKey"), CK),
                                   ReadStrIntMap(TEXT("PlayerRunAlcPenaltyByKey"), CK)));
 
@@ -3350,14 +3351,14 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
                         // Safe headless invocation (zero Accessed None, and legacy custom SubtitlesWidget stays null!)
                         FBPFuncCall DispSub(GM11, TEXT("DispatchNativeFemmeSubtitle"));
-                        DispSub.SetParam<FString>(TEXT("InSpeaker"), FString(TEXT("Фемм")));
+                        DispSub.SetParam<FString>(TEXT("InSpeaker"), FString(TEXT("Фамм")));
                         DispSub.SetParam<FString>(TEXT("InText"), FString(TEXT("Тест субтитров")));
                         DispSub.SetParam<float>(TEXT("InDuration"), 3.0f);
                         DispSub.Execute();
                         FBPFuncCall ClrSub(GM11, TEXT("ClearNativeFemmeSubtitle"));
                         ClrSub.Execute();
-                        Check(GetObjProp<UObject*>(GM11, TEXT("SubtitlesWidget")) == nullptr,
-                              TEXT("v24s11 Item 1: Legacy custom SubtitlesWidget is never spawned"));
+                        Check(GM11->GetClass()->FindPropertyByName(TEXT("SubtitlesWidget")) == nullptr,
+                              TEXT("v24s11 Item 1: Legacy custom SubtitlesWidget property removed from GameManager"));
                     }
                 }
                 if (UClass* HUDSubCls = LoadClass<UObject>(nullptr, TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles_C"))) {
@@ -3396,13 +3397,11 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 if (UClass* Hud15Cls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
                     Check(Hud15Cls->FindPropertyByName(TEXT("NativeHUDSubtitles")) == nullptr &&
                           Hud15Cls->FindPropertyByName(TEXT("FemmeNativeSubtitle")) != nullptr &&
-                          Hud15Cls->FindPropertyByName(TEXT("DwarfNativeSubtitle")) != nullptr &&
+                          Hud15Cls->FindPropertyByName(TEXT("RoundVanillaHUDSubtitles")) != nullptr &&
                           Hud15Cls->FindPropertyByName(TEXT("bLastHandHasCards")) != nullptr &&
-                          Hud15Cls->FindPropertyByName(TEXT("bDwarfSubBound")) != nullptr &&
-                          Hud15Cls->FindFunctionByName(TEXT("EnsureDwarfSubtitleBound")) != nullptr &&
                           Hud15Cls->FindFunctionByName(TEXT("SyncShotGlassCardHighlights")) != nullptr &&
                           Hud15Cls->FindPropertyByName(TEXT("bNoGestureLock")) != nullptr,
-                          TEXT("v24s15 Item 1/3: W_DGR_PlayerHUD has separate FemmeNativeSubtitle + DwarfNativeSubtitle, EnsureDwarfSubtitleBound & bLastHandHasCards"));
+                          TEXT("v1.0.0 #5: W_DGR_PlayerHUD has top FemmeNativeSubtitle + vanilla RoundVanillaHUDSubtitles & bLastHandHasCards"));
                 }
                 if (UClass* GM14Cls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
                     Check(GM14Cls->FindFunctionByName(TEXT("ResumeActiveFemmeSubtitle")) != nullptr &&
@@ -3432,6 +3431,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // Step 2: 54 Souls, Stage-3 Localization, World Actors, SoulAndRabbitManager & Co-op (fast standalone TU)
     Failures += DGRVerifyStep2::RunAll(World, GMissingFuncCalls);
+
+    // Phase 2 (v1.0.0): All 14 bugfixes (#1-#14) + canonical RU "Фамм"
+    Failures += DGRVerifyV1Fixes::RunAll(World, GMissingFuncCalls);
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));

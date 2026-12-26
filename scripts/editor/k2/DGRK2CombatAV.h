@@ -3,17 +3,14 @@
 #include "CoreMinimal.h"
 
 class UBlueprint;
-class UEdGraph;
+class UClass;
 
 namespace DGRK2 {
 
-// Replaces DGRBuildFemmeDialogue.h, DGRBuildFemmeState.h, and DGRBuildCombatAV.h.
-bool AddDialogueHelperFunctions(UBlueprint* GMBP, FString& OutErr);
+struct FGameManagerBuildContext;
+
+bool AddDialogueHelperFunctions(UBlueprint* GMBP, UClass* MathClass, FString& OutErr);
 void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP);
-bool FinalizeCombatAVOnGameManager(
-    UBlueprint* GMBP, UBlueprint* LocBP, UBlueprint* FemmeBP,
-    UBlueprint* CounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxBP,
-    UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP, UBlueprint* BattleCoreBP,
-    UBlueprint* BridgeBP, UBlueprint* MathBP, FString& OutErr);
+bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr);
 
 } // namespace DGRK2

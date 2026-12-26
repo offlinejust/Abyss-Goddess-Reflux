@@ -1,12 +1,16 @@
 #include "DGRBuildModCommandlet.h"
 
 #include "DGRBlueprintBuilder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRVanillaStubs.h"
+
 #include "DGRK2BarCounter.h"
 #include "DGRK2BarMenuPanel.h"
 #include "DGRK2BattleCore.h"
 #include "DGRK2BattleMath.h"
 #include "DGRK2DeckAndRules.h"
 #include "DGRK2DiegeticScreens.h"
+#include "DGRK2EscapeStatsHUD.h"
 #include "DGRK2FemmeBillboard.h"
 #include "DGRK2GameManager.h"
 #include "DGRK2Intoxication.h"
@@ -16,21 +20,17 @@
 #include "DGRK2PlayerBridge.h"
 #include "DGRK2PlayerHUD.h"
 #include "DGRK2SeatAndHands.h"
-#include "DGRK2SubtitlesAndToast.h"
-#include "DGRK2VFXAndCoin.h"
 #include "DGRK2SoulActors.h"
 #include "DGRK2SoulCatalog.h"
 #include "DGRK2SoulManager.h"
 #include "DGRK2SoulReplaceHUD.h"
-#include "DGRK2EscapeStatsHUD.h"
-#include "DGRBuildSession5Stubs.h"
-#include "DGRBuildSession7Stubs.h"
+#include "DGRK2SubtitlesAndToast.h"
+#include "DGRK2VFXAndCoin.h"
 
 #include "AssetRegistryModule.h"
 #include "FindInBlueprintManager.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
-#include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 #include "UObject/SavePackage.h"
@@ -40,64 +40,132 @@ DEFINE_LOG_CATEGORY_STATIC(LogDGRBuildMod, Log, All);
 
 namespace {
 
+struct FModBuildContext {
+    // Vanilla editor stubs (never packaged into .pak)
+    UBlueprint* DrinksBoxStub = nullptr;
+    UBlueprint* BartenderStub = nullptr;
+    UWidgetBlueprint* BarOrderMenuStub = nullptr;
+    UBlueprint* JukeboxStub = nullptr;
+    UBlueprint* PCStubBP = nullptr;
+    UWidgetBlueprint* UISubtitleStub = nullptr;
+    UWidgetBlueprint* HUDSubtitlesStub = nullptr;
+
+    // Mod assets
+    UBlueprint* SaveBP = nullptr;
+    UBlueprint* FemmeBP = nullptr;
+    UBlueprint* BeerTapsBP = nullptr;
+    UBlueprint* JukeboxCtrlBP = nullptr;
+    UBlueprint* LocBP = nullptr;
+    UBlueprint* SoulCatalogBP = nullptr;
+    UBlueprint* ShotGlassBP = nullptr;
+    UBlueprint* BattleMathBP = nullptr;
+    UBlueprint* SoulActorBP = nullptr;
+    UBlueprint* RabbitActorBP = nullptr;
+    UWidgetBlueprint* SoulReplaceWBP = nullptr;
+    UWidgetBlueprint* EscapeStatsWBP = nullptr;
+    UWidgetBlueprint* LevelUpToastWBP = nullptr;
+    UWidgetBlueprint* ScreenLeftWBP = nullptr;
+    UWidgetBlueprint* ScreenRightWBP = nullptr;
+    UWidgetBlueprint* GlassBadgeWBP = nullptr;
+    UBlueprint* BarCounterBP = nullptr;
+    UBlueprint* DeckRulesBP = nullptr;
+    UBlueprint* DrinkVFXBP = nullptr;
+    UBlueprint* CoinBP = nullptr;
+    UBlueprint* IntoxBP = nullptr;
+    UBlueprint* SoulMgrBP = nullptr;
+    UBlueprint* BridgeBP = nullptr;
+    UWidgetBlueprint* BarMenuWBP = nullptr;
+    UWidgetBlueprint* IronWillWBP = nullptr;
+    UWidgetBlueprint* SurrenderWBP = nullptr;
+    UWidgetBlueprint* PlayerHUDWBP = nullptr;
+    UBlueprint* GameManagerBP = nullptr;
+    UBlueprint* PassedOutBP = nullptr;
+    UBlueprint* SeatCtrlBP = nullptr;
+    UBlueprint* BattleCoreBP = nullptr;
+};
+
 UBlueprint* BuildClientIdSave(FString& OutErr) {
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_ClientIdSave"), USaveGame::StaticClass());
-    if (!BP) {
-        OutErr = TEXT("Failed to create BP_DGR_ClientIdSave");
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_ClientIdSave"), USaveGame::StaticClass(), Diag);
+    if (!BP || Diag.HasErrors()) {
+        OutErr = Diag.FormatSummary();
         return nullptr;
     }
-    DGRBP::AddVariable(BP, TEXT("ClientGuid"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""));
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    FK2Emitter::AddVariable(BP, TEXT("ClientGuid"), FK2Emitter::PinString(), {}, Diag);
+    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return nullptr;
+    }
     return BP;
 }
 
 UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod"), TEXT("InitSpacerig"), AActor::StaticClass());
-    if (!BP) {
-        OutErr = TEXT("Failed to create InitSpacerig");
+    if (!GameManagerBP || !GameManagerBP->GeneratedClass) {
+        OutErr = TEXT("BuildInitSpacerig: null GameManagerBP");
+        return nullptr;
+    }
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod"), TEXT("InitSpacerig"), AActor::StaticClass(), Diag);
+    if (!BP || Diag.HasErrors()) {
+        OutErr = Diag.FormatSummary();
         return nullptr;
     }
     UClass* GMClass = GameManagerBP->GeneratedClass;
-    UEdGraph* EG = DGRBP::RequireEventGraph(BP, OutErr);
-    if (!EG) return nullptr;
 
-    UK2Node_Event* BeginPlay = DGRBP::AddEventNode(EG, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), 0, 0);
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
+        FK2Val HasAuth = Ev.Call(AActor::StaticClass(), TEXT("HasAuthority"));
+        Ev.IfElse(HasAuth, [&] {
+            FK2Val ExistingGM = DGRK2::K2Ops::GetActorOfClass(Ev, GMClass);
+            Ev.IfElse(ExistingGM.IsValidObj(), [&] {
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority skipped duplicate BP_DGR_GameManager")), false);
+            }, [&] {
+                // Spawn directly at Abyss Bar counter so 3D combat SFX are centered on the game.
+                FK2Val SpawnTr = DGRK2::K2Ops::MakeTransform(Ev, FVector(2312.6f, -565.0f, -530.0f));
+                Ev.SpawnActor(GMClass, SpawnTr);
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority spawned BP_DGR_GameManager")), false);
+            });
+        }, [&] {
+            Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Remote client active")), false);
+        });
+        Ev.End();
+    }
 
-    UK2Node_CallFunction* HasAuth = DGRBP::AddCall(EG, AActor::StaticClass(), TEXT("HasAuthority"), 220, 140);
-    UK2Node_IfThenElse* BrAuth = DGRBP::AddBranch(EG, 420, 0);
-    DGRBP::Exec(BeginPlay, BrAuth);
-    DGRBP::Connect(HasAuth->GetReturnValuePin(), BrAuth->GetConditionPin());
-
-    UK2Node_CallFunction* GetGM = DGRBP::AddCall(EG, UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), 660, -80);
-    GetGM->FindPin(TEXT("ActorClass"))->DefaultObject = GMClass;
-    DGRBP::Exec(BrAuth, GetGM, UEdGraphSchema_K2::PN_Then);
-    UK2Node_CallFunction* ValGM = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 920, -80);
-    DGRBP::Connect(GetGM->GetReturnValuePin(), ValGM->FindPin(TEXT("Object")));
-    UK2Node_IfThenElse* BrExist = DGRBP::AddBranch(EG, 1120, -160);
-    DGRBP::Exec(GetGM, BrExist);
-    DGRBP::Connect(ValGM->GetReturnValuePin(), BrExist->GetConditionPin());
-
-    // Spawn BP_DGR_GameManager directly at the Abyss Bar counter so 3D combat/trick SFX (CombatSfxAudioA/B) are centered on the game!
-    UK2Node_SpawnActorFromClass* SpawnGM = DGRBP::AddSpawnActor(
-        EG, GMClass, 1420, -80, FVector(2312.6f, -565.0f, -530.0f), FRotator::ZeroRotator);
-    DGRBP::Exec(BrExist, SpawnGM, UEdGraphSchema_K2::PN_Else);
-
-    UK2Node_CallFunction* PrintAuth = DGRBP::AddPrint(
-        EG, TEXT("[DGR_MOD] InitSpacerig Authority spawned BP_DGR_GameManager"), 1760, -80, false);
-    DGRBP::Exec(SpawnGM, PrintAuth);
-
-    UK2Node_CallFunction* PrintDup = DGRBP::AddPrint(
-        EG, TEXT("[DGR_MOD] InitSpacerig Authority skipped duplicate BP_DGR_GameManager"), 1420, -260, false);
-    DGRBP::Exec(BrExist, PrintDup, UEdGraphSchema_K2::PN_Then);
-
-    UK2Node_CallFunction* PrintRem = DGRBP::AddPrint(
-        EG, TEXT("[DGR_MOD] InitSpacerig Remote client active"), 660, 140, false);
-    DGRBP::Exec(BrAuth, PrintRem, UEdGraphSchema_K2::PN_Else);
-
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
+    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return nullptr;
+    }
     return BP;
+}
+
+void AuditSfxSoundClasses() {
+    USoundClass* SfxCls = DGRBP::GetOrCreateVanillaSfxSoundClass();
+    if (!SfxCls) return;
+    FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+    TArray<FAssetData> SeAssets;
+    ARM.Get().GetAssetsByPath(FName(TEXT("/Game/DGR_Mod/Audio/SE")), SeAssets, true);
+    int32 UpdatedSeCount = 0;
+    for (const FAssetData& AD : SeAssets) {
+        if (USoundWave* SW = Cast<USoundWave>(AD.GetAsset())) {
+            if (SW->SoundClassObject != SfxCls) {
+                SW->SoundClassObject = SfxCls;
+                UPackage* Pkg = SW->GetOutermost();
+                Pkg->MarkPackageDirty();
+                const FString File = FPackageName::LongPackageNameToFilename(
+                    Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+                UPackage::SavePackage(Pkg, SW, RF_Public | RF_Standalone, *File, GError, nullptr, false, true, SAVE_NoError);
+                ++UpdatedSeCount;
+            }
+        }
+    }
+    UE_LOG(LogDGRBuildMod, Display, TEXT("SE SoundClassObject=SFX audit: checked=%d updated=%d"), SeAssets.Num(), UpdatedSeCount);
+}
+
+bool FailStep(const TCHAR* StepName, const FString& Err) {
+    UE_LOG(LogDGRBuildMod, Error, TEXT("%s failed: %s"), StepName, *Err);
+    return false;
 }
 
 } // namespace
@@ -113,198 +181,118 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     FFindInBlueprintSearchManager::Get();
     UE_LOG(LogDGRBuildMod, Display, TEXT("=== DGRBuildModCommandlet START (Unified Single-Pass Builder) ==="));
     FString Err;
+    FModBuildContext Ctx;
+
+    auto AssignOrFail = [&](auto& Slot, auto* Built, const TCHAR* StepName) -> bool {
+        Slot = Built;
+        return Slot != nullptr ? true : FailStep(StepName, Err);
+    };
 
     // 1. Ensure vanilla Blueprint/DataAsset stubs exist in editor (NEVER packaged into .pak)
-    UBlueprint* DrinksBoxStub = DGRStubs::GetOrCreateDrinksBoxStub(Err);
-    if (!DrinksBoxStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateDrinksBoxStub failed: %s"), *Err); return 1; }
-    UBlueprint* BartenderStub = DGRStubs::GetOrCreateBartenderStub(Err);
-    if (!BartenderStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateBartenderStub failed: %s"), *Err); return 1; }
-    UBlueprint* BarOrderMenuStub = DGRStubs::GetOrCreateBarOrderMenuStub(Err);
-    if (!BarOrderMenuStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateBarOrderMenuStub failed: %s"), *Err); return 1; }
-    UBlueprint* JukeboxStub = DGRStubs::GetOrCreateJukeboxStub(Err);
-    if (!JukeboxStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateJukeboxStub failed: %s"), *Err); return 1; }
-    UBlueprint* PCStubBP = DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err);
-    if (!PCStubBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreatePlayerControllerSpaceRigStub failed: %s"), *Err); return 1; }
-    UWidgetBlueprint* UISubtitleStub = DGRStubs::GetOrCreateUISubtitleStub(Err);
-    if (!UISubtitleStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateUISubtitleStub failed: %s"), *Err); return 1; }
-    UWidgetBlueprint* HUDSubtitlesStub = DGRStubs::GetOrCreateHUDSubtitlesStub(UISubtitleStub, Err);
-    if (!HUDSubtitlesStub) { UE_LOG(LogDGRBuildMod, Error, TEXT("GetOrCreateHUDSubtitlesStub failed: %s"), *Err); return 1; }
+    if (!AssignOrFail(Ctx.DrinksBoxStub,    DGRStubs::GetOrCreateDrinksBoxStub(Err), TEXT("GetOrCreateDrinksBoxStub"))) return 1;
+    if (!AssignOrFail(Ctx.BartenderStub,    DGRStubs::GetOrCreateBartenderStub(Err), TEXT("GetOrCreateBartenderStub"))) return 1;
+    if (!AssignOrFail(Ctx.BarOrderMenuStub, DGRStubs::GetOrCreateBarOrderMenuStub(Err), TEXT("GetOrCreateBarOrderMenuStub"))) return 1;
+    if (!AssignOrFail(Ctx.JukeboxStub,      DGRStubs::GetOrCreateJukeboxStub(Err), TEXT("GetOrCreateJukeboxStub"))) return 1;
+    if (!AssignOrFail(Ctx.PCStubBP,         DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err), TEXT("GetOrCreatePlayerControllerSpaceRigStub"))) return 1;
+    if (!AssignOrFail(Ctx.UISubtitleStub,   DGRStubs::GetOrCreateUISubtitleStub(Err), TEXT("GetOrCreateUISubtitleStub"))) return 1;
+    if (!AssignOrFail(Ctx.HUDSubtitlesStub, DGRStubs::GetOrCreateHUDSubtitlesStub(Ctx.UISubtitleStub, Err), TEXT("GetOrCreateHUDSubtitlesStub"))) return 1;
 
-    // Ensure all DGR SE SoundWaves carry vanilla SFX SoundClassObject so DRG's SFX volume slider regulates every 2D/3D SE
-    if (USoundClass* SfxCls = DGRBP::GetOrCreateVanillaSfxSoundClass()) {
-        FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-        TArray<FAssetData> SeAssets;
-        ARM.Get().GetAssetsByPath(FName(TEXT("/Game/DGR_Mod/Audio/SE")), SeAssets, true);
-        int32 UpdatedSeCount = 0;
-        for (const FAssetData& AD : SeAssets) {
-            if (USoundWave* SW = Cast<USoundWave>(AD.GetAsset())) {
-                if (SW->SoundClassObject != SfxCls) {
-                    SW->SoundClassObject = SfxCls;
-                    UPackage* Pkg = SW->GetOutermost();
-                    Pkg->MarkPackageDirty();
-                    const FString File = FPackageName::LongPackageNameToFilename(
-                        Pkg->GetName(), FPackageName::GetAssetPackageExtension());
-                    UPackage::SavePackage(Pkg, SW, RF_Public | RF_Standalone, *File, GError, nullptr, false, true, SAVE_NoError);
-                    ++UpdatedSeCount;
-                }
-            }
-        }
-        UE_LOG(LogDGRBuildMod, Display, TEXT("SE SoundClassObject=SFX audit: checked=%d updated=%d"), SeAssets.Num(), UpdatedSeCount);
-    }
+    AuditSfxSoundClasses();
 
     // 2. Build leaf Blueprints (zero circular dependencies)
-    UBlueprint* SaveBP = BuildClientIdSave(Err);
-    if (!SaveBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildClientIdSave failed: %s"), *Err); return 1; }
+    if (!AssignOrFail(Ctx.SaveBP,          BuildClientIdSave(Err), TEXT("BuildClientIdSave"))) return 1;
+    if (!AssignOrFail(Ctx.FemmeBP,         DGRK2::BuildFemmeBillboard(Err), TEXT("BuildFemmeBillboard"))) return 1;
+    if (!AssignOrFail(Ctx.BeerTapsBP,      DGRK2::BuildBeerTaps(Ctx.DrinksBoxStub, Err), TEXT("BuildBeerTaps"))) return 1;
+    if (!AssignOrFail(Ctx.JukeboxCtrlBP,   DGRK2::BuildJukeboxController(Ctx.JukeboxStub, Err), TEXT("BuildJukeboxController"))) return 1;
+    if (!AssignOrFail(Ctx.LocBP,           DGRK2::BuildLocalizationLibrary(Err), TEXT("BuildLocalizationLibrary"))) return 1;
+    if (!AssignOrFail(Ctx.SoulCatalogBP,   DGRK2::BuildSoulCatalogLibrary(Ctx.LocBP, Err), TEXT("BuildSoulCatalogLibrary"))) return 1;
+    if (!AssignOrFail(Ctx.ShotGlassBP,     DGRK2::BuildShotGlassItemBlueprint(Ctx.LocBP, Err), TEXT("BuildShotGlassItemBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.BattleMathBP,    DGRK2::BuildBattleMathLibrary(Err), TEXT("BuildBattleMathLibrary"))) return 1;
+    if (!AssignOrFail(Ctx.SoulActorBP,     DGRK2::BuildSoulActorBlueprint(Ctx.SoulCatalogBP, Ctx.BattleMathBP, Err), TEXT("BuildSoulActorBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.RabbitActorBP,   DGRK2::BuildRabbitActorBlueprint(Ctx.SoulCatalogBP, Err), TEXT("BuildRabbitActorBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.SoulReplaceWBP,  DGRK2::BuildSoulReplaceHUDSkeleton(Ctx.SoulCatalogBP, Ctx.BattleMathBP, Err), TEXT("BuildSoulReplaceHUDSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.EscapeStatsWBP,  DGRK2::BuildEscapeStatsPanel(Ctx.BattleMathBP, Ctx.SoulCatalogBP, Ctx.LocBP, Err), TEXT("BuildEscapeStatsPanel"))) return 1;
+    if (!AssignOrFail(Ctx.LevelUpToastWBP, DGRK2::BuildLevelUpToastWidget(Ctx.LocBP, Err), TEXT("BuildLevelUpToastWidget"))) return 1;
+    if (!AssignOrFail(Ctx.ScreenLeftWBP,   DGRK2::BuildScreenLeftWidget(Ctx.LocBP, Err), TEXT("BuildScreenLeftWidget"))) return 1;
+    if (!AssignOrFail(Ctx.ScreenRightWBP,  DGRK2::BuildScreenRightWidget(Ctx.LocBP, Err), TEXT("BuildScreenRightWidget"))) return 1;
+    if (!AssignOrFail(Ctx.GlassBadgeWBP,   DGRK2::BuildGlassBadgeWidget(Ctx.LocBP, Err), TEXT("BuildGlassBadgeWidget"))) return 1;
+    if (!AssignOrFail(Ctx.BarCounterBP,    DGRK2::BuildBarCounter(Ctx.BeerTapsBP, Ctx.DrinksBoxStub, Ctx.BartenderStub, Ctx.ScreenLeftWBP, Ctx.ScreenRightWBP, Ctx.GlassBadgeWBP, Ctx.LocBP, Err), TEXT("BuildBarCounter"))) return 1;
+    if (!AssignOrFail(Ctx.DeckRulesBP,     DGRK2::BuildDeckAndRulesBlueprint(Ctx.BattleMathBP, Err), TEXT("BuildDeckAndRulesBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.DrinkVFXBP,      DGRK2::BuildDrinkVFXControllerBlueprint(Ctx.PCStubBP, Err), TEXT("BuildDrinkVFXControllerBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.CoinBP,          DGRK2::BuildCoinFlipActorBlueprint(Err), TEXT("BuildCoinFlipActorBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.IntoxBP,         DGRK2::BuildIntoxicationComponentBlueprint(Err), TEXT("BuildIntoxicationComponentBlueprint"))) return 1;
 
-    UBlueprint* FemmeBP = DGRK2::BuildFemmeBillboard(Err);
-    if (!FemmeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildFemmeBillboard failed: %s"), *Err); return 1; }
+    // 3. Create skeletons for cyclic Blueprints (SoulMgr before PlayerBridge to prevent stale recompile)
+    if (!AssignOrFail(Ctx.SoulMgrBP,     DGRK2::CreateSoulAndRabbitManagerSkeleton(Err), TEXT("CreateSoulAndRabbitManagerSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.BridgeBP,      DGRK2::CreatePlayerBridgeSkeleton(Err), TEXT("CreatePlayerBridgeSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.BarMenuWBP,    DGRK2::BuildBarMenuPanelSkeleton(Ctx.LocBP, Ctx.BattleMathBP, Err), TEXT("BuildBarMenuPanelSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.IronWillWBP,   DGRK2::BuildIronWillHUDSkeleton(Err), TEXT("BuildIronWillHUDSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.SurrenderWBP,  DGRK2::BuildSurrenderHUDSkeleton(Err), TEXT("BuildSurrenderHUDSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.PlayerHUDWBP,  DGRK2::BuildPlayerHUDSkeleton(Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err), TEXT("BuildPlayerHUDSkeleton"))) return 1;
+    DGRK2::FGameManagerSkeletonDeps GMDeps;
+    GMDeps.BridgeBP      = Ctx.BridgeBP;
+    GMDeps.FemmeBP       = Ctx.FemmeBP;
+    GMDeps.BarCounterBP  = Ctx.BarCounterBP;
+    GMDeps.JukeboxCtrlBP = Ctx.JukeboxCtrlBP;
+    GMDeps.BattleMathBP  = Ctx.BattleMathBP;
+    GMDeps.DeckRulesBP   = Ctx.DeckRulesBP;
+    GMDeps.DrinkVFXBP    = Ctx.DrinkVFXBP;
+    GMDeps.CoinFlipBP    = Ctx.CoinBP;
+    GMDeps.IntoxBP       = Ctx.IntoxBP;
+    GMDeps.SoulMgrBP     = Ctx.SoulMgrBP;
+    if (!AssignOrFail(Ctx.GameManagerBP, DGRK2::CreateGameManagerSkeleton(GMDeps, Err),
+            TEXT("CreateGameManagerSkeleton"))) return 1;
 
-    UWidgetBlueprint* SubtitlesWBP = DGRK2::BuildSubtitlesOverlay(Err);
-    if (!SubtitlesWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSubtitlesOverlay failed: %s"), *Err); return 1; }
+    // 4. Build single-pass Blueprints referencing GameManager callbacks
+    if (!AssignOrFail(Ctx.PassedOutBP,  DGRK2::BuildPassedOutBlueprint(Ctx.GameManagerBP, Err), TEXT("BuildPassedOutBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.SeatCtrlBP,   DGRK2::BuildSeatControllerBlueprint(Ctx.ShotGlassBP, Ctx.IntoxBP, Ctx.GameManagerBP, Err), TEXT("BuildSeatControllerBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.BattleCoreBP, DGRK2::BuildBattleCoreBlueprint(Ctx.BattleMathBP, Ctx.DeckRulesBP, Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.GameManagerBP, Err), TEXT("BuildBattleCoreBlueprint"))) return 1;
 
-    UBlueprint* BeerTapsBP = DGRK2::BuildBeerTaps(DrinksBoxStub, Err);
-    if (!BeerTapsBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBeerTaps failed: %s"), *Err); return 1; }
-
-    UBlueprint* JukeboxCtrlBP = DGRK2::BuildJukeboxController(JukeboxStub, Err);
-    if (!JukeboxCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildJukeboxController failed: %s"), *Err); return 1; }
-
-    UBlueprint* LocBP = DGRK2::BuildLocalizationLibrary(Err);
-    if (!LocBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLocalizationLibrary failed: %s"), *Err); return 1; }
-
-    UBlueprint* SoulCatalogBP = DGRK2::BuildSoulCatalogLibrary(LocBP, Err);
-    if (!SoulCatalogBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulCatalogLibrary failed: %s"), *Err); return 1; }
-
-    UBlueprint* ShotGlassBP = DGRK2::BuildShotGlassItemBlueprint(LocBP, Err);
-    if (!ShotGlassBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildShotGlassItemBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* BattleMathBP = DGRK2::BuildBattleMathLibrary(Err);
-    if (!BattleMathBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleMathLibrary failed: %s"), *Err); return 1; }
-
-    UBlueprint* SoulActorBP = DGRK2::BuildSoulActorBlueprint(SoulCatalogBP, BattleMathBP, Err);
-    if (!SoulActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulActorBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* RabbitActorBP = DGRK2::BuildRabbitActorBlueprint(SoulCatalogBP, Err);
-    if (!RabbitActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildRabbitActorBlueprint failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* SoulReplaceWBP = DGRK2::BuildSoulReplaceHUDSkeleton(SoulCatalogBP, BattleMathBP, Err);
-    if (!SoulReplaceWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulReplaceHUDSkeleton failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* EscapeStatsWBP = DGRK2::BuildEscapeStatsPanel(BattleMathBP, SoulCatalogBP, LocBP, Err);
-    if (!EscapeStatsWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildEscapeStatsPanel failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* LevelUpToastWBP = DGRK2::BuildLevelUpToastWidget(LocBP, Err);
-    if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* ScreenLeftWBP = DGRK2::BuildScreenLeftWidget(LocBP, Err);
-    if (!ScreenLeftWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenLeftWidget failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* ScreenRightWBP = DGRK2::BuildScreenRightWidget(LocBP, Err);
-    if (!ScreenRightWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildScreenRightWidget failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* GlassBadgeWBP = DGRK2::BuildGlassBadgeWidget(LocBP, Err);
-    if (!GlassBadgeWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildGlassBadgeWidget failed: %s"), *Err); return 1; }
-
-    UBlueprint* BarCounterBP = DGRK2::BuildBarCounter(
-        BeerTapsBP, DrinksBoxStub, BartenderStub, ScreenLeftWBP, ScreenRightWBP, GlassBadgeWBP, LocBP, Err);
-    if (!BarCounterBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarCounter failed: %s"), *Err); return 1; }
-
-    UBlueprint* DeckRulesBP = DGRK2::BuildDeckAndRulesBlueprint(BattleMathBP, Err);
-    if (!DeckRulesBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDeckAndRulesBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* DrinkVFXBP = DGRK2::BuildDrinkVFXControllerBlueprint(PCStubBP, Err);
-    if (!DrinkVFXBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildDrinkVFXControllerBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* CoinBP = DGRK2::BuildCoinFlipActorBlueprint(Err);
-    if (!CoinBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildCoinFlipActorBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* IntoxBP = DGRK2::BuildIntoxicationComponentBlueprint(Err);
-    if (!IntoxBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIntoxicationComponentBlueprint failed: %s"), *Err); return 1; }
-
-    // 3. Create skeletons for cyclic Blueprints (declarations only, zero graph post-patching)
-    //    Create SoulAndRabbitManager skeleton BEFORE PlayerBridge so UE4 never recompiles stale on-disk SoulMgr against new Bridge
-    UBlueprint* SoulMgrBP = DGRK2::CreateSoulAndRabbitManagerSkeleton(Err);
-    if (!SoulMgrBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateSoulAndRabbitManagerSkeleton failed: %s"), *Err); return 1; }
-
-    UBlueprint* BridgeBP = DGRK2::CreatePlayerBridgeSkeleton(Err);
-    if (!BridgeBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreatePlayerBridgeSkeleton failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* BarMenuWBP = DGRK2::BuildBarMenuPanelSkeleton(LocBP, BattleMathBP, Err);
-    if (!BarMenuWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBarMenuPanelSkeleton failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* IronWillWBP = DGRK2::BuildIronWillHUDSkeleton(Err);
-    if (!IronWillWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildIronWillHUDSkeleton failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* SurrenderWBP = DGRK2::BuildSurrenderHUDSkeleton(Err);
-    if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
-
-    UWidgetBlueprint* PlayerHUDWBP = DGRK2::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
-    if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
-
-    UBlueprint* GameManagerBP = DGRK2::CreateGameManagerSkeleton(
-        BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
-        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, SoulMgrBP, Err);
-    if (!GameManagerBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateGameManagerSkeleton failed: %s"), *Err); return 1; }
-
-    // 4. Build single-pass Blueprints that reference GameManager callbacks
-    UBlueprint* PassedOutBP = DGRK2::BuildPassedOutBlueprint(GameManagerBP, Err);
-    if (!PassedOutBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPassedOutBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* SeatCtrlBP = DGRK2::BuildSeatControllerBlueprint(ShotGlassBP, IntoxBP, GameManagerBP, Err);
-    if (!SeatCtrlBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSeatControllerBlueprint failed: %s"), *Err); return 1; }
-
-    UBlueprint* BattleCoreBP = DGRK2::BuildBattleCoreBlueprint(
-        BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, GameManagerBP, Err);
-    if (!BattleCoreBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err); return 1; }
-
-    // 5. Finalize GameManager, PlayerBridge, HUD widgets, and InitSpacerig in one clean pass each
-    if (!DGRK2::FinalizeGameManager(
-            GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
-            SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
-            IntoxBP, PassedOutBP, LocBP, SoulMgrBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeGameManager failed: %s"), *Err);
-        return 1;
+    // 5. Finalize GameManager, PlayerBridge, HUD widgets, SoulManager, and InitSpacerig
+    DGRK2::FGameManagerBuildContext GMCtx;
+    GMCtx.GMBP             = Ctx.GameManagerBP;
+    GMCtx.BridgeBP         = Ctx.BridgeBP;
+    GMCtx.FemmeBP          = Ctx.FemmeBP;
+    GMCtx.BarCounterBP     = Ctx.BarCounterBP;
+    GMCtx.BeerTapsBP       = Ctx.BeerTapsBP;
+    GMCtx.JukeboxCtrlBP    = Ctx.JukeboxCtrlBP;
+    GMCtx.SeatCtrlBP       = Ctx.SeatCtrlBP;
+    GMCtx.ShotGlassBP      = Ctx.ShotGlassBP;
+    GMCtx.BattleMathBP     = Ctx.BattleMathBP;
+    GMCtx.DeckRulesBP      = Ctx.DeckRulesBP;
+    GMCtx.DrinkVFXBP       = Ctx.DrinkVFXBP;
+    GMCtx.CoinFlipBP       = Ctx.CoinBP;
+    GMCtx.BattleCoreBP     = Ctx.BattleCoreBP;
+    GMCtx.IntoxBP          = Ctx.IntoxBP;
+    GMCtx.PassedOutBP      = Ctx.PassedOutBP;
+    GMCtx.LocBP            = Ctx.LocBP;
+    GMCtx.SoulMgrBP        = Ctx.SoulMgrBP;
+    GMCtx.PlayerHUDWBP     = Ctx.PlayerHUDWBP;
+    GMCtx.HUDSubtitlesStub = Ctx.HUDSubtitlesStub;
+    GMCtx.UISubtitleStub   = Ctx.UISubtitleStub;
+    if (!DGRK2::FinalizeGameManager(GMCtx, Err)) {
+        return FailStep(TEXT("FinalizeGameManager"), Err), 1;
     }
-
     if (!DGRK2::FinalizePlayerBridge(
-            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, SoulReplaceWBP, EscapeStatsWBP, SoulCatalogBP, BarOrderMenuStub, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
-        return 1;
+            Ctx.BridgeBP, Ctx.GameManagerBP, Ctx.SaveBP, Ctx.BarMenuWBP, Ctx.IronWillWBP, Ctx.SurrenderWBP,
+            Ctx.PlayerHUDWBP, Ctx.LevelUpToastWBP, Ctx.SoulReplaceWBP, Ctx.EscapeStatsWBP, Ctx.SoulCatalogBP,
+            Ctx.BarOrderMenuStub, Err)) {
+        return FailStep(TEXT("FinalizePlayerBridge"), Err), 1;
     }
-
-    if (!DGRK2::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
-        return 1;
+    if (!DGRK2::FinalizePlayerHUD(Ctx.PlayerHUDWBP, Ctx.BridgeBP, Ctx.GameManagerBP, Ctx.BattleCoreBP, Ctx.CoinBP, Ctx.BarCounterBP, Ctx.ShotGlassBP, Ctx.LocBP, Ctx.UISubtitleStub, Err)) {
+        return FailStep(TEXT("FinalizePlayerHUD"), Err), 1;
     }
-
-    if (!DGRK2::FinalizeBarMenuPanel(BarMenuWBP, BridgeBP, LocBP, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeBarMenuPanel failed: %s"), *Err);
-        return 1;
-    }
-
-    if (!DGRK2::FinalizeIronWillHUD(IronWillWBP, BridgeBP, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeIronWillHUD failed: %s"), *Err);
-        return 1;
-    }
-
-    if (!DGRK2::FinalizeSurrenderHUD(SurrenderWBP, BridgeBP, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSurrenderHUD failed: %s"), *Err);
-        return 1;
-    }
-
-    if (!DGRK2::FinalizeSoulReplaceHUD(SoulReplaceWBP, BridgeBP, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSoulReplaceHUD failed: %s"), *Err);
-        return 1;
-    }
-
+    if (!DGRK2::FinalizeBarMenuPanel(Ctx.BarMenuWBP, Ctx.BridgeBP, Ctx.LocBP, Err)) return FailStep(TEXT("FinalizeBarMenuPanel"), Err), 1;
+    if (!DGRK2::FinalizeIronWillHUD(Ctx.IronWillWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeIronWillHUD"), Err), 1;
+    if (!DGRK2::FinalizeSurrenderHUD(Ctx.SurrenderWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeSurrenderHUD"), Err), 1;
+    if (!DGRK2::FinalizeSoulReplaceHUD(Ctx.SoulReplaceWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeSoulReplaceHUD"), Err), 1;
     if (!DGRK2::FinalizeSoulAndRabbitManager(
-            SoulMgrBP, GameManagerBP, DeckRulesBP, BattleCoreBP, BridgeBP,
-            SoulCatalogBP, BattleMathBP, SoulActorBP, RabbitActorBP, IntoxBP, Err)) {
-        UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizeSoulAndRabbitManager failed: %s"), *Err);
-        return 1;
+            Ctx.SoulMgrBP, Ctx.GameManagerBP, Ctx.DeckRulesBP, Ctx.BattleCoreBP, Ctx.BridgeBP,
+            Ctx.SoulCatalogBP, Ctx.BattleMathBP, Ctx.SoulActorBP, Ctx.RabbitActorBP, Ctx.IntoxBP, Err)) {
+        return FailStep(TEXT("FinalizeSoulAndRabbitManager"), Err), 1;
     }
 
-    UBlueprint* InitBP = BuildInitSpacerig(GameManagerBP, Err);
-    if (!InitBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildInitSpacerig failed: %s"), *Err); return 1; }
+    if (!BuildInitSpacerig(Ctx.GameManagerBP, Err)) return FailStep(TEXT("BuildInitSpacerig"), Err), 1;
 
     UE_LOG(LogDGRBuildMod, Display, TEXT("=== DGRBuildModCommandlet SUCCEEDED (all Blueprints compiled cleanly) ==="));
     return 0;

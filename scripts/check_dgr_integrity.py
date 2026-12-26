@@ -27,6 +27,8 @@ LEGACY_FILES = [
     "DGRBuildSession7Commandlet.cpp",
     "DGRBuildPassedOutManager.h",
     "DGRBuildSession7Systems.h",
+    "DGRBuildSession5Stubs.h",
+    "DGRBuildSession7Stubs.h",
 ]
 
 STAGE1_TABLES = [
@@ -101,19 +103,59 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     find_eg_re = re.compile(r"\bFBlueprintEditorUtils::FindEventGraph\b")
     dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
+    manual_k2_re = re.compile(r"\bDGRBP::(?:AddCall|AddSelfCall|AddArrayCall|AddBranch|AddSequence|AddCast|AddSpawnActor|AddVarGet|AddVarSet|AddEventNode|AddCustomEvent|AddPrint|AddFunctionGraph|AddGetDataTableRow|AddBreakStruct|Connect|Exec|RequireConnect|RequireExec|SpawnNode)\s*\(")
 
     find_eg_whitelist = {"DGRBlueprintBuilder.h", "K2Emitter.cpp"}
     k2_dir = EDITOR_DIR / "k2"
+    infra_dir = k2_dir / "infra"
+    layer01_core_files = {"K2Builder.h", "K2Builder.cpp", "K2Emitter.h", "K2Emitter.cpp", "K2ControlFlow.cpp", "K2CommonOps.h"}
+    legacy_line_caps = {
+        "DGRVerifyCombatCommandlet.cpp": 3500,
+        "DGRImportSession2Commandlet.cpp": 1100,
+    }
+    facade_line_caps = {
+        "DGRBlueprintBuilder.h": 260,
+    }
+    layer_leak_include_re = re.compile(r'^\s*#\s*include\s*"(?:[^"]*/)?(?:DGRK2|DGRVerify)[^"]*\.h"')
+    fn_macro_re = re.compile(r"^\s*#\s*define\s+[A-Za-z_][A-Za-z0-9_]*\s*\(")
+    raw_mat_expr_re = re.compile(r"\bNewObject\s*<\s*UMaterialExpression")
+    ssot_economy_write_re = re.compile(
+        r'\b(?:ExtSet|Set)\s*\([^;]*TEXT\("(HellCoins|RepLiverXP|RepAlcPenalty|RepSoulsCount|RepPendingSoulsCount|RepAlcoholMax)"\)'
+    )
 
     for path, text in sources.items():
         rel = path.relative_to(REPO_ROOT).as_posix()
         lines = text.splitlines()
-        if k2_dir in path.parents and len(lines) > 800:
-            errors.append(f"[ALL] Anti-monolith violation: {rel} has {len(lines)} lines (limit <= 800)")
+        in_k2 = k2_dir in path.parents
+        in_infra = infra_dir in path.parents
+        is_layer01 = in_infra or (in_k2 and path.name in layer01_core_files)
+        is_test_file = path.name.startswith(("DGRVerify", "K2Test", "DGRTest"))
+
+        if path.name in facade_line_caps:
+            cap = facade_line_caps[path.name]
+            if len(lines) > cap:
+                errors.append(f"[ALL] Facade size violation: {rel} has {len(lines)} lines (limit <= {cap})")
+        else:
+            cap = legacy_line_caps.get(path.name, 800)
+            if len(lines) > cap:
+                errors.append(f"[ALL] Anti-monolith violation: {rel} has {len(lines)} lines (limit <= {cap})")
+
         for idx, line in enumerate(lines, 1):
             stripped = line.strip()
             if stripped.startswith("//"):
                 continue
+            if is_layer01 and layer_leak_include_re.search(line):
+                errors.append(f"[ALL] Layer boundary violation (Layer 0/1 includes Layer 2/tests) at {rel}:{idx}: {stripped}")
+            if in_k2 and fn_macro_re.search(line):
+                errors.append(f"[ALL] Forbidden function-like #define macro in k2/ at {rel}:{idx}: {stripped}")
+            if in_k2 and not in_infra and raw_mat_expr_re.search(line):
+                errors.append(f"[ALL] Direct UMaterialExpression construction in k2/ outside k2/infra/ (use FMaterialGraphBuilder) at {rel}:{idx}: {stripped}")
+            if in_k2 and not is_test_file and not path.name.startswith("DGRK2PlayerProgress"):
+                m_econ = ssot_economy_write_re.search(line)
+                if m_econ:
+                    errors.append(
+                        f"[ALL] Economy SSOT violation (only DGRK2PlayerProgress*.cpp may write {m_econ.group(1)} on PlayerBridge) at {rel}:{idx}: {stripped}"
+                    )
             if node_pos_re.search(line):
                 errors.append(f"[ALL] Forbidden pixel-coordinate node search at {rel}:{idx}: {stripped}")
             if find_fg_re.search(line):
@@ -122,6 +164,8 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
                 errors.append(f"[ALL] Forbidden direct FindEventGraph (use DGRBP::RequireEventGraph / FK2Emitter::RequireEventGraph) at {rel}:{idx}: {stripped}")
             if dead_dt_re.search(line):
                 errors.append(f"[ALL] Dead DataTable load cast to (void) at {rel}:{idx}: {stripped}")
+            if manual_k2_re.search(line):
+                errors.append(f"[ALL] Forbidden manual K2 wiring (use FK2Builder) at {rel}:{idx}: {stripped}")
             if req_fg_re.search(line) and path.name != "DGRBlueprintBuilder.h":
                 # Verify fail-fast return on the same or next 2 non-empty lines
                 window = "\n".join(lines[idx - 1 : min(len(lines), idx + 3)])

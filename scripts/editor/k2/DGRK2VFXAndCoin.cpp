@@ -1,7 +1,9 @@
 #include "DGRK2VFXAndCoin.h"
+
+#include "DGRBlueprintBuilder.h"
 #include "K2Builder.h"
-#include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
+#include "K2CommonOps.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
@@ -14,9 +16,6 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "Kismet/KismetStringLibrary.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
@@ -28,25 +27,6 @@
 #include "Sound/SoundBase.h"
 
 namespace DGRK2 {
-namespace {
-
-FK2Val SelStr(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val SelFlt(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectFloat"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-FK2Val SelInt(FK2Builder& F, const FK2Val& Cond, const FK2Val& A, const FK2Val& B) {
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), {
-        FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B), FK2Arg::Named(TEXT("bPickA"), Cond),
-    });
-}
-
-} // namespace
 
 // ============================================================================
 // 1. BP_DGR_DrinkVFXController
@@ -58,12 +38,15 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     }
     UClass* PCStubClass = PCStubBP->GeneratedClass;
 
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_DrinkVFXController"), AActor::StaticClass());
-    if (!BP) { OutErr = TEXT("Failed to create BP_DGR_DrinkVFXController"); return nullptr; }
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_DrinkVFXController"), AActor::StaticClass(), Diag);
+    if (!BP || Diag.HasErrors()) {
+        OutErr = Diag.HasErrors() ? Diag.FormatSummary() : TEXT("Failed to create BP_DGR_DrinkVFXController");
+        return nullptr;
+    }
     DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
 
-    FK2Diag Diag;
     FK2VarSpec Plain;
     FK2VarSpec RepN; RepN.bReplicated = true; RepN.bRepNotify = true;
     const FEdGraphPinType CharT  = FK2Emitter::PinObject(APlayerCharacter::StaticClass());
@@ -71,17 +54,17 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     const FEdGraphPinType IntT   = FK2Emitter::PinInt();
     const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
 
-    FK2Emitter::AddVariable(BP, TEXT("ScaledCharacter"),      CharT,  RepN, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("ScaledCharacter"),     CharT,  RepN, Diag);
     { FK2VarSpec S = RepN; S.DefaultValue = TEXT("1.0"); FK2Emitter::AddVariable(BP, TEXT("ReplicatedScaleValue"), FloatT, S, Diag); }
-    FK2Emitter::AddVariable(BP, TEXT("PrevScaledCharacter"),  CharT,  Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("ActiveParticleComp"),   FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("ActiveNiagaraComp"),    FK2Emitter::PinObject(UNiagaraComponent::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("ActiveAudioComp"),      FK2Emitter::PinObject(UAudioComponent::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("ActiveBlackLockMID"),   FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("bBlackLockPPActive"),   BoolT,  { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LastAppliedDrinkID"),   IntT,   { TEXT("0") },     Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LastVFXAssetLoaded"),   BoolT,  { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LastSFXAssetLoaded"),   BoolT,  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PrevScaledCharacter"), CharT,  Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("ActiveParticleComp"),  FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("ActiveNiagaraComp"),   FK2Emitter::PinObject(UNiagaraComponent::StaticClass()), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("ActiveAudioComp"),     FK2Emitter::PinObject(UAudioComponent::StaticClass()), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("ActiveBlackLockMID"),  FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bBlackLockPPActive"),  BoolT,  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LastAppliedDrinkID"),  IntT,   { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LastVFXAssetLoaded"),  BoolT,  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LastSFXAssetLoaded"),  BoolT,  { TEXT("false") }, Diag);
 
     // SyncReplicatedScale()
     {
@@ -89,14 +72,16 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         FK2Val Prev = F.Var(TEXT("PrevScaledCharacter"));
         FK2Val Cur  = F.Var(TEXT("ScaledCharacter"));
         F.IfAnd({ [&] { return Prev.IsValidObj(); }, [&] { return Prev != Cur; } }, [&] {
-            FK2Val One = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), { F.Float(1.0f), F.Float(1.0f), F.Float(1.0f) });
-            F.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), { FK2Arg::Named(TEXT("NewScale3D"), One) });
+            F.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
+                FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f)),
+            });
         });
         F.Set(TEXT("PrevScaledCharacter"), Cur);
         F.If(Cur.IsValidObj(), [&] {
             FK2Val S = F.Var(TEXT("ReplicatedScaleValue"));
-            FK2Val V = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), { S, S, S });
-            F.CallOn(Cur, AActor::StaticClass(), TEXT("SetActorScale3D"), { FK2Arg::Named(TEXT("NewScale3D"), V) });
+            F.CallOn(Cur, AActor::StaticClass(), TEXT("SetActorScale3D"), {
+                FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, S, S, S)),
+            });
         });
         F.End();
     }
@@ -121,7 +106,7 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
             F.Call(AFSDPostProcessingActor::StaticClass(), TEXT("UnapplyPostProcessingBlendablesByID"), {
                 FK2Arg::Named(TEXT("InID"), F.Name(TEXT("DGR_BlackLock"))),
             });
-            F.Set(TEXT("bBlackLockPPActive"), F.Bool(false));
+            F.Set(TEXT("bBlackLockPPActive"), false);
             F.Set(TEXT("ActiveBlackLockMID"), F.NullObj(UMaterialInstanceDynamic::StaticClass()));
         });
         F.If(F.Var(TEXT("ActiveAudioComp")).IsValidObj(), [&] {
@@ -141,9 +126,7 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(
             BP, TEXT("Multicast_ClearShotVFX"), Diag, {}, FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("OnShotVFXExpired"))),
-        });
+        K2Ops::ClearSelfTimer(Ev, TEXT("OnShotVFXExpired"));
         Ev.SelfCall(TEXT("ClearLocalShotVFX"));
         Ev.End();
     }
@@ -165,12 +148,10 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("ResetMaltRockbearerScale"), Diag);
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("ResetMaltRockbearerScale"))),
-        });
+        K2Ops::ClearSelfTimer(Ev, TEXT("ResetMaltRockbearerScale"));
         FK2Val C = Ev.Var(TEXT("ScaledCharacter"));
         Ev.If(C.IsValidObj(), [&] {
-            Ev.Set(TEXT("ReplicatedScaleValue"), Ev.Float(1.0f));
+            Ev.Set(TEXT("ReplicatedScaleValue"), 1.0f);
             Ev.SelfCall(TEXT("SyncReplicatedScale"));
             FK2Val Ctrl = Ev.CallOn(C, APawn::StaticClass(), TEXT("GetController"));
             Ev.TryCast(Ctrl, PCStubClass, [&](const FK2Val& PC) {
@@ -193,15 +174,16 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         FK2Val D = Ev.Param(TEXT("DrinkID"));
         Ev.If(T.IsValidObj(), [&] {
             Ev.Set(TEXT("LastAppliedDrinkID"), D);
-            Ev.Set(TEXT("LastVFXAssetLoaded"), Ev.Bool(false));
-            Ev.Set(TEXT("LastSFXAssetLoaded"), Ev.Bool(false));
+            Ev.Set(TEXT("LastVFXAssetLoaded"), false);
+            Ev.Set(TEXT("LastSFXAssetLoaded"), false);
             Ev.SelfCall(TEXT("ClearLocalShotVFX"));
 
             struct FIdPath { int32 Id; const TCHAR* Path; };
             auto PickStr = [&](const TArray<FIdPath>& Map) -> FK2Val {
                 FK2Val Cur = Ev.Str(TEXT(""));
-                for (int32 i = Map.Num() - 1; i >= 0; --i)
-                    Cur = SelStr(Ev, D == Ev.Int(Map[i].Id), Ev.Str(Map[i].Path), Cur);
+                for (int32 i = Map.Num() - 1; i >= 0; --i) {
+                    Cur = K2Ops::SelectString(Ev, D == Map[i].Id, Ev.Str(Map[i].Path), Cur);
+                }
                 return Cur;
             };
             FK2Val CascPath = PickStr({
@@ -225,7 +207,7 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
             });
 
             // Cascade VFX
-            Ev.If(Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { CascPath }) > Ev.Int(0), [&] {
+            Ev.If(K2Ops::StringLength(Ev, CascPath) > 0, [&] {
                 FK2Val PS = Ev.LoadAsset(CascPath, UParticleSystem::StaticClass());
                 Ev.If(PS.IsValidObj(), [&] {
                     FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
@@ -235,11 +217,11 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                         FK2Arg::Named(TEXT("bAutoDestroy"), Ev.Bool(true)),
                     });
                     Ev.Set(TEXT("ActiveParticleComp"), Comp);
-                    Ev.Set(TEXT("LastVFXAssetLoaded"), Ev.Bool(true));
+                    Ev.Set(TEXT("LastVFXAssetLoaded"), true);
                 });
             });
             // Niagara VFX (DrinkID == 100)
-            Ev.If(D == Ev.Int(100), [&] {
+            Ev.If(D == 100, [&] {
                 FK2Val NS = Ev.LoadAsset(Ev.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/NS_RandoWeisser_Smoke_Burst.NS_RandoWeisser_Smoke_Burst")), UNiagaraSystem::StaticClass());
                 Ev.If(NS.IsValidObj(), [&] {
                     FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
@@ -249,11 +231,11 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                         FK2Arg::Named(TEXT("bAutoDestroy"), Ev.Bool(true)),
                     });
                     Ev.Set(TEXT("ActiveNiagaraComp"), Comp);
-                    Ev.Set(TEXT("LastVFXAssetLoaded"), Ev.Bool(true));
+                    Ev.Set(TEXT("LastVFXAssetLoaded"), true);
                 });
             });
             // BlackLock Lager PP (DrinkID == 120, local owning client only)
-            Ev.IfAnd({ [&] { return D == Ev.Int(120); }, [&] { return Ev.CallOn(T, APawn::StaticClass(), TEXT("IsLocallyControlled")); } }, [&] {
+            Ev.IfAnd({ [&] { return D == 120; }, [&] { return Ev.CallOn(T, APawn::StaticClass(), TEXT("IsLocallyControlled")); } }, [&] {
                 FK2Val Mat = Ev.LoadAsset(Ev.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/PP_BlackLockVisualEffect.PP_BlackLockVisualEffect")), UMaterialInterface::StaticClass());
                 Ev.If(Mat.IsValidObj(), [&] {
                     FK2Val MID = Ev.Call(AFSDPostProcessingActor::StaticClass(), TEXT("ApplyPostProcessingMaterial"), {
@@ -264,17 +246,14 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                     });
                     Ev.Set(TEXT("ActiveBlackLockMID"), MID);
                     Ev.If(MID.IsValidObj(), [&] {
-                        Ev.CallOn(MID, UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), {
-                            FK2Arg::Named(TEXT("ParameterName"), Ev.Name(TEXT("Power"))),
-                            FK2Arg::Named(TEXT("Value"),         Ev.Float(1.0f)),
-                        });
+                        K2Ops::SetMIDScalar(Ev, MID, TEXT("Power"), Ev.Float(1.0f));
                     });
-                    Ev.Set(TEXT("bBlackLockPPActive"), Ev.Bool(true));
-                    Ev.Set(TEXT("LastVFXAssetLoaded"), Ev.Bool(true));
+                    Ev.Set(TEXT("bBlackLockPPActive"), true);
+                    Ev.Set(TEXT("LastVFXAssetLoaded"), true);
                 });
             });
             // SFX
-            Ev.If(Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { SfxPath }) > Ev.Int(0), [&] {
+            Ev.If(K2Ops::StringLength(Ev, SfxPath) > 0, [&] {
                 FK2Val Snd = Ev.LoadAsset(SfxPath, USoundBase::StaticClass());
                 Ev.If(Snd.IsValidObj(), [&] {
                     FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
@@ -285,17 +264,12 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                         FK2Arg::Named(TEXT("bAutoDestroy"), Ev.Bool(true)),
                     });
                     Ev.Set(TEXT("ActiveAudioComp"), AC);
-                    Ev.Set(TEXT("LastSFXAssetLoaded"), Ev.Bool(true));
+                    Ev.Set(TEXT("LastSFXAssetLoaded"), true);
                 });
             });
             // Auto-cleanup timer (10s for Burning Love 90, 8s otherwise)
-            FK2Val Dur = SelFlt(Ev, D == Ev.Int(90), Ev.Float(10.0f), Ev.Float(8.0f));
-            Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-                FK2Arg::Named(TEXT("Object"),       Ev.Self()),
-                FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("OnShotVFXExpired"))),
-                FK2Arg::Named(TEXT("Time"),         Dur),
-                FK2Arg::Named(TEXT("bLooping"),     Ev.Bool(false)),
-            });
+            FK2Val Dur = K2Ops::SelectFloat(Ev, D == 90, Ev.Float(10.0f), Ev.Float(8.0f));
+            K2Ops::SetSelfTimer(Ev, TEXT("OnShotVFXExpired"), Dur, false);
         });
         Ev.End();
     }
@@ -309,16 +283,11 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         FK2Val C = F.Param(TEXT("TargetChar"));
         FK2Val D = F.Param(TEXT("DrinkID"));
         F.If(C.IsValidObj(), [&] {
-            F.If(D == F.Int(110), [&] {
+            F.If(D == 110, [&] {
                 F.Set(TEXT("ScaledCharacter"), C);
-                F.Set(TEXT("ReplicatedScaleValue"), F.Float(1.25f));
+                F.Set(TEXT("ReplicatedScaleValue"), 1.25f);
                 F.SelfCall(TEXT("SyncReplicatedScale"));
-                F.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-                    FK2Arg::Named(TEXT("Object"),       F.Self()),
-                    FK2Arg::Named(TEXT("FunctionName"), F.Str(TEXT("ResetMaltRockbearerScale"))),
-                    FK2Arg::Named(TEXT("Time"),         F.Float(10.0f)),
-                    FK2Arg::Named(TEXT("bLooping"),     F.Bool(false)),
-                });
+                K2Ops::SetSelfTimer(F, TEXT("ResetMaltRockbearerScale"), F.Float(10.0f), false);
             });
             F.SelfCall(TEXT("Multicast_PlayDrinkVFX"), {
                 FK2Arg::Named(TEXT("TargetChar"), C), FK2Arg::Named(TEXT("DrinkID"), D),
@@ -327,13 +296,10 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         F.End();
     }
 
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true); CDO->bAlwaysRelevant = true;
-    }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 // ============================================================================
@@ -343,30 +309,31 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     UStaticMesh* CoinMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Coin.SM_DGR_Coin"), OutErr);
     if (!CoinMesh) { OutErr = TEXT("Failed to load SM_DGR_Coin"); return nullptr; }
 
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_CoinFlipActor"), AActor::StaticClass());
-    if (!BP) { OutErr = TEXT("Failed to create BP_DGR_CoinFlipActor"); return nullptr; }
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_CoinFlipActor"), AActor::StaticClass(), Diag);
+    if (!BP || Diag.HasErrors()) {
+        OutErr = Diag.HasErrors() ? Diag.FormatSummary() : TEXT("Failed to create BP_DGR_CoinFlipActor");
+        return nullptr;
+    }
 
     USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
     USCS_Node* MeshNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("CoinMesh"), RootNode);
-    if (UStaticMeshComponent* MC = Cast<UStaticMeshComponent>(MeshNode->ComponentTemplate)) {
-        MC->SetStaticMesh(CoinMesh);
-        MC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    if (UStaticMeshComponent* MC = Infra::ConfigureStaticMesh(MeshNode, CoinMesh)) {
         MC->SetGenerateOverlapEvents(false);
         MC->SetSimulatePhysics(false);
         MC->SetVisibility(false, true);
     }
 
-    FK2Diag Diag;
     FK2VarSpec RepN; RepN.bReplicated = true; RepN.bRepNotify = true;
     const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
     const FEdGraphPinType FloatT = FK2Emitter::PinFloat();
     const FEdGraphPinType IntT   = FK2Emitter::PinInt();
 
-    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("false"); FK2Emitter::AddVariable(BP, TEXT("bCoinActive"), BoolT, S, Diag); }
-    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("0.0");   FK2Emitter::AddVariable(BP, TEXT("CoinStartTime"), FloatT, S, Diag); }
+    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("false"); FK2Emitter::AddVariable(BP, TEXT("bCoinActive"),        BoolT,  S, Diag); }
+    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("0.0");   FK2Emitter::AddVariable(BP, TEXT("CoinStartTime"),      FloatT, S, Diag); }
     { FK2VarSpec S = RepN; S.DefaultValue = TEXT("100.0"); FK2Emitter::AddVariable(BP, TEXT("RotateSpeedPercent"), FloatT, S, Diag); }
-    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("-1");    FK2Emitter::AddVariable(BP, TEXT("FinalStopPhase"), IntT, S, Diag); }
+    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("-1");    FK2Emitter::AddVariable(BP, TEXT("FinalStopPhase"),     IntT,   S, Diag); }
 
     // ResolveCoinPhase(Phase) -> (bIsHeaven, ResultDrinkID)
     {
@@ -375,10 +342,10 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
             FK2ParamSpec::Out(TEXT("bIsHeaven"), BoolT),
             FK2ParamSpec::Out(TEXT("ResultDrinkID"), IntT),
         });
-        FK2Val Cl = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { F.Param(TEXT("Phase")), F.Int(0), F.Int(17) });
-        FK2Val Heav = F.BoolOr(Cl <= F.Int(5), Cl >= F.Int(15));
+        FK2Val Cl   = K2Ops::ClampInt(F, F.Param(TEXT("Phase")), F.Int(0), F.Int(17));
+        FK2Val Heav = F.BoolOr(Cl <= 5, Cl >= 15);
         F.Set(TEXT("bIsHeaven"), Heav);
-        F.Set(TEXT("ResultDrinkID"), SelInt(F, Heav, F.Int(30), F.Int(40)));
+        F.Set(TEXT("ResultDrinkID"), K2Ops::SelectInt(F, Heav, F.Int(30), F.Int(40)));
         F.End();
     }
 
@@ -390,8 +357,8 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
             FK2ParamSpec::Out(TEXT("FramesPerSec"), FloatT),
         });
         FK2Val R = F.Param(TEXT("SkillRank"));
-        FK2Val Sp  = SelFlt(F, R >= F.Int(4), F.Float(10.0f), SelFlt(F, R == F.Int(3), F.Float(25.0f), SelFlt(F, R == F.Int(2), F.Float(50.0f), F.Float(100.0f))));
-        FK2Val Fps = SelFlt(F, R >= F.Int(4), F.Float(12.0f), SelFlt(F, R == F.Int(3), F.Float(24.0f), SelFlt(F, R == F.Int(2), F.Float(40.0f), F.Float(60.0f))));
+        FK2Val Sp  = K2Ops::SelectFloat(F, R >= 4, F.Float(10.0f), K2Ops::SelectFloat(F, R == 3, F.Float(25.0f), K2Ops::SelectFloat(F, R == 2, F.Float(50.0f), F.Float(100.0f))));
+        FK2Val Fps = K2Ops::SelectFloat(F, R >= 4, F.Float(12.0f), K2Ops::SelectFloat(F, R == 3, F.Float(24.0f), K2Ops::SelectFloat(F, R == 2, F.Float(40.0f), F.Float(60.0f))));
         F.Set(TEXT("SpeedPercent"), Sp);
         F.Set(TEXT("FramesPerSec"), Fps);
         F.End();
@@ -404,7 +371,7 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
         F.IfElse(GS.IsValidObj(), [&] {
             F.Set(TEXT("ServerTime"), F.CallOn(GS, AGameStateBase::StaticClass(), TEXT("GetServerWorldTimeSeconds")));
         }, [&] {
-            F.Set(TEXT("ServerTime"), F.Call(UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds")));
+            F.Set(TEXT("ServerTime"), K2Ops::GetGameTimeSeconds(F));
         });
         F.End();
     }
@@ -413,34 +380,28 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetCurrentPhase"), Diag, { FK2ParamSpec::Out(TEXT("Phase"), IntT) });
         FK2Val Now; F.SelfCall(TEXT("GetSyncedServerTime"), { FK2Arg::Out(Now, TEXT("ServerTime")) });
-        FK2Val El  = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { Now - F.Var(TEXT("CoinStartTime")), F.Float(0.0f) });
+        FK2Val El  = K2Ops::FMax(F, Now - F.Var(TEXT("CoinStartTime")), F.Float(0.0f));
         FK2Val Spd = F.Var(TEXT("RotateSpeedPercent"));
-        FK2Val Fps = SelFlt(F, Spd <= F.Float(10.0f), F.Float(12.0f),
-                            SelFlt(F, Spd <= F.Float(25.0f), F.Float(24.0f),
-                                   SelFlt(F, Spd <= F.Float(50.0f), F.Float(40.0f), F.Float(60.0f))));
-        FK2Val Dyn = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FFloor"), { El * Fps }) % F.Int(18);
-        F.Set(TEXT("Phase"), SelInt(F, F.Var(TEXT("FinalStopPhase")) >= F.Int(0), F.Var(TEXT("FinalStopPhase")), Dyn));
+        FK2Val Fps = K2Ops::SelectFloat(F, Spd <= 10.0f, F.Float(12.0f),
+                            K2Ops::SelectFloat(F, Spd <= 25.0f, F.Float(24.0f),
+                                   K2Ops::SelectFloat(F, Spd <= 50.0f, F.Float(40.0f), F.Float(60.0f))));
+        FK2Val Dyn = K2Ops::FloorFloat(F, El * Fps) % 18;
+        F.Set(TEXT("Phase"), K2Ops::SelectInt(F, F.Var(TEXT("FinalStopPhase")) >= 0, F.Var(TEXT("FinalStopPhase")), Dyn));
         F.End();
     }
 
     // SyncCoinVisual() + OnRep hooks
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncCoinVisual"), Diag);
-        F.CallOn(F.Var(TEXT("CoinMesh")), USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-            FK2Arg::Named(TEXT("bNewVisibility"), F.Var(TEXT("bCoinActive"))),
-        });
-        F.If(F.Var(TEXT("FinalStopPhase")) >= F.Int(0), [&] {
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("CoinMesh")), F.Var(TEXT("bCoinActive")));
+        F.If(F.Var(TEXT("FinalStopPhase")) >= 0, [&] {
             FK2Val Heav;
             F.SelfCall(TEXT("ResolveCoinPhase"), {
                 FK2Arg::Named(TEXT("Phase"), F.Var(TEXT("FinalStopPhase"))),
                 FK2Arg::Out(Heav, TEXT("bIsHeaven")),
             });
-            FK2Val Rot = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), {
-                FK2Arg::Named(TEXT("Pitch"), SelFlt(F, Heav, F.Float(0.0f), F.Float(180.0f))),
-            });
-            F.CallOn(F.Var(TEXT("CoinMesh")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), {
-                FK2Arg::Named(TEXT("NewRotation"), Rot),
-            });
+            K2Ops::SetComponentRelRot(F, F.Var(TEXT("CoinMesh")),
+                K2Ops::MakeRotator(F, K2Ops::SelectFloat(F, Heav, F.Float(0.0f), F.Float(180.0f)), F.Float(0.0f), F.Float(0.0f)));
         });
         F.End();
     }
@@ -457,8 +418,8 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
         F.Set(TEXT("RotateSpeedPercent"), Spd);
         FK2Val Now; F.SelfCall(TEXT("GetSyncedServerTime"), { FK2Arg::Out(Now, TEXT("ServerTime")) });
         F.Set(TEXT("CoinStartTime"), Now);
-        F.Set(TEXT("FinalStopPhase"), F.Int(-1));
-        F.Set(TEXT("bCoinActive"), F.Bool(true));
+        F.Set(TEXT("FinalStopPhase"), -1);
+        F.Set(TEXT("bCoinActive"), true);
         F.SelfCall(TEXT("SyncCoinVisual"));
         F.End();
     }
@@ -469,19 +430,19 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
             FK2ParamSpec::Out(TEXT("bIsHeaven"), BoolT),
             FK2ParamSpec::Out(TEXT("ResultDrinkID"), IntT),
         });
-        F.Set(TEXT("bAccepted"), F.Bool(false));
-        F.Set(TEXT("bIsHeaven"), F.Bool(false));
-        F.Set(TEXT("ResultDrinkID"), F.Int(0));
+        F.Set(TEXT("bAccepted"), false);
+        F.Set(TEXT("bIsHeaven"), false);
+        F.Set(TEXT("ResultDrinkID"), 0);
         FK2Val P = F.Param(TEXT("ClientStopPhase"));
-        F.If(F.BoolAnd(F.BoolAnd(F.Var(TEXT("bCoinActive")), F.Var(TEXT("FinalStopPhase")) == F.Int(-1)),
-                       F.BoolAnd(P >= F.Int(0), P <= F.Int(17))), [&] {
+        F.If(F.BoolAnd(F.BoolAnd(F.Var(TEXT("bCoinActive")), F.Var(TEXT("FinalStopPhase")) == -1),
+                       F.BoolAnd(P >= 0, P <= 17)), [&] {
             F.Set(TEXT("FinalStopPhase"), P);
             F.SelfCall(TEXT("SyncCoinVisual"));
             FK2Val Heav, DID;
             F.SelfCall(TEXT("ResolveCoinPhase"), {
                 FK2Arg::Named(TEXT("Phase"), P), FK2Arg::Out(Heav, TEXT("bIsHeaven")), FK2Arg::Out(DID, TEXT("ResultDrinkID")),
             });
-            F.Set(TEXT("bAccepted"), F.Bool(true));
+            F.Set(TEXT("bAccepted"), true);
             F.Set(TEXT("bIsHeaven"), Heav);
             F.Set(TEXT("ResultDrinkID"), DID);
         });
@@ -489,8 +450,8 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("HideCoin"), Diag);
-        F.Set(TEXT("bCoinActive"), F.Bool(false));
-        F.Set(TEXT("FinalStopPhase"), F.Int(-1));
+        F.Set(TEXT("bCoinActive"), false);
+        F.Set(TEXT("FinalStopPhase"), -1);
         F.SelfCall(TEXT("SyncCoinVisual"));
         F.End();
     }
@@ -498,24 +459,21 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     // ReceiveTick: spin CoinMesh while bCoinActive && FinalStopPhase == -1
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
-        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bCoinActive")), Ev.Var(TEXT("FinalStopPhase")) == Ev.Int(-1)), [&] {
+        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bCoinActive")), Ev.Var(TEXT("FinalStopPhase")) == -1), [&] {
             FK2Val P; Ev.SelfCall(TEXT("GetCurrentPhase"), { FK2Arg::Out(P, TEXT("Phase")) });
-            FK2Val PF = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { P });
-            FK2Val Rot = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), { FK2Arg::Named(TEXT("Pitch"), PF * Ev.Float(20.0f)) });
-            Ev.CallOn(Ev.Var(TEXT("CoinMesh")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeRotation"), {
-                FK2Arg::Named(TEXT("NewRotation"), Rot),
-            });
+            FK2Val Rot = K2Ops::MakeRotator(Ev, K2Ops::IntToFloat(Ev, P) * 20.0f, Ev.Float(0.0f), Ev.Float(0.0f));
+            K2Ops::SetComponentRelRot(Ev, Ev.Var(TEXT("CoinMesh")), Rot);
         });
         Ev.End();
     }
 
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true); CDO->bAlwaysRelevant = true; CDO->PrimaryActorTick.bCanEverTick = true;
-    }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    Opts.bOverrideTick = true;
+    Opts.bCanEverTick = true;
+    Opts.bStartWithTickEnabled = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 } // namespace DGRK2

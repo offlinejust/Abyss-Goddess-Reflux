@@ -6,6 +6,10 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "K2Builder.h"
+#include "K2CommonOps.h"
+#include "DGRTestHarness.h"
+#include "infra/DGRMaterialBuilder.h"
+#include "infra/DGRWidgetBuilder.h"
 #include "K2Node_CallFunction.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "UObject/Interface.h"
@@ -343,6 +347,78 @@ void TestT20_FullCoverageExtras(FK2SuiteCounters& R, UWorld* World) {
     Inst->Destroy();
 }
 
+// Phase 1A: Layer 0 (scalar operators, Local, K2CommonOps) & Layer 1 (MaterialBuilder, Theme, TestHarness)
+void TestT21_CommonOpsAndInfra(FK2SuiteCounters& R, UWorld* World) {
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateTransientBlueprint(TEXT("BP_K2T21_OpsInfra"), AActor::StaticClass(), Diag);
+    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    const FEdGraphPinType FltT = FK2Emitter::PinFloat();
+    {
+        auto F = FK2Builder::BeginFunction(BP, TEXT("EvalOps"), Diag, {
+            FK2ParamSpec::In(TEXT("BaseVal"), IntT),
+            FK2ParamSpec::In(TEXT("Json"), FK2Emitter::PinString()),
+        }, &IntT);
+
+        // Scalar operators + Local() + scalar Set() + int32 ArrGet/ArrSet
+        FK2Val Acc = F.Local(TEXT("Acc"), F.Param(TEXT("BaseVal")) * 2 + 3);
+        FK2Val Arr = F.MakeArray(IntT, { F.Int(10), F.Int(20), F.Int(30) });
+        F.ArrSet(Arr, 1, F.ArrGet(Arr, 2) + 5); // Arr[1] = 35
+        FK2Val Elem1 = F.ArrGet(Arr, 1);
+
+        // K2Ops: SelectInt, ClampInt, MakeZeroPaddedRowName, ExtractJsonInt
+        FK2Val Clamped = DGRK2::K2Ops::ClampInt(F, Acc, F.Int(0), F.Int(100));
+        FK2Val Extracted = DGRK2::K2Ops::ExtractJsonInt(F, F.Param(TEXT("Json")), TEXT("\"alc\":"), TEXT(","), -1);
+        FK2Val RowNm = DGRK2::K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Int(20));
+        FK2Val RowBonus = DGRK2::K2Ops::SelectInt(F, RowNm == FName(TEXT("DA_Drink_0020")), F.Int(7), F.Int(0));
+
+        // EmitWeightedPick with leading & trailing zero weights + EmitWeightedPickInt (two calls in same graph!)
+        FK2Val Weights = F.MakeArray(FltT, { F.Float(0.0f), F.Float(0.0f), F.Float(10.0f), F.Float(0.0f) });
+        F.Local(TEXT("PickedIdx"), F.Int(-1));
+        DGRK2::K2Ops::EmitWeightedPick(F, Weights, TEXT("PickedIdx"));
+        FK2Val IntWeights = F.MakeArray(IntT, { F.Int(0), F.Int(5), F.Int(0) });
+        F.Local(TEXT("PickedIntIdx"), F.Int(-1));
+        DGRK2::K2Ops::EmitWeightedPickInt(F, IntWeights, TEXT("PickedIntIdx"));
+
+        F.Set(TEXT("Acc"), Clamped + Elem1 + Extracted + RowBonus + F.Var(TEXT("PickedIdx")) + F.Var(TEXT("PickedIntIdx")));
+        F.Return(F.Var(TEXT("Acc")));
+        F.End();
+    }
+
+    const bool bOk = FK2Emitter::CompileBlueprint(BP, Diag) && !Diag.HasErrors();
+    R.Expect(bOk, TEXT("T21_CommonOpsCompile"), Diag.FormatSummary());
+    if (bOk && World) {
+        AActor* Inst = World->SpawnActor<AActor>(BP->GeneratedClass);
+        DGRK2::FDGRFunctionCall C(Inst, TEXT("EvalOps"));
+        C.Set<int32>(TEXT("BaseVal"), 5); // 5*2+3 = 13
+        C.Set<FString>(TEXT("Json"), TEXT("{\"alc\":42,\"ok\":1}")); // 42
+        const int32 Got = C.Exec() ? C.Get<int32>(TEXT("ReturnValue"), -1) : -1;
+        // 13 + 35 + 42 + 7 + 2 + 1 = 100
+        R.Expect(Got == 100, TEXT("T21_CommonOpsRuntime"), FString::Printf(TEXT("got=%d expected=100"), Got));
+        Inst->Destroy();
+    }
+
+    // Layer 1 MaterialGraphBuilder transient graph check
+    DGRK2::Infra::FMaterialGraphBuilder MB;
+    const bool bMatOk = MB.BeginTransient(TEXT("M_K2T21_SubUVTest"));
+    if (bMatOk) {
+        MB.SetUnlit(BLEND_Masked, true, 0.35f);
+        auto Sub = MB.BuildSubUVSampler(TEXT("SubUVTex"), 0.006f);
+        R.Expect(Sub.TextureSample != nullptr && Sub.UMask != nullptr && Sub.VMask != nullptr && MB.Mat->Expressions.Num() >= 15,
+                 TEXT("T21_MaterialSubUVBuilder"),
+                 FString::Printf(TEXT("exprs=%d"), MB.Mat->Expressions.Num()));
+    } else {
+        R.Expect(false, TEXT("T21_MaterialSubUVBuilder"), TEXT("BeginTransient failed"));
+    }
+
+    // Layer 1 FDGRTheme check (verifies exact asset names T_DGR_UI_Btn_Hovered/Pressed)
+    const DGRK2::Infra::FDGRTheme Theme = DGRK2::Infra::FDGRTheme::LoadDefault();
+    R.Expect(Theme.BtnNormal != nullptr && Theme.BtnHovered != nullptr && Theme.BtnPressed != nullptr && Theme.DialogueBox != nullptr,
+             TEXT("T21_FDGRThemeLoadDefault"),
+             FString::Printf(TEXT("norm=%d hov=%d prs=%d dlg=%d"),
+                             Theme.BtnNormal != nullptr, Theme.BtnHovered != nullptr,
+                             Theme.BtnPressed != nullptr, Theme.DialogueBox != nullptr));
+}
+
 } // namespace
 
 void RunK2ReviewFixSuites(FK2SuiteCounters& R, UWorld* World) {
@@ -353,4 +429,5 @@ void RunK2ReviewFixSuites(FK2SuiteCounters& R, UWorld* World) {
     TestT18_PolymorphicMakeArray(R, World);
     TestT19_InterfaceCall(R, World);
     TestT20_FullCoverageExtras(R, World);
+    TestT21_CommonOpsAndInfra(R, World);
 }

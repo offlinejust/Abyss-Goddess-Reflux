@@ -7,13 +7,11 @@ class UWidgetBlueprint;
 
 namespace DGRK2 {
 
-// Replaces DGRBuildDiegeticScreens.h:
-// W_DGR_ScreenLeft, W_DGR_ScreenRight, W_DGR_GlassBadge, W_DGR_Card3D,
-// plus GameManager diegetic screen replication/sync.
+// Diegetic 3D monitor & glass badge widgets + replicated screen sync on BP_DGR_GameManager.
 UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr);
 UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr);
 UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr);
-UWidgetBlueprint* BuildCard3DWidget(UBlueprint* LocBP, FString& OutErr);
+
 void AddDiegeticSyncSkeletonOnGM(UBlueprint* GMBP);
 bool FinalizeDiegeticSyncOnGM(
     UBlueprint* GMBP, UBlueprint* CounterBP, UBlueprint* SeatCtrlBP,

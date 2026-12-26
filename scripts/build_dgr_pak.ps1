@@ -68,7 +68,8 @@ foreach ($obsolete in @(
     'DGRBuildSession5Commandlet.h', 'DGRBuildSession5Commandlet.cpp',
     'DGRBuildSession6Commandlet.h', 'DGRBuildSession6Commandlet.cpp',
     'DGRBuildSession7Commandlet.h', 'DGRBuildSession7Commandlet.cpp',
-    'DGRBuildPassedOutManager.h', 'DGRBuildSession7Systems.h'
+    'DGRBuildPassedOutManager.h', 'DGRBuildSession7Systems.h',
+    'DGRBuildSession5Stubs.h', 'DGRBuildSession7Stubs.h'
 )) {
     $obsPath = Join-Path $CmdDstDir $obsolete
     if (Test-Path $obsPath) { Remove-Item $obsPath -Force }
@@ -186,7 +187,6 @@ $RequiredCookedMod = @(
     'Core\BP_DGR_BattleCore.uasset',
     'Data\DA_DGR_SyncAlcohol.uasset',
     'Items\ITM_DGR_ShotGlass_Item.uasset',
-    'UI\W_DGR_SubtitlesOverlay.uasset',
     'UI\W_DGR_BarMenuPanel.uasset',
     'UI\W_DGR_IronWillHUD.uasset',
     'UI\W_DGR_SurrenderHUD.uasset',

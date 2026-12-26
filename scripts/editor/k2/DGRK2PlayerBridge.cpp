@@ -1,7 +1,10 @@
 #include "DGRK2PlayerBridge.h"
 #include "DGRK2PlayerBridgeInternal.h"
+
+#include "DGRBlueprintBuilder.h"
 #include "K2Builder.h"
-#include "../DGRBlueprintBuilder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -9,8 +12,6 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/Widget.h"
-#include "FSDGameInstance.h"
-#include "FSDSaveGame.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -18,13 +19,10 @@
 #include "GameFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetGuidLibrary.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "WidgetBlueprint.h"
 #include "Widgets/Layout/Anchors.h"
 #include "WindowManager.h"
-#include "WindowWidget.h"
 
 namespace DGRK2 {
 namespace {
@@ -35,15 +33,18 @@ constexpr uint32 kNetServerRel = FUNC_Net | FUNC_NetServer | FUNC_NetReliable;
 } // namespace
 
 // ============================================================================
-// 1. CreatePlayerBridgeSkeleton (declares all replicated fields & client RPCs)
+// 1. CreatePlayerBridgeSkeleton
 // ============================================================================
 UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_PlayerBridge"), AActor::StaticClass());
-    if (!BP) { OutErr = TEXT("Failed to create BP_DGR_PlayerBridge"); return nullptr; }
+    FK2Diag Diag;
+    UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_PlayerBridge"), AActor::StaticClass(), Diag);
+    if (!BP || Diag.HasErrors()) {
+        OutErr = Diag.HasErrors() ? Diag.FormatSummary() : TEXT("Failed to create BP_DGR_PlayerBridge");
+        return nullptr;
+    }
     DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
 
-    FK2Diag Diag;
     const FEdGraphPinType BoolT    = FK2Emitter::PinBool();
     const FEdGraphPinType IntT     = FK2Emitter::PinInt();
     const FEdGraphPinType StrT     = FK2Emitter::PinString();
@@ -57,55 +58,55 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
         FK2Emitter::AddVariable(BP, Name, T, S, Diag);
     };
 
-    AddV(TEXT("OwnerPlayerState"),       FK2Emitter::PinObject(APlayerState::StaticClass()));
-    AddV(TEXT("RegisteredPlayerKey"),    StrT);
-    AddV(TEXT("bLocalClientInitialized"),BoolT, TEXT("false"));
-    AddV(TEXT("HellCoins"),              IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("bHasPaidEntry"),          BoolT, TEXT("false"), true,  true);
-    AddV(TEXT("bEntryPaymentPending"),   BoolT, TEXT("false"));
-    AddV(TEXT("LastPendingEntryCost"),   IntT,  TEXT("0"));
-    AddV(TEXT("LastCashOutPayout"),      IntT,  TEXT("0"),     true,  false);
-    AddV(TEXT("bParticipatedInWonRound"),BoolT, TEXT("false"), true,  true);
-    AddV(TEXT("bRepCanActivateIronWill"),BoolT, TEXT("false"), true,  true);
-    AddV(TEXT("RepCurrentLP"),           IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("RepSoulsCount"),          IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("RepPendingSoulsCount"),   IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("RepAlcoholMax"),          IntT,  TEXT("15"),    true,  true);
-    AddV(TEXT("RepActiveSoulRowsCsv"),   StrT,  TEXT(""),      true,  true);
-    AddV(TEXT("RepPendingSoulRowsCsv"),  StrT,  TEXT(""),      true,  true);
-    AddV(TEXT("RepActiveBuffRowsCsv"),   StrT,  TEXT(""),      true,  true);
-    AddV(TEXT("RepCardRanksCsv"),        StrT,  TEXT(""),      true,  true);
-    AddV(TEXT("LastNotifiedLiverLevel"), IntT,  TEXT("0"));
-    AddV(TEXT("RepLiverXP"),             IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("RepAlcPenalty"),          IntT,  TEXT("0"),     true,  true);
-    AddV(TEXT("bRepCanSurrender"),       BoolT, TEXT("false"), true,  true);
+    AddV(TEXT("OwnerPlayerState"),        FK2Emitter::PinObject(APlayerState::StaticClass()));
+    AddV(TEXT("RegisteredPlayerKey"),     StrT);
+    AddV(TEXT("bLocalClientInitialized"), BoolT, TEXT("false"));
+    AddV(TEXT("HellCoins"),               IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("bHasPaidEntry"),           BoolT, TEXT("false"), true,  true);
+    AddV(TEXT("bEntryPaymentPending"),    BoolT, TEXT("false"));
+    AddV(TEXT("LastPendingEntryCost"),    IntT,  TEXT("0"));
+    AddV(TEXT("LastCashOutPayout"),       IntT,  TEXT("0"),     true,  false);
+    AddV(TEXT("bParticipatedInWonRound"), BoolT, TEXT("false"), true,  true);
+    AddV(TEXT("bRepCanActivateIronWill"), BoolT, TEXT("false"), true,  true);
+    AddV(TEXT("RepCurrentLP"),            IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("RepSoulsCount"),           IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("RepPendingSoulsCount"),    IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("RepAlcoholMax"),           IntT,  TEXT("15"),    true,  true);
+    AddV(TEXT("RepActiveSoulRowsCsv"),    StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("RepPendingSoulRowsCsv"),   StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("RepActiveBuffRowsCsv"),    StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("RepCardRanksCsv"),         StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("LastNotifiedLiverLevel"),  IntT,  TEXT("0"));
+    AddV(TEXT("RepLiverXP"),              IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("RepAlcPenalty"),           IntT,  TEXT("0"),     true,  true);
+    AddV(TEXT("bRepCanSurrender"),        BoolT, TEXT("false"), true,  true);
 
-    // Combat HUD replicated fields + single atomic RepNotify revision
-    AddV(TEXT("RepIsSeatedAtCounter"),   BoolT,    TEXT("false"), true, false);
-    AddV(TEXT("RepCanStandUp"),          BoolT,    TEXT("false"), true, false);
-    AddV(TEXT("RepPlayerCurrentAlcohol"),IntT,     TEXT("0"),     true, false);
-    AddV(TEXT("RepPlayerAlcoholMax"),    IntT,     TEXT("15"),    true, false);
-    AddV(TEXT("RepRerollCost"),          IntT,     TEXT("0"),     true, false);
-    AddV(TEXT("RepTrickUseCoinCost"),    IntT,     TEXT("0"),     true, false);
-    AddV(TEXT("RepSuggestedChangeCost"), IntT,     TEXT("0"),     true, false);
-    AddV(TEXT("RepHandCards"),           IntArrT,  TEXT(""),      true, false);
-    AddV(TEXT("RepHandSealed"),          BoolArrT, TEXT(""),      true, false);
-    AddV(TEXT("RepHandRemainTurns"),     IntArrT,  TEXT(""),      true, false);
-    AddV(TEXT("RepHandCardRanks"),       IntArrT,  TEXT(""),      true, false);
-    AddV(TEXT("RepHandRequiredAlcohol"), IntArrT,  TEXT(""),      true, false);
-    AddV(TEXT("RepHandCanUse"),          BoolArrT, TEXT(""),      true, false);
-    AddV(TEXT("RepPlayerHandLimit"),     IntT,     TEXT("4"),     true, false);
-    AddV(TEXT("RepCombatHudRevision"),   IntT,     TEXT("0"),     true, true);
+    // Combat HUD replicated fields + atomic RepNotify revision
+    AddV(TEXT("RepIsSeatedAtCounter"),    BoolT,    TEXT("false"), true, false);
+    AddV(TEXT("RepCanStandUp"),           BoolT,    TEXT("false"), true, false);
+    AddV(TEXT("RepPlayerCurrentAlcohol"), IntT,     TEXT("0"),     true, false);
+    AddV(TEXT("RepPlayerAlcoholMax"),     IntT,     TEXT("15"),    true, false);
+    AddV(TEXT("RepRerollCost"),           IntT,     TEXT("0"),     true, false);
+    AddV(TEXT("RepTrickUseCoinCost"),     IntT,     TEXT("0"),     true, false);
+    AddV(TEXT("RepSuggestedChangeCost"),  IntT,     TEXT("0"),     true, false);
+    AddV(TEXT("RepHandCards"),            IntArrT,  TEXT(""),      true, false);
+    AddV(TEXT("RepHandSealed"),           BoolArrT, TEXT(""),      true, false);
+    AddV(TEXT("RepHandRemainTurns"),      IntArrT,  TEXT(""),      true, false);
+    AddV(TEXT("RepHandCardRanks"),        IntArrT,  TEXT(""),      true, false);
+    AddV(TEXT("RepHandRequiredAlcohol"),  IntArrT,  TEXT(""),      true, false);
+    AddV(TEXT("RepHandCanUse"),           BoolArrT, TEXT(""),      true, false);
+    AddV(TEXT("RepPlayerHandLimit"),      IntT,     TEXT("4"),     true, false);
+    AddV(TEXT("RepCombatHudRevision"),    IntT,     TEXT("0"),     true, true);
 
-    // Pre-declare Client RPCs & helper events so GM / SoulManager can compile calls before FinalizePlayerBridge
+    // Pre-declare Client RPCs & helper events
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_ShowBarMenuNotice"), Diag, { FK2ParamSpec::In(TEXT("Notice"), StrT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_RefreshBarMenuPanel"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifyLiverLevelUp"), Diag, {
-        FK2ParamSpec::In(TEXT("OldLevel"), IntT),   FK2ParamSpec::In(TEXT("NewLevel"), IntT),
-        FK2ParamSpec::In(TEXT("OldAlcMax"), IntT),  FK2ParamSpec::In(TEXT("NewAlcMax"), IntT),
+        FK2ParamSpec::In(TEXT("OldLevel"),   IntT), FK2ParamSpec::In(TEXT("NewLevel"),   IntT),
+        FK2ParamSpec::In(TEXT("OldAlcMax"),  IntT), FK2ParamSpec::In(TEXT("NewAlcMax"),  IntT),
         FK2ParamSpec::In(TEXT("OldHandLim"), IntT), FK2ParamSpec::In(TEXT("NewHandLim"), IntT),
-        FK2ParamSpec::In(TEXT("OldTricks"), IntT),  FK2ParamSpec::In(TEXT("NewTricks"), IntT),
-        FK2ParamSpec::In(TEXT("OldLP"), IntT),      FK2ParamSpec::In(TEXT("NewLP"), IntT),
+        FK2ParamSpec::In(TEXT("OldTricks"),  IntT), FK2ParamSpec::In(TEXT("NewTricks"),  IntT),
+        FK2ParamSpec::In(TEXT("OldLP"),      IntT), FK2ParamSpec::In(TEXT("NewLP"),      IntT),
         FK2ParamSpec::In(TEXT("OldSoulCap"), IntT), FK2ParamSpec::In(TEXT("NewSoulCap"), IntT),
     }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_GrantCreditsPayout"),  Diag, { FK2ParamSpec::In(TEXT("CreditsPayout"), IntT) }, kNetClientRel).End();
@@ -123,13 +124,12 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalSession7HUDs"), Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalCombatHUD"),    Diag).End();
 
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true); CDO->bOnlyRelevantToOwner = true; CDO->bAlwaysRelevant = false; CDO->NetUpdateFrequency = 10.0f;
-    }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bOnlyRelevantToOwner = true;
+    Opts.bAlwaysRelevant = false;
+    Opts.NetUpdateFrequency = 10.0f;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 // ============================================================================
@@ -163,27 +163,27 @@ bool FinalizePlayerBridge(
 
     FK2Diag Diag;
     FK2VarSpec Plain;
-    const FEdGraphPinType BoolT   = FK2Emitter::PinBool();
-    const FEdGraphPinType IntT    = FK2Emitter::PinInt();
-    const FEdGraphPinType StrT    = FK2Emitter::PinString();
+    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
+    const FEdGraphPinType IntT  = FK2Emitter::PinInt();
+    const FEdGraphPinType StrT  = FK2Emitter::PinString();
     UEnum* VisEnum = StaticEnum<ESlateVisibility>();
 
-    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),         FK2Emitter::PinObject(IWClass),          Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),        FK2Emitter::PinObject(SurClass),         Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),           FK2Emitter::PinObject(PHUDClass),        Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),        FK2Emitter::PinObject(ToastClass),       Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),      FK2Emitter::PinObject(SoulRepClass),     Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),  FK2Emitter::PinObject(EscapeStatsClass), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),      FK2Emitter::PinObject(PanelClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),           FK2Emitter::PinObject(IWClass),          Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),          FK2Emitter::PinObject(SurClass),         Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),             FK2Emitter::PinObject(PHUDClass),        Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),          FK2Emitter::PinObject(ToastClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),        FK2Emitter::PinObject(SoulRepClass),     Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),       Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWasSession7HudCursorActive"), BoolT, { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),     IntT,    { TEXT("0") },     Diag);
-    FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),       BoolT,   { TEXT("false") }, Diag);
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return false;
+    FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),       IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
+    if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
 
-    // --- Helper functions: EnsureToastWidgetReady, RefreshEscapeStatsPanel, TryInjectOrRefreshEscapeStats ---
+    // EnsureToastWidgetReady
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("EnsureToastWidgetReady"), Diag, {}, &BoolT);
-        F.DeclareLocal(TEXT("Ok"), BoolT); F.Set(TEXT("Ok"), F.Bool(false));
+        F.Local(TEXT("Ok"), F.Bool(false));
         F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             F.If(F.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
                 F.If(!F.Var(TEXT("LevelUpToastWidget")).IsValidObj(), [&] {
@@ -196,22 +196,24 @@ bool FinalizePlayerBridge(
                         F.CallOn(F.Var(TEXT("LevelUpToastWidget")), UUserWidget::StaticClass(), TEXT("AddToViewport"),
                                  { FK2Arg::Named(TEXT("ZOrder"), F.Int(100000)) });
                     });
-                    F.Set(TEXT("Ok"), F.Bool(true));
+                    F.Set(TEXT("Ok"), true);
                 });
             });
         });
         F.Return(F.Var(TEXT("Ok")));
         F.End();
     }
+
+    // RefreshEscapeStatsPanel & TryInjectOrRefreshEscapeStats
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshEscapeStatsPanel"), Diag);
         F.If(F.Var(TEXT("InjectedEscapeStatsPanel")).IsValidObj(), [&] {
-            F.TryCast(F.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { F.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
-                F.DeclareLocal(TEXT("RoundCsv"), StrT); F.Set(TEXT("RoundCsv"), F.Var(TEXT("RepActiveBuffRowsCsv")));
-                F.If(F.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { F.Var(TEXT("RepPendingSoulRowsCsv")) }) > F.Int(0), [&] {
-                    F.IfElse(F.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { F.Var(TEXT("RoundCsv")) }) > F.Int(0), [&] {
-                        F.Set(TEXT("RoundCsv"), F.Var(TEXT("RoundCsv")) + F.Str(TEXT(",")) + F.Var(TEXT("RepPendingSoulRowsCsv")));
-                    }, [&] { F.Set(TEXT("RoundCsv"), F.Var(TEXT("RepPendingSoulRowsCsv"))); });
+            F.TryCast(K2Ops::GetActorOfClass(F, GMClass), GMClass, [&](const FK2Val& GM) {
+                F.Local(TEXT("RoundCsv"), F.Var(TEXT("RepActiveBuffRowsCsv")));
+                F.If(K2Ops::StringLength(F, F.Var(TEXT("RepPendingSoulRowsCsv"))) > 0, [&] {
+                    F.Set(TEXT("RoundCsv"), K2Ops::SelectString(F, K2Ops::StringLength(F, F.Var(TEXT("RoundCsv"))) > 0,
+                          F.Var(TEXT("RoundCsv")) + TEXT(",") + F.Var(TEXT("RepPendingSoulRowsCsv")),
+                          F.Var(TEXT("RepPendingSoulRowsCsv"))));
                 });
                 F.CallOn(F.Var(TEXT("InjectedEscapeStatsPanel")), EscapeStatsClass, TEXT("RefreshStatsData"), {
                     FK2Arg::Named(TEXT("CurrentLevel"),   F.ExtGet(GM, GMClass, TEXT("CurrentLevel"))),
@@ -233,17 +235,14 @@ bool FinalizePlayerBridge(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TryInjectOrRefreshEscapeStats"), Diag);
-        F.DeclareLocal(TEXT("bEsc"), BoolT); F.Set(TEXT("bEsc"), F.Bool(false));
+        F.Local(TEXT("bEsc"), F.Bool(false));
         FK2Val WM = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
         F.If(WM.IsValidObj(), [&] {
             FK2Val Win = F.CallOn(WM, UWindowManager::StaticClass(), TEXT("GetCurrentWindow"));
             F.If(Win.IsValidObj(), [&] {
                 FK2Val ClsN = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetClassDisplayName"),
                                      { F.Call(UGameplayStatics::StaticClass(), TEXT("GetObjectClass"), { Win }) });
-                F.If(F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), {
-                    FK2Arg::Named(TEXT("SearchIn"), ClsN), FK2Arg::Named(TEXT("Substring"), F.Str(TEXT("EscapeMenu"))),
-                    FK2Arg::Named(TEXT("bUseCase"), F.Bool(false)),
-                }), [&] { F.Set(TEXT("bEsc"), F.Bool(true)); });
+                F.If(K2Ops::StringContains(F, ClsN, F.Str(TEXT("EscapeMenu"))), [&] { F.Set(TEXT("bEsc"), true); });
             });
         });
         F.IfElse(F.Var(TEXT("bEsc")), [&] {
@@ -279,12 +278,12 @@ bool FinalizePlayerBridge(
         F.End();
     }
 
-    // --- RefreshLocalCombatHUD() ---
+    // RefreshLocalCombatHUD
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshLocalCombatHUD"), Diag);
         F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             F.If(F.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
-                F.TryCast(F.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { F.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
+                F.TryCast(K2Ops::GetActorOfClass(F, GMClass), GMClass, [&](const FK2Val& GM) {
                     FK2Val BC = F.ExtGet(GM, GMClass, TEXT("BattleCore"));
                     F.If(BC.IsValidObj(), [&] {
                         FK2Val ShouldShow = F.BoolAnd(F.Var(TEXT("RepIsSeatedAtCounter")), F.ExtGet(GM, GMClass, TEXT("bRoundActive")));
@@ -378,7 +377,7 @@ bool FinalizePlayerBridge(
         F.End();
     }
 
-    // --- RefreshLocalSession7HUDs() ---
+    // RefreshLocalSession7HUDs
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshLocalSession7HUDs"), Diag);
         F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
@@ -395,7 +394,7 @@ bool FinalizePlayerBridge(
                 };
                 EnsureHud(TEXT("IronWillHUDWidget"),  IWClass,  50);
                 EnsureHud(TEXT("SurrenderHUDWidget"), SurClass, 51);
-                F.TryCast(F.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { F.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
+                F.TryCast(K2Ops::GetActorOfClass(F, GMClass), GMClass, [&](const FK2Val& GM) {
                     F.CallOn(F.Var(TEXT("IronWillHUDWidget")), IWClass, TEXT("RefreshIronWillState"), {
                         FK2Arg::Named(TEXT("bInVisible"),      F.Var(TEXT("bRepCanActivateIronWill"))),
                         FK2Arg::Named(TEXT("InRemainingLP"),   F.Var(TEXT("RepCurrentLP"))),
@@ -408,7 +407,7 @@ bool FinalizePlayerBridge(
                     F.SelfCall(TEXT("RefreshLocalCombatHUD"));
                     F.IfElse(F.BoolOr(F.Var(TEXT("bRepCanActivateIronWill")), F.Var(TEXT("bRepCanSurrender"))), [&] {
                         F.If(!F.Var(TEXT("bWasSession7HudCursorActive")), [&] {
-                            F.Set(TEXT("bWasSession7HudCursorActive"), F.Bool(true));
+                            F.Set(TEXT("bWasSession7HudCursorActive"), true);
                             F.ExtSet(PC, APlayerController::StaticClass(), TEXT("bShowMouseCursor"), F.Bool(true));
                             F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("SetInputMode_GameAndUIEx"), {
                                 FK2Arg::Named(TEXT("PlayerController"), PC),
@@ -417,7 +416,7 @@ bool FinalizePlayerBridge(
                         });
                     }, [&] {
                         F.If(F.BoolAnd(F.Var(TEXT("bWasSession7HudCursorActive")), !F.Var(TEXT("RepIsSeatedAtCounter"))), [&] {
-                            F.Set(TEXT("bWasSession7HudCursorActive"), F.Bool(false));
+                            F.Set(TEXT("bWasSession7HudCursorActive"), false);
                             FK2Val WM = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
                             FK2Val HasWin = F.Select(WM.IsValidObj(), BoolT,
                                                      [&] { return F.CallOn(WM, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen")); },
@@ -435,7 +434,7 @@ bool FinalizePlayerBridge(
         F.End();
     }
 
-    // --- EventGraph: Client RPC bodies & Bar Menu Injection ---
+    // EventGraph: Bar Menu Injection & Client Refresh
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_ShowBarMenuNotice"), Diag, { FK2ParamSpec::In(TEXT("Notice"), StrT) }, kNetClientRel);
         Ev.If(Ev.Var(TEXT("InjectedBarMenuPanel")).IsValidObj(), [&] {
@@ -446,11 +445,11 @@ bool FinalizePlayerBridge(
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_RefreshBarMenuPanel"), Diag, {}, kNetClientRel);
         Ev.If(Ev.Var(TEXT("bHasPaidEntry")), [&] {
-            Ev.Set(TEXT("bEntryPaymentPending"), Ev.Bool(false));
-            Ev.Set(TEXT("LastPendingEntryCost"), Ev.Int(0));
+            Ev.Set(TEXT("bEntryPaymentPending"), false);
+            Ev.Set(TEXT("LastPendingEntryCost"), 0);
         });
         Ev.If(Ev.Var(TEXT("InjectedBarMenuPanel")).IsValidObj(), [&] {
-            Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
+            Ev.TryCast(K2Ops::GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
                 Ev.CallOn(Ev.Var(TEXT("InjectedBarMenuPanel")), PanelClass, TEXT("RefreshFromGameState"), {
                     FK2Arg::Named(TEXT("bRunInProgress"),  Ev.ExtGet(GM, GMClass, TEXT("bRunInProgress"))),
                     FK2Arg::Named(TEXT("bInIntermission"), Ev.ExtGet(GM, GMClass, TEXT("bInIntermission"))),
@@ -488,17 +487,15 @@ bool FinalizePlayerBridge(
                         Ev.TryCast(Ev.CreateWidget(PanelClass, PC0), PanelClass, [&](const FK2Val& P) {
                             Ev.Set(TEXT("InjectedBarMenuPanel"), P);
                             Ev.ExtSet(P, PanelClass, TEXT("OwningBridge"), Ev.Self());
-                            FK2Val Slot = Ev.CallOn(Canvas, UCanvasPanel::StaticClass(), TEXT("AddChildToCanvas"), { FK2Arg::Named(TEXT("Content"), P) });
-                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAutoSize"), { FK2Arg::Named(TEXT("InbAutoSize"), Ev.Bool(true)) });
-                            FK2Val VHalf1 = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector2D"), { Ev.Float(0.5f), Ev.Float(1.0f) });
-                            FK2Val Anch = Ev.MakeStruct(FAnchors::StaticStruct(), { { TEXT("Minimum"), VHalf1 }, { TEXT("Maximum"), VHalf1 } });
+                            FK2Val Slot   = Ev.CallOn(Canvas, UCanvasPanel::StaticClass(), TEXT("AddChildToCanvas"), { FK2Arg::Named(TEXT("Content"), P) });
+                            FK2Val VHalf1 = K2Ops::MakeVector2D(Ev, 0.5f, 1.0f);
+                            FK2Val Anch   = Ev.MakeStruct(FAnchors::StaticStruct(), { { TEXT("Minimum"), VHalf1 }, { TEXT("Maximum"), VHalf1 } });
+                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAutoSize"),  { FK2Arg::Named(TEXT("InbAutoSize"), Ev.Bool(true)) });
                             Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"),   { FK2Arg::Named(TEXT("InAnchors"), Anch) });
                             Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAlignment"), { FK2Arg::Named(TEXT("InAlignment"), VHalf1) });
-                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"),  {
-                                FK2Arg::Named(TEXT("InPosition"), Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector2D"), { Ev.Float(0.0f), Ev.Float(-22.0f) })),
-                            });
-                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetZOrder"), { FK2Arg::Named(TEXT("InZOrder"), Ev.Int(100)) });
-                            Ev.Set(TEXT("BarMenuInjectionCount"), Ev.Var(TEXT("BarMenuInjectionCount")) + Ev.Int(1));
+                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"),  { FK2Arg::Named(TEXT("InPosition"), K2Ops::MakeVector2D(Ev, 0.0f, -22.0f)) });
+                            Ev.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetZOrder"),    { FK2Arg::Named(TEXT("InZOrder"), Ev.Int(100)) });
+                            Ev.Set(TEXT("BarMenuInjectionCount"), Ev.Var(TEXT("BarMenuInjectionCount")) + 1);
                             Ev.SelfCall(TEXT("Client_RefreshBarMenuPanel"));
                         });
                     });
@@ -511,14 +508,8 @@ bool FinalizePlayerBridge(
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleFirstWindowOpened"), Diag);
         Ev.SelfCall(TEXT("TryInjectBarMenuPanel"));
         Ev.SelfCall(TEXT("Client_RefreshBarMenuPanel"));
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("TryInjectBarMenuPanel"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(0.05f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(false)),
-        });
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("Client_RefreshBarMenuPanel"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(0.06f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(false)),
-        });
+        K2Ops::SetSelfTimer(Ev, TEXT("TryInjectBarMenuPanel"),      Ev.Float(0.05f), false);
+        K2Ops::SetSelfTimer(Ev, TEXT("Client_RefreshBarMenuPanel"), Ev.Float(0.06f), false);
         Ev.End();
     }
     {
@@ -526,18 +517,18 @@ bool FinalizePlayerBridge(
         Ev.If(!Ev.Var(TEXT("bWindowManagerBound")), [&] {
             FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
             Ev.If(WM.IsValidObj(), [&] {
-                Ev.Set(TEXT("bWindowManagerBound"), Ev.Bool(true));
+                Ev.Set(TEXT("bWindowManagerBound"), true);
                 Ev.BindDelegate(WM, UWindowManager::StaticClass(), TEXT("OnFirstWindowOpened"), TEXT("HandleFirstWindowOpened"));
             });
         });
         Ev.End();
     }
 
-    // --- ClientId registration, TryInitLocalClient, ReceiveBeginPlay ---
+    // ClientId registration, TryInitLocalClient, ReceiveBeginPlay
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_RegisterClientId"), Diag,
                                                      { FK2ParamSpec::In(TEXT("InClientGuid"), StrT) }, kNetServerRel);
-        Ev.TryCast(Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { Ev.Cls(GMClass) }), GMClass, [&](const FK2Val& GM) {
+        Ev.TryCast(K2Ops::GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
             Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
                 Ev.CallOn(GM, GMClass, TEXT("RegisterPlayerClientId"), {
                     FK2Arg::Named(TEXT("InPlayerState"), Ev.ExtGet(PC, AController::StaticClass(), TEXT("PlayerState"))),
@@ -553,10 +544,8 @@ bool FinalizePlayerBridge(
             FK2Val Own = Ev.Call(AActor::StaticClass(), TEXT("GetOwner"));
             FK2Val PC0 = Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), { Ev.Int(0) });
             Ev.If(Own == PC0, [&] {
-                Ev.Set(TEXT("bLocalClientInitialized"), Ev.Bool(true));
-                Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_ClearTimer"), {
-                    FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("TryInitLocalClient"))),
-                });
+                Ev.Set(TEXT("bLocalClientInitialized"), true);
+                K2Ops::ClearSelfTimer(Ev, TEXT("TryInitLocalClient"));
                 auto CreateAndReg = [&] {
                     FK2Val Created = Ev.Call(UGameplayStatics::StaticClass(), TEXT("CreateSaveGameObject"), { Ev.Cls(SaveClass) });
                     Ev.TryCast(Created, SaveClass, [&](const FK2Val& SG) {
@@ -581,24 +570,21 @@ bool FinalizePlayerBridge(
     }
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("RefreshLocalSession7HUDs"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(0.25f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-        });
+        K2Ops::SetSelfTimer(Ev, TEXT("RefreshLocalSession7HUDs"), Ev.Float(0.25f), true);
         Ev.SelfCall(TEXT("TryInitLocalClient"));
         Ev.If(Ev.BoolAnd(!Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), !Ev.Var(TEXT("bLocalClientInitialized"))), [&] {
-            Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-                FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("TryInitLocalClient"))),
-                FK2Arg::Named(TEXT("Time"), Ev.Float(0.25f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-            });
+            K2Ops::SetSelfTimer(Ev, TEXT("TryInitLocalClient"), Ev.Float(0.25f), true);
         });
         Ev.End();
     }
 
     AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, Diag);
 
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
-    return DGRBP::CompileAndSaveBlueprint(BP, OutErr);
+    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return false;
+    }
+    return true;
 }
 
 } // namespace DGRK2

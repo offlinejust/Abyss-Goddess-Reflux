@@ -2,10 +2,12 @@
 #include "DGRK2GameManagerInternal.h"
 #include "DGRK2CombatAV.h"
 #include "DGRK2DiegeticScreens.h"
-#include "DGRK2NativeSubtitles.h"
 #include "DGRK2PlayerProgressSSOT.h"
-#include "DGRK2SoulGameHooks.h"
-#include "../DGRBlueprintBuilder.h"
+#include "DGRK2SubtitlesAndToast.h"
+
+#include "DGRBlueprintBuilder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
@@ -23,43 +25,40 @@
 
 namespace DGRK2 {
 
-UBlueprint* CreateGameManagerSkeleton(
-    UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
-    UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP,
-    UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
-    UBlueprint* CoinFlipBP, UBlueprint* IntoxBP, UBlueprint* SoulMgrBP, FString& OutErr) {
-    if (!BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !JukeboxCtrlBP ||
-        !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !IntoxBP || !SoulMgrBP) {
+UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FString& OutErr) {
+    if (!Deps.BridgeBP || !Deps.FemmeBP || !Deps.BarCounterBP || !Deps.JukeboxCtrlBP ||
+        !Deps.BattleMathBP || !Deps.DeckRulesBP || !Deps.DrinkVFXBP || !Deps.CoinFlipBP ||
+        !Deps.IntoxBP || !Deps.SoulMgrBP) {
         OutErr = TEXT("Null dependency passed to CreateGameManagerSkeleton");
         return nullptr;
     }
 
-    UBlueprint* GMBP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_GameManager"), AActor::StaticClass());
-    if (!GMBP) { OutErr = TEXT("Failed to create BP_DGR_GameManager"); return nullptr; }
+    FK2Diag Diag;
+    UBlueprint* GMBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/Core"), TEXT("BP_DGR_GameManager"), AActor::StaticClass(), Diag);
+    if (!GMBP || Diag.HasErrors()) {
+        OutErr = Diag.HasErrors() ? Diag.FormatSummary() : TEXT("Failed to create BP_DGR_GameManager");
+        return nullptr;
+    }
 
-    UClass* BridgeClass   = BridgeBP->GeneratedClass;
-    UClass* FemmeClass    = FemmeBP->GeneratedClass;
-    UClass* SubtitlesCls  = SubtitlesWBP->GeneratedClass;
-    UClass* CounterClass  = BarCounterBP->GeneratedClass;
-    UClass* JukeboxClass  = JukeboxCtrlBP->GeneratedClass;
-    UClass* DeckClass     = DeckRulesBP->GeneratedClass;
-    UClass* VFXClass      = DrinkVFXBP->GeneratedClass;
-    UClass* CoinClass     = CoinFlipBP->GeneratedClass;
-    UClass* IntoxClass    = IntoxBP->GeneratedClass;
-    UClass* SoulMgrClass  = SoulMgrBP->GeneratedClass;
+    UClass* BridgeClass  = Deps.BridgeBP->GeneratedClass;
+    UClass* FemmeClass   = Deps.FemmeBP->GeneratedClass;
+    UClass* CounterClass = Deps.BarCounterBP->GeneratedClass;
+    UClass* JukeboxClass = Deps.JukeboxCtrlBP->GeneratedClass;
+    UClass* DeckClass    = Deps.DeckRulesBP->GeneratedClass;
+    UClass* VFXClass     = Deps.DrinkVFXBP->GeneratedClass;
+    UClass* CoinClass    = Deps.CoinFlipBP->GeneratedClass;
+    UClass* IntoxClass   = Deps.IntoxBP->GeneratedClass;
+    UClass* SoulMgrClass = Deps.SoulMgrBP->GeneratedClass;
 
     USCS_Node* RootNode = DGRBP::AddSCSComponent(GMBP, USceneComponent::StaticClass(), TEXT("Root"));
     USoundClass* SfxCls = DGRBP::GetOrCreateVanillaSfxSoundClass();
-    USoundAttenuation* GenAtten = Cast<USoundAttenuation>(DGRFemme::GetOrCreateVanillaStubAsset(
+    USoundAttenuation* GenAtten = Cast<USoundAttenuation>(DGRBP::GetOrCreateVanillaStubAsset(
         TEXT("/Game/Audio/SoundControl/AttenuationGroups"), TEXT("GenericSoundAttenuation"), USoundAttenuation::StaticClass()));
     for (const TCHAR* CompName : { TEXT("CombatSfxAudioA"), TEXT("CombatSfxAudioB") }) {
         USCS_Node* N = DGRBP::AddSCSComponent(GMBP, UAudioComponent::StaticClass(), CompName, RootNode);
-        if (UAudioComponent* AC = Cast<UAudioComponent>(N->ComponentTemplate)) {
-            AC->bAutoActivate = false;
+        if (UAudioComponent* AC = Infra::ConfigureAudio(N, SfxCls, GenAtten, false, false)) {
             AC->VolumeMultiplier = 2.0f;
-            if (SfxCls) AC->SoundClassOverride = SfxCls;
-            if (GenAtten) AC->AttenuationSettings = GenAtten;
             AC->bOverrideAttenuation = true;
             AC->AttenuationOverrides.bAttenuate = true;
             AC->AttenuationOverrides.bSpatialize = true;
@@ -71,7 +70,6 @@ UBlueprint* CreateGameManagerSkeleton(
         }
     }
 
-    FK2Diag Diag;
     const FEdGraphPinType BoolT   = FK2Emitter::PinBool();
     const FEdGraphPinType IntT    = FK2Emitter::PinInt();
     const FEdGraphPinType FltT    = FK2Emitter::PinFloat();
@@ -82,94 +80,88 @@ UBlueprint* CreateGameManagerSkeleton(
     const FEdGraphPinType StrBlnM = FK2Emitter::PinMap(StrT, BoolT);
     const FEdGraphPinType StrFltM = FK2Emitter::PinMap(StrT, FltT);
 
-    auto AddV = [&](const TCHAR* Name, const FEdGraphPinType& T, const TCHAR* Def = TEXT(""), bool bRep = false, bool bRepN = false) {
+    auto AddVar = [&](const TCHAR* Name, const FEdGraphPinType& T, const TCHAR* Def = TEXT(""), bool bRep = false, bool bRepN = false) {
         FK2VarSpec S; S.DefaultValue = Def; S.bReplicated = bRep; S.bRepNotify = bRepN;
         FK2Emitter::AddVariable(GMBP, Name, T, S, Diag);
     };
 
-    AddV(TEXT("bUseCombatSfxB"),         BoolT, TEXT("false"));
-    AddV(TEXT("bHideLloydVisuals"),      BoolT, TEXT("true"),  true, true);
-    AddV(TEXT("FemmeBillboard"),         FK2Emitter::PinObject(FemmeClass), TEXT(""), true);
-    AddV(TEXT("SubtitlesWidget"),        FK2Emitter::PinObject(SubtitlesCls));
-    AddV(TEXT("TipJarUsable"),           FK2Emitter::PinObject(UInstantUsable::StaticClass()));
-    AddV(TEXT("TipReactionCount"),       IntT,  TEXT("0"));
-    AddV(TEXT("bBarInteractionsBound"),  BoolT, TEXT("false"));
-    AddV(TEXT("BartenderActor"),         FK2Emitter::PinObject(ASpaceRigBar::StaticClass()));
-    AddV(TEXT("LloydHiddenCount"),       IntT,  TEXT("0"));
-    AddV(TEXT("PlayerBridges"),          FK2Emitter::PinMap(PST, FK2Emitter::PinObject(BridgeClass)));
-    AddV(TEXT("PlayerKeysByState"),      FK2Emitter::PinMap(PST, StrT));
-    AddV(TEXT("DisconnectTimestamps"),   StrFltM);
-    AddV(TEXT("BoundControllers"),       FK2Emitter::PinArray(FK2Emitter::PinObject(AFSDPlayerController::StaticClass())));
+    AddVar(TEXT("bUseCombatSfxB"),         BoolT, TEXT("false"));
+    AddVar(TEXT("bHideLloydVisuals"),      BoolT, TEXT("true"),  true, true);
+    AddVar(TEXT("FemmeBillboard"),         FK2Emitter::PinObject(FemmeClass), TEXT(""), true);
+    AddVar(TEXT("TipJarUsable"),           FK2Emitter::PinObject(UInstantUsable::StaticClass()));
+    AddVar(TEXT("TipReactionCount"),       IntT,  TEXT("0"));
+    AddVar(TEXT("bBarInteractionsBound"),  BoolT, TEXT("false"));
+    AddVar(TEXT("BartenderActor"),         FK2Emitter::PinObject(ASpaceRigBar::StaticClass()));
+    AddVar(TEXT("LloydHiddenCount"),       IntT,  TEXT("0"));
+    AddVar(TEXT("PlayerBridges"),          FK2Emitter::PinMap(PST, FK2Emitter::PinObject(BridgeClass)));
+    AddVar(TEXT("PlayerKeysByState"),      FK2Emitter::PinMap(PST, StrT));
+    AddVar(TEXT("DisconnectTimestamps"),   StrFltM);
+    AddVar(TEXT("BoundControllers"),       FK2Emitter::PinArray(FK2Emitter::PinObject(AFSDPlayerController::StaticClass())));
 
-    AddV(TEXT("BarCounter"),             FK2Emitter::PinObject(CounterClass), TEXT(""), true);
-    AddV(TEXT("JukeboxController"),      FK2Emitter::PinObject(JukeboxClass), TEXT(""), true);
-    AddV(TEXT("bRoundActive"),           BoolT, TEXT("false"), true);
-    AddV(TEXT("bRunInProgress"),         BoolT, TEXT("false"), true);
-    AddV(TEXT("bInIntermission"),        BoolT, TEXT("false"), true);
-    AddV(TEXT("bHardMode"),              BoolT, TEXT("false"), true);
-    AddV(TEXT("CurrentLevel"),           IntT,  TEXT("1"),     true);
-    AddV(TEXT("CurrentRound"),           IntT,  TEXT("1"),     true);
-    AddV(TEXT("LastWonLevel"),           IntT,  TEXT("1"),     true);
-    AddV(TEXT("StartRequestCount"),      IntT,  TEXT("0"));
-    AddV(TEXT("CashOutRequestCount"),    IntT,  TEXT("0"));
+    AddVar(TEXT("BarCounter"),             FK2Emitter::PinObject(CounterClass), TEXT(""), true);
+    AddVar(TEXT("JukeboxController"),      FK2Emitter::PinObject(JukeboxClass), TEXT(""), true);
+    AddVar(TEXT("bRoundActive"),           BoolT, TEXT("false"), true);
+    AddVar(TEXT("bRunInProgress"),         BoolT, TEXT("false"), true);
+    AddVar(TEXT("bInIntermission"),        BoolT, TEXT("false"), true);
+    AddVar(TEXT("bHardMode"),              BoolT, TEXT("false"), true);
+    AddVar(TEXT("CurrentLevel"),           IntT,  TEXT("1"),     true);
+    AddVar(TEXT("CurrentRound"),           IntT,  TEXT("1"),     true);
+    AddVar(TEXT("LastWonLevel"),           IntT,  TEXT("1"),     true);
+    AddVar(TEXT("StartRequestCount"),      IntT,  TEXT("0"));
+    AddVar(TEXT("CashOutRequestCount"),    IntT,  TEXT("0"));
 
-    AddV(TEXT("DeckAndRules"),           FK2Emitter::PinObject(DeckClass),    TEXT(""), true);
-    AddV(TEXT("DrinkVFXController"),     FK2Emitter::PinObject(VFXClass),     TEXT(""), true);
-    AddV(TEXT("CoinFlipActor"),          FK2Emitter::PinObject(CoinClass),    TEXT(""), true);
-    AddV(TEXT("SoulAndRabbitManager"),   FK2Emitter::PinObject(SoulMgrClass), TEXT(""), true);
+    AddVar(TEXT("DeckAndRules"),           FK2Emitter::PinObject(DeckClass),    TEXT(""), true);
+    AddVar(TEXT("DrinkVFXController"),     FK2Emitter::PinObject(VFXClass),     TEXT(""), true);
+    AddVar(TEXT("CoinFlipActor"),          FK2Emitter::PinObject(CoinClass),    TEXT(""), true);
+    AddVar(TEXT("SoulAndRabbitManager"),   FK2Emitter::PinObject(SoulMgrClass), TEXT(""), true);
 
-    AddV(TEXT("bInDGRGame"),             BoolT, TEXT("false"), true);
-    AddV(TEXT("DownedInGamePlayers"),    FK2Emitter::PinArray(StrT), TEXT(""), true, true);
-    AddV(TEXT("DownedFallSlotByKey"),    StrIntM);
-    AddV(TEXT("CounterHolderPlayerId"),  StrT,  TEXT(""),      true);
-    AddV(TEXT("CounterHolderFallTime"),  FltT,  TEXT("-1.0"));
-    AddV(TEXT("bWipeCountdownActive"),   BoolT, TEXT("false"), true, true);
-    AddV(TEXT("WipeCountdownRemaining"), FltT,  TEXT("0.0"),   true);
-    AddV(TEXT("WipeCountdownHandle"),    FK2Emitter::PinStruct(TBaseStructure<FTimerHandle>::Get()));
-    AddV(TEXT("PlayerCurrentLPByKey"),   StrIntM);
-    AddV(TEXT("PlayerIronWillBlockedByKey"), StrBlnM);
-    AddV(TEXT("LastDefeatUsedMedBay"),   BoolT, TEXT("false"));
-    AddV(TEXT("DefeatTriggerCount"),     IntT,  TEXT("0"));
+    AddVar(TEXT("bInDGRGame"),             BoolT, TEXT("false"), true);
+    AddVar(TEXT("DownedInGamePlayers"),    FK2Emitter::PinArray(StrT), TEXT(""), true, true);
+    AddVar(TEXT("DownedFallSlotByKey"),    StrIntM);
+    AddVar(TEXT("CounterHolderPlayerId"),  StrT,  TEXT(""),      true);
+    AddVar(TEXT("CounterHolderFallTime"),  FltT,  TEXT("-1.0"));
+    AddVar(TEXT("bWipeCountdownActive"),   BoolT, TEXT("false"), true, true);
+    AddVar(TEXT("WipeCountdownRemaining"), FltT,  TEXT("0.0"),   true);
+    AddVar(TEXT("WipeCountdownHandle"),    FK2Emitter::PinStruct(TBaseStructure<FTimerHandle>::Get()));
+    AddVar(TEXT("PlayerCurrentLPByKey"),   StrIntM);
+    AddVar(TEXT("PlayerIronWillBlockedByKey"), StrBlnM);
+    AddVar(TEXT("LastDefeatUsedMedBay"),   BoolT, TEXT("false"));
+    AddVar(TEXT("DefeatTriggerCount"),     IntT,  TEXT("0"));
 
-    AddV(TEXT("IdleElapsedSeconds"),     FltT,  TEXT("0.0"));
-    AddV(TEXT("FamSoberAccumulator"),    FltT,  TEXT("0.0"));
-    AddV(TEXT("bFamSoberingActive"),     BoolT, TEXT("false"), true);
-    AddV(TEXT("SavedWonRound"),          IntT,  TEXT("1"));
+    AddVar(TEXT("IdleElapsedSeconds"),     FltT,  TEXT("0.0"));
+    AddVar(TEXT("FamSoberAccumulator"),    FltT,  TEXT("0.0"));
+    AddVar(TEXT("bFamSoberingActive"),     BoolT, TEXT("false"), true);
+    AddVar(TEXT("SavedWonRound"),          IntT,  TEXT("1"));
 
-    AddV(TEXT("RoundStartCoinsByKey"),     StrIntM);
-    AddV(TEXT("RoundStartLiverXPByKey"),   StrIntM);
-    AddV(TEXT("RoundStartLPByKey"),        StrIntM);
-    AddV(TEXT("RoundStartAlcPenaltyByKey"),StrIntM);
-    AddV(TEXT("LastTrackedIntoxPctByKey"), StrIntM);
-    AddV(TEXT("LastTrackedIntoxTimeByKey"),StrFltM);
+    AddVar(TEXT("RoundStartCoinsByKey"),     StrIntM);
+    AddVar(TEXT("RoundStartLiverXPByKey"),   StrIntM);
+    AddVar(TEXT("RoundStartAlcPenaltyByKey"),StrIntM);
+    AddVar(TEXT("LastTrackedIntoxPctByKey"), StrIntM);
+    AddVar(TEXT("LastTrackedIntoxTimeByKey"),StrFltM);
 
-    AddV(TEXT("SpawnedCursedSoulSpots"), FK2Emitter::PinArray(IntT), TEXT(""), true, true);
-    AddV(TEXT("SpawnedCursedSoulIDs"),   FK2Emitter::PinArray(StrT), TEXT(""), true);
-    AddV(TEXT("PendingCursedSoulQueue"), IntT,  TEXT("0"),     true);
-    AddV(TEXT("CursedSoulSpawnCount"),   IntT,  TEXT("0"));
-    AddV(TEXT("bLustSoulUnlocked"),      BoolT, TEXT("false"), true);
-    AddV(TEXT("bRabbitSpawned"),         BoolT, TEXT("false"), true);
-    AddV(TEXT("LevelWinCount"),          IntT,  TEXT("0"),     true);
+    AddVar(TEXT("bLustSoulUnlocked"),      BoolT, TEXT("false"), true);
+    AddVar(TEXT("bRabbitSpawned"),         BoolT, TEXT("false"), true);
+    AddVar(TEXT("LevelWinCount"),          IntT,  TEXT("0"),     true);
 
-    AddV(TEXT("PlayerLiverXPByKey"),           StrIntM);
-    AddV(TEXT("PlayerLiverLevelByKey"),        StrIntM);
-    AddV(TEXT("PlayerHellCoinsByKey"),         StrIntM);
-    AddV(TEXT("PlayerHasPaidEntryByKey"),      StrBlnM);
-    AddV(TEXT("PlayerAlcoholMaxByKey"),        StrIntM);
-    AddV(TEXT("PlayerRunAlcPenaltyByKey"),     StrIntM);
-    AddV(TEXT("PlayerRoundAlcPenaltyByKey"),   StrIntM);
-    AddV(TEXT("PlayerIcepickCountByKey"),      StrIntM);
-    AddV(TEXT("PlayerParticipatedRoundByKey"), StrBlnM);
-    AddV(TEXT("PlayerParticipatedWonByKey"),   StrBlnM);
-    AddV(TEXT("PlayerActiveSoulsCountByKey"),  StrIntM);
-    AddV(TEXT("PlayerPendingSoulsCountByKey"), StrIntM);
-    AddV(TEXT("PlayerCardRankByKey"),          StrIntM);
+    AddVar(TEXT("PlayerLiverXPByKey"),           StrIntM);
+    AddVar(TEXT("PlayerLiverLevelByKey"),        StrIntM);
+    AddVar(TEXT("PlayerHellCoinsByKey"),         StrIntM);
+    AddVar(TEXT("PlayerHasPaidEntryByKey"),      StrBlnM);
+    AddVar(TEXT("PlayerAlcoholMaxByKey"),        StrIntM);
+    AddVar(TEXT("PlayerRunAlcPenaltyByKey"),     StrIntM);
+    AddVar(TEXT("PlayerRoundAlcPenaltyByKey"),   StrIntM);
+    AddVar(TEXT("PlayerIcepickCountByKey"),      StrIntM);
+    AddVar(TEXT("PlayerParticipatedRoundByKey"), StrBlnM);
+    AddVar(TEXT("PlayerParticipatedWonByKey"),   StrBlnM);
+    AddVar(TEXT("PlayerActiveSoulsCountByKey"),  StrIntM);
+    AddVar(TEXT("PlayerPendingSoulsCountByKey"), StrIntM);
+    AddVar(TEXT("PlayerCardRankByKey"),          StrIntM);
     DGRK2::AddSSOTVariables(GMBP);
 
-    AddV(TEXT("IronWillActivationCount"), IntT, TEXT("0"));
-    AddV(TEXT("SurrenderTriggerCount"),   IntT, TEXT("0"));
-    AddV(TEXT("StopGameTriggerCount"),    IntT, TEXT("0"));
-    AddV(TEXT("ThirdCoolOffVoiceCount"),  IntT, TEXT("0"));
+    AddVar(TEXT("IronWillActivationCount"), IntT, TEXT("0"));
+    AddVar(TEXT("SurrenderTriggerCount"),   IntT, TEXT("0"));
+    AddVar(TEXT("StopGameTriggerCount"),    IntT, TEXT("0"));
+    AddVar(TEXT("ThirdCoolOffVoiceCount"),  IntT, TEXT("0"));
 
     // Pre-declared CustomEvents for PassedOut & BattleCore
     FK2Builder::BeginCustomEvent(GMBP, TEXT("EnforcePassedOutReviveBlock"), Diag, { FK2ParamSpec::In(TEXT("TargetChar"), CharT) }).End();
@@ -190,7 +182,7 @@ UBlueprint* CreateGameManagerSkeleton(
             FK2ParamSpec::In(TEXT("bIsBust"), BoolT),
             FK2ParamSpec::Out(TEXT("AppliedTargetPct"), IntT),
         });
-        F.Set(TEXT("AppliedTargetPct"), F.Int(-1));
+        F.Set(TEXT("AppliedTargetPct"), -1);
         FK2Val Ch = F.Param(TEXT("TargetChar"));
         F.If(Ch.IsValidObj(), [&] {
             F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), IntoxClass, [&](const FK2Val& IC) {
@@ -218,16 +210,16 @@ UBlueprint* CreateGameManagerSkeleton(
             F.If(PS.IsValidObj(), [&] {
                 FK2Val FoundVal;
                 FK2Val Has = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, FoundVal);
-                F.Set(TEXT("PlayerKey"), GMSelStr(F, Has, FoundVal, F.Str(TEXT(""))));
+                F.Set(TEXT("PlayerKey"), K2Ops::SelectString(F, Has, FoundVal, F.Str(TEXT(""))));
             });
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("NotifyCounterAction"), Diag);
-        F.Set(TEXT("IdleElapsedSeconds"),  F.Float(0.0f));
-        F.Set(TEXT("FamSoberAccumulator"), F.Float(0.0f));
-        F.Set(TEXT("bFamSoberingActive"),  F.Bool(false));
+        F.Set(TEXT("IdleElapsedSeconds"),  0.0f);
+        F.Set(TEXT("FamSoberAccumulator"), 0.0f);
+        F.Set(TEXT("bFamSoberingActive"),  false);
         F.End();
     }
 
@@ -242,44 +234,42 @@ UBlueprint* CreateGameManagerSkeleton(
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     if (!DGRK2::AddSSOTLeafFunctions(
-            GMBP, BattleMathBP->GeneratedClass, DeckClass, BridgeClass, SoulMgrClass, OutErr)) {
+            GMBP, Deps.BattleMathBP->GeneratedClass, DeckClass, BridgeClass, SoulMgrClass, OutErr)) {
         return nullptr;
     }
-    if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return nullptr;
+    if (!FK2Emitter::CompileBlueprint(GMBP, Diag) || !FK2Emitter::SaveBlueprint(GMBP, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return nullptr;
+    }
     return GMBP;
 }
 
-bool FinalizeGameManager(
-    UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
-    UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP,
-    UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP, UBlueprint* BattleMathBP,
-    UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
-    UBlueprint* BattleCoreBP, UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
-    UBlueprint* SoulMgrBP, UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub,
-    UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
-    if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
-        !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
-        !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !SoulMgrBP || !PlayerHUDWBP ||
-        !HUDSubtitlesStub || !UISubtitleStub) {
+bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
+    if (!Ctx.GMBP || !Ctx.BridgeBP || !Ctx.FemmeBP || !Ctx.BarCounterBP || !Ctx.BeerTapsBP ||
+        !Ctx.JukeboxCtrlBP || !Ctx.SeatCtrlBP || !Ctx.ShotGlassBP || !Ctx.BattleMathBP ||
+        !Ctx.DeckRulesBP || !Ctx.DrinkVFXBP || !Ctx.CoinFlipBP || !Ctx.BattleCoreBP ||
+        !Ctx.IntoxBP || !Ctx.PassedOutBP || !Ctx.LocBP || !Ctx.SoulMgrBP ||
+        !Ctx.PlayerHUDWBP || !Ctx.HUDSubtitlesStub || !Ctx.UISubtitleStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizeGameManager");
         return false;
     }
 
+    UBlueprint* GMBP = Ctx.GMBP;
     FGMClasses C;
-    C.Bridge    = BridgeBP->GeneratedClass;
-    C.Femme     = FemmeBP->GeneratedClass;
-    C.Counter   = BarCounterBP->GeneratedClass;
-    C.Jukebox   = JukeboxCtrlBP->GeneratedClass;
-    C.Seat      = SeatCtrlBP->GeneratedClass;
-    C.Math      = BattleMathBP->GeneratedClass;
-    C.Deck      = DeckRulesBP->GeneratedClass;
-    C.VFX       = DrinkVFXBP->GeneratedClass;
-    C.Coin      = CoinFlipBP->GeneratedClass;
-    C.Core      = BattleCoreBP->GeneratedClass;
-    C.Intox     = IntoxBP->GeneratedClass;
-    C.PassedOut = PassedOutBP->GeneratedClass;
-    C.Loc       = LocBP->GeneratedClass;
-    C.SoulMgr   = SoulMgrBP->GeneratedClass;
+    C.Bridge    = Ctx.BridgeBP->GeneratedClass;
+    C.Femme     = Ctx.FemmeBP->GeneratedClass;
+    C.Counter   = Ctx.BarCounterBP->GeneratedClass;
+    C.Jukebox   = Ctx.JukeboxCtrlBP->GeneratedClass;
+    C.Seat      = Ctx.SeatCtrlBP->GeneratedClass;
+    C.Math      = Ctx.BattleMathBP->GeneratedClass;
+    C.Deck      = Ctx.DeckRulesBP->GeneratedClass;
+    C.VFX       = Ctx.DrinkVFXBP->GeneratedClass;
+    C.Coin      = Ctx.CoinFlipBP->GeneratedClass;
+    C.Core      = Ctx.BattleCoreBP->GeneratedClass;
+    C.Intox     = Ctx.IntoxBP->GeneratedClass;
+    C.PassedOut = Ctx.PassedOutBP->GeneratedClass;
+    C.Loc       = Ctx.LocBP->GeneratedClass;
+    C.SoulMgr   = Ctx.SoulMgrBP->GeneratedClass;
 
     FK2Diag Diag;
     FK2VarSpec Rep; Rep.bReplicated = true;
@@ -321,25 +311,21 @@ bool FinalizeGameManager(
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
-    if (!DGRK2::AddNativeSubtitleHelpers(GMBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
+    if (!DGRK2::AddNativeSubtitleHelpers(GMBP, Ctx.PlayerHUDWBP, Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, OutErr)) return false;
 
     AddGMIntoxAndPassedOutFunctions(GMBP, C, Diag);
     AddGMRoundAndBarFunctions(GMBP, C, Diag);
     AddGMCoreAndEventGraph(GMBP, C, Diag);
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
 
-    if (!DGRK2::AddGameManagerSoulReplaceHandler(GMBP, C.SoulMgr, OutErr)) return false;
-    if (!DGRK2::AddGameManagerSoulInspectGestureHandler(GMBP, C.Seat, OutErr)) return false;
     if (!DGRK2::AddCombatAndEconomyServerHandlers(GMBP, C.Core, C.Seat, C.Bridge, C.Math, C.Counter, OutErr)) return false;
-    if (!DGRK2::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
-    if (!DGRK2::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
+    if (!DGRK2::FinalizeCombatAVOnGameManager(Ctx, OutErr)) return false;
+    if (!DGRK2::FinalizeDiegeticSyncOnGM(GMBP, Ctx.BarCounterBP, Ctx.SeatCtrlBP, Ctx.ShotGlassBP, Ctx.BattleCoreBP, Ctx.CoinFlipBP, OutErr)) return false;
 
-    if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return false;
-    if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true);
-        CDO->bAlwaysRelevant = true;
-    }
-    return DGRBP::CompileAndSaveBlueprint(GMBP, OutErr);
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    return Infra::CompileAndFinalizeActor(GMBP, Diag, OutErr, Opts);
 }
 
 } // namespace DGRK2

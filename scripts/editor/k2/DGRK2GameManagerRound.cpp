@@ -1,15 +1,12 @@
 #include "DGRK2GameManagerInternal.h"
 
 #include "CharacterIntoxicationComponent.h"
+#include "ECharacterState.h"
 #include "FSDGameState.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFunctionLibrary.h"
-#include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "Kismet/KismetStringLibrary.h"
 #include "PlayerCharacter.h"
 
 namespace DGRK2 {
@@ -29,7 +26,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         F.IfAnd({
             [&] { return F.Var(TEXT("bInDGRGame")); },
             [&] { return BC.IsValidObj(); },
-            [&] { return F.ExtGet(BC, C.Core, TEXT("FamCurrentAlcohol")) > F.Int(0); },
+            [&] { return F.ExtGet(BC, C.Core, TEXT("FamCurrentAlcohol")) > 0; },
         }, [&] {
             FK2Val DelaySec, RatePct;
             F.Call(C.Math, TEXT("GetMainGameRuleConfig"), {
@@ -41,78 +38,42 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                       [&] { return F.ExtGet(SC, C.Seat, TEXT("bIsSeated")); },
                                       [&] { return F.Bool(false); });
             F.IfElse(HasSeat, [&] {
-                F.Set(TEXT("IdleElapsedSeconds"),  F.Float(0.0f));
-                F.Set(TEXT("FamSoberAccumulator"), F.Float(0.0f));
-                F.Set(TEXT("bFamSoberingActive"),  F.Bool(false));
+                F.Set(TEXT("IdleElapsedSeconds"),  0.0f);
+                F.Set(TEXT("FamSoberAccumulator"), 0.0f);
+                F.Set(TEXT("bFamSoberingActive"),  false);
             }, [&] {
                 F.Set(TEXT("IdleElapsedSeconds"), F.Var(TEXT("IdleElapsedSeconds")) + F.Param(TEXT("DeltaSeconds")));
-                FK2Val EffDt = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMin"), {
-                    F.Param(TEXT("DeltaSeconds")), F.Var(TEXT("IdleElapsedSeconds")) - DelaySec,
-                });
-                F.IfElse(EffDt > F.Float(0.0f), [&] {
-                    F.Set(TEXT("bFamSoberingActive"), F.Bool(true));
+                FK2Val EffDt = K2Ops::FMin(F, F.Param(TEXT("DeltaSeconds")), F.Var(TEXT("IdleElapsedSeconds")) - DelaySec);
+                F.IfElse(EffDt > 0.0f, [&] {
+                    F.Set(TEXT("bFamSoberingActive"), true);
                     FK2Val FMax = F.ExtGet(BC, C.Core, TEXT("FamAlcoholMax"));
-                    FK2Val FMaxF = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { FMax });
-                    F.Set(TEXT("FamSoberAccumulator"), F.Var(TEXT("FamSoberAccumulator")) + (FMaxF * (RatePct / F.Float(100.0f)) * EffDt));
-                    F.If(F.Var(TEXT("FamSoberAccumulator")) >= F.Float(1.0f), [&] {
-                        FK2Val RawDrop = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FFloor"), { F.Var(TEXT("FamSoberAccumulator")) });
-                        F.DeclareLocal(TEXT("Drop"), IntT, &RawDrop);
-                        FK2Val DropF = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { F.Var(TEXT("Drop")) });
-                        F.Set(TEXT("FamSoberAccumulator"), F.Var(TEXT("FamSoberAccumulator")) - DropF);
-                        FK2Val NewAlc = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), {
-                            F.ExtGet(BC, C.Core, TEXT("FamCurrentAlcohol")) - F.Var(TEXT("Drop")), F.Int(0),
-                        });
-                        F.DeclareLocal(TEXT("ClampedAlc"), IntT, &NewAlc);
+                    F.Set(TEXT("FamSoberAccumulator"), F.Var(TEXT("FamSoberAccumulator")) + (K2Ops::IntToFloat(F, FMax) * (RatePct / 100.0f) * EffDt));
+                    F.If(F.Var(TEXT("FamSoberAccumulator")) >= 1.0f, [&] {
+                        F.Local(TEXT("Drop"), K2Ops::FloorFloat(F, F.Var(TEXT("FamSoberAccumulator"))));
+                        F.Set(TEXT("FamSoberAccumulator"), F.Var(TEXT("FamSoberAccumulator")) - K2Ops::IntToFloat(F, F.Var(TEXT("Drop"))));
+                        F.Local(TEXT("ClampedAlc"), K2Ops::MaxInt(F, F.ExtGet(BC, C.Core, TEXT("FamCurrentAlcohol")) - F.Var(TEXT("Drop")), F.Int(0)));
                         F.ExtSet(BC, C.Core, TEXT("FamCurrentAlcohol"), F.Var(TEXT("ClampedAlc")));
                         F.CallOn(BC, C.Core, TEXT("BumpTableStateRevision"));
                         F.SelfCall(TEXT("SyncDiegeticScreenState"));
                         GMUpdateJukeboxAlcoholPhase(F, C.Jukebox, F.Var(TEXT("ClampedAlc")), FMax);
                     });
-                }, [&] { F.Set(TEXT("bFamSoberingActive"), F.Bool(false)); });
+                }, [&] { F.Set(TEXT("bFamSoberingActive"), false); });
             });
-        }, [&] { F.Set(TEXT("bFamSoberingActive"), F.Bool(false)); });
+        }, [&] { F.Set(TEXT("bFamSoberingActive"), false); });
         F.End();
     }
 
-    // 2. TrySpawnOrQueueCursedSoul() -> AssignedSpot & FreeCursedSoulSpot(SpotIndex)
+    // 2. TrySpawnOrQueueCursedSoul() -> AssignedSpot (delegates directly to SoulAndRabbitManager)
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("TrySpawnOrQueueCursedSoul"), Diag, {
             FK2ParamSpec::Out(TEXT("AssignedSpot"), IntT),
         });
-        F.Set(TEXT("AssignedSpot"), F.Int(-1));
+        F.Set(TEXT("AssignedSpot"), -1);
         FK2Val SM = F.Var(TEXT("SoulAndRabbitManager"));
-        F.IfElse(SM.IsValidObj(), [&] {
+        F.If(SM.IsValidObj(), [&] {
             FK2Val Sp;
             F.CallOn(SM, C.SoulMgr, TEXT("SpawnOrQueueCursedSoul"), { FK2Arg::Out(Sp, TEXT("AssignedSpot")) });
             F.Set(TEXT("AssignedSpot"), Sp);
-        }, [&] {
-            F.ForRange(F.Int(0), F.Int(8), [&](const FK2Val& Idx) {
-                F.If(!F.ArrContains(F.Var(TEXT("SpawnedCursedSoulSpots")), Idx), [&] {
-                    F.Set(TEXT("AssignedSpot"), Idx);
-                    F.ArrAdd(F.Var(TEXT("SpawnedCursedSoulSpots")), Idx);
-                    FK2Val TierS = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { (F.Var(TEXT("CursedSoulSpawnCount")) % F.Int(3)) + F.Int(1) });
-                    F.ArrAdd(F.Var(TEXT("SpawnedCursedSoulIDs")), F.Str(TEXT("DA_Soul_Unique_Ice0")) + TierS);
-                    F.Set(TEXT("CursedSoulSpawnCount"), F.Var(TEXT("CursedSoulSpawnCount")) + F.Int(1));
-                    F.Break();
-                });
-            });
-            F.If(F.Var(TEXT("AssignedSpot")) < F.Int(0), [&] {
-                F.Set(TEXT("PendingCursedSoulQueue"), F.Var(TEXT("PendingCursedSoulQueue")) + F.Int(1));
-            });
-        });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("FreeCursedSoulSpot"), Diag, { FK2ParamSpec::In(TEXT("SpotIndex"), IntT) });
-        FK2Val FoundIdx = F.ArrFind(F.Var(TEXT("SpawnedCursedSoulSpots")), F.Param(TEXT("SpotIndex")));
-        F.DeclareLocal(TEXT("RmIdx"), IntT, &FoundIdx);
-        F.If(F.Var(TEXT("RmIdx")) >= F.Int(0), [&] {
-            F.ArrRemoveAt(F.Var(TEXT("SpawnedCursedSoulSpots")), F.Var(TEXT("RmIdx")));
-            F.ArrRemoveAt(F.Var(TEXT("SpawnedCursedSoulIDs")),   F.Var(TEXT("RmIdx")));
-            F.If(F.Var(TEXT("PendingCursedSoulQueue")) > F.Int(0), [&] {
-                F.Set(TEXT("PendingCursedSoulQueue"), F.Var(TEXT("PendingCursedSoulQueue")) - F.Int(1));
-                F.SelfCall(TEXT("TrySpawnOrQueueCursedSoul"));
-            });
         });
         F.End();
     }
@@ -120,16 +81,13 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
     // 3. ResetRunProgressPreserveMeta()
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("ResetRunProgressPreserveMeta"), Diag);
-        F.Set(TEXT("CurrentLevel"),           F.Int(1));
-        F.Set(TEXT("CurrentRound"),           F.Int(1));
-        F.Set(TEXT("LevelWinCount"),          F.Int(0));
-        F.Set(TEXT("bHardMode"),              F.Bool(false));
-        F.Set(TEXT("bLustSoulUnlocked"),      F.Bool(false));
-        F.Set(TEXT("bRabbitSpawned"),         F.Bool(false));
-        F.Set(TEXT("PendingCursedSoulQueue"), F.Int(0));
+        F.Set(TEXT("CurrentLevel"),      1);
+        F.Set(TEXT("CurrentRound"),      1);
+        F.Set(TEXT("LevelWinCount"),     0);
+        F.Set(TEXT("bHardMode"),         false);
+        F.Set(TEXT("bLustSoulUnlocked"), false);
+        F.Set(TEXT("bRabbitSpawned"),    false);
         F.SelfCall(TEXT("NotifyCounterAction"));
-        F.ArrClear(F.Var(TEXT("SpawnedCursedSoulSpots")));
-        F.ArrClear(F.Var(TEXT("SpawnedCursedSoulIDs")));
 
         F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("ResetForNewRun")); });
         F.If(F.Var(TEXT("DeckAndRules")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("DeckAndRules")), C.Deck, TEXT("ResetToInitialDeck")); });
@@ -145,17 +103,19 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         });
 
         for (const TCHAR* M : { TEXT("PlayerRoundAlcPenaltyByKey"), TEXT("PlayerRunAlcPenaltyByKey"),
-                                TEXT("PlayerIcepickCountByKey"), TEXT("PlayerIronWillBlockedByKey") })
+                                TEXT("PlayerIcepickCountByKey"), TEXT("PlayerIronWillBlockedByKey") }) {
             F.MapClear(F.Var(M));
+        }
         F.SelfCall(TEXT("ClearAllRoundParticipationFlags"));
         for (const TCHAR* M : { TEXT("PlayerActiveSoulsCountByKey"), TEXT("PlayerPendingSoulsCountByKey"),
                                 TEXT("PlayerCardRankByKey"), TEXT("PlayerHandCardsByKey"),
-                                TEXT("PlayerHandSealedByKey"), TEXT("PlayerHandRemainByKey") })
+                                TEXT("PlayerHandSealedByKey"), TEXT("PlayerHandRemainByKey") }) {
             F.MapClear(F.Var(M));
+        }
 
         F.ForEach(F.MapKeys(F.Var(TEXT("PlayerLiverXPByKey"))), [&](const FK2Val&, const FK2Val& K) {
-            FK2Val XP; F.MapTryGet(F.Var(TEXT("PlayerLiverXPByKey")), K, XP);
-            FK2Val Lv, AlcMax, LP;
+            FK2Val XP, Lv, AlcMax, LP;
+            F.MapTryGet(F.Var(TEXT("PlayerLiverXPByKey")), K, XP);
             F.Call(C.Math, TEXT("CalcLiverLevelFromXP"), {
                 FK2Arg::Named(TEXT("TotalXP"), XP), FK2Arg::Named(TEXT("bHardMode"), F.Bool(false)),
                 FK2Arg::Out(Lv, TEXT("Level")), FK2Arg::Out(AlcMax, TEXT("AlcoholMax")), FK2Arg::Out(LP, TEXT("LP")),
@@ -179,7 +139,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                 F.If(Ch.IsValidObj(), [&] {
                     FK2Val Key; F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
                     FK2Val StoredM; FK2Val HasM = F.MapTryGet(F.Var(TEXT("PlayerAlcoholMaxByKey")), Key, StoredM);
-                    FK2Val NewMax = GMSelInt(F, HasM, StoredM, DefBaseMax);
+                    FK2Val NewMax = K2Ops::SelectInt(F, HasM, StoredM, DefBaseMax);
                     F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
                         FK2Val OldMax = F.ExtGet(IC, C.Intox, TEXT("DGRPlayerAlcoholMax"));
                         FK2Val CurA; F.SelfCall(TEXT("PullCurrentAlcoholFromDRG"), {
@@ -195,7 +155,6 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         F.End();
     }
 
-    // Helper lambda for seated requester guard
     auto GuardSeatedRequester = [&](FK2Builder& F, const FK2Val& ReqPS, TFunctionRef<void()> Body) {
         FK2Val SC = F.Var(TEXT("SeatController"));
         F.IfAnd({ [&] { return F.Var(TEXT("bInDGRGame")); }, [&] { return SC.IsValidObj(); } }, [&] {
@@ -204,22 +163,20 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         });
     };
 
-    // 4. Server_HandleStopGame(RequesterPS) -> bStopped
+    // 4. Server_HandleStopGame
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleStopGame"), Diag, {
             FK2ParamSpec::In(TEXT("RequesterPS"), PST), FK2ParamSpec::Out(TEXT("bStopped"), BoolT),
         });
-        F.Set(TEXT("bStopped"), F.Bool(false));
+        F.Set(TEXT("bStopped"), false);
         GuardSeatedRequester(F, F.Param(TEXT("RequesterPS")), [&] {
             F.SelfCall(TEXT("CancelWipeCountdown"));
-            F.Set(TEXT("CurrentRound"),          F.Int(1));
-            F.Set(TEXT("LevelWinCount"),         F.Int(0));
-            F.Set(TEXT("bInDGRGame"),            F.Bool(false));
+            F.Set(TEXT("CurrentRound"),          1);
+            F.Set(TEXT("LevelWinCount"),         0);
+            F.Set(TEXT("bInDGRGame"),            false);
             F.Set(TEXT("CounterHolderPlayerId"), F.Str(TEXT("")));
             F.SelfCall(TEXT("NotifyCounterAction"));
-            F.MapClear(F.Var(TEXT("PlayerIronWillBlockedByKey")));
-            F.MapClear(F.Var(TEXT("PlayerIcepickCountByKey")));
-            F.MapClear(F.Var(TEXT("PlayerRoundAlcPenaltyByKey")));
+            F.SelfCall(TEXT("ClearAllPlayersRoundPenalties"));
             FK2Val BC = F.Var(TEXT("BattleCore"));
             F.If(BC.IsValidObj(), [&] {
                 F.ExtSet(BC, C.Core, TEXT("ActiveFamTrickA"),      F.Int(0));
@@ -230,11 +187,14 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             });
             F.SelfCall(TEXT("WakeAllDownedInPlaceAt99"));
             F.SelfCall(TEXT("RollbackAllParticipantsToRoundStart"));
+            F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+            });
             F.SelfCall(TEXT("EndRoundToSideA"));
             F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("OnRoundEndedCleanup")); });
             F.SelfCall(TEXT("Multicast_ClearSubtitles"));
-            F.Set(TEXT("StopGameTriggerCount"), F.Var(TEXT("StopGameTriggerCount")) + F.Int(1));
-            F.Set(TEXT("bStopped"), F.Bool(true));
+            F.Set(TEXT("StopGameTriggerCount"), F.Var(TEXT("StopGameTriggerCount")) + 1);
+            F.Set(TEXT("bStopped"), true);
         });
         F.End();
     }
@@ -244,9 +204,10 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDrawRestartRound"), Diag, { FK2ParamSpec::In(TEXT("RequesterPS"), PST) });
         GuardSeatedRequester(F, F.Param(TEXT("RequesterPS")), [&] {
             FK2Val BC = F.Var(TEXT("BattleCore"));
-            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, C.Core, TEXT("BattlePhase")) == F.Int(13); } }, [&] {
+            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, C.Core, TEXT("BattlePhase")) == 13; } }, [&] {
                 F.ExtSet(BC, C.Core, TEXT("LastRoundOutcome"), F.Int(0));
                 F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence")); });
+                GMRestartRoundBGM(F, C.Jukebox, C.Core);
                 F.CallOn(BC, C.Core, TEXT("EnterPlayDrinkToBoard"));
             });
         });
@@ -256,14 +217,12 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDrawContinueLater"), Diag, { FK2ParamSpec::In(TEXT("RequesterPS"), PST) });
         GuardSeatedRequester(F, F.Param(TEXT("RequesterPS")), [&] {
             FK2Val BC = F.Var(TEXT("BattleCore"));
-            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, C.Core, TEXT("BattlePhase")) == F.Int(13); } }, [&] {
+            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, C.Core, TEXT("BattlePhase")) == 13; } }, [&] {
                 F.SelfCall(TEXT("CancelWipeCountdown"));
-                F.Set(TEXT("bInDGRGame"),            F.Bool(false));
+                F.Set(TEXT("bInDGRGame"),            false);
                 F.Set(TEXT("CounterHolderPlayerId"), F.Str(TEXT("")));
                 F.SelfCall(TEXT("NotifyCounterAction"));
-                F.MapClear(F.Var(TEXT("PlayerIronWillBlockedByKey")));
-                F.MapClear(F.Var(TEXT("PlayerIcepickCountByKey")));
-                F.MapClear(F.Var(TEXT("PlayerRoundAlcPenaltyByKey")));
+                F.SelfCall(TEXT("ClearAllPlayersRoundPenalties"));
                 F.ExtSet(BC, C.Core, TEXT("BattlePhase"),          F.Int(0));
                 F.ExtSet(BC, C.Core, TEXT("ActiveFamTrickA"),      F.Int(0));
                 F.ExtSet(BC, C.Core, TEXT("ActiveFamTrickB"),      F.Int(0));
@@ -273,6 +232,11 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                 F.CallOn(BC, C.Core, TEXT("CleanupRoundVisuals"));
                 F.SelfCall(TEXT("WakeAllDownedInPlaceAt99"));
                 F.SelfCall(TEXT("EndRoundToSideA"));
+                F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_ReleaseDefeatHold"), {
+                        FK2Arg::Named(TEXT("HoldSeconds"), F.Float(4.5f)),
+                    });
+                });
                 F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("OnRoundEndedCleanup")); });
                 F.SelfCall(TEXT("Multicast_ClearSubtitles"));
             });
@@ -286,7 +250,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             FK2ParamSpec::In(TEXT("TargetChar"), CharT), FK2ParamSpec::In(TEXT("AlcoholMax"), IntT),
             FK2ParamSpec::Out(TEXT("CurrentAlcohol"), IntT),
         });
-        F.Set(TEXT("CurrentAlcohol"), F.Int(0));
+        F.Set(TEXT("CurrentAlcohol"), 0);
         FK2Val Ch = F.Param(TEXT("TargetChar"));
         F.If(Ch.IsValidObj(), [&] {
             F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
@@ -318,12 +282,25 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                         F.IfElse(FlipOk, [&] {
                             F.If(!F.Var(TEXT("bRunInProgress")), [&] {
                                 F.Set(TEXT("bHardMode"), ReqHard);
-                                F.Set(TEXT("bRunInProgress"), F.Bool(true));
+                                F.Set(TEXT("bRunInProgress"), true);
+                                F.ForEach(F.MapKeys(F.Var(TEXT("PlayerLiverXPByKey"))), [&](const FK2Val&, const FK2Val& K) {
+                                    FK2Val XP, InitLv, InitAlc, InitLP;
+                                    F.MapTryGet(F.Var(TEXT("PlayerLiverXPByKey")), K, XP);
+                                    F.Call(C.Math, TEXT("CalcLiverLevelFromXP"), {
+                                        FK2Arg::Named(TEXT("TotalXP"), XP), FK2Arg::Named(TEXT("bHardMode"), ReqHard),
+                                        FK2Arg::Out(InitLv, TEXT("Level")), FK2Arg::Out(InitAlc, TEXT("AlcoholMax")),
+                                        FK2Arg::Out(InitLP, TEXT("LP")),
+                                    });
+                                    F.MapAdd(F.Var(TEXT("PlayerLiverLevelByKey")), K, InitLv);
+                                    F.MapAdd(F.Var(TEXT("PlayerAlcoholMaxByKey")), K, InitAlc);
+                                    F.MapAdd(F.Var(TEXT("PlayerCurrentLPByKey")),  K, InitLP);
+                                    F.SelfCall(TEXT("SyncBridgeEconomyFromKey"), { FK2Arg::Named(TEXT("PlayerKey"), K) });
+                                });
                             });
-                            F.Set(TEXT("bRoundActive"),    F.Bool(true));
-                            F.Set(TEXT("bInIntermission"), F.Bool(false));
+                            F.Set(TEXT("bRoundActive"),      true);
+                            F.Set(TEXT("bInIntermission"),   false);
                             F.SelfCall(TEXT("ClearAllRoundParticipationFlags"));
-                            F.Set(TEXT("StartRequestCount"), F.Var(TEXT("StartRequestCount")) + F.Int(1));
+                            F.Set(TEXT("StartRequestCount"), F.Var(TEXT("StartRequestCount")) + 1);
                             F.SelfCall(TEXT("Multicast_CloseBarMenus"));
                             F.CallOn(Cnt, C.Counter, TEXT("OnRep_bIsSideB"));
                             F.If(F.Var(TEXT("JukeboxController")).IsValidObj(), [&] {
@@ -335,12 +312,10 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                             F.SelfCall(TEXT("PrepareAllDwarfsForNewRound"));
 
                             F.DeclareLocal(TEXT("ReqChar"), CharT);
-                            F.TryCast(F.CallOn(PS, AActor::StaticClass(), TEXT("GetOwner")), AController::StaticClass(), [&](const FK2Val& Ctrl) {
-                                F.TryCast(F.CallOn(Ctrl, AController::StaticClass(), TEXT("K2_GetPawn")), APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
-                                    F.Set(TEXT("ReqChar"), Ch);
-                                    F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
-                                        F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
-                                    });
+                            GMResolveCharFromPS(F, PS, [&](const FK2Val& Ch) {
+                                F.Set(TEXT("ReqChar"), Ch);
+                                F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                                    F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
                                 });
                             });
                             F.Print(F.Str(TEXT("[DGR_MOD] Round started via BarMenuPanel")), false);
@@ -349,11 +324,11 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                             F.If(BC.IsValidObj(), [&] {
                                 FK2Val StartK; F.SelfCall(TEXT("ResolvePlayerKeyForPS"), { FK2Arg::Named(TEXT("TargetPS"), PS), FK2Arg::Out(StartK, TEXT("PlayerKey")) });
                                 F.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), StartK) });
-                                F.SelfCall(TEXT("SnapshotSinglePlayerPreRound"), { FK2Arg::Named(TEXT("PlayerKey"), StartK) });
+                                F.SelfCall(TEXT("SnapshotSinglePlayerPreRound"),    { FK2Arg::Named(TEXT("PlayerKey"), StartK) });
                                 FK2Val FB = F.Var(TEXT("FemmeBillboard"));
                                 F.If(FB.IsValidObj(), [&] {
                                     F.CallOn(FB, C.Femme, TEXT("Multicast_CancelDefeatSequence"));
-                                    F.IfElse(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == F.Int(0), [&] {
+                                    F.IfElse(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == 0, [&] {
                                         F.CallOn(FB, C.Femme, TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(true)) });
                                     }, [&] {
                                         F.CallOn(FB, C.Femme, TEXT("ReturnFromBackroom"), { FK2Arg::Named(TEXT("bEnterCombatOnArrival"), F.Bool(true)) });
@@ -391,13 +366,14 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                             FK2Arg::Named(TEXT("BaseAlcoholMax"), F.ExtGet(BC, C.Core, TEXT("PlayerAlcoholMax"))),
                                         });
                                     });
-                                    FK2Val EffM; F.CallOn(BC, C.Core, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffM, TEXT("MaxAlc")) });
-                                    FK2Val CurA; F.SelfCall(TEXT("PullCurrentAlcoholFromDRG"), {
+                                    FK2Val EffM, CurA;
+                                    F.CallOn(BC, C.Core, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffM, TEXT("MaxAlc")) });
+                                    F.SelfCall(TEXT("PullCurrentAlcoholFromDRG"), {
                                         FK2Arg::Named(TEXT("TargetChar"), RCh), FK2Arg::Named(TEXT("AlcoholMax"), EffM), FK2Arg::Out(CurA, TEXT("CurrentAlcohol")),
                                     });
                                     F.ExtSet(BC, C.Core, TEXT("PlayerCurrentAlcohol"), CurA);
                                 });
-                                F.Set(TEXT("bInDGRGame"), F.Bool(true));
+                                F.Set(TEXT("bInDGRGame"), true);
                                 F.SelfCall(TEXT("SyncActivePlayerHUDState"));
                                 F.If(RCh.IsValidObj(), [&] { F.ExtSet(BC, C.Core, TEXT("ActiveDrinkerChar"), RCh); });
                             });
@@ -431,17 +407,17 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
     // 8. EndRoundToSideA()
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("EndRoundToSideA"), Diag);
-        F.Set(TEXT("bInDGRGame"), F.Bool(false));
+        F.Set(TEXT("bInDGRGame"), false);
         F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("UnseatCurrentPlayer")); });
-        F.Set(TEXT("bRoundActive"), F.Bool(false));
-        F.MapClear(F.Var(TEXT("PendingLiverXPByKey")));
-        F.Set(TEXT("bInIntermission"), F.Bool(true));
-        F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("BarCounter")), C.Counter, TEXT("FlipToSideA")); });
+        F.Set(TEXT("bRoundActive"), false);
+        F.SelfCall(TEXT("DiscardPendingLiverXP"));
+        F.Set(TEXT("bInIntermission"), true);
+        F.If(F.Var(TEXT("BarCounter")).IsValidObj(),        [&] { F.CallOn(F.Var(TEXT("BarCounter")), C.Counter, TEXT("FlipToSideA")); });
         F.If(F.Var(TEXT("JukeboxController")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("JukeboxController")), C.Jukebox, TEXT("StopRoundBGM")); });
-        F.If(F.Var(TEXT("BattleCore")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("BattleCore")), C.Core, TEXT("CleanupRoundVisuals")); });
+        F.If(F.Var(TEXT("BattleCore")).IsValidObj(),        [&] { F.CallOn(F.Var(TEXT("BattleCore")), C.Core, TEXT("CleanupRoundVisuals")); });
         FK2Val FB = F.Var(TEXT("FemmeBillboard"));
         F.If(FB.IsValidObj(), [&] {
-            FK2Val CanStand = F.BoolAnd(F.BoolAnd(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == F.Int(0),
+            FK2Val CanStand = F.BoolAnd(F.BoolAnd(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == 0,
                                                   !F.ExtGet(FB, C.Femme, TEXT("bExitCombatOnClipEnd"))),
                                         !F.ExtGet(FB, C.Femme, TEXT("bDefeatSequenceActive")));
             F.If(CanStand, [&] { F.CallOn(FB, C.Femme, TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) }); });
@@ -456,23 +432,21 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("SnapshotSinglePlayerPreRound"), Diag, { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
         FK2Val K = F.Param(TEXT("PlayerKey"));
         F.If(!F.MapContains(F.Var(TEXT("RoundStartCoinsByKey")), K), [&] {
-            FK2Val Coins, XP, LP, Pen;
+            FK2Val Coins, XP, Pen;
             F.SelfCall(TEXT("GetPlayerCoins"),   { FK2Arg::Named(TEXT("PlayerKey"), K), FK2Arg::Out(Coins, TEXT("Coins")) });
             F.SelfCall(TEXT("GetPlayerLiverXP"), { FK2Arg::Named(TEXT("PlayerKey"), K), FK2Arg::Out(XP, TEXT("TotalXP")) });
-            FK2Val HasLP  = F.MapTryGet(F.Var(TEXT("PlayerCurrentLPByKey")), K, LP);
             FK2Val HasPen = F.MapTryGet(F.Var(TEXT("PlayerRunAlcPenaltyByKey")), K, Pen);
             F.MapAdd(F.Var(TEXT("RoundStartCoinsByKey")),      K, Coins);
             F.MapAdd(F.Var(TEXT("RoundStartLiverXPByKey")),    K, XP);
-            F.MapAdd(F.Var(TEXT("RoundStartLPByKey")),         K, GMSelInt(F, HasLP, LP, F.Int(0)));
-            F.MapAdd(F.Var(TEXT("RoundStartAlcPenaltyByKey")), K, GMSelInt(F, HasPen, Pen, F.Int(0)));
+            F.MapAdd(F.Var(TEXT("RoundStartAlcPenaltyByKey")), K, K2Ops::SelectInt(F, HasPen, Pen, F.Int(0)));
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("SnapshotAllPlayersPreRoundProgress"), Diag);
-        for (const TCHAR* M : { TEXT("RoundStartCoinsByKey"), TEXT("RoundStartLiverXPByKey"),
-                                TEXT("RoundStartLPByKey"), TEXT("RoundStartAlcPenaltyByKey") })
+        for (const TCHAR* M : { TEXT("RoundStartCoinsByKey"), TEXT("RoundStartLiverXPByKey"), TEXT("RoundStartAlcPenaltyByKey") }) {
             F.MapClear(F.Var(M));
+        }
         F.ForEach(F.MapKeys(F.Var(TEXT("PlayerHellCoinsByKey"))), [&](const FK2Val&, const FK2Val& K) {
             F.SelfCall(TEXT("SnapshotSinglePlayerPreRound"), { FK2Arg::Named(TEXT("PlayerKey"), K) });
         });
@@ -481,10 +455,9 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("RollbackAllParticipantsToRoundStart"), Diag);
         F.ForEach(F.MapKeys(F.Var(TEXT("RoundStartCoinsByKey"))), [&](const FK2Val&, const FK2Val& K) {
-            FK2Val Coins, XP, LP, Pen, Lv, AlcMax;
+            FK2Val Coins, XP, Pen, Lv, AlcMax;
             F.MapTryGet(F.Var(TEXT("RoundStartCoinsByKey")),      K, Coins);
             F.MapTryGet(F.Var(TEXT("RoundStartLiverXPByKey")),    K, XP);
-            F.MapTryGet(F.Var(TEXT("RoundStartLPByKey")),         K, LP);
             F.MapTryGet(F.Var(TEXT("RoundStartAlcPenaltyByKey")), K, Pen);
             F.MapAdd(F.Var(TEXT("PlayerHellCoinsByKey")), K, Coins);
             F.MapAdd(F.Var(TEXT("PlayerLiverXPByKey")),   K, XP);
@@ -494,12 +467,12 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             });
             F.MapAdd(F.Var(TEXT("PlayerLiverLevelByKey")),    K, Lv);
             F.MapAdd(F.Var(TEXT("PlayerAlcoholMaxByKey")),    K, AlcMax);
-            F.MapAdd(F.Var(TEXT("PlayerCurrentLPByKey")),     K, LP);
             F.MapAdd(F.Var(TEXT("PlayerRunAlcPenaltyByKey")), K, Pen);
         });
-        for (const TCHAR* M : { TEXT("RoundStartCoinsByKey"), TEXT("RoundStartLiverXPByKey"), TEXT("RoundStartLPByKey"),
-                                TEXT("RoundStartAlcPenaltyByKey"), TEXT("PlayerRoundAlcPenaltyByKey") })
+        for (const TCHAR* M : { TEXT("RoundStartCoinsByKey"), TEXT("RoundStartLiverXPByKey"),
+                                TEXT("RoundStartAlcPenaltyByKey"), TEXT("PlayerRoundAlcPenaltyByKey") }) {
             F.MapClear(F.Var(M));
+        }
         F.SelfCall(TEXT("SyncAllBridgeSession7HUDStates"));
         F.End();
     }
@@ -517,15 +490,17 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                         F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("ClearConflictingDrinkEffectsAndMug"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
                     });
                     F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
-                        FK2Val Key, XP, AlcMax;
-                        F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
-                        F.SelfCall(TEXT("GetPlayerLiverXP"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(XP, TEXT("TotalXP")) });
+                        FK2Val Key, XP, AlcMax, TotPen;
+                        F.SelfCall(TEXT("ResolvePlayerKeyForChar"),  { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
+                        F.SelfCall(TEXT("GetPlayerLiverXP"),         { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(XP, TEXT("TotalXP")) });
+                        F.SelfCall(TEXT("GetPlayerTotalAlcPenalty"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(TotPen, TEXT("TotalPenalty")) });
                         F.Call(C.Math, TEXT("CalcLiverLevelFromXP"), {
                             FK2Arg::Named(TEXT("TotalXP"), XP), FK2Arg::Named(TEXT("bHardMode"), F.Var(TEXT("bHardMode"))),
                             FK2Arg::Out(AlcMax, TEXT("AlcoholMax")),
                         });
+                        FK2Val EffMax = K2Ops::MaxInt(F, AlcMax - TotPen, F.Int(1));
                         F.CallOn(IC, C.Intox, TEXT("SyncDGRAlcohol"), {
-                            FK2Arg::Named(TEXT("CurrentAlcohol"), F.Int(0)), FK2Arg::Named(TEXT("AlcoholMax"), AlcMax),
+                            FK2Arg::Named(TEXT("CurrentAlcohol"), F.Int(0)), FK2Arg::Named(TEXT("AlcoholMax"), EffMax),
                             FK2Arg::Named(TEXT("bIsBust"), F.Bool(false)),
                         });
                         F.CallOn(IC, C.Intox, TEXT("SetDGRRoundActive"), { FK2Arg::Named(TEXT("bInActive"), F.Bool(true)) });
@@ -563,7 +538,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                             F.If(GMKeyNonEmpty(F, Key), [&] {
                                 FK2Val Pct; F.CallOn(IC, C.Intox, TEXT("GetExactIntoxicationPct"), { FK2Arg::Out(Pct, TEXT("Percent")) });
                                 F.MapAdd(F.Var(TEXT("LastTrackedIntoxPctByKey")),  Key, Pct);
-                                F.MapAdd(F.Var(TEXT("LastTrackedIntoxTimeByKey")), Key, F.Call(UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds")));
+                                F.MapAdd(F.Var(TEXT("LastTrackedIntoxTimeByKey")), Key, K2Ops::GetGameTimeSeconds(F));
                             });
                         });
                     });
@@ -578,17 +553,17 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         });
         F.IfAnd({ [&] { return F.Var(TEXT("bRoundActive")); }, [&] { return F.Param(TEXT("InPawn")).IsValidObj(); } }, [&] {
             F.TryCast(F.Param(TEXT("InPawn")), APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
-                FK2Val Key; F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
-                FK2Val LastPct;
+                FK2Val Key, LastPct;
+                F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
                 F.If(F.MapTryGet(F.Var(TEXT("LastTrackedIntoxPctByKey")), Key, LastPct), [&] {
                     F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
                         F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("ClearConflictingDrinkEffectsAndMug"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
                     });
                     F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
                         FK2Val LastT; F.MapTryGet(F.Var(TEXT("LastTrackedIntoxTimeByKey")), Key, LastT);
-                        FK2Val El = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { F.Call(UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds")) - LastT, F.Float(0.0f) });
-                        FK2Val Drop = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FFloor"), { El / F.Float(24.0f) });
-                        FK2Val RestPct = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Clamp"), { LastPct - Drop, F.Int(0), F.Int(99) });
+                        FK2Val El      = K2Ops::FMax(F, K2Ops::GetGameTimeSeconds(F) - LastT, F.Float(0.0f));
+                        FK2Val Drop    = K2Ops::FloorFloat(F, El / 24.0f);
+                        FK2Val RestPct = K2Ops::ClampInt(F, LastPct - Drop, F.Int(0), F.Int(99));
                         FK2Val XP, AlcMax;
                         F.SelfCall(TEXT("GetPlayerLiverXP"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(XP, TEXT("TotalXP")) });
                         F.Call(C.Math, TEXT("CalcLiverLevelFromXP"), {
@@ -597,16 +572,16 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                         });
                         F.ExtSet(IC, C.Intox, TEXT("DGRPlayerAlcoholMax"), AlcMax);
                         F.CallOn(IC, C.Intox, TEXT("SetDGRRoundActive"), { FK2Arg::Named(TEXT("bInActive"), F.Bool(true)) });
-                        F.If(RestPct > F.Int(0), [&] {
-                            F.ExtSet(IC, C.Intox, TEXT("DGRLastKnownPct"),      RestPct);
-                            F.ExtSet(IC, C.Intox, TEXT("bIsDGRSyncInProgress"), F.Bool(true));
-                            F.ExtSet(IC, C.Intox, TEXT("bUseDGRSyncOverride"),  F.Bool(true));
+                        F.If(RestPct > 0, [&] {
+                            F.ExtSet(IC, C.Intox, TEXT("DGRLastKnownPct"),        RestPct);
+                            F.ExtSet(IC, C.Intox, TEXT("bIsDGRSyncInProgress"),   F.Bool(true));
+                            F.ExtSet(IC, C.Intox, TEXT("bUseDGRSyncOverride"),    F.Bool(true));
                             F.ExtSet(IC, C.Intox, TEXT("OverrideNextAlcoholPct"), RestPct);
                             F.CallOn(IC, UCharacterIntoxicationComponent::StaticClass(), TEXT("Consume"), {
                                 FK2Arg::Named(TEXT("Drinkable"), F.ExtGet(IC, C.Intox, TEXT("DGRSyncDrinkAsset"))),
                             });
-                            F.ExtSet(IC, C.Intox, TEXT("bUseDGRSyncOverride"),  F.Bool(false));
-                            F.ExtSet(IC, C.Intox, TEXT("bIsDGRSyncInProgress"), F.Bool(false));
+                            F.ExtSet(IC, C.Intox, TEXT("bUseDGRSyncOverride"),    F.Bool(false));
+                            F.ExtSet(IC, C.Intox, TEXT("bIsDGRSyncInProgress"),   F.Bool(false));
                         });
                     });
                 });
@@ -615,7 +590,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
         F.End();
     }
 
-    // 11. Server_HandleCashOutRequest(RequesterPS) & Server_HandleStopCoinFlip(RequesterPS, ClientStopPhase)
+    // 11. Server_HandleCashOutRequest (uses BattleMath::GetCashOutExchangeRate SSOT) & Server_HandleStopCoinFlip
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleCashOutRequest"), Diag, { FK2ParamSpec::In(TEXT("RequesterPS"), PST) });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
@@ -624,28 +599,26 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             F.IfAnd({ [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), PS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
                 FK2Val RegK;
                 F.IfElse(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
-                    FK2Val Key; F.SelfCall(TEXT("ResolvePlayerKeyForPS"), { FK2Arg::Named(TEXT("TargetPS"), PS), FK2Arg::Out(Key, TEXT("PlayerKey")) });
+                    FK2Val Key, Coins, WonV;
+                    F.SelfCall(TEXT("ResolvePlayerKeyForPS"), { FK2Arg::Named(TEXT("TargetPS"), PS), FK2Arg::Out(Key, TEXT("PlayerKey")) });
                     F.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
-                    FK2Val Coins; F.SelfCall(TEXT("GetPlayerCoins"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Coins, TEXT("Coins")) });
-                    FK2Val WonV; FK2Val HasWon = F.MapTryGet(F.Var(TEXT("PlayerParticipatedWonByKey")), Key, WonV);
-                    F.If(F.BoolAnd(F.BoolAnd(HasWon, WonV), Coins > F.Int(0)), [&] {
-                        FK2Val WL = F.Var(TEXT("LastWonLevel"));
-                        FK2Val BaseR = GMSelFlt(F, WL >= F.Int(5), F.Float(25.0f),
-                                                GMSelFlt(F, WL == F.Int(4), F.Float(18.0f),
-                                                         GMSelFlt(F, WL == F.Int(3), F.Float(12.0f),
-                                                                  GMSelFlt(F, WL == F.Int(2), F.Float(8.0f), F.Float(5.5f)))));
-                        FK2Val Rate = BaseR * GMSelFlt(F, F.Var(TEXT("bHardMode")), F.Float(1.25f), F.Float(1.0f));
-                        FK2Val PayRaw = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FFloor"), {
-                            F.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { Coins }) * Rate,
+                    F.SelfCall(TEXT("GetPlayerCoins"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Coins, TEXT("Coins")) });
+                    FK2Val HasWon = F.MapTryGet(F.Var(TEXT("PlayerParticipatedWonByKey")), Key, WonV);
+                    F.If(F.BoolAnd(F.BoolAnd(HasWon, WonV), Coins > 0), [&] {
+                        FK2Val Rate;
+                        F.Call(C.Math, TEXT("GetCashOutExchangeRate"), {
+                            FK2Arg::Named(TEXT("WonLevel"),  F.Var(TEXT("LastWonLevel"))),
+                            FK2Arg::Named(TEXT("bHardMode"), F.Var(TEXT("bHardMode"))),
+                            FK2Arg::Out(Rate, TEXT("Rate")),
                         });
-                        // Store payout in local BEFORE zeroing PlayerHellCoinsByKey (pure-node mutation safety!)
-                        F.DeclareLocal(TEXT("Payout"), IntT, &PayRaw);
+                        // Cache payout in local BEFORE zeroing PlayerHellCoinsByKey (pure-node mutation safety)
+                        F.Local(TEXT("Payout"), K2Ops::FloorFloat(F, K2Ops::IntToFloat(F, Coins) * Rate));
                         F.ExtSet(Br, C.Bridge, TEXT("LastCashOutPayout"), F.Var(TEXT("Payout")));
                         F.MapAdd(F.Var(TEXT("PlayerHellCoinsByKey")),       Key, F.Int(0));
                         F.MapAdd(F.Var(TEXT("PlayerHasPaidEntryByKey")),    Key, F.Bool(false));
                         F.MapAdd(F.Var(TEXT("PlayerParticipatedWonByKey")), Key, F.Bool(false));
                         F.SelfCall(TEXT("SyncBridgeEconomyFromKey"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
-                        F.Set(TEXT("CashOutRequestCount"), F.Var(TEXT("CashOutRequestCount")) + F.Int(1));
+                        F.Set(TEXT("CashOutRequestCount"), F.Var(TEXT("CashOutRequestCount")) + 1);
                         F.CallOn(Br, C.Bridge, TEXT("Client_GrantCreditsPayout"), { FK2Arg::Named(TEXT("CreditsPayout"), F.Var(TEXT("Payout"))) });
                         F.CallOn(Br, C.Bridge, TEXT("Client_RefreshBarMenuPanel"));
                         F.Print(F.Str(TEXT("[DGR_MOD] CashOut request processed")), false);
@@ -667,6 +640,97 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             FK2Val Dr = F.ExtGet(BC, C.Core, TEXT("ActiveDrinkerChar"));
             F.IfAnd({ [&] { return Dr.IsValidObj(); }, [&] { return F.ExtGet(Dr, APawn::StaticClass(), TEXT("PlayerState")) == PS; } }, [&] {
                 F.CallOn(BC, C.Core, TEXT("CompleteCoinFlip"), { FK2Arg::Named(TEXT("ClientStopPhase"), F.Param(TEXT("ClientStopPhase"))) });
+            });
+        });
+        F.End();
+    }
+
+    // 12. Soul interaction server handlers (Server_HandleReplaceSoulSlot, Server_HandleSoulInspectHandState)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleReplaceSoulSlot"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"),      PST),
+            FK2ParamSpec::In(TEXT("SpotIndex"),        IntT),
+            FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT),
+            FK2ParamSpec::In(TEXT("ExpectedSoulRow"),  FK2Emitter::PinName()),
+        });
+        F.IfAnd({
+            [&] { return F.Param(TEXT("RequesterPS")).IsValidObj(); },
+            [&] { return F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(); },
+        }, [&] {
+            FK2Val PKey;
+            F.SelfCall(TEXT("ResolvePlayerKeyForPS"), {
+                FK2Arg::Named(TEXT("TargetPS"), F.Param(TEXT("RequesterPS"))),
+                FK2Arg::Out(PKey, TEXT("PlayerKey")),
+            });
+            F.DeclareLocal(TEXT("ReqChar"), CharT);
+            GMResolveCharFromPS(F, F.Param(TEXT("RequesterPS")), [&](const FK2Val& Ch) {
+                F.Set(TEXT("ReqChar"), Ch);
+            });
+            F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("TryPurchaseSoul"), {
+                FK2Arg::Named(TEXT("PlayerKey"),        PKey),
+                FK2Arg::Named(TEXT("RequesterPS"),      F.Param(TEXT("RequesterPS"))),
+                FK2Arg::Named(TEXT("RequesterChar"),    F.Var(TEXT("ReqChar"))),
+                FK2Arg::Named(TEXT("SpotIndex"),        F.Param(TEXT("SpotIndex"))),
+                FK2Arg::Named(TEXT("ReplaceSlotIndex"), F.Param(TEXT("ReplaceSlotIndex"))),
+                FK2Arg::Named(TEXT("ExpectedSoulRow"),  F.Param(TEXT("ExpectedSoulRow"))),
+            });
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleSoulInspectHandState"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+            FK2ParamSpec::In(TEXT("GestureId"),   FK2Emitter::PinName()),
+        });
+        F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+            GMResolveCharFromPS(F, F.Param(TEXT("RequesterPS")), [&](const FK2Val& Ch) {
+                F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("Multicast_PlayDwarfGesture"), {
+                    FK2Arg::Named(TEXT("TargetChar"), Ch),
+                    FK2Arg::Named(TEXT("GestureId"),  F.Param(TEXT("GestureId"))),
+                });
+            });
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleSoulInteractLock"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+            FK2ParamSpec::In(TEXT("bLocked"),     BoolT),
+        });
+        GMResolveCharFromPS(F, F.Param(TEXT("RequesterPS")), [&](const FK2Val& Ch) {
+            FK2Val SC = F.Var(TEXT("SeatController"));
+            FK2Val bSeated = F.Select(SC.IsValidObj(), BoolT,
+                                      [&] { return F.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")) == Ch; },
+                                      [&] { return F.Bool(false); });
+            F.Local(TEXT("bWasLocked"), F.Bool(false));
+            F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
+                F.Set(TEXT("bWasLocked"), F.ExtGet(IC, C.Intox, TEXT("bSoulInteractLocked")));
+                F.CallOn(IC, C.Intox, TEXT("SetDGRSoulInteractLock"), {
+                    FK2Arg::Named(TEXT("bLocked"), F.Param(TEXT("bLocked"))),
+                });
+            });
+            F.If(!bSeated, [&] {
+                F.IfElse(F.Param(TEXT("bLocked")), [&] {
+                    FK2Val IsWalk = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("IsInState"), {
+                        FK2Arg::Named(TEXT("aState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::Walking))),
+                    });
+                    F.If(IsWalk, [&] {
+                        F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), {
+                            FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))),
+                        });
+                    });
+                }, [&] {
+                    F.If(F.Var(TEXT("bWasLocked")), [&] {
+                        FK2Val IsNoMove = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("IsInState"), {
+                            FK2Arg::Named(TEXT("aState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))),
+                        });
+                        F.If(IsNoMove, [&] {
+                            F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), {
+                                FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::Walking))),
+                            });
+                        });
+                    });
+                });
             });
         });
         F.End();

@@ -108,8 +108,23 @@ public:
 
     // Variables & properties (FunctionGraph local OR EventGraph CPF_Transient member)
     FName DeclareLocal(FName LogicalName, const FEdGraphPinType& PinType, const FK2Val* OptInit = nullptr);
+    FK2Val Local(FName LogicalName, const FEdGraphPinType& PinType) {
+        DeclareLocal(LogicalName, PinType, nullptr);
+        return Var(LogicalName);
+    }
+    FK2Val Local(FName LogicalName, const FK2Val& InitVal) {
+        DeclareLocal(LogicalName, InitVal.Type, &InitVal);
+        return Var(LogicalName);
+    }
     FK2Val Var(FName Name);
     void Set(FName Name, const FK2Val& Val);
+    void Set(FName Name, bool V) { Set(Name, Bool(V)); }
+    void Set(FName Name, int32 V) { Set(Name, Int(V)); }
+    void Set(FName Name, float V) { Set(Name, Float(V)); }
+    void Set(FName Name, const TCHAR* V) { Set(Name, Str(V ? FString(V) : FString())); }
+    void Set(FName Name, const FString& V) { Set(Name, Str(V)); }
+    void Set(FName Name, FName V) { Set(Name, NameVal(V)); }
+    FK2Val NameVal(FName V) { return Name(V); }
     FK2Val ExtGet(const FK2Val& TargetObj, UClass* OwnerClass, FName PropName);
     void ExtSet(const FK2Val& TargetObj, UClass* OwnerClass, FName PropName, const FK2Val& Val);
     void RefSet(FName RefParamName, const FK2Val& Val);
@@ -135,7 +150,11 @@ public:
     FK2Val MakeArray(const FEdGraphPinType& ElemType, const TArray<FK2Val>& Elements);
     FK2Val ArrLen(const FK2Val& Arr);
     FK2Val ArrGet(const FK2Val& Arr, const FK2Val& Index);
+    FK2Val ArrGet(const FK2Val& Arr, int32 Index) { return ArrGet(Arr, Int(Index)); }
     void ArrSet(const FK2Val& Arr, const FK2Val& Index, const FK2Val& Val, bool bSizeToFit = false);
+    void ArrSet(const FK2Val& Arr, int32 Index, const FK2Val& Val, bool bSizeToFit = false) {
+        ArrSet(Arr, Int(Index), Val, bSizeToFit);
+    }
     FK2Val ArrAdd(const FK2Val& Arr, const FK2Val& Val);
     FK2Val ArrAddUnique(const FK2Val& Arr, const FK2Val& Val);
     void ArrRemoveAt(const FK2Val& Arr, const FK2Val& Index);
@@ -204,3 +223,40 @@ private:
                               const TArray<FK2Arg>& Args, const TCHAR* Context);
     UFunction* ResolveFunction(UClass* TargetClass, FName FuncName) const;
 };
+
+// Inline scalar operator overloads on FK2Val (avoids bloating K2Builder.cpp past 800 lines)
+inline FK2Val FK2Val::operator+(int32 Rhs) const { return Owner ? (*this + Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator-(int32 Rhs) const { return Owner ? (*this - Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator*(int32 Rhs) const { return Owner ? (*this * Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator/(int32 Rhs) const { return Owner ? (*this / Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator%(int32 Rhs) const { return Owner ? (*this % Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator==(int32 Rhs) const { return Owner ? (*this == Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator!=(int32 Rhs) const { return Owner ? (*this != Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator<(int32 Rhs) const { return Owner ? (*this < Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator<=(int32 Rhs) const { return Owner ? (*this <= Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator>(int32 Rhs) const { return Owner ? (*this > Owner->Int(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator>=(int32 Rhs) const { return Owner ? (*this >= Owner->Int(Rhs)) : FK2Val(); }
+
+inline FK2Val FK2Val::operator+(float Rhs) const { return Owner ? (*this + Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator-(float Rhs) const { return Owner ? (*this - Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator*(float Rhs) const { return Owner ? (*this * Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator/(float Rhs) const { return Owner ? (*this / Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator==(float Rhs) const { return Owner ? (*this == Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator!=(float Rhs) const { return Owner ? (*this != Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator<(float Rhs) const { return Owner ? (*this < Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator<=(float Rhs) const { return Owner ? (*this <= Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator>(float Rhs) const { return Owner ? (*this > Owner->Float(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator>=(float Rhs) const { return Owner ? (*this >= Owner->Float(Rhs)) : FK2Val(); }
+
+inline FK2Val FK2Val::operator+(const TCHAR* Rhs) const {
+    return Owner ? (*this + Owner->Str(Rhs ? FString(Rhs) : FString())) : FK2Val();
+}
+inline FK2Val FK2Val::operator==(const TCHAR* Rhs) const {
+    return Owner ? (*this == Owner->Str(Rhs ? FString(Rhs) : FString())) : FK2Val();
+}
+inline FK2Val FK2Val::operator!=(const TCHAR* Rhs) const {
+    return Owner ? (*this != Owner->Str(Rhs ? FString(Rhs) : FString())) : FK2Val();
+}
+
+inline FK2Val FK2Val::operator==(FName Rhs) const { return Owner ? (*this == Owner->Name(Rhs)) : FK2Val(); }
+inline FK2Val FK2Val::operator!=(FName Rhs) const { return Owner ? (*this != Owner->Name(Rhs)) : FK2Val(); }

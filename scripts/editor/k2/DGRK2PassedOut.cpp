@@ -1,8 +1,8 @@
 #include "DGRK2PassedOut.h"
-#include "K2Builder.h"
-#include "../DGRBlueprintBuilder.h"
-#include "../DGRBuildSession5Stubs.h"
-#include "../DGRBuildSession7Stubs.h"
+#include "K2CommonOps.h"
+#include "DGRBlueprintBuilder.h"
+#include "infra/DGRVanillaStubs.h"
+#include "infra/DGRWidgetBuilder.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -39,61 +39,6 @@
 #include "WidgetBlueprint.h"
 
 namespace DGRK2 {
-namespace {
-
-UBlueprint* GetOrCreateNativeHoldStub(FString& OutErr) {
-    const TCHAR* Path = TEXT("/Game/UI/MainOnscreenHUD/HUD_Hold_Activation.HUD_Hold_Activation");
-    if (UBlueprint* Old = LoadObject<UBlueprint>(nullptr, Path)) {
-        if (Old->GeneratedClass &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("SetCountDown"))->FindPropertyByName(TEXT("Finished")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("CancelCountDown")) &&
-            Old->GeneratedClass->FindFunctionByName(TEXT("CancelCountDown"))->FindPropertyByName(TEXT("HideCountDown"))) {
-            return Old;
-        }
-    }
-    UBlueprint* BP = DGRBP::CreateFreshBlueprint(
-        TEXT("/Game/UI/MainOnscreenHUD"), TEXT("HUD_Hold_Activation"),
-        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
-    if (!BP) { OutErr = TEXT("Native hold activation stub creation failed"); return nullptr; }
-
-    FK2Diag Diag;
-    FK2VarSpec Plain;
-    const FEdGraphPinType TextT  = FK2Emitter::PinText();
-    const FEdGraphPinType FloatT = FK2Emitter::PinFloat();
-    const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
-    FK2Emitter::AddVariable(BP, TEXT("ActionHeader"), TextT, Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InputText"),    TextT, Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("Icon"),         FK2Emitter::PinObject(UTexture2D::StaticClass()), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("IconTint"),     FK2Emitter::PinByte(), { TEXT("5") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("HoldDuration"), FloatT, { TEXT("0.5") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("CountDownDuration"), FloatT, { TEXT("0.0") }, Diag);
-    DGRStubs::AddMulticastDelegateStub(BP, TEXT("OnHoldingFinished"), {});
-
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetHolding"), Diag, { FK2ParamSpec::In(TEXT("IsHolding"), BoolT) });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetCountDown"), Diag, {
-            FK2ParamSpec::In(TEXT("InTime"), FloatT),
-            FK2ParamSpec::In(TEXT("InTotalDuration"), FloatT),
-            FK2ParamSpec::Out(TEXT("Finished"), BoolT),
-        });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CancelCountDown"), Diag, {
-            FK2ParamSpec::In(TEXT("HideCountDown"), BoolT),
-        });
-        F.End();
-    }
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(BP, OutErr)) return nullptr;
-    return BP;
-}
-
-} // namespace
 
 // ============================================================================
 // 1. /Game/Character/States/BP_PassedOut (parent: UPassedOutStateComponent)
@@ -105,12 +50,12 @@ UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& OutErr) 
     }
     UClass* GMClass = GameManagerBP->GeneratedClass;
 
-    UDialogDataAsset* ReviveShout    = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_Revived"), OutErr);
-    UDialogDataAsset* EnterShout     = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_PassingOut"), OutErr);
-    UDialogDataAsset* AttentionShout = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk"), OutErr);
-    UDialogDataAsset* WakeCabinShout = DGRStubsS7::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig"), TEXT("Shout_WakingUpInCabin_Drunk"), OutErr);
-    UBlueprint* GlassBaseBP = DGRStubsS7::GetOrCreateBarGlassPhysicsBaseStub(OutErr);
-    UBlueprint* IJukeboxBP  = DGRStubsS7::GetOrCreateIJukeboxStub(OutErr);
+    UDialogDataAsset* ReviveShout    = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_Revived"), OutErr);
+    UDialogDataAsset* EnterShout     = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk_PassingOut"), OutErr);
+    UDialogDataAsset* AttentionShout = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig/Bar"), TEXT("Shout_BarBeingDrunk"), OutErr);
+    UDialogDataAsset* WakeCabinShout = DGRStubs::GetOrCreateSimpleAssetStub<UDialogDataAsset>(TEXT("/Game/Character/Shouts/SpaceRig"), TEXT("Shout_WakingUpInCabin_Drunk"), OutErr);
+    UBlueprint* GlassBaseBP = DGRStubs::GetOrCreateBarGlassPhysicsBaseStub(OutErr);
+    UBlueprint* IJukeboxBP  = DGRStubs::GetOrCreateIJukeboxStub(OutErr);
     if (!ReviveShout || !EnterShout || !AttentionShout || !WakeCabinShout || !GlassBaseBP || !IJukeboxBP) return nullptr;
     UClass* GlassBaseClass = GlassBaseBP->GeneratedClass;
     UClass* IJukeboxClass  = IJukeboxBP->GeneratedClass;
@@ -326,7 +271,7 @@ UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& OutErr) 
 // 2. W_DGR_IronWillHUD (wraps vanilla HUD_Hold_Activation)
 // ============================================================================
 UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
-    UBlueprint* NativeBP = GetOrCreateNativeHoldStub(OutErr);
+    UBlueprint* NativeBP = DGRStubs::GetOrCreateNativeHoldStub(OutErr);
     if (!NativeBP) return nullptr;
     UClass* Native = NativeBP->GeneratedClass.Get();
 
@@ -335,33 +280,36 @@ UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
         UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Iron Will wrapper creation failed"); return nullptr; }
 
-    UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
-    WBP->WidgetTree->RootWidget = Root;
-    Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Infra::FWidgetTreeBuilder UI(WBP->WidgetTree, Infra::FDGRTheme::LoadDefault());
+    UCanvasPanel* Root = UI.MakeRootCanvas();
 
-    UUserWidget* Child = WBP->WidgetTree->ConstructWidget<UUserWidget>(Native, TEXT("NativeIronWill"));
+    UUserWidget* Child = UI.Tree->ConstructWidget<UUserWidget>(Native, TEXT("NativeIronWill"));
     Child->bIsVariable = true;
     auto SetTextProp = [&](const TCHAR* Name, const FText& Value) {
-        if (FTextProperty* P = FindFProperty<FTextProperty>(Native, Name)) P->SetPropertyValue_InContainer(Child, Value);
+        if (FTextProperty* P = FindFProperty<FTextProperty>(Native, Name)) {
+            P->SetPropertyValue_InContainer(Child, Value);
+        }
     };
     SetTextProp(TEXT("ActionHeader"), FText::ChangeKey(TEXT(""), TEXT("8F2D6B9E4B9A8B703961DDBDD306510C"), FText::FromString(TEXT("Iron Will!"))));
     SetTextProp(TEXT("InputText"),    FText::ChangeKey(TEXT(""), TEXT("B106127E44FDA9A109BF0E9C4530D05D"), FText::FromString(TEXT("Hold [Jump]"))));
     if (FByteProperty* P = FindFProperty<FByteProperty>(Native, TEXT("IconTint"))) P->SetPropertyValue_InContainer(Child, 5);
-    UObject* Icon = DGRFemme::GetOrCreateVanillaStubAsset(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks"), TEXT("Icon_Iron_Will"), UTexture2D::StaticClass());
+    UObject* Icon = DGRBP::GetOrCreateVanillaStubAsset(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks"), TEXT("Icon_Iron_Will"), UTexture2D::StaticClass());
     if (FObjectPropertyBase* P = FindFProperty<FObjectPropertyBase>(Native, TEXT("Icon"))) P->SetObjectPropertyValue_InContainer(Child, Icon);
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Child)) {
-        S->SetAnchors(FAnchors(0.5f, 0.80f)); S->SetAlignment(FVector2D(0.5f, 0.5f)); S->SetAutoSize(true);
+        S->SetAnchors(FAnchors(0.5f, 0.80f));
+        S->SetAlignment(FVector2D(0.5f, 0.5f));
+        S->SetAutoSize(true);
     }
 
     FK2Diag Diag;
-    FK2VarSpec Plain;
     const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
     const FEdGraphPinType IntT   = FK2Emitter::PinInt();
     const FEdGraphPinType FloatT = FK2Emitter::PinFloat();
-    FK2Emitter::AddVariable(WBP, TEXT("NativeIronWill"), FK2Emitter::PinObject(Native), Plain, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),   FK2Emitter::PinObject(AActor::StaticClass()), Plain, Diag);
-    for (const TCHAR* N : { TEXT("bCanActivate"), TEXT("bWipeActive"), TEXT("bWasHolding"), TEXT("bActivationSent") })
+    FK2Emitter::AddVariable(WBP, TEXT("NativeIronWill"), FK2Emitter::PinObject(Native), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),   FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
+    for (const TCHAR* N : { TEXT("bCanActivate"), TEXT("bWipeActive"), TEXT("bWasHolding"), TEXT("bActivationSent") }) {
         FK2Emitter::AddVariable(WBP, N, BoolT, { TEXT("false") }, Diag);
+    }
     FK2Emitter::AddVariable(WBP, TEXT("RemainingLP"),        IntT,   { TEXT("0") }, Diag);
     FK2Emitter::AddVariable(WBP, TEXT("WipeSecondsDisplay"), FloatT, { TEXT("0.0") }, Diag);
     FK2Emitter::AddVariable(WBP, TEXT("LocalHoldElapsed"),   FloatT, { TEXT("0.0") }, Diag);
@@ -381,18 +329,18 @@ UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
         F.Set(TEXT("bWipeActive"),        Wipe);
         F.Set(TEXT("WipeSecondsDisplay"), F.Param(TEXT("InWipeRemaining")));
         F.If(!Vis, [&] {
-            F.Set(TEXT("bActivationSent"),  F.Bool(false));
-            F.Set(TEXT("LocalHoldElapsed"), F.Float(0.0f));
-            F.Set(TEXT("bWasHolding"),      F.Bool(false));
+            F.Set(TEXT("bActivationSent"),  false);
+            F.Set(TEXT("LocalHoldElapsed"), 0.0f);
+            F.Set(TEXT("bWasHolding"),      false);
         });
         UEnum* VisEnum = StaticEnum<ESlateVisibility>();
         F.IfElse(F.BoolOr(Vis, Wipe), [&] {
-            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, (int64)ESlateVisibility::SelfHitTestInvisible) });
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)) });
             F.IfElse(Wipe, [&] {
-                FK2Val El = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FClamp"),
-                                   { F.Float(10.0f) - F.Param(TEXT("InWipeRemaining")), F.Float(0.0f), F.Float(10.0f) });
+                FK2Val El = K2Ops::ClampFloat(F, F.Float(10.0f) - F.Param(TEXT("InWipeRemaining")), F.Float(0.0f), F.Float(10.0f));
                 F.CallOn(F.Var(TEXT("NativeIronWill")), Native, TEXT("SetCountDown"), {
-                    FK2Arg::Named(TEXT("InTime"), El), FK2Arg::Named(TEXT("InTotalDuration"), F.Float(10.0f)),
+                    FK2Arg::Named(TEXT("InTime"), El),
+                    FK2Arg::Named(TEXT("InTotalDuration"), F.Float(10.0f)),
                 });
             }, [&] {
                 F.CallOn(F.Var(TEXT("NativeIronWill")), Native, TEXT("CancelCountDown"), {
@@ -400,19 +348,18 @@ UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr) {
                 });
             });
         }, [&] {
-            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, (int64)ESlateVisibility::Collapsed) });
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)) });
         });
         F.End();
     }
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
-    return WBP;
+    return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }
 
 bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr) {
     if (!WBP || !BridgeBP || !BridgeBP->GeneratedClass) { OutErr = TEXT("Native Iron Will finalize missing assets"); return false; }
-    UBlueprint* NativeBP = GetOrCreateNativeHoldStub(OutErr);
+    UBlueprint* NativeBP = DGRStubs::GetOrCreateNativeHoldStub(OutErr);
     if (!NativeBP) return false;
     UClass* Native      = NativeBP->GeneratedClass.Get();
     UClass* BridgeClass = BridgeBP->GeneratedClass;
@@ -422,7 +369,7 @@ bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& O
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandleActivateClicked"), Diag);
         Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
             Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bCanActivate")), !Ev.Var(TEXT("bActivationSent"))), [&] {
-                Ev.Set(TEXT("bActivationSent"), Ev.Bool(true));
+                Ev.Set(TEXT("bActivationSent"), true);
                 Ev.CallOn(Br, BridgeClass, TEXT("Server_ActivateIronWill"));
             });
         });
@@ -446,9 +393,9 @@ bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& O
             });
             Ev.IfElse(Held, [&] {
                 Ev.Set(TEXT("LocalHoldElapsed"), Ev.Var(TEXT("LocalHoldElapsed")) + Ev.Param(TEXT("InDeltaTime")));
-                Ev.If(Ev.Var(TEXT("LocalHoldElapsed")) >= Ev.Float(0.5f), [&] { Ev.SelfCall(TEXT("HandleActivateClicked")); });
+                Ev.If(Ev.Var(TEXT("LocalHoldElapsed")) >= 0.5f, [&] { Ev.SelfCall(TEXT("HandleActivateClicked")); });
             }, [&] {
-                Ev.Set(TEXT("LocalHoldElapsed"), Ev.Float(0.0f));
+                Ev.Set(TEXT("LocalHoldElapsed"), 0.0f);
             });
         });
         Ev.End();
@@ -466,64 +413,23 @@ UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
         UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
     if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_SurrenderHUD"); return nullptr; }
 
-    UFont* NativeFont = Cast<UFont>(DGRFemme::GetOrCreateVanillaStubAsset(
-        TEXT("/Game/Art/Fonts"), TEXT("Acumin_Pro_Condensed"), UFont::StaticClass()));
-    auto ApplyFont = [&](UTextBlock* TB, int32 Size) {
-        if (!TB || !NativeFont) return;
-        FSlateFontInfo FI = TB->Font; FI.FontObject = NativeFont; FI.Size = Size; TB->SetFont(FI);
-    };
+    const Infra::FDGRTheme Theme = Infra::FDGRTheme::LoadDefault();
+    Infra::FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
+    UCanvasPanel* RootCanvas = UI.MakeRootCanvas();
 
-    UCanvasPanel* RootCanvas = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
-    RootCanvas->bIsVariable = true; RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    WBP->WidgetTree->RootWidget = RootCanvas;
+    UBorder* RootBorder = UI.AddCanvasBorder(RootCanvas, TEXT("RootBorder"),
+        FAnchors(0.5f, 0.87f, 0.5f, 0.87f), FMargin(0.0f, 0.0f, 320.0f, 92.0f),
+        FVector2D(0.5f, 0.5f), FLinearColor(0.085f, 0.072f, 0.085f, 0.96f), true, FMargin(14.0f, 10.0f), false);
 
-    UBorder* RootBorder = WBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
-    RootBorder->bIsVariable = true;
-    if (UTexture2D* DlgBoxTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_DialogueBox.T_DGR_UI_DialogueBox"))) {
-        RootBorder->SetBrushFromTexture(DlgBoxTex); RootBorder->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
-    } else {
-        RootBorder->SetBrushColor(FLinearColor(0.085f, 0.072f, 0.085f, 0.94f));
-    }
-    RootBorder->SetPadding(FMargin(14.0f, 10.0f));
-    if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(RootBorder)) {
-        Slot->SetAnchors(FAnchors(0.5f, 0.87f, 0.5f, 0.87f)); Slot->SetAlignment(FVector2D(0.5f, 0.5f)); Slot->SetSize(FVector2D(320.0f, 92.0f));
-    }
-
-    UVerticalBox* VBox = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
-    VBox->bIsVariable = true; RootBorder->AddChild(VBox);
-
-    UTextBlock* TxtPrompt = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_Prompt"));
-    TxtPrompt->bIsVariable = true;
-    TxtPrompt->SetText(FText::FromString(TEXT("SURRENDER RUN / СДАТЬСЯ")));
-    TxtPrompt->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.72f, 0.30f, 1.0f)));
-    ApplyFont(TxtPrompt, 18); VBox->AddChildToVerticalBox(TxtPrompt);
-
-    UButton* BtnSur = WBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_Surrender"));
-    BtnSur->bIsVariable = true; BtnSur->SetBackgroundColor(FLinearColor::White);
-    {
-        FButtonStyle SStyle = BtnSur->WidgetStyle;
-        UTexture2D* BtnNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Normal.T_DGR_UI_Btn_Normal"));
-        UTexture2D* BtnHov  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Hovered.T_DGR_UI_Btn_Hovered"));
-        UTexture2D* BtnPrs  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_UI_Btn_Pressed.T_DGR_UI_Btn_Pressed"));
-        if (BtnNorm && BtnHov && BtnPrs) {
-            auto SetB = [](FSlateBrush& B, UTexture2D* T, FLinearColor C) { B.SetResourceObject(T); B.DrawAs = ESlateBrushDrawType::Image; B.TintColor = FSlateColor(C); };
-            SetB(SStyle.Normal, BtnNorm, FLinearColor::White); SetB(SStyle.Hovered, BtnHov, FLinearColor::White);
-            SetB(SStyle.Pressed, BtnPrs, FLinearColor::White); SetB(SStyle.Disabled, BtnNorm, FLinearColor(0.45f, 0.45f, 0.45f, 0.75f));
-        } else {
-            SStyle.Normal.TintColor  = FSlateColor(FLinearColor(0.14f, 0.12f, 0.14f, 0.98f));
-            SStyle.Hovered.TintColor = FSlateColor(FLinearColor(1.00f, 0.00f, 0.353f, 1.0f));
-            SStyle.Pressed.TintColor = FSlateColor(FLinearColor(0.72f, 0.00f, 0.25f, 1.0f));
-        }
-        BtnSur->SetStyle(SStyle);
-    }
-    UTextBlock* TxtBtn = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_SurrenderBtn"));
-    TxtBtn->SetText(FText::FromString(TEXT("СДАТЬСЯ"))); ApplyFont(TxtBtn, 16);
-    BtnSur->AddChild(TxtBtn); VBox->AddChildToVerticalBox(BtnSur);
+    UVerticalBox* VBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
+    RootBorder->AddChild(VBox);
+    VBox->AddChildToVerticalBox(UI.AddTextBlock(TEXT("Txt_Prompt"), TEXT("SURRENDER RUN / СДАТЬСЯ"), 18, FLinearColor(0.95f, 0.72f, 0.30f, 1.0f)));
+    VBox->AddChildToVerticalBox(UI.AddStandardButton(TEXT("Btn_Surrender"), TEXT("Txt_SurrenderBtn"), TEXT("СДАТЬСЯ"), 16));
+    UI.MarkAllVariables();
 
     FK2Diag Diag;
-    FK2VarSpec Plain;
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),        FK2Emitter::PinObject(AActor::StaticClass()), Plain, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"),        FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
     FK2Emitter::AddVariable(WBP, TEXT("bSurrenderAvailable"), BoolT, { TEXT("false") }, Diag);
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
 
@@ -534,15 +440,14 @@ UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
         F.Set(TEXT("bSurrenderAvailable"), F.Param(TEXT("bInVisible")));
         UEnum* VisEnum = StaticEnum<ESlateVisibility>();
         F.IfElse(F.Param(TEXT("bInVisible")), [&] {
-            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, (int64)ESlateVisibility::Visible) });
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Visible)) });
         }, [&] {
-            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, (int64)ESlateVisibility::Collapsed) });
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), { F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)) });
         });
         F.End();
     }
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
-    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
-    return WBP;
+    return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }
 
 bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr) {

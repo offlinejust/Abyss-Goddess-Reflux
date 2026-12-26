@@ -2,13 +2,13 @@
 
 #include "DGRBlueprintBuilder.h"
 #include "K2Builder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRAssetInfra.h"
 
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "Kismet/KismetStringLibrary.h"
 #include "PlayerCharacter.h"
 #include "Sound/SoundBase.h"
 
@@ -58,38 +58,34 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("SpawnedSoulRows"),     FK2Emitter::PinArray(NameT),  Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("SpawnedSoulIsCursed"), FK2Emitter::PinArray(BoolT),  Plain, Diag);
 
-    Plain.DefaultValue = TEXT("0");
-    FK2Emitter::AddVariable(BP, TEXT("PendingCursedQueue"),              IntT,  Rep,   Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LastIntermissionSpawnCount"),      IntT,  Plain, Diag);
-    Plain.DefaultValue = TEXT("");
-    FK2Emitter::AddVariable(BP, TEXT("SpawnedRabbitActor"),              ActorT, Plain, Diag);
-    Plain.DefaultValue = TEXT("false");
-    FK2Emitter::AddVariable(BP, TEXT("bRabbitCollectedThisIntermission"), BoolT, Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PendingCursedQueue"),              IntT,   Rep,            Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LastIntermissionSpawnCount"),      IntT,   { TEXT("0") },  Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SpawnedRabbitActor"),              ActorT, Plain,          Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bRabbitCollectedThisIntermission"), BoolT, { TEXT("false") }, Diag);
 
-    // Declare public stub signatures so GameManager can compile calls cleanly before FinalizeSoulAndRabbitManager
     auto AddStub = [&](FName Fn, const TArray<FK2ParamSpec>& Params, const FEdGraphPinType* Ret = nullptr) {
         FK2Builder F = FK2Builder::BeginFunction(BP, Fn, Diag, Params, Ret);
         if (Ret) {
-            if (Ret->PinCategory == UEdGraphSchema_K2::PC_Float) F.Return(F.Float(1.0f));
-            else if (Ret->PinCategory == UEdGraphSchema_K2::PC_Int) F.Return(F.Int(-1));
+            if (Ret->PinCategory == UEdGraphSchema_K2::PC_Float)        F.Return(F.Float(1.0f));
+            else if (Ret->PinCategory == UEdGraphSchema_K2::PC_Int)     F.Return(F.Int(-1));
             else if (Ret->PinCategory == UEdGraphSchema_K2::PC_Boolean) F.Return(F.Bool(false));
         }
         F.End();
     };
 
     AddStub(TEXT("InitManager"), {
-        FK2ParamSpec::In(TEXT("InGM"), ActorT),
+        FK2ParamSpec::In(TEXT("InGM"),   ActorT),
         FK2ParamSpec::In(TEXT("InDeck"), ActorT),
         FK2ParamSpec::In(TEXT("InCore"), ActorT),
     });
     AddStub(TEXT("GetPlayerSoulStatBonuses"), {
-        FK2ParamSpec::In(TEXT("PlayerKey"), StrT),
-        FK2ParamSpec::Out(TEXT("AlcoholMaxBonus"), IntT),
-        FK2ParamSpec::Out(TEXT("HandLimitBonus"), IntT),
-        FK2ParamSpec::Out(TEXT("FreeChangeBonus"), IntT),
-        FK2ParamSpec::Out(TEXT("ReqAlcoholOffset"), IntT),
-        FK2ParamSpec::Out(TEXT("CoinMult"), FloatT),
-        FK2ParamSpec::Out(TEXT("BlessedDrawBonus"), IntT),
+        FK2ParamSpec::In(TEXT("PlayerKey"),           StrT),
+        FK2ParamSpec::Out(TEXT("AlcoholMaxBonus"),    IntT),
+        FK2ParamSpec::Out(TEXT("HandLimitBonus"),     IntT),
+        FK2ParamSpec::Out(TEXT("FreeChangeBonus"),    IntT),
+        FK2ParamSpec::Out(TEXT("ReqAlcoholOffset"),   IntT),
+        FK2ParamSpec::Out(TEXT("CoinMult"),           FloatT),
+        FK2ParamSpec::Out(TEXT("BlessedDrawBonus"),   IntT),
         FK2ParamSpec::Out(TEXT("ActivePassiveCount"), IntT),
     });
     AddStub(TEXT("GetPlayerVictoryCoinMult"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) }, &FloatT);
@@ -111,19 +107,10 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     AddStub(TEXT("SyncPlayerBridgeSoulCSVs"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
     AddStub(TEXT("ResetForNewRun"), {});
 
-    if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
-        CDO->SetReplicates(true);
-        CDO->bAlwaysRelevant = true;
-    }
-    if (!FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
-        OutErr = Diag.FormatSummary();
-        return nullptr;
-    }
-    return BP;
+    Infra::FActorCDOOptions Opts;
+    Opts.bReplicates = true;
+    Opts.bAlwaysRelevant = true;
+    return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 
 bool FinalizeSoulAndRabbitManager(
@@ -164,22 +151,16 @@ bool FinalizeSoulAndRabbitManager(
     const FEdGraphPinType PSType  = FK2Emitter::PinObject(APlayerState::StaticClass());
     const FEdGraphPinType CharT   = FK2Emitter::PinObject(APlayerCharacter::StaticClass());
 
-    // -------------------------------------------------------------------------
-    // 1. ParseNameList(Csv: FString) -> TArray<FName> & JoinNameList(Arr: TArray<FName>) -> FString
-    // -------------------------------------------------------------------------
+    // 1. ParseNameList & JoinNameList
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ParseNameList"), Diag,
             { FK2ParamSpec::In(TEXT("Csv"), StrT) }, &NameArr);
         F.DeclareLocal(TEXT("OutArr"), NameArr);
-        FK2Val LenS = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { F.Param(TEXT("Csv")) });
-        F.If(LenS > F.Int(0), [&] {
-            FK2Val Parts = F.Call(UKismetStringLibrary::StaticClass(), TEXT("ParseIntoArray"),
-                                  { F.Param(TEXT("Csv")), F.Str(TEXT(",")), F.Bool(true) });
+        F.If(K2Ops::StringLength(F, F.Param(TEXT("Csv"))) > 0, [&] {
+            FK2Val Parts = K2Ops::ParseIntoArray(F, F.Param(TEXT("Csv")), TEXT(","), true);
             F.ForEach(Parts, [&](const FK2Val&, const FK2Val& Tok) {
-                FK2Val TL = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Len"), { Tok });
-                F.If(TL > F.Int(0), [&] {
-                    FK2Val Nm = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), { Tok });
-                    F.ArrAdd(F.Var(TEXT("OutArr")), Nm);
+                F.If(K2Ops::StringLength(F, Tok) > 0, [&] {
+                    F.ArrAdd(F.Var(TEXT("OutArr")), K2Ops::StringToName(F, Tok));
                 });
             });
         });
@@ -191,18 +172,13 @@ bool FinalizeSoulAndRabbitManager(
             { FK2ParamSpec::In(TEXT("Arr"), NameArr) }, &StrT);
         F.DeclareLocal(TEXT("Strs"), StrArr);
         F.ForEach(F.Param(TEXT("Arr")), [&](const FK2Val&, const FK2Val& Nm) {
-            FK2Val S = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), { Nm });
-            F.ArrAdd(F.Var(TEXT("Strs")), S);
+            F.ArrAdd(F.Var(TEXT("Strs")), K2Ops::NameToString(F, Nm));
         });
-        FK2Val Joined = F.Call(UKismetStringLibrary::StaticClass(), TEXT("JoinStringArray"),
-                               { F.Var(TEXT("Strs")), F.Str(TEXT(",")) });
-        F.Return(Joined);
+        F.Return(K2Ops::JoinStringArray(F, F.Var(TEXT("Strs")), TEXT(",")));
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 2. InitManager(InGM, InDeck, InCore)
-    // -------------------------------------------------------------------------
+    // 2. InitManager
     {
         RemoveExistingFunctionGraph(BP, TEXT("InitManager"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("InitManager"), Diag, {
@@ -216,25 +192,20 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 3. GetPlayerActiveSoulRows(PlayerKey: FString) -> TArray<FName>
-    // -------------------------------------------------------------------------
+    // 3. GetPlayerActiveSoulRows
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetPlayerActiveSoulRows"), Diag,
             { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) }, &NameArr);
         FK2Val Csv = F.MapGetOrDefault(F.Var(TEXT("ActiveSoulsByKey")), F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
-        FK2Val Arr = F.SelfCall(TEXT("ParseNameList"), { FK2Arg::Named(TEXT("Csv"), Csv) });
-        F.Return(Arr);
+        F.Return(F.SelfCall(TEXT("ParseNameList"), { FK2Arg::Named(TEXT("Csv"), Csv) }));
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 4. GetPlayerSoulStatBonuses(PlayerKey: FString) -> all stat bonuses + active passive count
-    // -------------------------------------------------------------------------
+    // 4. GetPlayerSoulStatBonuses
     {
         RemoveExistingFunctionGraph(BP, TEXT("GetPlayerSoulStatBonuses"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetPlayerSoulStatBonuses"), Diag, {
-            FK2ParamSpec::In(TEXT("PlayerKey"), StrT),
+            FK2ParamSpec::In(TEXT("PlayerKey"),           StrT),
             FK2ParamSpec::Out(TEXT("AlcoholMaxBonus"),    IntT),
             FK2ParamSpec::Out(TEXT("HandLimitBonus"),     IntT),
             FK2ParamSpec::Out(TEXT("FreeChangeBonus"),    IntT),
@@ -243,7 +214,7 @@ bool FinalizeSoulAndRabbitManager(
             FK2ParamSpec::Out(TEXT("BlessedDrawBonus"),   IntT),
             FK2ParamSpec::Out(TEXT("ActivePassiveCount"), IntT),
         });
-        F.Set(TEXT("CoinMult"), F.Float(1.0f));
+        F.Set(TEXT("CoinMult"), 1.0f);
 
         auto AccumulateList = [&](const FK2Val& NameList, bool bCountPassive) {
             if (bCountPassive) {
@@ -267,7 +238,7 @@ bool FinalizeSoulAndRabbitManager(
                     F.Set(TEXT("FreeChangeBonus"),  F.Var(TEXT("FreeChangeBonus"))  + Free);
                     F.Set(TEXT("ReqAlcoholOffset"), F.Var(TEXT("ReqAlcoholOffset")) + Off);
                     F.Set(TEXT("BlessedDrawBonus"), F.Var(TEXT("BlessedDrawBonus")) + Drw);
-                    F.If(Mult > F.Float(1.0f), [&] {
+                    F.If(Mult > 1.0f, [&] {
                         F.Set(TEXT("CoinMult"), F.Var(TEXT("CoinMult")) * Mult);
                     });
                 });
@@ -283,9 +254,7 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 5. GetPlayerVictoryCoinMult(PlayerKey: FString) -> float
-    // -------------------------------------------------------------------------
+    // 5. GetPlayerVictoryCoinMult
     {
         RemoveExistingFunctionGraph(BP, TEXT("GetPlayerVictoryCoinMult"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetPlayerVictoryCoinMult"), Diag,
@@ -299,58 +268,46 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 6. SyncPlayerSoulStateToGM(PlayerKey: FString, TargetChar: APlayerCharacter*)
-    //    Updates GM counts/AlcoholMax, syncs PlayerBridge, applies non-combat <=99% clamp if AlcMax dropped
-    // -------------------------------------------------------------------------
+    // 6. SyncPlayerSoulStateToGM
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncPlayerSoulStateToGM"), Diag, {
             FK2ParamSpec::In(TEXT("PlayerKey"),  StrT),
             FK2ParamSpec::In(TEXT("TargetChar"), CharT),
         });
         F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+            FK2Val PKey = F.Param(TEXT("PlayerKey"));
             FK2Val AlcBonus, PassCnt;
             F.SelfCall(TEXT("GetPlayerSoulStatBonuses"), {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                FK2Arg::Named(TEXT("PlayerKey"), PKey),
                 FK2Arg::Out(AlcBonus, TEXT("AlcoholMaxBonus")),
                 FK2Arg::Out(PassCnt,  TEXT("ActivePassiveCount")),
             });
-            FK2Val PendCsv = F.MapGetOrDefault(F.Var(TEXT("PendingNextRoundByKey")), F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
+            FK2Val PendCsv = F.MapGetOrDefault(F.Var(TEXT("PendingNextRoundByKey")), PKey, F.Str(TEXT("")));
             FK2Val PendRows = F.SelfCall(TEXT("ParseNameList"), { FK2Arg::Named(TEXT("Csv"), PendCsv) });
 
-            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerActiveSoulsCountByKey")),  F.Param(TEXT("PlayerKey")), PassCnt);
-            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerPendingSoulsCountByKey")), F.Param(TEXT("PlayerKey")), F.ArrLen(PendRows));
+            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerActiveSoulsCountByKey")),  PKey, PassCnt);
+            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerPendingSoulsCountByKey")), PKey, F.ArrLen(PendRows));
 
-            FK2Val XP;
+            FK2Val XP, BaseMax;
             F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
-                FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                FK2Arg::Named(TEXT("PlayerKey"), PKey),
                 FK2Arg::Out(XP, TEXT("TotalXP")),
             });
-            FK2Val BaseMax;
             F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
                 FK2Arg::Named(TEXT("TotalXP"), XP),
                 FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
                 FK2Arg::Out(BaseMax, TEXT("AlcoholMax")),
             });
-            FK2Val OldMax = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerAlcoholMaxByKey")),
-                                              F.Param(TEXT("PlayerKey")), BaseMax);
-            FK2Val NewMax = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { BaseMax + AlcBonus, F.Int(1) });
-            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerAlcoholMaxByKey")), F.Param(TEXT("PlayerKey")), NewMax);
+            FK2Val OldMax = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerAlcoholMaxByKey")), PKey, BaseMax);
+            FK2Val NewMax = K2Ops::MaxInt(F, BaseMax + AlcBonus, F.Int(1));
+            F.MapAdd(F.ExtGet(GM, Cls.GM, TEXT("PlayerAlcoholMaxByKey")), PKey, NewMax);
 
-            F.CallOn(GM, Cls.GM, TEXT("SyncBridgeEconomyFromKey"),
-                     { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
-            F.SelfCall(TEXT("SyncPlayerBridgeSoulCSVs"),
-                       { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
+            F.CallOn(GM, Cls.GM, TEXT("SyncBridgeEconomyFromKey"), { FK2Arg::Named(TEXT("PlayerKey"), PKey) });
+            F.SelfCall(TEXT("SyncPlayerBridgeSoulCSVs"),           { FK2Arg::Named(TEXT("PlayerKey"), PKey) });
 
-            // Resolve TargetChar by PlayerKey if caller passed nullptr (e.g. OnNewRoundStarting / OnRoundEndedCleanup)
-            F.DeclareLocal(TEXT("ResolvedChar"), CharT);
-            F.Set(TEXT("ResolvedChar"), F.Param(TEXT("TargetChar")));
+            F.Local(TEXT("ResolvedChar"), F.Param(TEXT("TargetChar")));
             F.If(!F.Var(TEXT("ResolvedChar")).IsValidObj(), [&] {
-                FK2Val AllChars;
-                F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
-                    FK2Arg::Named(TEXT("ActorClass"), F.Cls(APlayerCharacter::StaticClass())),
-                    FK2Arg::Out(AllChars, TEXT("OutActors")),
-                });
+                FK2Val AllChars = K2Ops::GetAllActorsOfClass(F, APlayerCharacter::StaticClass());
                 F.ForEach(AllChars, [&](const FK2Val&, const FK2Val& A) {
                     F.TryCast(A, APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
                         FK2Val CK;
@@ -358,7 +315,7 @@ bool FinalizeSoulAndRabbitManager(
                             FK2Arg::Named(TEXT("TargetChar"), Ch),
                             FK2Arg::Out(CK, TEXT("PlayerKey")),
                         });
-                        F.If(CK == F.Param(TEXT("PlayerKey")), [&] {
+                        F.If(CK == PKey, [&] {
                             F.Set(TEXT("ResolvedChar"), Ch);
                             F.Break();
                         });
@@ -386,36 +343,31 @@ bool FinalizeSoulAndRabbitManager(
                 });
                 FK2Val RawIntox = F.ExtGet(F.Var(TEXT("ResolvedChar")), APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent"));
                 F.TryCast(RawIntox, Cls.Intox, [&](const FK2Val& Intox) {
-                    F.CallOn(Intox, Cls.Intox, TEXT("SetDGRBaseAlcoholMax"),
-                             { FK2Arg::Named(TEXT("BaseAlcoholMax"), NewMax) });
+                    F.CallOn(Intox, Cls.Intox, TEXT("SetDGRBaseAlcoholMax"), { FK2Arg::Named(TEXT("BaseAlcoholMax"), NewMax) });
                 });
             });
         });
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 7. ApplyActivePlayerBonusesToBattleCore(PlayerKey: FString)
-    // -------------------------------------------------------------------------
+    // 7. ApplyActivePlayerBonusesToBattleCore
     {
         RemoveExistingFunctionGraph(BP, TEXT("ApplyActivePlayerBonusesToBattleCore"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyActivePlayerBonusesToBattleCore"), Diag,
             { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
         F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
             F.TryCast(F.Var(TEXT("BattleCore")), Cls.Core, [&](const FK2Val& Core) {
-                FK2Val XP;
+                FK2Val XP, BaseMax, BaseHand, AlcB, HandB, FreeB, OffB, MultB;
                 F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
                     FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
                     FK2Arg::Out(XP, TEXT("TotalXP")),
                 });
-                FK2Val BaseMax, BaseHand;
                 F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
                     FK2Arg::Named(TEXT("TotalXP"), XP),
                     FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
                     FK2Arg::Out(BaseMax,  TEXT("AlcoholMax")),
                     FK2Arg::Out(BaseHand, TEXT("HandLimit")),
                 });
-                FK2Val AlcB, HandB, FreeB, OffB, MultB;
                 F.SelfCall(TEXT("GetPlayerSoulStatBonuses"), {
                     FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
                     FK2Arg::Out(AlcB,  TEXT("AlcoholMaxBonus")),
@@ -424,10 +376,8 @@ bool FinalizeSoulAndRabbitManager(
                     FK2Arg::Out(OffB,  TEXT("ReqAlcoholOffset")),
                     FK2Arg::Out(MultB, TEXT("CoinMult")),
                 });
-                F.ExtSet(Core, Cls.Core, TEXT("PlayerAlcoholMax"),
-                         F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { BaseMax + AlcB, F.Int(1) }));
-                F.ExtSet(Core, Cls.Core, TEXT("PlayerHandLimit"),
-                         F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { BaseHand + HandB, F.Int(1) }));
+                F.ExtSet(Core, Cls.Core, TEXT("PlayerAlcoholMax"),        K2Ops::MaxInt(F, BaseMax + AlcB, F.Int(1)));
+                F.ExtSet(Core, Cls.Core, TEXT("PlayerHandLimit"),         K2Ops::MaxInt(F, BaseHand + HandB, F.Int(1)));
                 F.ExtSet(Core, Cls.Core, TEXT("PlayerFreeChangeCount"),   FreeB);
                 F.ExtSet(Core, Cls.Core, TEXT("PlayerSoulAlcoholOffset"), OffB);
                 F.ExtSet(Core, Cls.Core, TEXT("PlayerCoinMultSoul"),      MultB);
@@ -436,12 +386,7 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 8. TryPurchaseSoul(PlayerKey, RequesterPS, RequesterChar, SpotIndex, ReplaceSlotIndex)
-    //    -> (bSuccess: bool, FailCode: int32)
-    //    FailCodes: 0=OK, 1=SpotNotFound, 2=NotPaidEntry, 3=InsufficientCoins,
-    //               4=AlreadyOwnedOrMaxRank, 10=NeedReplaceSlot
-    // -------------------------------------------------------------------------
+    // 8. TryPurchaseSoul (FailCodes: 0=OK, 1=SpotNotFound, 2=NotPaidEntry, 3=InsufficientCoins, 4=AlreadyOwned/Max, 10=NeedReplaceSlot)
     {
         RemoveExistingFunctionGraph(BP, TEXT("TryPurchaseSoul"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TryPurchaseSoul"), Diag, {
@@ -454,11 +399,10 @@ bool FinalizeSoulAndRabbitManager(
             FK2ParamSpec::Out(TEXT("bSuccess"),        BoolT),
             FK2ParamSpec::Out(TEXT("FailCode"),        IntT),
         });
-        F.Set(TEXT("bSuccess"), F.Bool(false));
-        F.Set(TEXT("FailCode"), F.Int(1));
+        F.Set(TEXT("bSuccess"), false);
+        F.Set(TEXT("FailCode"), 1);
 
-        F.DeclareLocal(TEXT("FoundIdx"), IntT);
-        F.Set(TEXT("FoundIdx"), F.Int(-1));
+        F.Local(TEXT("FoundIdx"), F.Int(-1));
         F.ForEach(F.Var(TEXT("SpawnedSoulSpots")), [&](const FK2Val& Idx, const FK2Val& Sp) {
             F.If(Sp == F.Param(TEXT("SpotIndex")), [&] {
                 F.Set(TEXT("FoundIdx"), Idx);
@@ -466,46 +410,40 @@ bool FinalizeSoulAndRabbitManager(
             });
         });
 
-        F.If(F.Var(TEXT("FoundIdx")) >= F.Int(0), [&] {
+        F.If(F.Var(TEXT("FoundIdx")) >= 0, [&] {
             F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
-                FK2Val bPaid = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")),
-                                                 F.Param(TEXT("PlayerKey")), F.Bool(false));
+                FK2Val PKey = F.Param(TEXT("PlayerKey"));
+                FK2Val bPaid = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false));
                 F.IfElse(!bPaid, [&] {
-                    F.Set(TEXT("FailCode"), F.Int(2));
+                    F.Set(TEXT("FailCode"), 2);
                 }, [&] {
-                    F.DeclareLocal(TEXT("EffRow"), NameT);
                     FK2Val RawRow = F.ArrGet(F.Var(TEXT("SpawnedSoulRows")), F.Var(TEXT("FoundIdx")));
                     FK2Val bCur   = F.ArrGet(F.Var(TEXT("SpawnedSoulIsCursed")), F.Var(TEXT("FoundIdx")));
-                    F.Set(TEXT("EffRow"), RawRow);
+                    F.Local(TEXT("EffRow"),    RawRow);
+                    F.Local(TEXT("CurTier"),   F.MapGetOrDefault(F.Var(TEXT("CursedTierByKey")), PKey, F.Int(0)));
+                    F.Local(TEXT("bRejected"), F.Bool(false));
 
-                    F.DeclareLocal(TEXT("CurTier"), IntT);
-                    F.Set(TEXT("CurTier"), F.MapGetOrDefault(F.Var(TEXT("CursedTierByKey")), F.Param(TEXT("PlayerKey")), F.Int(0)));
-
-                    F.DeclareLocal(TEXT("bRejected"), BoolT);
-                    F.Set(TEXT("bRejected"), F.Bool(false));
                     F.If(bCur, [&] {
-                        F.IfElse(F.Var(TEXT("CurTier")) >= F.Int(3), [&] {
-                            F.Set(TEXT("FailCode"), F.Int(4));
-                            F.Set(TEXT("bRejected"), F.Bool(true));
+                        F.IfElse(F.Var(TEXT("CurTier")) >= 3, [&] {
+                            F.Set(TEXT("FailCode"), 4);
+                            F.Set(TEXT("bRejected"), true);
                         }, [&] {
-                            FK2Val TierRow = F.Call(Cls.Catalog, TEXT("GetCursedRowNameForTier"),
-                                                    { FK2Arg::Named(TEXT("TierIndex"), F.Var(TEXT("CurTier"))) });
-                            F.Set(TEXT("EffRow"), TierRow);
+                            F.Set(TEXT("EffRow"), F.Call(Cls.Catalog, TEXT("GetCursedRowNameForTier"),
+                                                         { FK2Arg::Named(TEXT("TierIndex"), F.Var(TEXT("CurTier"))) }));
                         });
                     });
-                    // Reject stale-spot replacement race if caller expected a different soul row on SpotIndex
                     F.IfAnd({
                         [&] { return !F.Var(TEXT("bRejected")); },
                         [&] { return F.Param(TEXT("ExpectedSoulRow")) != F.Name(NAME_None); },
                         [&] { return F.Param(TEXT("ExpectedSoulRow")) != RawRow; },
                         [&] { return F.Param(TEXT("ExpectedSoulRow")) != F.Var(TEXT("EffRow")); },
                     }, [&] {
-                        F.Set(TEXT("FailCode"), F.Int(1));
-                        F.Set(TEXT("bRejected"), F.Bool(true));
+                        F.Set(TEXT("FailCode"), 1);
+                        F.Set(TEXT("bRejected"), true);
                     });
 
                     F.If(!F.Var(TEXT("bRejected")), [&] {
-                        FK2Val bSpecOk, Price, Cat, DrinkID, SkillID;
+                        FK2Val bSpecOk, Price, Cat, DrinkID, SkillID, CurCoins;
                         F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
                             FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("EffRow"))),
                             FK2Arg::Out(bSpecOk, TEXT("bFound")),
@@ -514,112 +452,97 @@ bool FinalizeSoulAndRabbitManager(
                             FK2Arg::Out(DrinkID, TEXT("TargetDrinkID")),
                             FK2Arg::Out(SkillID, TEXT("TargetSkillID")),
                         });
-                        FK2Val CurCoins;
                         F.CallOn(GM, Cls.GM, TEXT("GetPlayerCoins"), {
-                            FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                            FK2Arg::Named(TEXT("PlayerKey"), PKey),
                             FK2Arg::Out(CurCoins, TEXT("Coins")),
                         });
 
                         F.IfElse(!bSpecOk, [&] {
-                            F.Set(TEXT("FailCode"), F.Int(1));
+                            F.Set(TEXT("FailCode"), 1);
                         }, [&] {
                             F.IfElse(CurCoins < Price, [&] {
-                                F.Set(TEXT("FailCode"), F.Int(3));
+                                F.Set(TEXT("FailCode"), 3);
                             }, [&] {
-                                // Category validation & application
-                                F.DeclareLocal(TEXT("bApplyOk"), BoolT);
-                                F.Set(TEXT("bApplyOk"), F.Bool(false));
+                                F.Local(TEXT("bApplyOk"), F.Bool(false));
 
-                                // Cat 1: SinUnlock (global drink unlock)
-                                F.If(Cat == F.Int(1), [&] {
+                                // Cat 1: SinUnlock
+                                F.If(Cat == 1, [&] {
                                     F.TryCast(F.Var(TEXT("DeckAndRules")), Cls.Deck, [&](const FK2Val& Deck) {
                                         FK2Val bUnl;
                                         F.CallOn(Deck, Cls.Deck, TEXT("IsDrinkUnlocked"), {
                                             FK2Arg::Named(TEXT("DrinkID"), DrinkID),
                                             FK2Arg::Out(bUnl, TEXT("bUnlocked")),
                                         });
-                                        F.IfElse(bUnl, [&] {
-                                            F.Set(TEXT("FailCode"), F.Int(4));
-                                        }, [&] {
+                                        F.IfElse(bUnl, [&] { F.Set(TEXT("FailCode"), 4); }, [&] {
                                             F.CallOn(Deck, Cls.Deck, TEXT("UnlockDrink"), { FK2Arg::Named(TEXT("DrinkID"), DrinkID) });
-                                            F.Set(TEXT("bApplyOk"), F.Bool(true));
+                                            F.Set(TEXT("bApplyOk"), true);
                                         });
                                     });
                                 });
 
-                                // Cat 2: SinRankUp (+1 personal rank up to 3 = R4)
-                                F.If(Cat == F.Int(2), [&] {
+                                // Cat 2: SinRankUp
+                                F.If(Cat == 2, [&] {
                                     FK2Val Rk;
                                     F.CallOn(GM, Cls.GM, TEXT("GetPlayerSkillRank"), {
-                                        FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                        FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                         FK2Arg::Named(TEXT("SkillID"), SkillID),
                                         FK2Arg::Out(Rk, TEXT("Rank")),
                                     });
-                                    F.IfElse(Rk >= F.Int(3), [&] {
-                                        F.Set(TEXT("FailCode"), F.Int(4));
-                                    }, [&] {
+                                    F.IfElse(Rk >= 3, [&] { F.Set(TEXT("FailCode"), 4); }, [&] {
                                         F.CallOn(GM, Cls.GM, TEXT("SetPlayerSkillRank"), {
-                                            FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                            FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                             FK2Arg::Named(TEXT("SkillID"), SkillID),
-                                            FK2Arg::Named(TEXT("Rank"), Rk + F.Int(1)),
+                                            FK2Arg::Named(TEXT("Rank"), Rk + 1),
                                         });
-                                        F.Set(TEXT("bApplyOk"), F.Bool(true));
+                                        F.Set(TEXT("bApplyOk"), true);
                                     });
                                 });
 
-                                // Cat 3: DarekaRankUp (+1 personal rank on basic cards 1, 2, 3 up to R4)
-                                F.If(Cat == F.Int(3), [&] {
-                                    F.DeclareLocal(TEXT("AnyUp"), BoolT);
-                                    F.Set(TEXT("AnyUp"), F.Bool(false));
+                                // Cat 3: DarekaRankUp (basic cards 1..3)
+                                F.If(Cat == 3, [&] {
+                                    F.Local(TEXT("AnyUp"), F.Bool(false));
                                     F.ForRange(F.Int(1), F.Int(4), [&](const FK2Val& Sk) {
                                         FK2Val Rk;
                                         F.CallOn(GM, Cls.GM, TEXT("GetPlayerSkillRank"), {
-                                            FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                            FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                             FK2Arg::Named(TEXT("SkillID"), Sk),
                                             FK2Arg::Out(Rk, TEXT("Rank")),
                                         });
-                                        F.If(Rk < F.Int(3), [&] {
+                                        F.If(Rk < 3, [&] {
                                             F.CallOn(GM, Cls.GM, TEXT("SetPlayerSkillRank"), {
-                                                FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                                FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                                 FK2Arg::Named(TEXT("SkillID"), Sk),
-                                                FK2Arg::Named(TEXT("Rank"), Rk + F.Int(1)),
+                                                FK2Arg::Named(TEXT("Rank"), Rk + 1),
                                             });
-                                            F.Set(TEXT("AnyUp"), F.Bool(true));
+                                            F.Set(TEXT("AnyUp"), true);
                                         });
                                     });
-                                    F.IfElse(F.Var(TEXT("AnyUp")), [&] {
-                                        F.Set(TEXT("bApplyOk"), F.Bool(true));
-                                    }, [&] {
-                                        F.Set(TEXT("FailCode"), F.Int(4));
-                                    });
+                                    F.IfElse(F.Var(TEXT("AnyUp")), [&] { F.Set(TEXT("bApplyOk"), true); }, [&] { F.Set(TEXT("FailCode"), 4); });
                                 });
 
-                                // Cat 4 & 5: NextRound effects (do NOT occupy SoulCap)
-                                F.IfOr({ [&] { return Cat == F.Int(4); }, [&] { return Cat == F.Int(5); } }, [&] {
-                                    FK2Val PendCsv = F.MapGetOrDefault(F.Var(TEXT("PendingNextRoundByKey")),
-                                                                       F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
+                                // Cat 4 & 5: NextRound effects
+                                F.If(F.BoolOr(Cat == 4, Cat == 5), [&] {
+                                    FK2Val PendCsv = F.MapGetOrDefault(F.Var(TEXT("PendingNextRoundByKey")), PKey, F.Str(TEXT("")));
                                     F.DeclareLocal(TEXT("PendArr"), NameArr);
                                     F.Set(TEXT("PendArr"), F.SelfCall(TEXT("ParseNameList"), { FK2Arg::Named(TEXT("Csv"), PendCsv) }));
                                     F.ArrAdd(F.Var(TEXT("PendArr")), F.Var(TEXT("EffRow")));
-                                    FK2Val NewCsv = F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("PendArr"))) });
-                                    F.MapAdd(F.Var(TEXT("PendingNextRoundByKey")), F.Param(TEXT("PlayerKey")), NewCsv);
-                                    F.Set(TEXT("bApplyOk"), F.Bool(true));
+                                    F.MapAdd(F.Var(TEXT("PendingNextRoundByKey")), PKey,
+                                             F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("PendArr"))) }));
+                                    F.Set(TEXT("bApplyOk"), true);
                                 });
 
-                                // Cat 6, 7, 8: Passive souls (occupy 1 SoulCap slot, unique per player)
-                                F.If(Cat >= F.Int(6), [&] {
+                                // Cat 6, 7, 8: Passive souls
+                                F.If(Cat >= 6, [&] {
                                     F.DeclareLocal(TEXT("ActArr"), NameArr);
-                                    F.Set(TEXT("ActArr"), F.SelfCall(TEXT("GetPlayerActiveSoulRows"),
-                                                                     { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) }));
+                                    F.Set(TEXT("ActArr"), F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PKey) }));
                                     F.IfElse(F.ArrContains(F.Var(TEXT("ActArr")), F.Var(TEXT("EffRow"))), [&] {
-                                        F.Set(TEXT("FailCode"), F.Int(4));
+                                        F.Set(TEXT("FailCode"), 4);
                                     }, [&] {
-                                        FK2Val XP;
+                                        FK2Val XP, Cap;
                                         F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
-                                            FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                            FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                             FK2Arg::Out(XP, TEXT("TotalXP")),
                                         });
-                                        FK2Val Cap;
                                         F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
                                             FK2Arg::Named(TEXT("TotalXP"), XP),
                                             FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
@@ -627,29 +550,26 @@ bool FinalizeSoulAndRabbitManager(
                                         });
                                         F.IfElse(F.ArrLen(F.Var(TEXT("ActArr"))) >= Cap, [&] {
                                             F.IfAnd({
-                                                [&] { return F.Param(TEXT("ReplaceSlotIndex")) >= F.Int(0); },
+                                                [&] { return F.Param(TEXT("ReplaceSlotIndex")) >= 0; },
                                                 [&] { return F.Param(TEXT("ReplaceSlotIndex")) < F.ArrLen(F.Var(TEXT("ActArr"))); },
                                             }, [&] {
                                                 F.ArrSet(F.Var(TEXT("ActArr")), F.Param(TEXT("ReplaceSlotIndex")), F.Var(TEXT("EffRow")));
-                                                FK2Val NewCsv = F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) });
-                                                F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), F.Param(TEXT("PlayerKey")), NewCsv);
-                                                F.Set(TEXT("bApplyOk"), F.Bool(true));
+                                                F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
+                                                         F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
+                                                F.Set(TEXT("bApplyOk"), true);
                                             }, [&] {
-                                                // Open W_DGR_SoulReplaceHUD on owning PlayerBridge if available
-                                                F.Set(TEXT("FailCode"), F.Int(10));
+                                                F.Set(TEXT("FailCode"), 10);
                                                 F.If(F.Param(TEXT("RequesterPS")).IsValidObj(), [&] {
                                                     FK2Val BrRaw;
-                                                    FK2Val HasBr = F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")),
-                                                                               F.Param(TEXT("RequesterPS")), BrRaw);
-                                                    F.If(HasBr, [&] {
+                                                    F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrRaw), [&] {
                                                         F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
                                                             if (Cls.Bridge->FindFunctionByName(TEXT("Client_OpenSoulReplaceModal"))) {
                                                                 F.CallOn(Br, Cls.Bridge, TEXT("Client_OpenSoulReplaceModal"), {
-                                                                    FK2Arg::Named(TEXT("SpotIndex"), F.Param(TEXT("SpotIndex"))),
+                                                                    FK2Arg::Named(TEXT("SpotIndex"),       F.Param(TEXT("SpotIndex"))),
                                                                     FK2Arg::Named(TEXT("IncomingSoulRow"), F.Var(TEXT("EffRow"))),
-                                                                    FK2Arg::Named(TEXT("IncomingPrice"), Price),
-                                                                    FK2Arg::Named(TEXT("PlayerCoins"), CurCoins),
-                                                                    FK2Arg::Named(TEXT("bNeedsReplace"), F.Bool(true)),
+                                                                    FK2Arg::Named(TEXT("IncomingPrice"),   Price),
+                                                                    FK2Arg::Named(TEXT("PlayerCoins"),     CurCoins),
+                                                                    FK2Arg::Named(TEXT("bNeedsReplace"),   F.Bool(true)),
                                                                     FK2Arg::Named(TEXT("CurrentSoulRows"), F.Var(TEXT("ActArr"))),
                                                                 });
                                                             }
@@ -659,36 +579,37 @@ bool FinalizeSoulAndRabbitManager(
                                             });
                                         }, [&] {
                                             F.ArrAdd(F.Var(TEXT("ActArr")), F.Var(TEXT("EffRow")));
-                                            FK2Val NewCsv = F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) });
-                                            F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), F.Param(TEXT("PlayerKey")), NewCsv);
-                                            F.Set(TEXT("bApplyOk"), F.Bool(true));
+                                            F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
+                                                     F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
+                                            F.Set(TEXT("bApplyOk"), true);
                                         });
                                     });
                                 });
 
-                                // Commit transaction if bApplyOk
+                                // Commit transaction
                                 F.If(F.Var(TEXT("bApplyOk")), [&] {
                                     F.CallOn(GM, Cls.GM, TEXT("SetPlayerCoins"), {
-                                        FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                        FK2Arg::Named(TEXT("PlayerKey"), PKey),
                                         FK2Arg::Named(TEXT("NewCoins"), CurCoins - Price),
                                     });
                                     F.If(bCur, [&] {
-                                        F.MapAdd(F.Var(TEXT("CursedTierByKey")), F.Param(TEXT("PlayerKey")), F.Var(TEXT("CurTier")) + F.Int(1));
+                                        F.MapAdd(F.Var(TEXT("CursedTierByKey")), PKey, F.Var(TEXT("CurTier")) + 1);
                                     });
 
-                                    // Play SFX & destroy soul actor, free spot, pop queued Cursed Soul if pending
                                     FK2Val ActorRef = F.ArrGet(F.Var(TEXT("SpawnedSoulActors")), F.Var(TEXT("FoundIdx")));
                                     F.If(ActorRef.IsValidObj(), [&] {
                                         FK2Val SfxLoc = F.CallOn(ActorRef, AActor::StaticClass(), TEXT("GetActorLocation"));
                                         if (GainSfx && ConfessSfx) {
                                             F.IfElse(bCur, [&] {
-                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"),
-                                                       { FK2Arg::Named(TEXT("Sound"), F.Obj(ConfessSfx, USoundBase::StaticClass())),
-                                                         FK2Arg::Named(TEXT("Location"), SfxLoc) });
+                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), {
+                                                    FK2Arg::Named(TEXT("Sound"), F.Obj(ConfessSfx, USoundBase::StaticClass())),
+                                                    FK2Arg::Named(TEXT("Location"), SfxLoc),
+                                                });
                                             }, [&] {
-                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"),
-                                                       { FK2Arg::Named(TEXT("Sound"), F.Obj(GainSfx, USoundBase::StaticClass())),
-                                                         FK2Arg::Named(TEXT("Location"), SfxLoc) });
+                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), {
+                                                    FK2Arg::Named(TEXT("Sound"), F.Obj(GainSfx, USoundBase::StaticClass())),
+                                                    FK2Arg::Named(TEXT("Location"), SfxLoc),
+                                                });
                                             });
                                         }
                                         F.CallOn(ActorRef, AActor::StaticClass(), TEXT("DestroyActor"));
@@ -698,20 +619,18 @@ bool FinalizeSoulAndRabbitManager(
                                     F.ArrRemoveAt(F.Var(TEXT("SpawnedSoulRows")),     F.Var(TEXT("FoundIdx")));
                                     F.ArrRemoveAt(F.Var(TEXT("SpawnedSoulIsCursed")), F.Var(TEXT("FoundIdx")));
 
-                                    F.If(F.Var(TEXT("PendingCursedQueue")) > F.Int(0), [&] {
-                                        F.Set(TEXT("PendingCursedQueue"), F.Var(TEXT("PendingCursedQueue")) - F.Int(1));
+                                    F.If(F.Var(TEXT("PendingCursedQueue")) > 0, [&] {
+                                        F.Set(TEXT("PendingCursedQueue"), F.Var(TEXT("PendingCursedQueue")) - 1);
                                         F.SelfCall(TEXT("SpawnOrQueueCursedSoul"));
                                     });
 
                                     F.SelfCall(TEXT("SyncPlayerSoulStateToGM"), {
-                                        FK2Arg::Named(TEXT("PlayerKey"),  F.Param(TEXT("PlayerKey"))),
+                                        FK2Arg::Named(TEXT("PlayerKey"),  PKey),
                                         FK2Arg::Named(TEXT("TargetChar"), F.Param(TEXT("RequesterChar"))),
                                     });
                                     F.If(F.Param(TEXT("RequesterPS")).IsValidObj(), [&] {
                                         FK2Val BrN;
-                                        FK2Val HasN = F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")),
-                                                                  F.Param(TEXT("RequesterPS")), BrN);
-                                        F.If(HasN, [&] {
+                                        F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrN), [&] {
                                             F.TryCast(BrN, Cls.Bridge, [&](const FK2Val& Br) {
                                                 if (Cls.Bridge->FindFunctionByName(TEXT("Client_NotifySoulAbsorbed"))) {
                                                     F.CallOn(Br, Cls.Bridge, TEXT("Client_NotifySoulAbsorbed"), {
@@ -721,8 +640,8 @@ bool FinalizeSoulAndRabbitManager(
                                             });
                                         });
                                     });
-                                    F.Set(TEXT("bSuccess"), F.Bool(true));
-                                    F.Set(TEXT("FailCode"), F.Int(0));
+                                    F.Set(TEXT("bSuccess"), true);
+                                    F.Set(TEXT("FailCode"), 0);
                                 });
                             });
                         });
@@ -730,44 +649,55 @@ bool FinalizeSoulAndRabbitManager(
                 });
             });
         });
+        // On non-replacement failure (1/2/3/4), close the client's pending PraySoul anim & movement lock immediately
+        F.IfAnd({
+            [&] { return !F.Var(TEXT("bSuccess")); },
+            [&] { return F.Var(TEXT("FailCode")) != 10; },
+            [&] { return F.Param(TEXT("RequesterPS")).IsValidObj(); },
+        }, [&] {
+            F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+                FK2Val BrF;
+                F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrF), [&] {
+                    F.TryCast(BrF, Cls.Bridge, [&](const FK2Val& Br) {
+                        if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
+                            F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                        }
+                    });
+                });
+            });
+        });
         F.End();
     }
 
-    // -------------------------------------------------------------------------
-    // 9. TryCollectRabbit(PlayerKey: FString, RequesterChar: APlayerCharacter*) -> bool
-    // -------------------------------------------------------------------------
+    // 9. TryCollectRabbit
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TryCollectRabbit"), Diag, {
             FK2ParamSpec::In(TEXT("PlayerKey"),     StrT),
             FK2ParamSpec::In(TEXT("RequesterChar"), CharT),
         }, &BoolT);
-        F.DeclareLocal(TEXT("Ok"), BoolT);
-        F.Set(TEXT("Ok"), F.Bool(false));
-
+        F.Local(TEXT("Ok"), F.Bool(false));
         F.IfAnd({
             [&] { return F.Var(TEXT("SpawnedRabbitActor")).IsValidObj(); },
             [&] { return !F.Var(TEXT("bRabbitCollectedThisIntermission")); },
         }, [&] {
             F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
-                FK2Val bPaid = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")),
-                                                 F.Param(TEXT("PlayerKey")), F.Bool(false));
-                F.If(bPaid, [&] {
-                    F.Set(TEXT("bRabbitCollectedThisIntermission"), F.Bool(true));
+                FK2Val PKey = F.Param(TEXT("PlayerKey"));
+                F.If(F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)), [&] {
+                    F.Set(TEXT("bRabbitCollectedThisIntermission"), true);
                     F.ExtSet(GM, Cls.GM, TEXT("bRabbitSpawned"), F.Bool(false));
                     FK2Val CurCoins;
                     F.CallOn(GM, Cls.GM, TEXT("GetPlayerCoins"), {
-                        FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                        FK2Arg::Named(TEXT("PlayerKey"), PKey),
                         FK2Arg::Out(CurCoins, TEXT("Coins")),
                     });
-                    FK2Val NewCoins = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Min"), { CurCoins + F.Int(50), F.Int(999) });
                     F.CallOn(GM, Cls.GM, TEXT("SetPlayerCoins"), {
-                        FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
-                        FK2Arg::Named(TEXT("NewCoins"), NewCoins),
+                        FK2Arg::Named(TEXT("PlayerKey"), PKey),
+                        FK2Arg::Named(TEXT("NewCoins"), K2Ops::MinInt(F, CurCoins + 50, F.Int(999))),
                     });
                     F.TryCast(F.Var(TEXT("SpawnedRabbitActor")), Cls.RabbitActor, [&](const FK2Val& Rab) {
                         F.CallOn(Rab, Cls.RabbitActor, TEXT("TriggerCollectVisuals"));
                     });
-                    F.Set(TEXT("Ok"), F.Bool(true));
+                    F.Set(TEXT("Ok"), true);
                 });
             });
         });
@@ -775,7 +705,6 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // Build pool, spawning, round lifecycle & EventGraph handlers (second TU to keep files <= 800 lines)
     BuildSoulManagerSpawningAndLifecycle(BP, Cls, Diag);
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {

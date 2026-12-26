@@ -21,28 +21,13 @@
 
 namespace DGRK2 {
 
-namespace {
-
-FK2Val MakeSpawnXform(FK2Builder& F, const FVector& Loc, const FRotator& Rot = FRotator::ZeroRotator) {
-    FK2Val L = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), { F.Float(Loc.X), F.Float(Loc.Y), F.Float(Loc.Z) });
-    FK2Val R = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeRotator"), {
-        FK2Arg::Named(TEXT("Roll"), F.Float(Rot.Roll)), FK2Arg::Named(TEXT("Pitch"), F.Float(Rot.Pitch)), FK2Arg::Named(TEXT("Yaw"), F.Float(Rot.Yaw)),
-    });
-    FK2Val S = F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeVector"), { F.Float(1.0f), F.Float(1.0f), F.Float(1.0f) });
-    return F.Call(UKismetMathLibrary::StaticClass(), TEXT("MakeTransform"), {
-        FK2Arg::Named(TEXT("Location"), L), FK2Arg::Named(TEXT("Rotation"), R), FK2Arg::Named(TEXT("Scale"), S),
-    });
-}
-
-} // namespace
-
 void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag) {
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
     const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     const FEdGraphPinType StrT  = FK2Emitter::PinString();
     const FEdGraphPinType PST   = FK2Emitter::PinObject(APlayerState::StaticClass());
     const FEdGraphPinType CharT = FK2Emitter::PinObject(APlayerCharacter::StaticClass());
-    constexpr uint32 kNetMcRel = FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable;
+    constexpr uint32 kNetMcRel  = FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable;
 
     // 1. IsLloydVisualComponent(CompName) -> bIsLloydVisual
     {
@@ -71,25 +56,25 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("HideLloydVisuals"), Diag);
         F.If(F.Var(TEXT("bHideLloydVisuals")), [&] {
             F.If(!F.Var(TEXT("BartenderActor")).IsValidObj(), [&] {
-                F.TryCast(F.Call(UGameplayStatics::StaticClass(), TEXT("GetActorOfClass"), { F.Cls(ASpaceRigBar::StaticClass()) }),
-                          ASpaceRigBar::StaticClass(), [&](const FK2Val& Bar) { F.Set(TEXT("BartenderActor"), Bar); });
+                F.TryCast(K2Ops::GetActorOfClass(F, ASpaceRigBar::StaticClass()), ASpaceRigBar::StaticClass(), [&](const FK2Val& Bar) {
+                    F.Set(TEXT("BartenderActor"), Bar);
+                });
             });
             FK2Val Bar = F.Var(TEXT("BartenderActor"));
             F.If(Bar.IsValidObj(), [&] {
-                F.DeclareLocal(TEXT("Cnt"), IntT); F.Set(TEXT("Cnt"), F.Int(0));
+                F.Local(TEXT("Cnt"), F.Int(0));
                 FK2Val Comps = F.CallOn(Bar, AActor::StaticClass(), TEXT("K2_GetComponentsByClass"), { F.Cls(USceneComponent::StaticClass()) });
                 F.ForEach(Comps, [&](const FK2Val&, const FK2Val& Comp) {
                     FK2Val Nm = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { Comp });
-                    FK2Val Match; F.SelfCall(TEXT("IsLloydVisualComponent"), { FK2Arg::Named(TEXT("CompName"), Nm), FK2Arg::Out(Match, TEXT("bIsLloydVisual")) });
+                    FK2Val Match;
+                    F.SelfCall(TEXT("IsLloydVisualComponent"), { FK2Arg::Named(TEXT("CompName"), Nm), FK2Arg::Out(Match, TEXT("bIsLloydVisual")) });
                     F.If(Match, [&] {
                         F.TryCast(Comp, USceneComponent::StaticClass(), [&](const FK2Val& SC) {
-                            F.CallOn(SC, USceneComponent::StaticClass(), TEXT("SetVisibility"), {
-                                FK2Arg::Named(TEXT("bNewVisibility"), F.Bool(false)), FK2Arg::Named(TEXT("bPropagateToChildren"), F.Bool(true)),
-                            });
+                            K2Ops::SetComponentVisibility(F, SC, F.Bool(false), true);
                             F.CallOn(SC, USceneComponent::StaticClass(), TEXT("SetHiddenInGame"), {
                                 FK2Arg::Named(TEXT("NewHidden"), F.Bool(true)), FK2Arg::Named(TEXT("bPropagateToChildren"), F.Bool(true)),
                             });
-                            F.Set(TEXT("Cnt"), F.Var(TEXT("Cnt")) + F.Int(1));
+                            F.Set(TEXT("Cnt"), F.Var(TEXT("Cnt")) + 1);
                         });
                     });
                 });
@@ -111,16 +96,25 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         });
         FK2Val PS = F.Param(TEXT("InPlayerState"));
         F.If(PS.IsValidObj(), [&] {
-            FK2Val Key = F.CallOn(PS, APlayerState::StaticClass(), TEXT("GetPlayerName")) + F.Str(TEXT("_")) + F.Param(TEXT("InClientGuid"));
+            FK2Val Key = F.CallOn(PS, APlayerState::StaticClass(), TEXT("GetPlayerName")) + TEXT("_") + F.Param(TEXT("InClientGuid"));
             F.MapAdd(F.Var(TEXT("PlayerKeysByState")), PS, Key);
+            FK2Val Br;
+            F.IfAnd({ [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), PS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
+                F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), Key);
+            });
             F.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
             F.SelfCall(TEXT("SyncBridgeEconomyFromKey"),        { FK2Arg::Named(TEXT("PlayerKey"), Key) });
+            F.If(F.Var(TEXT("SoulAndRabbitManager")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("SoulAndRabbitManager")), C.SoulMgr, TEXT("SyncPlayerBridgeSoulCSVs"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), Key),
+                });
+            });
             F.Print(F.Str(TEXT("[DGR_MOD] Registered PlayerKey=")) + Key, false);
         });
         F.End();
     }
 
-    // 4. EventGraph pre-handlers: EnforceLloydHidden, HandlePlayerCharacterPossesed, HandlePlayerStateDestroyed
+    // 4. EventGraph pre-handlers
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("EnforceLloydHidden"), Diag);
         Ev.SelfCall(TEXT("HideLloydVisuals"));
@@ -140,7 +134,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         Ev.TryCast(Ev.Param(TEXT("DestroyedActor")), APlayerState::StaticClass(), [&](const FK2Val& PS) {
             FK2Val Key;
             Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerKeysByState")), PS, Key), [&] {
-                Ev.MapAdd(Ev.Var(TEXT("DisconnectTimestamps")), Key, Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds")));
+                Ev.MapAdd(Ev.Var(TEXT("DisconnectTimestamps")), Key, K2Ops::GetGameTimeSeconds(Ev));
                 Ev.SelfCall(TEXT("HandlePlayerDisconnectedDuringWipe"), { FK2Arg::Named(TEXT("PlayerKey"), Key) });
                 Ev.MapRemove(Ev.Var(TEXT("PlayerKeysByState")), PS);
             });
@@ -164,8 +158,12 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             F.ForEach(F.ExtGet(GS, AGameStateBase::StaticClass(), TEXT("PlayerArray")), [&](const FK2Val&, const FK2Val& PS) {
                 F.IfAnd({ [&] { return PS.IsValidObj(); }, [&] { return !F.MapContains(F.Var(TEXT("PlayerBridges")), PS); } }, [&] {
                     F.TryCast(F.CallOn(PS, AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
-                        FK2Val Br = F.SpawnActor(C.Bridge, MakeSpawnXform(F, FVector::ZeroVector), { FK2Arg::Named(TEXT("Owner"), PC) });
+                        FK2Val Br = F.SpawnActor(C.Bridge, K2Ops::MakeTransform(F, FVector::ZeroVector), { FK2Arg::Named(TEXT("Owner"), PC) });
                         F.ExtSet(Br, C.Bridge, TEXT("OwnerPlayerState"), PS);
+                        FK2Val RegK;
+                        F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
+                            F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), RegK);
+                        });
                         F.MapAdd(F.Var(TEXT("PlayerBridges")), PS, Br);
                         F.BindDelegate(PS, AActor::StaticClass(), TEXT("OnDestroyed"), TEXT("HandlePlayerStateDestroyed"));
                         F.TryCast(PC, AFSDPlayerController::StaticClass(), [&](const FK2Val& FPC) {
@@ -189,10 +187,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
         Ev.If(FB.IsValidObj(), [&] {
             FK2Val San = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Replace"), {
-                FK2Arg::Named(TEXT("SourceString"), Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_NameToString"), { LocRow })),
+                FK2Arg::Named(TEXT("SourceString"), K2Ops::NameToString(Ev, LocRow)),
                 FK2Arg::Named(TEXT("From"), Ev.Str(TEXT("-"))), FK2Arg::Named(TEXT("To"), Ev.Str(TEXT("_"))),
             });
-            FK2Val Path = Ev.Str(TEXT("/Game/DGR_Mod/Audio/Voice/SW_DGR_")) + San + Ev.Str(TEXT(".SW_DGR_")) + San;
+            FK2Val Path = Ev.Str(TEXT("/Game/DGR_Mod/Audio/Voice/SW_DGR_")) + San + TEXT(".SW_DGR_") + San;
             Ev.CallOn(FB, C.Femme, TEXT("PlayVoiceByPath"), {
                 FK2Arg::Named(TEXT("InAssetPath"), Path), FK2Arg::Named(TEXT("OptionalClipRow"), Ev.Param(TEXT("ClipRowName"))),
             });
@@ -202,7 +200,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     FK2Arg::Named(TEXT("v1"), Ev.CallOn(Pwn, AActor::StaticClass(), TEXT("K2_GetActorLocation"))),
                     FK2Arg::Named(TEXT("v2"), Ev.CallOn(FB,  AActor::StaticClass(), TEXT("K2_GetActorLocation"))),
                 });
-                Ev.If(Dist <= Ev.Float(1850.0f), [&] {
+                Ev.If(Dist <= 1850.0f, [&] {
                     FK2Val Txt, Spk;
                     Ev.Call(C.Loc, TEXT("GetBattleOrBarText"), {
                         FK2Arg::Named(TEXT("RowName"), LocRow), FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
@@ -212,8 +210,8 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                         FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))), FK2Arg::Out(Spk, TEXT("FemmeSpeakerName")),
                     });
                     FK2Val VDur = Ev.ExtGet(FB, C.Femme, TEXT("LastVoiceDuration"));
-                    FK2Val FbD  = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { Ev.Param(TEXT("Duration")), Ev.Float(2.5f) });
-                    FK2Val EffD = GMSelFlt(Ev, VDur > Ev.Float(0.2f), VDur + Ev.Float(0.35f), FbD);
+                    FK2Val FbD  = K2Ops::FMax(Ev, Ev.Param(TEXT("Duration")), Ev.Float(2.5f));
+                    FK2Val EffD = K2Ops::SelectFloat(Ev, VDur > 0.2f, VDur + 0.35f, FbD);
                     Ev.SelfCall(TEXT("DispatchNativeFemmeSubtitle"), {
                         FK2Arg::Named(TEXT("InSpeaker"), Spk), FK2Arg::Named(TEXT("InText"), Txt), FK2Arg::Named(TEXT("InDuration"), EffD),
                     });
@@ -227,7 +225,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2ParamSpec::In(TEXT("User"), CharT),
             FK2ParamSpec::In(TEXT("Key"), FK2Emitter::PinByte(StaticEnum<EInputKeys>())),
         });
-        Ev.Set(TEXT("TipReactionCount"), Ev.Var(TEXT("TipReactionCount")) + Ev.Int(1));
+        Ev.Set(TEXT("TipReactionCount"), Ev.Var(TEXT("TipReactionCount")) + 1);
         Ev.SelfCall(TEXT("Multicast_FemmeSpeak"), {
             FK2Arg::Named(TEXT("LocRowName"),  Ev.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_040"))),
             FK2Arg::Named(TEXT("ClipRowName"), Ev.Name(TEXT("None"))),
@@ -239,18 +237,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("BindBarInteractions"), Diag);
         F.If(!F.Var(TEXT("bBarInteractionsBound")), [&] {
-            F.Set(TEXT("bBarInteractionsBound"), F.Bool(true));
-            FK2Val Actors;
-            F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
-                FK2Arg::Named(TEXT("ActorClass"), F.Cls(AActor::StaticClass())), FK2Arg::Out(Actors, TEXT("OutActors")),
-            });
-            F.ForEach(Actors, [&](const FK2Val&, const FK2Val& A) {
-                FK2Val HasTip = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Contains"), {
-                    FK2Arg::Named(TEXT("SearchIn"),  F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { A })),
-                    FK2Arg::Named(TEXT("Substring"), F.Str(TEXT("TipJar"))),
-                    FK2Arg::Named(TEXT("bUseCase"),  F.Bool(false)),
-                });
-                F.If(HasTip, [&] {
+            F.Set(TEXT("bBarInteractionsBound"), true);
+            F.ForEach(K2Ops::GetAllActorsOfClass(F, AActor::StaticClass()), [&](const FK2Val&, const FK2Val& A) {
+                FK2Val ObjName = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { A });
+                F.If(K2Ops::StringContains(F, ObjName, F.Str(TEXT("TipJar"))), [&] {
                     FK2Val Comp = F.CallOn(A, AActor::StaticClass(), TEXT("GetComponentByClass"), { F.Cls(UInstantUsable::StaticClass()) });
                     F.TryCast(Comp, UInstantUsable::StaticClass(), [&](const FK2Val& IU) {
                         F.Set(TEXT("TipJarUsable"), IU);
@@ -262,22 +252,16 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         F.End();
     }
 
-    // 7. ReceiveBeginPlay, HandleCounterUsableUsed, InitSession5Systems, Multicast_CloseBarMenus, Multicast_ClearSubtitles, InitSession6Systems
+    // 7. ReceiveBeginPlay, HandleCounterUsableUsed, InitSession5/6, Multicast_CloseBarMenus, Multicast_ClearSubtitles
     {
         FK2Builder Ev = FK2Builder::BeginEvent(GMBP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         Ev.SelfCall(TEXT("HideLloydVisuals"));
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("EnforceLloydHidden"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(1.0f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-        });
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceLloydHidden"), Ev.Float(1.0f), true);
         Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-            Ev.Set(TEXT("FemmeBillboard"), Ev.SpawnActor(C.Femme, MakeSpawnXform(Ev, FVector(2312.6f, -775.4f, -693.0f))));
+            Ev.Set(TEXT("FemmeBillboard"), Ev.SpawnActor(C.Femme, K2Ops::MakeTransform(Ev, FVector(2312.6f, -775.4f, -693.0f))));
             Ev.SelfCall(TEXT("BindBarInteractions"));
             Ev.SelfCall(TEXT("PollPlayerArray"));
-            Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-                FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("PollPlayerArray"))),
-                FK2Arg::Named(TEXT("Time"), Ev.Float(0.25f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-            });
+            K2Ops::SetSelfTimer(Ev, TEXT("PollPlayerArray"), Ev.Float(0.25f), true);
             Ev.Print(Ev.Str(TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized")), false);
             Ev.SelfCall(TEXT("InitSession5Systems"));
         });
@@ -301,8 +285,8 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                         FK2Val BC = Ev.Var(TEXT("BattleCore"));
                         Ev.If(BC.IsValidObj(), [&] {
                             Ev.ExtSet(BC, C.Core, TEXT("ActiveDrinkerChar"), User);
-                            Ev.SelfCall(TEXT("InitPlayerHandIfEmpty"),         { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
-                            Ev.SelfCall(TEXT("SnapshotSinglePlayerPreRound"),  { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
+                            Ev.SelfCall(TEXT("InitPlayerHandIfEmpty"),        { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
+                            Ev.SelfCall(TEXT("SnapshotSinglePlayerPreRound"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                             Ev.ExtSet(BC, C.Core, TEXT("ActivePlayerKey"), RegK);
                             FK2Val XP, AlcMax, HLim, TrkCnt, Lv;
                             Ev.SelfCall(TEXT("GetPlayerLiverXP"), { FK2Arg::Named(TEXT("PlayerKey"), RegK), FK2Arg::Out(XP, TEXT("TotalXP")) });
@@ -323,12 +307,17 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                                     FK2Arg::Named(TEXT("BaseAlcoholMax"), Ev.ExtGet(BC, C.Core, TEXT("PlayerAlcoholMax"))),
                                 });
                             });
-                            FK2Val EffM; Ev.CallOn(BC, C.Core, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffM, TEXT("MaxAlc")) });
-                            FK2Val CurA; Ev.SelfCall(TEXT("PullCurrentAlcoholFromDRG"), {
+                            FK2Val EffM, CurA;
+                            Ev.CallOn(BC, C.Core, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffM, TEXT("MaxAlc")) });
+                            Ev.SelfCall(TEXT("PullCurrentAlcoholFromDRG"), {
                                 FK2Arg::Named(TEXT("TargetChar"), User), FK2Arg::Named(TEXT("AlcoholMax"), EffM), FK2Arg::Out(CurA, TEXT("CurrentAlcohol")),
                             });
                             Ev.ExtSet(BC, C.Core, TEXT("PlayerCurrentAlcohol"), CurA);
-                            Ev.If(Ev.ExtGet(BC, C.Core, TEXT("BattlePhase")) == Ev.Int(12), [&] {
+                            Ev.If(Ev.ExtGet(BC, C.Core, TEXT("BattlePhase")) == 12, [&] {
+                                Ev.If(Ev.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+                                    Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+                                });
+                                GMRestartRoundBGM(Ev, C.Jukebox, C.Core);
                                 Ev.CallOn(BC, C.Core, TEXT("EnterPlayDrinkToBoard"));
                             });
                             Ev.SelfCall(TEXT("SyncActivePlayerHUDState"));
@@ -354,10 +343,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("InitSession5Systems"), Diag);
-        FK2Val Cnt = Ev.SpawnActor(C.Counter, MakeSpawnXform(Ev, FVector(2312.6f, -693.6f, -687.6f), FRotator(0.f, -180.f, 0.f)));
+        FK2Val Cnt = Ev.SpawnActor(C.Counter, K2Ops::MakeTransform(Ev, FVector(2312.6f, -693.6f, -687.6f), FRotator(0.f, -180.f, 0.f)));
         Ev.Set(TEXT("BarCounter"), Cnt);
-        Ev.Set(TEXT("JukeboxController"), Ev.SpawnActor(C.Jukebox, MakeSpawnXform(Ev, FVector(2329.8f, 427.7f, -699.5f), FRotator(0.f, -180.f, 0.f))));
-        Ev.Set(TEXT("SeatController"),    Ev.SpawnActor(C.Seat,    MakeSpawnXform(Ev, FVector(2312.6f, -565.0f, -625.0f), FRotator(0.f, -90.f, 0.f))));
+        Ev.Set(TEXT("JukeboxController"), Ev.SpawnActor(C.Jukebox, K2Ops::MakeTransform(Ev, FVector(2329.8f, 427.7f, -699.5f), FRotator(0.f, -180.f, 0.f))));
+        Ev.Set(TEXT("SeatController"),    Ev.SpawnActor(C.Seat,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -565.0f, -625.0f), FRotator(0.f, -90.f, 0.f))));
         Ev.BindDelegate(Ev.ExtGet(Cnt, C.Counter, TEXT("CounterUsable")), UInstantUsable::StaticClass(), TEXT("OnUsedBy"), TEXT("HandleCounterUsableUsed"));
         Ev.Print(Ev.Str(TEXT("[DGR_MOD] Session 5 BarCounter, JukeboxController and SeatController spawned")), false);
         Ev.SelfCall(TEXT("InitSession6Systems"));
@@ -380,65 +369,56 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("InitSession6Systems"), Diag);
-        FK2Val Deck = Ev.SpawnActor(C.Deck, MakeSpawnXform(Ev, FVector(2323.0f, -610.0f, -687.0f)));
-        Ev.Set(TEXT("DeckAndRules"), Deck);
-        FK2Val VFX  = Ev.SpawnActor(C.VFX,  MakeSpawnXform(Ev, FVector(2323.0f, -610.0f, -687.0f)));
-        Ev.Set(TEXT("DrinkVFXController"), VFX);
-        FK2Val Coin = Ev.SpawnActor(C.Coin, MakeSpawnXform(Ev, FVector(2312.6f, -610.0f, -565.0f)));
-        Ev.Set(TEXT("CoinFlipActor"), Coin);
-        FK2Val Core = Ev.SpawnActor(C.Core, MakeSpawnXform(Ev, FVector(2323.0f, -610.0f, -687.0f)));
-        Ev.Set(TEXT("BattleCore"), Core);
+        const FVector BaseLoc(2323.0f, -610.0f, -687.0f);
+        FK2Val Deck = Ev.SpawnActor(C.Deck,    K2Ops::MakeTransform(Ev, BaseLoc));
+        FK2Val VFX  = Ev.SpawnActor(C.VFX,     K2Ops::MakeTransform(Ev, BaseLoc));
+        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -610.0f, -565.0f)));
+        FK2Val Core = Ev.SpawnActor(C.Core,    K2Ops::MakeTransform(Ev, BaseLoc));
+        FK2Val SM   = Ev.SpawnActor(C.SoulMgr, K2Ops::MakeTransform(Ev, BaseLoc));
+        Ev.Set(TEXT("DeckAndRules"),         Deck);
+        Ev.Set(TEXT("DrinkVFXController"),   VFX);
+        Ev.Set(TEXT("CoinFlipActor"),        Coin);
+        Ev.Set(TEXT("BattleCore"),           Core);
+        Ev.Set(TEXT("SoulAndRabbitManager"), SM);
         Ev.ExtSet(Core, C.Core, TEXT("OwnerGameManager"),   Ev.Self());
         Ev.ExtSet(Core, C.Core, TEXT("DeckAndRules"),       Deck);
         Ev.ExtSet(Core, C.Core, TEXT("DrinkVFXController"), VFX);
         Ev.ExtSet(Core, C.Core, TEXT("CoinFlipActor"),      Coin);
-        FK2Val SM = Ev.SpawnActor(C.SoulMgr, MakeSpawnXform(Ev, FVector(2323.0f, -610.0f, -687.0f)));
-        Ev.Set(TEXT("SoulAndRabbitManager"), SM);
         Ev.CallOn(SM, C.SoulMgr, TEXT("InitManager"), {
             FK2Arg::Named(TEXT("InGM"), Ev.Self()), FK2Arg::Named(TEXT("InDeck"), Deck), FK2Arg::Named(TEXT("InCore"), Core),
         });
         Ev.Print(Ev.Str(TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController, CoinFlipActor and SoulAndRabbitManager spawned")), false);
-        Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
-            FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("TickFemmeIdleSoberingTimer"))),
-            FK2Arg::Named(TEXT("Time"), Ev.Float(0.25f)), FK2Arg::Named(TEXT("bLooping"), Ev.Bool(true)),
-        });
+        K2Ops::SetSelfTimer(Ev, TEXT("TickFemmeIdleSoberingTimer"), Ev.Float(0.25f), true);
         Ev.End();
     }
 
-    // 8. HandleBattleRoundEnded(Outcome, WonLevel) (includes DGRRoundXP::Commit inline!)
+    // 8. HandleBattleRoundEnded(Outcome, WonLevel)
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleBattleRoundEnded"), Diag);
-        Ev.Set(TEXT("bRoundActive"), Ev.Bool(false));
-        Ev.ForEach(Ev.MapKeys(Ev.Var(TEXT("PendingLiverXPByKey"))), [&](const FK2Val&, const FK2Val& K) {
-            FK2Val DX; Ev.MapTryGet(Ev.Var(TEXT("PendingLiverXPByKey")), K, DX);
-            Ev.SelfCall(TEXT("AddPlayerLiverXP"), {
-                FK2Arg::Named(TEXT("PlayerKey"), K), FK2Arg::Named(TEXT("DeltaXP"), DX),
-                FK2Arg::Named(TEXT("bInHardMode"), Ev.Var(TEXT("bHardMode"))),
-            });
-        });
-        Ev.MapClear(Ev.Var(TEXT("PendingLiverXPByKey")));
+        Ev.Set(TEXT("bRoundActive"), false);
+        Ev.SelfCall(TEXT("CommitPendingLiverXP"));
 
-        Ev.If(Ev.Param(TEXT("Outcome")) == Ev.Int(2), [&] {
+        Ev.If(Ev.Param(TEXT("Outcome")) == 2, [&] {
             FK2Val WonL = Ev.Param(TEXT("WonLevel"));
-            Ev.Set(TEXT("LastWonLevel"), WonL);
-            Ev.Set(TEXT("LevelWinCount"), Ev.Var(TEXT("LevelWinCount")) + Ev.Int(1));
+            Ev.Set(TEXT("LastWonLevel"),  WonL);
+            Ev.Set(TEXT("LevelWinCount"), Ev.Var(TEXT("LevelWinCount")) + 1);
             Ev.Set(TEXT("SavedWonRound"), Ev.Var(TEXT("CurrentRound")));
-            Ev.IfElse(Ev.Var(TEXT("LevelWinCount")) < Ev.Int(3), [&] {
-                Ev.Set(TEXT("CurrentRound"), Ev.Var(TEXT("CurrentRound")) + Ev.Int(1));
+            Ev.IfElse(Ev.Var(TEXT("LevelWinCount")) < 3, [&] {
+                Ev.Set(TEXT("CurrentRound"), Ev.Var(TEXT("CurrentRound")) + 1);
             }, [&] {
-                Ev.Set(TEXT("LevelWinCount"), Ev.Int(0));
-                Ev.Set(TEXT("CurrentRound"),  Ev.Int(1));
-                Ev.Set(TEXT("CurrentLevel"),  Ev.Var(TEXT("CurrentLevel")) + Ev.Int(1));
+                Ev.Set(TEXT("LevelWinCount"), 0);
+                Ev.Set(TEXT("CurrentRound"),  1);
+                Ev.Set(TEXT("CurrentLevel"),  Ev.Var(TEXT("CurrentLevel")) + 1);
             });
             Ev.SelfCall(TEXT("ClearAllPlayersRoundPenalties"));
             Ev.SelfCall(TEXT("WakeAllDownedInPlaceAt99"));
             FK2Val BC = Ev.Var(TEXT("BattleCore"));
             FK2Val BaseR = Ev.ExtGet(BC, C.Core, TEXT("LastBaseVictoryReward"));
-            FK2Val Rew   = GMSelInt(Ev, BaseR > Ev.Int(0), BaseR, Ev.ExtGet(BC, C.Core, TEXT("LastVictoryReward")));
+            FK2Val Rew   = K2Ops::SelectInt(Ev, BaseR > 0, BaseR, Ev.ExtGet(BC, C.Core, TEXT("LastVictoryReward")));
             Ev.SelfCall(TEXT("AwardVictoryToParticipants"), { FK2Arg::Named(TEXT("RewardCoins"), Rew), FK2Arg::Named(TEXT("WonLevel"), WonL) });
             FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
             Ev.IfElse(Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill")), [&] {
-                Ev.Set(TEXT("bLustSoulUnlocked"), Ev.Bool(true));
+                Ev.Set(TEXT("bLustSoulUnlocked"), true);
                 Ev.If(FB.IsValidObj(), [&] { Ev.CallOn(FB, C.Femme, TEXT("StartOverkillPukeAndDepart"), { FK2Arg::Named(TEXT("WonLevel"), WonL) }); });
             }, [&] {
                 Ev.If(FB.IsValidObj(), [&] {
@@ -462,8 +442,22 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("EnforcePassedOutReviveBlock"), Diag);
         FK2Val Ch = Ev.Param(TEXT("TargetChar"));
         Ev.If(Ch.IsValidObj(), [&] {
-            FK2Val Key; Ev.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
-            FK2Val Down; Ev.SelfCall(TEXT("IsPlayerDownedInGame"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Down, TEXT("bIsDowned")) });
+            // Release soul interact lock & close modal if player passes out mid-inspection
+            Ev.TryCast(Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), C.Intox, [&](const FK2Val& IC) {
+                Ev.CallOn(IC, C.Intox, TEXT("SetDGRSoulInteractLock"), { FK2Arg::Named(TEXT("bLocked"), Ev.Bool(false)) });
+            });
+            FK2Val ChPS = Ev.ExtGet(Ch, APawn::StaticClass(), TEXT("PlayerState"));
+            Ev.If(ChPS.IsValidObj(), [&] {
+                FK2Val BrRaw;
+                Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerBridges")), ChPS, BrRaw), [&] {
+                    Ev.TryCast(BrRaw, C.Bridge, [&](const FK2Val& Br) {
+                        Ev.CallOn(Br, C.Bridge, TEXT("Client_CloseSoulReplaceModal"));
+                    });
+                });
+            });
+            FK2Val Key, Down;
+            Ev.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
+            Ev.SelfCall(TEXT("IsPlayerDownedInGame"),    { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Down, TEXT("bIsDowned")) });
             Ev.If(Down, [&] {
                 FK2Val Us = Ev.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("UsableComponent"));
                 Ev.If(Us.IsValidObj(), [&] { Ev.CallOn(Us, USingleUsableComponent::StaticClass(), TEXT("SetCanUse"), { FK2Arg::Named(TEXT("CanUse"), Ev.Bool(false)) }); });
@@ -473,11 +467,15 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleDGRTeamPassedOut"), Diag);
-        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bInDGRGame")), !Ev.Var(TEXT("bWipeCountdownActive"))), [&] {
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        FK2Val HasSeated = Ev.Select(SC.IsValidObj(), BoolT,
+                                     [&] { return Ev.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")).IsValidObj(); },
+                                     [&] { return Ev.Bool(false); });
+        Ev.If(Ev.BoolAnd(Ev.BoolAnd(Ev.Var(TEXT("bInDGRGame")), !Ev.Var(TEXT("bWipeCountdownActive"))), !HasSeated), [&] {
             FK2Val HasLP; Ev.SelfCall(TEXT("HasAnyDownedPlayerAvailableLP"), { FK2Arg::Out(HasLP, TEXT("bHasLP")) });
             Ev.IfElse(HasLP, [&] {
                 FK2Val WipeSec; Ev.Call(C.Math, TEXT("GetMainGameRuleConfig"), { FK2Arg::Out(WipeSec, TEXT("WipeCountdownSec")) });
-                Ev.Set(TEXT("bWipeCountdownActive"),   Ev.Bool(true));
+                Ev.Set(TEXT("bWipeCountdownActive"),   true);
                 Ev.Set(TEXT("WipeCountdownRemaining"), WipeSec);
                 FK2Val H = Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("K2_SetTimer"), {
                     FK2Arg::Named(TEXT("Object"), Ev.Self()), FK2Arg::Named(TEXT("FunctionName"), Ev.Str(TEXT("TickWipeCountdown"))),
@@ -490,13 +488,17 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TickWipeCountdown"), Diag);
-        Ev.IfElse(Ev.Var(TEXT("bWipeCountdownActive")), [&] {
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        FK2Val HasSeated = Ev.Select(SC.IsValidObj(), BoolT,
+                                     [&] { return Ev.ExtGet(SC, C.Seat, TEXT("SeatedCharacter")).IsValidObj(); },
+                                     [&] { return Ev.Bool(false); });
+        Ev.IfElse(Ev.BoolAnd(Ev.Var(TEXT("bWipeCountdownActive")), !HasSeated), [&] {
             FK2Val AllPO; Ev.SelfCall(TEXT("IsAllPlayersPassedOut"), { FK2Arg::Out(AllPO, TEXT("bAllPassedOut")) });
             Ev.IfElse(AllPO, [&] {
                 FK2Val HasLP; Ev.SelfCall(TEXT("HasAnyDownedPlayerAvailableLP"), { FK2Arg::Out(HasLP, TEXT("bHasLP")) });
                 Ev.IfElse(HasLP, [&] {
-                    Ev.Set(TEXT("WipeCountdownRemaining"), Ev.Var(TEXT("WipeCountdownRemaining")) - Ev.Float(0.25f));
-                    Ev.If(Ev.Var(TEXT("WipeCountdownRemaining")) <= Ev.Float(0.0f), [&] {
+                    Ev.Set(TEXT("WipeCountdownRemaining"), Ev.Var(TEXT("WipeCountdownRemaining")) - 0.25f);
+                    Ev.If(Ev.Var(TEXT("WipeCountdownRemaining")) <= 0.0f, [&] {
                         Ev.SelfCall(TEXT("TriggerRunDefeat"), { FK2Arg::Named(TEXT("bUseMedBay"), Ev.Bool(true)) });
                     });
                 }, [&] { Ev.SelfCall(TEXT("TriggerRunDefeat"), { FK2Arg::Named(TEXT("bUseMedBay"), Ev.Bool(true)) }); });
@@ -508,24 +510,18 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     // 10. SyncAllBridgeSession7HUDStates, RefreshAllLocalSession7HUDs, TickFemmeIdleSoberingTimer, OnReps
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("SyncAllBridgeSession7HUDStates"), Diag);
-        FK2Val Brs;
-        F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
-            FK2Arg::Named(TEXT("ActorClass"), F.Cls(C.Bridge)), FK2Arg::Out(Brs, TEXT("OutActors")),
-        });
-        F.ForEach(Brs, [&](const FK2Val&, const FK2Val& A) {
+        F.ForEach(K2Ops::GetAllActorsOfClass(F, C.Bridge), [&](const FK2Val&, const FK2Val& A) {
             F.TryCast(A, C.Bridge, [&](const FK2Val& Br) {
                 FK2Val PS = F.ExtGet(Br, C.Bridge, TEXT("OwnerPlayerState"));
-                F.If(PS.IsValidObj(), [&] {
-                    F.TryCast(F.ExtGet(PS, APlayerState::StaticClass(), TEXT("PawnPrivate")), APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
-                        FK2Val Key, CanIW, CanSur, LP;
-                        F.SelfCall(TEXT("ResolvePlayerKeyForChar"),   { FK2Arg::Named(TEXT("TargetChar"), Ch),  FK2Arg::Out(Key, TEXT("PlayerKey")) });
-                        F.SelfCall(TEXT("CanPlayerActivateIronWill"), { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(CanIW, TEXT("bCanActivate")) });
-                        F.SelfCall(TEXT("CanPlayerSurrender"),        { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(CanSur, TEXT("bCanSurrender")) });
-                        F.SelfCall(TEXT("GetPlayerCurrentLP"),        { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(LP, TEXT("CurrentLP")) });
-                        F.ExtSet(Br, C.Bridge, TEXT("bRepCanActivateIronWill"), CanIW);
-                        F.ExtSet(Br, C.Bridge, TEXT("RepCurrentLP"),            LP);
-                        F.ExtSet(Br, C.Bridge, TEXT("bRepCanSurrender"),        CanSur);
-                    });
+                GMResolveCharFromPS(F, PS, [&](const FK2Val& Ch) {
+                    FK2Val Key, CanIW, CanSur, LP;
+                    F.SelfCall(TEXT("ResolvePlayerKeyForChar"),   { FK2Arg::Named(TEXT("TargetChar"), Ch),  FK2Arg::Out(Key, TEXT("PlayerKey")) });
+                    F.SelfCall(TEXT("CanPlayerActivateIronWill"), { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(CanIW, TEXT("bCanActivate")) });
+                    F.SelfCall(TEXT("CanPlayerSurrender"),        { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(CanSur, TEXT("bCanSurrender")) });
+                    F.SelfCall(TEXT("GetPlayerCurrentLP"),        { FK2Arg::Named(TEXT("PlayerKey"), Key),  FK2Arg::Out(LP, TEXT("CurrentLP")) });
+                    F.ExtSet(Br, C.Bridge, TEXT("bRepCanActivateIronWill"), CanIW);
+                    F.ExtSet(Br, C.Bridge, TEXT("RepCurrentLP"),            LP);
+                    F.ExtSet(Br, C.Bridge, TEXT("bRepCanSurrender"),        CanSur);
                 });
             });
         });
@@ -533,11 +529,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("RefreshAllLocalSession7HUDs"), Diag);
-        FK2Val Brs;
-        F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
-            FK2Arg::Named(TEXT("ActorClass"), F.Cls(C.Bridge)), FK2Arg::Out(Brs, TEXT("OutActors")),
-        });
-        F.ForEach(Brs, [&](const FK2Val&, const FK2Val& A) {
+        F.ForEach(K2Ops::GetAllActorsOfClass(F, C.Bridge), [&](const FK2Val&, const FK2Val& A) {
             F.TryCast(A, C.Bridge, [&](const FK2Val& Br) { F.CallOn(Br, C.Bridge, TEXT("RefreshLocalSession7HUDs")); });
         });
         F.End();
