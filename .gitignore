@@ -43,3 +43,9 @@ FSD-Template/
 
 # Superpowers local execution workspace
 .superpowers/
+
+# Local build logs, scratch archives, and animation preview renders
+work/
+assets_src/animations/*/frames/
+assets_src/animations/*/*_comparison.jpg
+assets_src/animations/*/*_comparison.mp4

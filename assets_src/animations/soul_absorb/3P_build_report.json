@@ -1,0 +1,9 @@
+{
+  "rig": "3P",
+  "frames_checked": 199,
+  "max_ik_error_cm": 0.00020706814873462052,
+  "collision_frames": [],
+  "hand_self_collision_frames": 0,
+  "duration_s": 4.125,
+  "fps": 48
+}

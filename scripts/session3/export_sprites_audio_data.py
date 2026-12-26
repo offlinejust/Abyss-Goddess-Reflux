@@ -7,11 +7,13 @@ Produces:
   3. assets_src/data/audio_manifest.json (15 BGM + 505 Voice_Gameplay + 145 SE + 6 ME = 671; NO SearchBGM, NO Voice_Story)
   4. assets_src/data/tables/DT_DGR_*.json (12 gameplay/media DataTables + 12 combat Localization DataTables x 15 languages)
 """
+import argparse
 import glob
 import json
 import os
 import re
 import shutil
+import subprocess
 import wave
 from pathlib import Path
 from PIL import Image
@@ -22,6 +24,7 @@ EXTRACTED_TEX = REPO_ROOT / "extracted" / "textures" / "PUKEY_GODDESS_SHOT_TRICK
 EXTRACTED_WAV = REPO_ROOT / "extracted" / "sounds_wav" / "PUKEY_GODDESS_SHOT_TRICK" / "Content" / "Bacchus" / "Audio"
 
 OUT_SPRITES = REPO_ROOT / "assets_src" / "media_build" / "sprites"
+OUT_VOICE_24K = REPO_ROOT / "assets_src" / "media_build" / "audio" / "voice_24k"
 OUT_DATA = REPO_ROOT / "assets_src" / "data"
 OUT_TABLES = OUT_DATA / "tables"
 
@@ -34,8 +37,9 @@ COMBAT_BGM_NAMES = [
     "bgm060_1", "bgm060_2", "bgm060_4",
 ]
 
-# Excluded story voices (204 files: EVE_* 178 + PAST_* 26)
-STORY_VOICE_PREFIXES = ("EVE_", "PAST_")
+# Excluded story & cut-mode voices per INTENT.md:
+# EVE_/PAST_ (story), BAR_TALK_ ("Drink with me" cut), END_/EPILOGUE_ (endings cut), SYS_ (DGR system menus cut)
+STORY_VOICE_PREFIXES = ("EVE_", "PAST_", "BAR_TALK_", "END_", "EPILOGUE_", "SYS_")
 
 # Combat localization tables (12 tables; excludes Event, Past, EndingCall, DEMO, Trophy)
 COMBAT_LOC_TABLES = [
@@ -88,7 +92,22 @@ def copy_sprite(src_png: Path, sub_folder: str, asset_prefix: str, sprites_map: 
     dst_dir = OUT_SPRITES / sub_folder
     dst_dir.mkdir(parents=True, exist_ok=True)
     dst_path = dst_dir / f"{asset_name}.png"
-    if not dst_path.exists():
+    if sub_folder == "Icons/Cards":
+        # Downscale card icons proportionally to width=256 (4px-aligned height for crisp DXT5)
+        need_write = not dst_path.exists()
+        if not need_write:
+            with Image.open(dst_path) as existing:
+                if existing.width > 256:
+                    need_write = True
+        if need_write:
+            with Image.open(src_png) as im:
+                im = im.convert("RGBA")
+                if im.width > 256:
+                    new_w = 256
+                    new_h = max(4, int(round(im.height * (new_w / float(im.width)) / 4.0)) * 4)
+                    im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                im.save(dst_path, optimize=True)
+    elif not dst_path.exists():
         shutil.copy2(src_png, dst_path)
     ue_pkg = f"/Game/DGR_Mod/Media/Sprites/{sub_folder}/{asset_name}"
     sprites_map[ue_pkg] = {
@@ -626,16 +645,23 @@ def build_audio_manifest() -> dict:
             "duration_sec": round(dur, 3),
         })
 
-    # 1. Combat BGM (15)
+    # 1. Combat BGM (15) - Ogg Vorbis Q28 stereo (spatialized jukebox background music)
     for name in COMBAT_BGM_NAMES:
-        add_wav(EXTRACTED_WAV / "BGM" / f"{name}.wav", "BGM", "BGM", quality=50, looping=True)
+        add_wav(EXTRACTED_WAV / "BGM" / f"{name}.wav", "BGM", "BGM", quality=28, looping=True)
 
-    # 2. Voice_Gameplay (505; excludes EVE_* and PAST_*)
+    # 2. Voice_Gameplay (269 active combat/bar Femme lines; resampled to 24 kHz mono, Ogg Q25)
+    OUT_VOICE_24K.mkdir(parents=True, exist_ok=True)
     voice_wavs = sorted((EXTRACTED_WAV / "Voice").glob("*.wav"))
     for w in voice_wavs:
         if w.name.startswith(STORY_VOICE_PREFIXES):
             continue
-        add_wav(w, "Voice_Gameplay", "Voice", quality=35, looping=False)
+        dst_wav = OUT_VOICE_24K / w.name
+        if not dst_wav.exists() or dst_wav.stat().st_mtime < w.stat().st_mtime:
+            subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(w), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(dst_wav)],
+                check=True,
+            )
+        add_wav(dst_wav, "Voice_Gameplay", "Voice", quality=25, looping=False)
 
     # 3. SE (145: 141 root + 4 Footstep)
     se_wavs = sorted((EXTRACTED_WAV / "SE").rglob("*.wav"))
@@ -694,6 +720,11 @@ def export_extra_bar_and_combat_sprites(sprites_map: dict):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--overwrite-loc", action="store_true",
+                        help="Overwrite existing DT_DGR_Loc_*.json from extracted raw DGR data (WARNING: discards manual RU fixes)")
+    args = parser.parse_args()
+
     OUT_TABLES.mkdir(parents=True, exist_ok=True)
     subuv_path = OUT_DATA / "subuv_manifest.json"
     if not subuv_path.exists():
@@ -722,11 +753,16 @@ def main():
     tables_manifest = {}
     for tname, rows in all_tables.items():
         out_f = OUT_TABLES / f"{tname}.json"
-        with open(out_f, "w", encoding="utf-8") as f:
-            json.dump(rows, f, indent=2, ensure_ascii=False)
+        if tname.startswith("DT_DGR_Loc_") and out_f.exists() and not args.overwrite_loc:
+            existing_rows = load_json(out_f)
+            row_cnt = len(existing_rows)
+        else:
+            with open(out_f, "w", encoding="utf-8") as f:
+                json.dump(rows, f, indent=2, ensure_ascii=False)
+            row_cnt = len(rows)
         tables_manifest[tname] = {
             "file": str(out_f.relative_to(REPO_ROOT)).replace("\\", "/"),
-            "row_count": len(rows),
+            "row_count": row_cnt,
             "is_localization": tname.startswith("DT_DGR_Loc_"),
         }
 
