@@ -130,6 +130,8 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("SpotIndex"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("IncomingSoulRow"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name));
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("IncomingPrice"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("PlayerCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
+    DGRBP::AddCustomEventParam(EvSoulRep, TEXT("bNeedsReplace"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean));
     DGRBP::AddCustomEventParam(EvSoulRep, TEXT("CurrentSoulRows"),
                                DGRBP::MakePinType(UEdGraphSchema_K2::PC_Name, nullptr, EPinContainerType::Array));
     DGRBP::AddCustomEvent(
@@ -1435,6 +1437,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Connect(EvSR->FindPin(TEXT("SpotIndex")), OpenM->FindPin(TEXT("SpotIndex")));
             DGRBP::Connect(EvSR->FindPin(TEXT("IncomingSoulRow")), OpenM->FindPin(TEXT("IncomingSoulRow")));
             DGRBP::Connect(EvSR->FindPin(TEXT("IncomingPrice")), OpenM->FindPin(TEXT("IncomingPrice")));
+            DGRBP::Connect(EvSR->FindPin(TEXT("PlayerCoins")), OpenM->FindPin(TEXT("PlayerCoins")));
+            DGRBP::Connect(EvSR->FindPin(TEXT("bNeedsReplace")), OpenM->FindPin(TEXT("bNeedsReplace")));
             DGRBP::Connect(EvSR->FindPin(TEXT("CurrentSoulRows")), OpenM->FindPin(TEXT("CurrentRows")));
             DGRBP::Exec(BrW, OpenM, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(AddVP, OpenM);

@@ -1,9 +1,13 @@
 #include "DGRVerifyStep2Souls.h"
 #include "DGRVerifyStep2Fixes.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "InstantUsable.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyStep2, Log, All);
@@ -214,8 +218,14 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
         RSpot0.Set<int32>(TEXT("SpotIndex"), 0);
         RSpot0.Exec();
         const FVector R0 = RSpot0.Get<FVector>(TEXT("ReturnValue"));
-        Check(FMath::IsNearlyEqual(R0.X, 2693.4f, 1.0f) && FMath::IsNearlyEqual(R0.Z, -515.0f, 1.0f),
+        Check(FMath::IsNearlyEqual(R0.X, 2526.4f, 1.0f) && FMath::IsNearlyEqual(R0.Z, -585.0f, 1.0f),
               FString::Printf(TEXT("Task 1: Rabbit spot 0 = (%.1f, %.1f, %.1f)"), R0.X, R0.Y, R0.Z));
+
+        FStep2Call SpotName0(CatalogCDO, TEXT("GetSoulSpotActorName"), InOutMissingFuncCalls);
+        SpotName0.Set<int32>(TEXT("SpotIndex"), 0);
+        SpotName0.Exec();
+        Check(SpotName0.Get<FString>(TEXT("ReturnValue")) == TEXT("SM_Refrigerator01_2"),
+              FString::Printf(TEXT("Task 1: Soul spot 0 actor name = '%s'"), *SpotName0.Get<FString>(TEXT("ReturnValue"))));
 
         FStep2Call Disp(CatalogCDO, TEXT("GetSoulDisplayStrings"), InOutMissingFuncCalls);
         Disp.Set<FName>(TEXT("SoulRowName"), FName(TEXT("DA_Soul_Unique_Pride01")));
@@ -236,9 +246,32 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
     Check(SoulActorCls != nullptr, TEXT("Task 2: BP_DGR_SoulActor loads"));
     if (SoulActorCls && World) {
         FActorSpawnParameters SP;
-        AActor* SoulA = World->SpawnActor<AActor>(SoulActorCls, FVector(2693.4f, -688.9f, -620.0f), FRotator::ZeroRotator, SP);
+        SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        // Spawn a real host StaticMeshActor at Spot 0 (SM_Refrigerator01_2 coords) to verify host-object highlighting
+        AStaticMeshActor* HostObj = World->SpawnActor<AStaticMeshActor>(
+            AStaticMeshActor::StaticClass(), FVector(2693.4f, -688.9f, -701.0f), FRotator::ZeroRotator, SP);
+        UStaticMeshComponent* HostSMC = HostObj ? HostObj->GetStaticMeshComponent() : nullptr;
+        if (HostSMC) {
+            if (UStaticMesh* CubeM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))) {
+                HostSMC->SetStaticMesh(CubeM);
+            }
+        }
+        AActor* SoulA = World->SpawnActor<AActor>(SoulActorCls, FVector(2693.4f, -688.9f, -701.0f), FRotator::ZeroRotator, SP);
         Check(SoulA != nullptr, TEXT("Task 2: BP_DGR_SoulActor spawns cleanly"));
         if (SoulA) {
+            TArray<UStaticMeshComponent*> OwnMeshes;
+            SoulA->GetComponents<UStaticMeshComponent>(OwnMeshes);
+            Check(OwnMeshes.Num() == 0,
+                  FString::Printf(TEXT("Task 2: BP_DGR_SoulActor has NO floating world mesh (count=%d)"), OwnMeshes.Num()));
+
+            UBoxComponent* UseCol = SoulA->FindComponentByClass<UBoxComponent>();
+            UInstantUsable* SoulUse = SoulA->FindComponentByClass<UInstantUsable>();
+            FBoolProperty* UsableP = SoulUse ? CastField<FBoolProperty>(UInstantUsable::StaticClass()->FindPropertyByName(TEXT("Usable"))) : nullptr;
+            const bool bUseFlag = (SoulUse && UsableP) ? UsableP->GetPropertyValue_InContainer(SoulUse) : false;
+            Check(UseCol != nullptr && UseCol->GetCollisionEnabled() == ECollisionEnabled::QueryOnly && bUseFlag,
+                  FString::Printf(TEXT("Task 2: SoulActor has QueryOnly BoxCollider & Usable=true (col=%d, usable=%d)"),
+                                  UseCol ? (int32)UseCol->GetCollisionEnabled() : -1, bUseFlag ? 1 : 0));
+
             FStep2Call InitNormal(SoulA, TEXT("InitSoulActor"), InOutMissingFuncCalls);
             InitNormal.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_Soul_Unique_Pride01")));
             InitNormal.Set<int32>(TEXT("InPrice"), 50);
@@ -253,39 +286,38 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
             const int32 GotPrice = PriceP ? *PriceP->ContainerPtrToValuePtr<int32>(SoulA) : -1;
             Check(GotSpot == 0 && GotPrice == 50,
                   FString::Printf(TEXT("Task 2: SoulActor normal init Spot=%d Price=%d"), GotSpot, GotPrice));
-
-            UStaticMeshComponent* BM = nullptr;
-            TArray<UStaticMeshComponent*> Meshes;
-            SoulA->GetComponents<UStaticMeshComponent>(Meshes);
-            if (Meshes.Num() > 0) BM = Meshes[0];
-            Check(BM != nullptr && BM->bRenderCustomDepth && BM->CustomDepthStencilValue == 252,
-                  FString::Printf(TEXT("Task 2: SoulActor normal CustomDepth=%d Stencil=%d (expected 252)"),
-                                  BM ? (BM->bRenderCustomDepth ? 1 : 0) : -1, BM ? BM->CustomDepthStencilValue : -1));
+            Check(HostSMC != nullptr && HostSMC->bRenderCustomDepth && HostSMC->CustomDepthStencilValue == 252,
+                  FString::Printf(TEXT("Task 2: Host object highlighted Normal CustomDepth=%d Stencil=%d (expected 252)"),
+                                  HostSMC ? (HostSMC->bRenderCustomDepth ? 1 : 0) : -1, HostSMC ? HostSMC->CustomDepthStencilValue : -1));
 
             FStep2Call InitSG(SoulA, TEXT("InitSoulActor"), InOutMissingFuncCalls);
             InitSG.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_Soul_Special_Silver01")));
             InitSG.Set<int32>(TEXT("InPrice"), 0);
-            InitSG.Set<int32>(TEXT("InSpotIndex"), 1);
+            InitSG.Set<int32>(TEXT("InSpotIndex"), 0);
             InitSG.SetBool(TEXT("bInCursed"), false);
             InitSG.SetBool(TEXT("bInSilverOrGold"), true);
             InitSG.Exec();
-            Check(BM != nullptr && BM->CustomDepthStencilValue == 253,
-                  FString::Printf(TEXT("Task 2: SoulActor Silver/Gold Stencil=%d (expected 253)"),
-                                  BM ? BM->CustomDepthStencilValue : -1));
+            Check(HostSMC != nullptr && HostSMC->CustomDepthStencilValue == 254,
+                  FString::Printf(TEXT("Task 2: Host object Silver/Gold Stencil=%d (expected 254)"),
+                                  HostSMC ? HostSMC->CustomDepthStencilValue : -1));
 
             FStep2Call InitCur(SoulA, TEXT("InitSoulActor"), InOutMissingFuncCalls);
             InitCur.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_Soul_Unique_Ice01")));
             InitCur.Set<int32>(TEXT("InPrice"), 10);
-            InitCur.Set<int32>(TEXT("InSpotIndex"), 2);
+            InitCur.Set<int32>(TEXT("InSpotIndex"), 0);
             InitCur.SetBool(TEXT("bInCursed"), true);
             InitCur.SetBool(TEXT("bInSilverOrGold"), false);
             InitCur.Exec();
-            Check(BM != nullptr && BM->CustomDepthStencilValue == 254,
-                  FString::Printf(TEXT("Task 2: SoulActor Cursed Stencil=%d (expected 254)"),
-                                  BM ? BM->CustomDepthStencilValue : -1));
+            Check(HostSMC != nullptr && HostSMC->CustomDepthStencilValue == 253,
+                  FString::Printf(TEXT("Task 2: Host object Cursed Stencil=%d (expected 253)"),
+                                  HostSMC ? HostSMC->CustomDepthStencilValue : -1));
 
             SoulA->Destroy();
+            Check(HostSMC != nullptr && !HostSMC->bRenderCustomDepth,
+                  FString::Printf(TEXT("Task 2: Host object CustomDepth cleared after SoulActor Destroy (got %d)"),
+                                  HostSMC ? (HostSMC->bRenderCustomDepth ? 1 : 0) : -1));
         }
+        if (HostObj) HostObj->Destroy();
     }
 
     UClass* RabbitCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_RabbitActor.BP_DGR_RabbitActor_C"));
@@ -310,8 +342,9 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
         Check(ReplaceCls->FindFunctionByName(TEXT("OpenReplaceModal")) != nullptr &&
               ReplaceCls->FindFunctionByName(TEXT("CloseReplaceModal")) != nullptr &&
               ReplaceCls->FindPropertyByName(TEXT("PendingSpotIndex")) != nullptr &&
-              ReplaceCls->FindPropertyByName(TEXT("CurrentSlotCount")) != nullptr,
-              TEXT("Task 2: W_DGR_SoulReplaceHUD exposes OpenReplaceModal, CloseReplaceModal, PendingSpotIndex, CurrentSlotCount"));
+              ReplaceCls->FindPropertyByName(TEXT("CurrentSlotCount")) != nullptr &&
+              ReplaceCls->FindPropertyByName(TEXT("BtnConfirmAbsorb")) != nullptr,
+              TEXT("Task 2: W_DGR_SoulReplaceHUD exposes OpenReplaceModal, CloseReplaceModal, PendingSpotIndex, CurrentSlotCount, BtnConfirmAbsorb"));
     }
 
     // =========================================================================
@@ -453,8 +486,13 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 const int32 Cnt = GetIntP(Mgr, TEXT("LastIntermissionSpawnCount"));
                 Check(Cnt == 3, FString::Printf(TEXT("Task 3: OnIntermissionStarted spawns 3 souls (got %d)"), Cnt));
 
+                int32 FirstSpawnedSpot = 0;
+                if (FArrayProperty* SpP = CastField<FArrayProperty>(Mgr->GetClass()->FindPropertyByName(TEXT("SpawnedSoulSpots")))) {
+                    const TArray<int32>* SpArr = SpP->ContainerPtrToValuePtr<TArray<int32>>(Mgr);
+                    if (SpArr && SpArr->Num() > 0) FirstSpawnedSpot = (*SpArr)[0];
+                }
                 bool bOk = false; int32 Code = -1;
-                Buy(KeyU, 0, -1, bOk, Code);
+                Buy(KeyU, FirstSpawnedSpot, -1, bOk, Code);
                 Check(!bOk && Code == 2, FString::Printf(TEXT("Task 3: Unpaid player purchase rejected (ok=%d code=%d)"), bOk ? 1 : 0, Code));
             }
 

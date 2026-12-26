@@ -376,57 +376,62 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.Set(TEXT("PoolRows"), OutRows);
         F.Set(TEXT("PoolW"),    OutW);
 
+        F.DeclareLocal(TEXT("FreeSpots"), IntArr);
+        F.ForRange(F.Int(0), F.Int(8), [&](const FK2Val& Sp) {
+            F.If(!F.ArrContains(F.Var(TEXT("SpawnedSoulSpots")), Sp), [&] {
+                F.ArrAdd(F.Var(TEXT("FreeSpots")), Sp);
+            });
+        });
+
         F.ForRange(F.Int(0), F.Int(3), [&](const FK2Val&) {
-            F.If(F.ArrLen(F.Var(TEXT("PoolRows"))) > F.Int(0), [&] {
-                // Find first free spot in 0..7
-                F.DeclareLocal(TEXT("FreeSpot"), IntT);
-                F.Set(TEXT("FreeSpot"), F.Int(-1));
-                F.ForRange(F.Int(0), F.Int(8), [&](const FK2Val& Sp) {
-                    F.If(!F.ArrContains(F.Var(TEXT("SpawnedSoulSpots")), Sp), [&] {
-                        F.Set(TEXT("FreeSpot"), Sp);
+            F.IfAnd({
+                [&] { return F.ArrLen(F.Var(TEXT("PoolRows"))) > F.Int(0); },
+                [&] { return F.ArrLen(F.Var(TEXT("FreeSpots"))) > F.Int(0); },
+            }, [&] {
+                FK2Val MaxSpIdx = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"),
+                                         { F.ArrLen(F.Var(TEXT("FreeSpots"))) - F.Int(1), F.Int(0) });
+                FK2Val PickSpArrIdx = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"),
+                                             { F.Int(0), MaxSpIdx });
+                FK2Val FreeSpot = F.ArrGet(F.Var(TEXT("FreeSpots")), PickSpArrIdx);
+                F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), PickSpArrIdx);
+
+                // Weighted random draw from PoolRows
+                F.DeclareLocal(TEXT("TotalW"), IntT);
+                F.Set(TEXT("TotalW"), F.Int(0));
+                F.ForEach(F.Var(TEXT("PoolW")), [&](const FK2Val&, const FK2Val& Wv) {
+                    F.Set(TEXT("TotalW"), F.Var(TEXT("TotalW")) + Wv);
+                });
+                FK2Val Roll = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"),
+                                     { F.Int(0), F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { F.Var(TEXT("TotalW")) - F.Int(1), F.Int(0) }) });
+                F.DeclareLocal(TEXT("Acc"), IntT);
+                F.DeclareLocal(TEXT("PickIdx"), IntT);
+                F.Set(TEXT("Acc"), F.Int(0));
+                F.Set(TEXT("PickIdx"), F.Int(0));
+                F.ForEach(F.Var(TEXT("PoolW")), [&](const FK2Val& Idx, const FK2Val& Wv) {
+                    F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + Wv);
+                    F.If(Roll < F.Var(TEXT("Acc")), [&] {
+                        F.Set(TEXT("PickIdx"), Idx);
                         F.Break();
                     });
                 });
 
-                F.If(F.Var(TEXT("FreeSpot")) >= F.Int(0), [&] {
-                    // Weighted random draw from PoolRows
-                    F.DeclareLocal(TEXT("TotalW"), IntT);
-                    F.Set(TEXT("TotalW"), F.Int(0));
-                    F.ForEach(F.Var(TEXT("PoolW")), [&](const FK2Val&, const FK2Val& Wv) {
-                        F.Set(TEXT("TotalW"), F.Var(TEXT("TotalW")) + Wv);
-                    });
-                    FK2Val Roll = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomIntegerInRange"),
-                                         { F.Int(0), F.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { F.Var(TEXT("TotalW")) - F.Int(1), F.Int(0) }) });
-                    F.DeclareLocal(TEXT("Acc"), IntT);
-                    F.DeclareLocal(TEXT("PickIdx"), IntT);
-                    F.Set(TEXT("Acc"), F.Int(0));
-                    F.Set(TEXT("PickIdx"), F.Int(0));
-                    F.ForEach(F.Var(TEXT("PoolW")), [&](const FK2Val& Idx, const FK2Val& Wv) {
-                        F.Set(TEXT("Acc"), F.Var(TEXT("Acc")) + Wv);
-                        F.If(Roll < F.Var(TEXT("Acc")), [&] {
-                            F.Set(TEXT("PickIdx"), Idx);
-                            F.Break();
-                        });
-                    });
-
-                    FK2Val ChosenRow = F.ArrGet(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx")));
-                    FK2Val Price, bSG;
-                    F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
-                        FK2Arg::Named(TEXT("SoulRowName"), ChosenRow),
-                        FK2Arg::Out(Price, TEXT("Price")),
-                        FK2Arg::Out(bSG,   TEXT("bIsSilverOrGold")),
-                    });
-                    F.SelfCall(TEXT("SpawnSoulAtSpot"), {
-                        FK2Arg::Named(TEXT("RowName"),         ChosenRow),
-                        FK2Arg::Named(TEXT("Price"),           Price),
-                        FK2Arg::Named(TEXT("SpotIndex"),       F.Var(TEXT("FreeSpot"))),
-                        FK2Arg::Named(TEXT("bIsCursed"),       F.Bool(false)),
-                        FK2Arg::Named(TEXT("bIsSilverOrGold"), bSG),
-                    });
-                    F.ArrRemoveAt(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx")));
-                    F.ArrRemoveAt(F.Var(TEXT("PoolW")),    F.Var(TEXT("PickIdx")));
-                    F.Set(TEXT("LastIntermissionSpawnCount"), F.Var(TEXT("LastIntermissionSpawnCount")) + F.Int(1));
+                FK2Val ChosenRow = F.ArrGet(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx")));
+                FK2Val Price, bSG;
+                F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
+                    FK2Arg::Named(TEXT("SoulRowName"), ChosenRow),
+                    FK2Arg::Out(Price, TEXT("Price")),
+                    FK2Arg::Out(bSG,   TEXT("bIsSilverOrGold")),
                 });
+                F.SelfCall(TEXT("SpawnSoulAtSpot"), {
+                    FK2Arg::Named(TEXT("RowName"),         ChosenRow),
+                    FK2Arg::Named(TEXT("Price"),           Price),
+                    FK2Arg::Named(TEXT("SpotIndex"),       FreeSpot),
+                    FK2Arg::Named(TEXT("bIsCursed"),       F.Bool(false)),
+                    FK2Arg::Named(TEXT("bIsSilverOrGold"), bSG),
+                });
+                F.ArrRemoveAt(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx")));
+                F.ArrRemoveAt(F.Var(TEXT("PoolW")),    F.Var(TEXT("PickIdx")));
+                F.Set(TEXT("LastIntermissionSpawnCount"), F.Var(TEXT("LastIntermissionSpawnCount")) + F.Int(1));
             });
         });
 
@@ -545,6 +550,104 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
     }
 
     // -------------------------------------------------------------------------
+    // 9b. InspectSoulSpot(PlayerKey, RequesterPS, SpotIndex) -> opens soul inspect/absorb/replace modal on client
+    // -------------------------------------------------------------------------
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("InspectSoulSpot"), Diag, {
+            FK2ParamSpec::In(TEXT("PlayerKey"),   StrT),
+            FK2ParamSpec::In(TEXT("RequesterPS"), FK2Emitter::PinObject(APlayerState::StaticClass())),
+            FK2ParamSpec::In(TEXT("SpotIndex"),   IntT),
+        });
+        F.DeclareLocal(TEXT("FoundIdx"), IntT);
+        F.Set(TEXT("FoundIdx"), F.Int(-1));
+        F.ForEach(F.Var(TEXT("SpawnedSoulSpots")), [&](const FK2Val& Idx, const FK2Val& Sp) {
+            F.If(Sp == F.Param(TEXT("SpotIndex")), [&] {
+                F.Set(TEXT("FoundIdx"), Idx);
+                F.Break();
+            });
+        });
+        F.IfAnd({
+            [&] { return F.Var(TEXT("FoundIdx")) >= F.Int(0); },
+            [&] { return F.Param(TEXT("RequesterPS")).IsValidObj(); },
+        }, [&] {
+            F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+                FK2Val bPaid = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")),
+                                                 F.Param(TEXT("PlayerKey")), F.Bool(false));
+                F.If(bPaid, [&] {
+                    F.DeclareLocal(TEXT("EffRow"), NameT);
+                    F.Set(TEXT("EffRow"), F.ArrGet(F.Var(TEXT("SpawnedSoulRows")), F.Var(TEXT("FoundIdx"))));
+                    FK2Val bCur = F.ArrGet(F.Var(TEXT("SpawnedSoulIsCursed")), F.Var(TEXT("FoundIdx")));
+                    F.DeclareLocal(TEXT("bAllowed"), BoolT);
+                    F.Set(TEXT("bAllowed"), F.Bool(true));
+                    F.If(bCur, [&] {
+                        FK2Val Tier = F.MapGetOrDefault(F.Var(TEXT("CursedTierByKey")), F.Param(TEXT("PlayerKey")), F.Int(0));
+                        F.IfElse(Tier >= F.Int(3), [&] {
+                            F.Set(TEXT("bAllowed"), F.Bool(false));
+                        }, [&] {
+                            F.Set(TEXT("EffRow"), F.Call(Cls.Catalog, TEXT("GetCursedRowNameForTier"),
+                                                         { FK2Arg::Named(TEXT("TierIndex"), Tier) }));
+                        });
+                    });
+                    F.If(F.Var(TEXT("bAllowed")), [&] {
+                        FK2Val bSpecOk, Price, Cat;
+                        F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
+                            FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("EffRow"))),
+                            FK2Arg::Out(bSpecOk, TEXT("bFound")),
+                            FK2Arg::Out(Price,   TEXT("Price")),
+                            FK2Arg::Out(Cat,     TEXT("Category")),
+                        });
+                        F.If(bSpecOk, [&] {
+                            FK2Val CurCoins, XP, Cap;
+                            F.CallOn(GM, Cls.GM, TEXT("GetPlayerCoins"), {
+                                FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                FK2Arg::Out(CurCoins, TEXT("Coins")),
+                            });
+                            F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
+                                FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                                FK2Arg::Out(XP, TEXT("TotalXP")),
+                            });
+                            F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
+                                FK2Arg::Named(TEXT("TotalXP"), XP),
+                                FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
+                                FK2Arg::Out(Cap, TEXT("SoulCapacity")),
+                            });
+                            FK2Val ActArr = F.SelfCall(TEXT("GetPlayerActiveSoulRows"),
+                                                       { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
+                            F.DeclareLocal(TEXT("bNeedRep"), BoolT);
+                            F.Set(TEXT("bNeedRep"), F.Bool(false));
+                            F.IfAnd({
+                                [&] { return Cat >= F.Int(6); },
+                                [&] { return !F.ArrContains(ActArr, F.Var(TEXT("EffRow"))); },
+                                [&] { return F.ArrLen(ActArr) >= Cap; },
+                            }, [&] {
+                                F.Set(TEXT("bNeedRep"), F.Bool(true));
+                            });
+                            FK2Val BrRaw;
+                            FK2Val HasBr = F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")),
+                                                       F.Param(TEXT("RequesterPS")), BrRaw);
+                            F.If(HasBr, [&] {
+                                F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                                    if (Cls.Bridge->FindFunctionByName(TEXT("Client_OpenSoulReplaceModal"))) {
+                                        F.CallOn(Br, Cls.Bridge, TEXT("Client_OpenSoulReplaceModal"), {
+                                            FK2Arg::Named(TEXT("SpotIndex"),       F.Param(TEXT("SpotIndex"))),
+                                            FK2Arg::Named(TEXT("IncomingSoulRow"), F.Var(TEXT("EffRow"))),
+                                            FK2Arg::Named(TEXT("IncomingPrice"),   Price),
+                                            FK2Arg::Named(TEXT("PlayerCoins"),     CurCoins),
+                                            FK2Arg::Named(TEXT("bNeedsReplace"),   F.Var(TEXT("bNeedRep"))),
+                                            FK2Arg::Named(TEXT("CurrentSoulRows"), ActArr),
+                                        });
+                                    }
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+        F.End();
+    }
+
+    // -------------------------------------------------------------------------
     // 10. EventGraph: HandleSoulActorUsed & HandleRabbitUsed (Usable delegate callbacks)
     // -------------------------------------------------------------------------
     {
@@ -564,13 +667,10 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                         FK2Arg::Out(PKey, TEXT("PlayerKey")),
                     });
                     FK2Val PS = Ev.ExtGet(Ev.Param(TEXT("UserChar")), APawn::StaticClass(), TEXT("PlayerState"));
-                    Ev.SelfCall(TEXT("TryPurchaseSoul"), {
-                        FK2Arg::Named(TEXT("PlayerKey"),        PKey),
-                        FK2Arg::Named(TEXT("RequesterPS"),      PS),
-                        FK2Arg::Named(TEXT("RequesterChar"),    Ev.Param(TEXT("UserChar"))),
-                        FK2Arg::Named(TEXT("SpotIndex"),        Ev.ExtGet(SA, Cls.SoulActor, TEXT("SpotIndex"))),
-                        FK2Arg::Named(TEXT("ReplaceSlotIndex"), Ev.Int(-1)),
-                        FK2Arg::Named(TEXT("ExpectedSoulRow"),  Ev.ExtGet(SA, Cls.SoulActor, TEXT("SoulRowName"))),
+                    Ev.SelfCall(TEXT("InspectSoulSpot"), {
+                        FK2Arg::Named(TEXT("PlayerKey"),   PKey),
+                        FK2Arg::Named(TEXT("RequesterPS"), PS),
+                        FK2Arg::Named(TEXT("SpotIndex"),   Ev.ExtGet(SA, Cls.SoulActor, TEXT("SpotIndex"))),
                     });
                 });
             });

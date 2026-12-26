@@ -217,21 +217,21 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
     }
 
     // -------------------------------------------------------------------------
-    // 4. GetSoulSpotLocation(SpotIndex: int32) -> FVector (SPEC.md §2 Abyss Bar static spots)
+    // 4. GetSoulSpotLocation(SpotIndex: int32) -> FVector (8 reachable Abyss Bar StaticMeshActors)
     // -------------------------------------------------------------------------
     {
         FK2Builder F = FK2Builder::BeginFunction(
             BP, TEXT("GetSoulSpotLocation"), Diag,
             { FK2ParamSpec::In(TEXT("SpotIndex"), IntT) }, &VecT);
         const FVector Spots[8] = {
-            FVector(2693.4f, -688.9f, -620.0f), // 0: SM_Refrigerator01_2 (raised slightly above floor/top)
-            FVector(2441.6f, -698.3f, -595.0f), // 1: SM_Crate_D_SM_Crate_D_13
-            FVector(2659.7f, -819.8f, -610.0f), // 2: SM_Crate_E_17
-            FVector(2823.7f, -552.4f, -630.0f), // 3: SM_Furniture_Chair_10
-            FVector(2844.7f, -453.0f, -630.0f), // 4: SM_Furniture_Chair_7
-            FVector(2075.6f, -710.5f, -595.0f), // 5: SM_Crate_G4
-            FVector(2077.7f, -715.7f, -560.0f), // 6: SM_PaperStack_001_37
-            FVector(2324.3f, -965.1f, -565.0f), // 7: SM_Speaker_51
+            FVector(2693.4f, -688.9f, -701.0f), // 0: SM_Refrigerator01_2 (red fridge right of bar)
+            FVector(2526.4f, -714.5f, -632.1f), // 1: SM_Crate_D_SM_Crate_D2_31 (crate right of bar near fridge)
+            FVector(2823.7f, -552.4f, -700.0f), // 2: SM_Furniture_Chair_10 (chair 1 right of bar)
+            FVector(2844.7f, -453.0f, -700.0f), // 3: SM_Furniture_Chair_7 (chair 2 right of bar)
+            FVector(2589.9f,  350.4f, -700.0f), // 4: SM_Furniture_Tabel_2 (right hall table)
+            FVector(2487.1f,  360.0f, -700.0f), // 5: SM_Furniture_Chair_3 (chair at right table)
+            FVector(1820.8f,  302.4f, -700.0f), // 6: SM_Furniture_Tabel_001_49 (left hall table)
+            FVector(1945.5f,  324.8f, -700.0f), // 7: SM_Furniture_Chair_2 (chair at left table)
         };
         auto MakeVec = [&](const FVector& V) {
             return F.MakeStruct(TBaseStructure<FVector>::Get(), {
@@ -250,18 +250,46 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
     }
 
     // -------------------------------------------------------------------------
-    // 5. GetRabbitSpotLocation(SpotIndex: int32) -> FVector (SPEC.md §2 5 Rabbit spots)
+    // 4b. GetSoulSpotActorName(SpotIndex: int32) -> FString (exact LVL_SpaceRig StaticMeshActor name)
+    // -------------------------------------------------------------------------
+    {
+        FK2Builder F = FK2Builder::BeginFunction(
+            BP, TEXT("GetSoulSpotActorName"), Diag,
+            { FK2ParamSpec::In(TEXT("SpotIndex"), IntT) }, &StrT);
+        const TCHAR* Names[8] = {
+            TEXT("SM_Refrigerator01_2"),
+            TEXT("SM_Crate_D_SM_Crate_D2_31"),
+            TEXT("SM_Furniture_Chair_10"),
+            TEXT("SM_Furniture_Chair_7"),
+            TEXT("SM_Furniture_Tabel_2"),
+            TEXT("SM_Furniture_Chair_3"),
+            TEXT("SM_Furniture_Tabel_001_49"),
+            TEXT("SM_Furniture_Chair_2"),
+        };
+        F.DeclareLocal(TEXT("OutName"), StrT);
+        F.Set(TEXT("OutName"), F.Str(Names[0]));
+        for (int32 i = 1; i < 8; ++i) {
+            F.If(F.Param(TEXT("SpotIndex")) == F.Int(i), [&] {
+                F.Set(TEXT("OutName"), F.Str(Names[i]));
+            });
+        }
+        F.Return(F.Var(TEXT("OutName")));
+        F.End();
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. GetRabbitSpotLocation(SpotIndex: int32) -> FVector (5 reachable Abyss Bar spots)
     // -------------------------------------------------------------------------
     {
         FK2Builder F = FK2Builder::BeginFunction(
             BP, TEXT("GetRabbitSpotLocation"), Diag,
             { FK2ParamSpec::In(TEXT("SpotIndex"), IntT) }, &VecT);
         const FVector RSpots[5] = {
-            FVector(2693.4f, -688.9f, -515.0f), // 0: Fridge roof
+            FVector(2526.4f, -714.5f, -585.0f), // 0: Top of crate right of bar near fridge
             FVector(2077.7f, -715.7f, -595.0f), // 1: Left counter papers
             FVector(2823.7f, -552.4f, -650.0f), // 2: Right chair
-            FVector(2250.0f,  400.0f, -699.0f), // 3: Jukebox area
-            FVector(2520.0f, -670.0f, -598.0f), // 4: Right counter near SpringDwarf
+            FVector(2589.9f,  350.4f, -620.0f), // 3: Right hall table
+            FVector(1820.8f,  302.4f, -620.0f), // 4: Left hall table
         };
         auto MakeVec = [&](const FVector& V) {
             return F.MakeStruct(TBaseStructure<FVector>::Get(), {
@@ -336,11 +364,17 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
         FK2Builder F = FK2Builder::BeginFunction(
             BP, TEXT("GetSoulUIStrings"), Diag,
             {
-                FK2ParamSpec::In(TEXT("CultureOverride"),    StrT),
-                FK2ParamSpec::Out(TEXT("ReplaceModalTitle"), StrT),
-                FK2ParamSpec::Out(TEXT("CancelLabel"),       StrT),
-                FK2ParamSpec::Out(TEXT("RabbitUsePrompt"),   StrT),
-                FK2ParamSpec::Out(TEXT("SoulDefaultPrompt"), StrT),
+                FK2ParamSpec::In(TEXT("CultureOverride"),      StrT),
+                FK2ParamSpec::Out(TEXT("ReplaceModalTitle"),   StrT),
+                FK2ParamSpec::Out(TEXT("CancelLabel"),         StrT),
+                FK2ParamSpec::Out(TEXT("RabbitUsePrompt"),     StrT),
+                FK2ParamSpec::Out(TEXT("SoulDefaultPrompt"),   StrT),
+                FK2ParamSpec::Out(TEXT("InspectSoulPrompt"),   StrT),
+                FK2ParamSpec::Out(TEXT("InspectCursedPrompt"), StrT),
+                FK2ParamSpec::Out(TEXT("AbsorbBtnPrefix"),     StrT),
+                FK2ParamSpec::Out(TEXT("AbsorbFreeLabel"),     StrT),
+                FK2ParamSpec::Out(TEXT("NotEnoughCoinsLabel"), StrT),
+                FK2ParamSpec::Out(TEXT("CoinsBalancePrefix"),  StrT),
             });
         FK2Val Col;
         F.Call(LocClass, TEXT("ResolveDGRLocale"), {
@@ -355,10 +389,16 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
                 FK2Arg::Named(TEXT("bPickA"), IsRu),
             }));
         };
-        Pick(TEXT("ReplaceModalTitle"), TEXT("ЛИМИТ ДУШ ЗАПОЛНЕН — ВЫБЕРИТЕ СЛОТ ДЛЯ ЗАМЕНЫ"), TEXT("SOUL CAPACITY FULL — SELECT SLOT TO REPLACE"));
-        Pick(TEXT("CancelLabel"),       TEXT("ОТМЕНА"),                                        TEXT("CANCEL"));
-        Pick(TEXT("RabbitUsePrompt"),   TEXT("Кролик (+50)"),                                  TEXT("Rabbit (+50)"));
-        Pick(TEXT("SoulDefaultPrompt"), TEXT("Душа"),                                          TEXT("Soul"));
+        Pick(TEXT("ReplaceModalTitle"),   TEXT("ЛИМИТ ДУШ ЗАПОЛНЕН — ВЫБЕРИТЕ СЛОТ ДЛЯ ЗАМЕНЫ"), TEXT("SOUL CAPACITY FULL — SELECT SLOT TO REPLACE"));
+        Pick(TEXT("CancelLabel"),         TEXT("ОТМЕНА"),                                        TEXT("CANCEL"));
+        Pick(TEXT("RabbitUsePrompt"),     TEXT("Кролик (+50)"),                                  TEXT("Rabbit (+50)"));
+        Pick(TEXT("SoulDefaultPrompt"),   TEXT("Душа"),                                          TEXT("Soul"));
+        Pick(TEXT("InspectSoulPrompt"),   TEXT("Осмотреть душу"),                                TEXT("Inspect Soul"));
+        Pick(TEXT("InspectCursedPrompt"), TEXT("Осмотреть проклятую душу"),                      TEXT("Inspect Cursed Soul"));
+        Pick(TEXT("AbsorbBtnPrefix"),     TEXT("Всосать душу ("),                                TEXT("Absorb Soul ("));
+        Pick(TEXT("AbsorbFreeLabel"),     TEXT("Всосать душу (Бесплатно)"),                      TEXT("Absorb Soul (Free)"));
+        Pick(TEXT("NotEnoughCoinsLabel"), TEXT("Недостаточно монет"),                            TEXT("Not enough coins"));
+        Pick(TEXT("CoinsBalancePrefix"),  TEXT("Ваши монеты: "),                                 TEXT("Your coins: "));
         F.End();
     }
 

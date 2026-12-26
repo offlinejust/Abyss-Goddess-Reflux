@@ -645,6 +645,8 @@ bool FinalizeSoulAndRabbitManager(
                                                                     FK2Arg::Named(TEXT("SpotIndex"), F.Param(TEXT("SpotIndex"))),
                                                                     FK2Arg::Named(TEXT("IncomingSoulRow"), F.Var(TEXT("EffRow"))),
                                                                     FK2Arg::Named(TEXT("IncomingPrice"), Price),
+                                                                    FK2Arg::Named(TEXT("PlayerCoins"), CurCoins),
+                                                                    FK2Arg::Named(TEXT("bNeedsReplace"), F.Bool(true)),
                                                                     FK2Arg::Named(TEXT("CurrentSoulRows"), F.Var(TEXT("ActArr"))),
                                                                 });
                                                             }

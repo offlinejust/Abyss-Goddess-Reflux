@@ -5,31 +5,33 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EInputKeys.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "InstantUsable.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/KismetTextLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "PlayerCharacter.h"
 #include "Sound/SoundBase.h"
 #include "UsableComponent.h"
+#include "UsableComponentBase.h"
 
 namespace DGRK2 {
 
 namespace {
 
 FRotator MakeBillboardPlaneRotation() {
-    // Same upright camera-facing plane orientation as BP_DGR_FemmeBillboard:
-    // +Z normal faces +X, +U goes left->right (-Y), +V goes top->bottom (-Z).
     const FMatrix OrientMat(
         FVector(0.0f, -1.0f, 0.0f),
         FVector(0.0f, 0.0f, -1.0f),
@@ -54,22 +56,54 @@ void EmitFaceLocalCameraYaw(FK2Builder& F, FName PivotVarName) {
     });
 }
 
+void ConfigureUsableTemplate(UInstantUsable* UC, const TCHAR* DefaultText, int32 PriorityVal) {
+    if (!UC) return;
+    // Set real UPROPERTY fields directly because FSD-Template's UInstantUsable::SetCanUse is an empty C++ stub
+    if (FBoolProperty* PU = FindFProperty<FBoolProperty>(UInstantUsable::StaticClass(), TEXT("Usable"))) {
+        PU->SetPropertyValue_InContainer(UC, true);
+    }
+    if (FBoolProperty* PUI = FindFProperty<FBoolProperty>(UInstantUsable::StaticClass(), TEXT("bShowUsingUI"))) {
+        PUI->SetPropertyValue_InContainer(UC, true);
+    }
+    if (FBoolProperty* PRT = FindFProperty<FBoolProperty>(UUsableComponentBase::StaticClass(), TEXT("IsRayTraceTriggered"))) {
+        PRT->SetPropertyValue_InContainer(UC, true);
+    }
+    if (FTextProperty* PT = FindFProperty<FTextProperty>(UUsableComponent::StaticClass(), TEXT("UseText"))) {
+        PT->SetPropertyValue_InContainer(UC, FText::FromString(DefaultText));
+    }
+    if (FIntProperty* PP = FindFProperty<FIntProperty>(UUsableComponentBase::StaticClass(), TEXT("Priority"))) {
+        PP->SetPropertyValue_InContainer(UC, PriorityVal);
+    }
+}
+
+void EmitEnableUseableColliderAtRuntime(FK2Builder& F, FName ColliderVarName) {
+    // Re-bind live DRG native "Useable" collision profile (ECC_GameTraceChannel2) at runtime —
+    // FSD-Template's editor DefaultEngine.ini does not bake DRG's custom trace channel into component templates.
+    F.CallOn(F.Var(ColliderVarName), UPrimitiveComponent::StaticClass(), TEXT("SetCollisionProfileName"), {
+        FK2Arg::Named(TEXT("InCollisionProfileName"), F.Name(TEXT("Useable"))),
+        FK2Arg::Named(TEXT("bUpdateOverlaps"), F.Bool(true)),
+    });
+    F.CallOn(F.Var(ColliderVarName), UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), {
+        FK2Arg::Named(TEXT("NewType"), F.Enum(StaticEnum<ECollisionEnabled::Type>(), (int64)ECollisionEnabled::QueryOnly)),
+    });
+}
+
 } // namespace
 
+// =============================================================================
+// BP_DGR_SoulActor: Soul hidden INSIDE a real Abyss Bar StaticMeshActor!
+// No visible floating ghost plane in world — binds & highlights the real world
+// StaticMeshComponent (CustomDepthStencil 252/253/254), fits UseCollider to
+// the host object's bounds, and clears highlight on EndPlay.
+// =============================================================================
 UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* BattleMathBP, FString& OutErr) {
     if (!SoulCatalogBP || !SoulCatalogBP->GeneratedClass || !BattleMathBP || !BattleMathBP->GeneratedClass) {
         OutErr = TEXT("Null SoulCatalogBP or BattleMathBP in BuildSoulActorBlueprint");
         return nullptr;
     }
 
-    UStaticMesh* PlaneMesh = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Plane.Plane"), OutErr);
-    UMaterialInterface* SubUVMat = DGRBP::RequireAsset<UMaterialInterface>(
-        TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_FemmeBillboard_SubUV.M_DGR_FemmeBillboard_SubUV"), OutErr);
     USoundBase* AuraSfx = LoadObject<USoundBase>(
         nullptr, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_SoulAura_Loop.SW_DGR_SoulAura_Loop"));
-    if (!PlaneMesh || !SubUVMat) {
-        return nullptr;
-    }
 
     FK2Diag Diag;
     UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
@@ -79,169 +113,141 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
         return nullptr;
     }
 
-    // SCS Components
-    USCS_Node* RootNode  = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
-    USCS_Node* PivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("BillboardPivot"), RootNode);
-    USCS_Node* MeshNode  = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("BillboardMesh"), PivotNode);
-    USCS_Node* ColNode   = DGRBP::AddSCSComponent(BP, USphereComponent::StaticClass(), TEXT("UseCollider"), RootNode);
-    USCS_Node* UsaNode   = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("SoulUsable"));
-    USCS_Node* AudNode   = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("AuraAudio"), RootNode);
+    // SCS Components (no visible billboard mesh — soul resides inside the highlighted Abyss Bar object)
+    USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
+    USCS_Node* ColNode  = DGRBP::AddSCSComponent(BP, UBoxComponent::StaticClass(), TEXT("UseCollider"), RootNode);
+    USCS_Node* UsaNode  = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("SoulUsable"));
+    USCS_Node* AudNode  = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("AuraAudio"), RootNode);
 
-    if (UStaticMeshComponent* M = Cast<UStaticMeshComponent>(MeshNode->ComponentTemplate)) {
-        M->SetStaticMesh(PlaneMesh);
-        M->SetMaterial(0, SubUVMat);
-        M->SetRelativeLocation(FVector(0.0f, 0.0f, 48.0f));
-        M->SetRelativeRotation(MakeBillboardPlaneRotation());
-        M->SetRelativeScale3D(FVector(0.62f, 0.62f, 1.0f));
-        M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        M->SetCastShadow(false);
-        M->SetRenderCustomDepth(true);
-        M->SetCustomDepthStencilValue(252);
+    if (UBoxComponent* BC = Cast<UBoxComponent>(ColNode->ComponentTemplate)) {
+        BC->SetBoxExtent(FVector(55.0f, 55.0f, 55.0f));
+        BC->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
+        BC->SetCollisionProfileName(TEXT("Useable"));
+        BC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        BC->SetSimulatePhysics(false);
     }
-    if (USphereComponent* SC = Cast<USphereComponent>(ColNode->ComponentTemplate)) {
-        SC->SetSphereRadius(52.0f);
-        SC->SetRelativeLocation(FVector(0.0f, 0.0f, 48.0f));
-        SC->SetCollisionProfileName(TEXT("Useable"));
-        SC->SetSimulatePhysics(false);
-    }
-    if (UInstantUsable* UC = Cast<UInstantUsable>(UsaNode->ComponentTemplate)) {
-        UC->SetCanUse(true);
-        if (FTextProperty* PT = FindFProperty<FTextProperty>(UUsableComponent::StaticClass(), TEXT("UseText"))) {
-            PT->SetPropertyValue_InContainer(UC, FText::FromString(TEXT("Soul")));
-        }
-        if (FIntProperty* PP = FindFProperty<FIntProperty>(UUsableComponentBase::StaticClass(), TEXT("Priority"))) {
-            PP->SetPropertyValue_InContainer(UC, 12);
-        }
-    }
+    ConfigureUsableTemplate(Cast<UInstantUsable>(UsaNode->ComponentTemplate), TEXT("Inspect Soul"), 12);
     if (UAudioComponent* AC = Cast<UAudioComponent>(AudNode->ComponentTemplate)) {
         AC->bAutoActivate = true;
         AC->VolumeMultiplier = 0.35f;
-        AC->SetRelativeLocation(FVector(0.0f, 0.0f, 48.0f));
+        AC->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
         if (AuraSfx) AC->SetSound(AuraSfx);
     }
 
-    // Member variables
     FK2VarSpec RepNotify; RepNotify.bReplicated = true; RepNotify.bRepNotify = true;
-    FK2VarSpec RepOnly;   RepOnly.bReplicated = true;
-    FK2VarSpec Plain;
-    FK2VarSpec Trans; Trans.bTransient = true;
+    FK2VarSpec Trans;     Trans.bTransient = true;
 
     FK2Emitter::AddVariable(BP, TEXT("SoulRowName"),     FK2Emitter::PinName(), RepNotify, Diag);
     FK2Emitter::AddVariable(BP, TEXT("SoulPrice"),       FK2Emitter::PinInt(),  RepNotify, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SpotIndex"),       FK2Emitter::PinInt(),  RepOnly,   Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SpotIndex"),       FK2Emitter::PinInt(),  RepNotify, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bIsCursedSoul"),   FK2Emitter::PinBool(), RepNotify, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bIsSilverOrGold"), FK2Emitter::PinBool(), RepNotify, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("BillboardMID"),    FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()), Trans, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("HostMeshComp"),    FK2Emitter::PinObject(UStaticMeshComponent::StaticClass()), Trans, Diag);
 
-    Plain.DefaultValue = TEXT("5");  FK2Emitter::AddVariable(BP, TEXT("AnimCols"),       FK2Emitter::PinInt(),   Plain, Diag);
-    Plain.DefaultValue = TEXT("5");  FK2Emitter::AddVariable(BP, TEXT("AnimRows"),       FK2Emitter::PinInt(),   Plain, Diag);
-    Plain.DefaultValue = TEXT("24"); FK2Emitter::AddVariable(BP, TEXT("AnimFrameCount"), FK2Emitter::PinInt(),   Plain, Diag);
-    Plain.DefaultValue = TEXT("18.0"); FK2Emitter::AddVariable(BP, TEXT("AnimFPS"),      FK2Emitter::PinFloat(), Plain, Diag);
-    Plain.DefaultValue = TEXT("0.0");  FK2Emitter::AddVariable(BP, TEXT("AnimTime"),     FK2Emitter::PinFloat(), Plain, Diag);
-
-    // Event dispatcher so SoulAndRabbitManager binds cleanly without cyclic BP dependencies
     FK2Emitter::AddDispatcher(BP, TEXT("OnSoulUsed"), {
         FK2ParamSpec::In(TEXT("SoulActor"), FK2Emitter::PinObject(AActor::StaticClass())),
         FK2ParamSpec::In(TEXT("UserChar"),  FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
     }, Diag);
-
-    // Compile skeleton once so SCS vars, member vars, and dispatcher are visible in skeleton class
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 
     UClass* CatalogClass = SoulCatalogBP->GeneratedClass;
-    UClass* MathClass = BattleMathBP->GeneratedClass;
 
-    // 1. RefreshSoulVisuals()
+    // 1. ClearHostHighlight() -> removes CustomDepth outline from host StaticMeshComponent
     {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshSoulVisuals"), Diag);
-        F.DeclareLocal(TEXT("Stencil"), FK2Emitter::PinInt());
-        F.Set(TEXT("Stencil"), F.Int(252));
-        F.If(F.Var(TEXT("bIsSilverOrGold")), [&] { F.Set(TEXT("Stencil"), F.Int(253)); });
-        F.If(F.Var(TEXT("bIsCursedSoul")),   [&] { F.Set(TEXT("Stencil"), F.Int(254)); });
-
-        F.CallOn(F.Var(TEXT("BillboardMesh")), UPrimitiveComponent::StaticClass(), TEXT("SetRenderCustomDepth"), { F.Bool(true) });
-        F.CallOn(F.Var(TEXT("BillboardMesh")), UPrimitiveComponent::StaticClass(), TEXT("SetCustomDepthStencilValue"),
-                 { F.Var(TEXT("Stencil")) });
-
-        // Ensure dynamic material instance exists
-        F.If(!F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
-            FK2Val NewMID = F.CallOn(F.Var(TEXT("BillboardMesh")), UPrimitiveComponent::StaticClass(),
-                                     TEXT("CreateDynamicMaterialInstance"),
-                                     { F.Int(0), F.Obj(SubUVMat, UMaterialInterface::StaticClass()) });
-            F.Set(TEXT("BillboardMID"), NewMID);
-        });
-
-        // Query live DT_DGR_Souls + DT_DGR_Flipbooks for ghost atlas & localized UseText
-        FK2Val Found, IconId;
-        F.Call(CatalogClass, TEXT("GetSoulSpec"), {
-            FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("SoulRowName"))),
-            FK2Arg::Out(Found, TEXT("bFound")),
-            FK2Arg::Out(IconId, TEXT("IconFlipbookID")),
-        });
-
-        F.IfElse(Found, [&] {
-            FK2Val FbRow = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_StringToName"), { IconId });
-            FK2Val FbFound, AtlasPath, Cols, Rows, Frames, Fps;
-            F.Call(MathClass, TEXT("GetFlipbookMetadata"), {
-                FK2Arg::Named(TEXT("FlipbookRowName"), FbRow),
-                FK2Arg::Out(FbFound, TEXT("bFound")),
-                FK2Arg::Out(AtlasPath, TEXT("AtlasTexture")),
-                FK2Arg::Out(Cols, TEXT("Cols")),
-                FK2Arg::Out(Rows, TEXT("Rows")),
-                FK2Arg::Out(Frames, TEXT("FrameCount")),
-                FK2Arg::Out(Fps, TEXT("FPS")),
-            });
-            F.If(FbFound, [&] {
-                F.Set(TEXT("AnimCols"), Cols);
-                F.Set(TEXT("AnimRows"), Rows);
-                F.Set(TEXT("AnimFrameCount"), Frames);
-                F.Set(TEXT("AnimFPS"), Fps);
-                F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
-                    FK2Val Tex = F.LoadAsset(AtlasPath, UTexture2D::StaticClass());
-                    F.If(Tex.IsValidObj(), [&] {
-                        F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                                 TEXT("SetTextureParameterValue"), { F.Name(TEXT("SubUVTex")), Tex });
-                    });
-                    F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                             TEXT("SetScalarParameterValue"),
-                             { F.Name(TEXT("Cols")), F.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { Cols }) });
-                    F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                             TEXT("SetScalarParameterValue"),
-                             { F.Name(TEXT("Rows")), F.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { Rows }) });
-                    F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                             TEXT("SetScalarParameterValue"), { F.Name(TEXT("MouthEnable")), F.Float(0.0f) });
-                    F.CallOn(F.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                             TEXT("SetScalarParameterValue"), { F.Name(TEXT("Brightness")), F.Float(0.92f) });
-                });
-            });
-
-            FK2Val SoulName;
-            F.Call(CatalogClass, TEXT("GetSoulDisplayStrings"), {
-                FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("SoulRowName"))),
-                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
-                FK2Arg::Out(SoulName, TEXT("SoulName")),
-            });
-            F.DeclareLocal(TEXT("Label"), FK2Emitter::PinString());
-            F.Set(TEXT("Label"), SoulName);
-            F.If(F.Var(TEXT("SoulPrice")) > F.Int(0), [&] {
-                FK2Val PStr = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { F.Var(TEXT("SoulPrice")) });
-                F.Set(TEXT("Label"), F.Var(TEXT("Label")) + F.Str(TEXT(" (")) + PStr + F.Str(TEXT(")")));
-            });
-            FK2Val LabelTxt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { F.Var(TEXT("Label")) });
-            F.CallOn(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { LabelTxt });
-        }, [&] {
-            FK2Val DefPrompt;
-            F.Call(CatalogClass, TEXT("GetSoulUIStrings"), {
-                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
-                FK2Arg::Out(DefPrompt, TEXT("SoulDefaultPrompt")),
-            });
-            FK2Val DefTxt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { DefPrompt });
-            F.CallOn(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { DefTxt });
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ClearHostHighlight"), Diag);
+        F.If(F.Var(TEXT("HostMeshComp")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("HostMeshComp")), UPrimitiveComponent::StaticClass(), TEXT("SetRenderCustomDepth"), { F.Bool(false) });
+            F.CallOn(F.Var(TEXT("HostMeshComp")), UPrimitiveComponent::StaticClass(), TEXT("SetCustomDepthStencilValue"), { F.Int(0) });
+            F.Set(TEXT("HostMeshComp"), F.NullObj(UStaticMeshComponent::StaticClass()));
         });
         F.End();
     }
 
-    // 2. InitSoulActor(InRowName, InPrice, InSpotIndex, bInCursed, bInSilverOrGold)
+    // 2. RefreshSoulVisuals() -> binds real host StaticMeshActor, highlights it, fits UseCollider to bounds, sets prompt
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshSoulVisuals"), Diag);
+
+        // Bind real Abyss Bar StaticMeshActor once per actor lifetime
+        F.If(!F.Var(TEXT("HostMeshComp")).IsValidObj(), [&] {
+            FK2Val TargetName = F.Call(CatalogClass, TEXT("GetSoulSpotActorName"),
+                                       { FK2Arg::Named(TEXT("SpotIndex"), F.Var(TEXT("SpotIndex"))) });
+            FK2Val TargetLoc  = F.Call(CatalogClass, TEXT("GetSoulSpotLocation"),
+                                       { FK2Arg::Named(TEXT("SpotIndex"), F.Var(TEXT("SpotIndex"))) });
+            FK2Val AllSMAs;
+            F.Call(UGameplayStatics::StaticClass(), TEXT("GetAllActorsOfClass"), {
+                FK2Arg::Named(TEXT("ActorClass"), F.Cls(AStaticMeshActor::StaticClass())),
+                FK2Arg::Out(AllSMAs, TEXT("OutActors")),
+            });
+            F.ForEach(AllSMAs, [&](const FK2Val&, const FK2Val& A) {
+                F.TryCast(A, AStaticMeshActor::StaticClass(), [&](const FK2Val& SMA) {
+                    FK2Val ObjName = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { SMA });
+                    FK2Val ALoc    = F.CallOn(SMA, AActor::StaticClass(), TEXT("GetActorLocation"));
+                    FK2Val Dist    = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), { ALoc, TargetLoc });
+                    F.IfOr({
+                        [&] { return ObjName == TargetName; },
+                        [&] { return Dist < F.Float(85.0f); },
+                    }, [&] {
+                        FK2Val SMC = F.ExtGet(SMA, AStaticMeshActor::StaticClass(), TEXT("StaticMeshComponent"));
+                        F.If(SMC.IsValidObj(), [&] {
+                            F.Set(TEXT("HostMeshComp"), SMC);
+                            FK2Val Origin, Extent;
+                            F.CallOn(SMA, AActor::StaticClass(), TEXT("GetActorBounds"), {
+                                FK2Arg::Named(TEXT("bOnlyCollidingComponents"), F.Bool(false)),
+                                FK2Arg::Out(Origin, TEXT("Origin")),
+                                FK2Arg::Out(Extent, TEXT("BoxExtent")),
+                                FK2Arg::Named(TEXT("bIncludeFromChildActors"), F.Bool(false)),
+                            });
+                            FK2Val PadExt = F.MakeStruct(TBaseStructure<FVector>::Get(), {
+                                { TEXT("X"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { Extent.Field(TEXT("X")) + F.Float(18.0f), F.Float(40.0f) }) },
+                                { TEXT("Y"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { Extent.Field(TEXT("Y")) + F.Float(18.0f), F.Float(40.0f) }) },
+                                { TEXT("Z"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("FMax"), { Extent.Field(TEXT("Z")) + F.Float(18.0f), F.Float(40.0f) }) },
+                            });
+                            F.CallOn(F.Var(TEXT("UseCollider")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
+                                     { FK2Arg::Named(TEXT("NewLocation"), Origin) });
+                            F.CallOn(F.Var(TEXT("UseCollider")), UBoxComponent::StaticClass(), TEXT("SetBoxExtent"), {
+                                FK2Arg::Named(TEXT("InBoxExtent"), PadExt),
+                                FK2Arg::Named(TEXT("bUpdateOverlaps"), F.Bool(true)),
+                            });
+                            F.CallOn(F.Var(TEXT("AuraAudio")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
+                                     { FK2Arg::Named(TEXT("NewLocation"), Origin) });
+                            F.Break();
+                        });
+                    });
+                });
+            });
+        });
+
+        // Apply DRG PP_OutlineColored CustomDepth stencil onto the host object mesh
+        F.DeclareLocal(TEXT("Stencil"), FK2Emitter::PinInt());
+        F.Set(TEXT("Stencil"), F.Int(252));
+        F.If(F.Var(TEXT("bIsSilverOrGold")), [&] { F.Set(TEXT("Stencil"), F.Int(254)); });
+        F.If(F.Var(TEXT("bIsCursedSoul")),   [&] { F.Set(TEXT("Stencil"), F.Int(253)); });
+
+        F.If(F.Var(TEXT("HostMeshComp")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("HostMeshComp")), UPrimitiveComponent::StaticClass(), TEXT("SetRenderCustomDepth"), { F.Bool(true) });
+            F.CallOn(F.Var(TEXT("HostMeshComp")), UPrimitiveComponent::StaticClass(), TEXT("SetCustomDepthStencilValue"),
+                     { F.Var(TEXT("Stencil")) });
+        });
+
+        // Localized non-spoiler [E] prompt (player sees soul identity upon inspecting!)
+        FK2Val NormPrompt, CursedPrompt;
+        F.Call(CatalogClass, TEXT("GetSoulUIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(NormPrompt,   TEXT("InspectSoulPrompt")),
+            FK2Arg::Out(CursedPrompt, TEXT("InspectCursedPrompt")),
+        });
+        FK2Val ChosenPrompt = F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
+            FK2Arg::Named(TEXT("A"), CursedPrompt),
+            FK2Arg::Named(TEXT("B"), NormPrompt),
+            FK2Arg::Named(TEXT("bPickA"), F.Var(TEXT("bIsCursedSoul"))),
+        });
+        FK2Val PromptTxt = F.Call(UKismetTextLibrary::StaticClass(), TEXT("Conv_StringToText"), { ChosenPrompt });
+        F.CallOn(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("SetUseText"), { PromptTxt });
+        F.ExtSet(F.Var(TEXT("SoulUsable")), UUsableComponent::StaticClass(), TEXT("UseText"), PromptTxt);
+        F.End();
+    }
+
+    // 3. InitSoulActor(InRowName, InPrice, InSpotIndex, bInCursed, bInSilverOrGold)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("InitSoulActor"), Diag, {
             FK2ParamSpec::In(TEXT("InRowName"),       FK2Emitter::PinName()),
@@ -259,14 +265,14 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
         F.End();
     }
 
-    // 3. OnRep handlers
-    for (const TCHAR* RepVar : { TEXT("SoulRowName"), TEXT("SoulPrice"), TEXT("bIsCursedSoul"), TEXT("bIsSilverOrGold") }) {
+    // 4. OnRep handlers
+    for (const TCHAR* RepVar : { TEXT("SpotIndex"), TEXT("SoulRowName"), TEXT("SoulPrice"), TEXT("bIsCursedSoul"), TEXT("bIsSilverOrGold") }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, RepVar, Diag);
         R.SelfCall(TEXT("RefreshSoulVisuals"));
         R.End();
     }
 
-    // 4. EventGraph: HandleUsableUsed, ReceiveBeginPlay, ReceiveTick
+    // 5. EventGraph: HandleUsableUsed, ReceiveBeginPlay, ReceiveEndPlay
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleUsableUsed"), Diag, {
             FK2ParamSpec::In(TEXT("User"), FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
@@ -281,23 +287,20 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     {
         FK2Builder BP_Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         BP_Ev.BindDelegate(BP_Ev.Var(TEXT("SoulUsable")), UInstantUsable::StaticClass(), TEXT("OnUsedBy"), TEXT("HandleUsableUsed"));
+        EmitEnableUseableColliderAtRuntime(BP_Ev, TEXT("UseCollider"));
+        BP_Ev.CallOn(BP_Ev.Var(TEXT("SoulUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), { BP_Ev.Bool(true) });
         BP_Ev.SelfCall(TEXT("RefreshSoulVisuals"));
         BP_Ev.End();
     }
     {
-        FK2Builder Tk = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
-        EmitFaceLocalCameraYaw(Tk, TEXT("BillboardPivot"));
-        Tk.Set(TEXT("AnimTime"), Tk.Var(TEXT("AnimTime")) + Tk.Param(TEXT("DeltaSeconds")));
-        Tk.If(Tk.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
-            FK2Val MaxF = Tk.Call(UKismetMathLibrary::StaticClass(), TEXT("Max"), { Tk.Var(TEXT("AnimFrameCount")), Tk.Int(1) });
-            FK2Val Flr = Tk.Call(UKismetMathLibrary::StaticClass(), TEXT("FFloor"),
-                                 { Tk.Var(TEXT("AnimTime")) * Tk.Var(TEXT("AnimFPS")) });
-            FK2Val FrameIdx = Flr % MaxF;
-            Tk.CallOn(Tk.Var(TEXT("BillboardMID")), UMaterialInstanceDynamic::StaticClass(),
-                      TEXT("SetScalarParameterValue"),
-                      { Tk.Name(TEXT("FrameIndex")), Tk.Call(UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), { FrameIdx }) });
-        });
-        Tk.End();
+        FK2Builder EndEv = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        EndEv.SelfCall(TEXT("ClearHostHighlight"));
+        EndEv.End();
+    }
+    {
+        FK2Builder DestEv = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveDestroyed"), Diag);
+        DestEv.SelfCall(TEXT("ClearHostHighlight"));
+        DestEv.End();
     }
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
@@ -307,7 +310,7 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     if (AActor* CDO = Cast<AActor>(BP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);
         CDO->bAlwaysRelevant = true;
-        CDO->PrimaryActorTick.bCanEverTick = true;
+        CDO->PrimaryActorTick.bCanEverTick = false;
     }
     if (!FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
         OutErr = Diag.FormatSummary();
@@ -316,6 +319,9 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     return BP;
 }
 
+// =============================================================================
+// BP_DGR_RabbitActor: 2D Billboard Rabbit (INTENT.md §8) with runtime Useable [E]
+// =============================================================================
 UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr) {
     if (!SoulCatalogBP || !SoulCatalogBP->GeneratedClass) {
         OutErr = TEXT("Null SoulCatalogBP in BuildRabbitActorBlueprint");
@@ -359,20 +365,13 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
         M->SetCastShadow(false);
     }
     if (USphereComponent* SC = Cast<USphereComponent>(ColNode->ComponentTemplate)) {
-        SC->SetSphereRadius(45.0f);
+        SC->SetSphereRadius(52.0f);
         SC->SetRelativeLocation(FVector(0.0f, 0.0f, 26.0f));
         SC->SetCollisionProfileName(TEXT("Useable"));
+        SC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
         SC->SetSimulatePhysics(false);
     }
-    if (UInstantUsable* UC = Cast<UInstantUsable>(UsaNode->ComponentTemplate)) {
-        UC->SetCanUse(true);
-        if (FTextProperty* PT = FindFProperty<FTextProperty>(UUsableComponent::StaticClass(), TEXT("UseText"))) {
-            PT->SetPropertyValue_InContainer(UC, FText::FromString(TEXT("Rabbit (+50)")));
-        }
-        if (FIntProperty* PP = FindFProperty<FIntProperty>(UUsableComponentBase::StaticClass(), TEXT("Priority"))) {
-            PP->SetPropertyValue_InContainer(UC, 12);
-        }
-    }
+    ConfigureUsableTemplate(Cast<UInstantUsable>(UsaNode->ComponentTemplate), TEXT("Rabbit (+50)"), 12);
 
     FK2VarSpec RepNotify; RepNotify.bReplicated = true; RepNotify.bRepNotify = true;
     FK2VarSpec Plain;
@@ -410,6 +409,9 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyRabbitMaterial"), Diag);
         F.If(F.Var(TEXT("bCollected")), [&] {
             F.CallOn(F.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), { F.Bool(false) });
+            F.CallOn(F.Var(TEXT("UseCollider")), UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), {
+                FK2Arg::Named(TEXT("NewType"), F.Enum(StaticEnum<ECollisionEnabled::Type>(), (int64)ECollisionEnabled::NoCollision)),
+            });
         });
         F.If(!F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
             FK2Val NewMID = F.CallOn(F.Var(TEXT("BillboardMesh")), UPrimitiveComponent::StaticClass(),
@@ -447,7 +449,7 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
         F.End();
     }
 
-    // 2. TriggerCollectVisuals()
+    // 3. TriggerCollectVisuals()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TriggerCollectVisuals"), Diag);
         F.Set(TEXT("bCollected"), F.Bool(true));
@@ -461,7 +463,7 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
         F.End();
     }
 
-    // 3. OnRep_bCollected
+    // 4. OnRep_bCollected
     {
         FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bCollected"), Diag);
         R.SelfCall(TEXT("ApplyRabbitMaterial"));
@@ -476,7 +478,7 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
         R.End();
     }
 
-    // 4. EventGraph: HandleUsableUsed, ReceiveBeginPlay, ReceiveTick
+    // 5. EventGraph: HandleUsableUsed, ReceiveBeginPlay, ReceiveTick
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleUsableUsed"), Diag, {
             FK2ParamSpec::In(TEXT("User"), FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
@@ -493,6 +495,10 @@ UBlueprint* BuildRabbitActorBlueprint(UBlueprint* SoulCatalogBP, FString& OutErr
     {
         FK2Builder BP_Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         BP_Ev.BindDelegate(BP_Ev.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("OnUsedBy"), TEXT("HandleUsableUsed"));
+        EmitEnableUseableColliderAtRuntime(BP_Ev, TEXT("UseCollider"));
+        BP_Ev.If(!BP_Ev.Var(TEXT("bCollected")), [&] {
+            BP_Ev.CallOn(BP_Ev.Var(TEXT("RabbitUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), { BP_Ev.Bool(true) });
+        });
         BP_Ev.SelfCall(TEXT("RefreshLocalizedPrompt"), { FK2Arg::Named(TEXT("CultureOverride"), BP_Ev.Str(TEXT(""))) });
         BP_Ev.SelfCall(TEXT("ApplyRabbitMaterial"));
         BP_Ev.End();
