@@ -3,6 +3,7 @@
 // Temporary tiny pin helpers used only by legacy DGRBuildBattleCore.h & DGRBuildVFXAndCoin.h
 // until Waves 2-3 migrate those two modules onto DGRK2 and delete this header.
 #include "DGRBlueprintBuilder.h"
+#include "Kismet/BlueprintMapLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 
@@ -106,3 +107,60 @@ inline UEdGraphPin* MakeFourDigitRowName(UEdGraph* G, const TCHAR* Prefix, UEdGr
 }
 
 } // namespace DGRDeckRules
+
+namespace DGRPlayerProgressSSOT {
+
+inline UK2Node_CallFunction* WireMapAdd(UEdGraph* G, const TCHAR* MapName, UEdGraphPin* KeyPin,
+                                        UEdGraphPin* ValPin, const TCHAR* DefVal, int32 X, int32 Y) {
+    UK2Node_VariableGet* GetM = DGRBP::AddVarGet(G, MapName, X - 160, Y + 120);
+    UK2Node_CallFunction* AddN = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Add"), X, Y);
+    DGRBP::Connect(GetM->FindPin(MapName), AddN->FindPin(TEXT("TargetMap")));
+    DGRBP::Connect(KeyPin, AddN->FindPin(TEXT("Key")));
+    if (ValPin) DGRBP::Connect(ValPin, AddN->FindPin(TEXT("Value")));
+    else if (DefVal) AddN->FindPin(TEXT("Value"))->DefaultValue = DefVal;
+    return AddN;
+}
+
+inline UK2Node_CallFunction* WireMapFind(UEdGraph* G, const TCHAR* MapName, UEdGraphPin* KeyPin, int32 X, int32 Y) {
+    UK2Node_VariableGet* GetM = DGRBP::AddVarGet(G, MapName, X - 180, Y + 40);
+    UK2Node_CallFunction* FindN = DGRBP::AddCall(G, UBlueprintMapLibrary::StaticClass(), TEXT("Map_Find"), X, Y);
+    DGRBP::Connect(GetM->FindPin(MapName), FindN->FindPin(TEXT("TargetMap")));
+    DGRBP::Connect(KeyPin, FindN->FindPin(TEXT("Key")));
+    return FindN;
+}
+
+inline UEdGraphNode* WireUpdateJukeboxAlcoholPhase(UEdGraph* G, UClass* JBClass, UEdGraphPin* CurAlcPin, UEdGraphPin* MaxAlcPin,
+                                                   int32 X, int32 Y, UEdGraphNode* Prev,
+                                                   FName PrevPin = UEdGraphSchema_K2::PN_Then) {
+    UK2Node_VariableGet* GetJB = DGRBP::AddVarGet(G, TEXT("JukeboxController"), X, Y + 120);
+    UK2Node_CallFunction* ValJB = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), X + 160, Y + 120);
+    DGRBP::Connect(GetJB->FindPin(TEXT("JukeboxController")), ValJB->FindPin(TEXT("Object")));
+    UK2Node_IfThenElse* BrJB = DGRBP::AddBranch(G, X + 320, Y);
+    if (Prev) DGRBP::Exec(Prev, BrJB, PrevPin);
+    DGRBP::Connect(ValJB->GetReturnValuePin(), BrJB->GetConditionPin());
+    UK2Node_CallFunction* CurF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), X + 160, Y + 220);
+    DGRBP::Connect(CurAlcPin, CurF->FindPin(TEXT("InInt")));
+    UK2Node_CallFunction* MaxSafe = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Max"), X + 160, Y + 280);
+    DGRBP::Connect(MaxAlcPin, MaxSafe->FindPin(TEXT("A"))); MaxSafe->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
+    UK2Node_CallFunction* MaxF = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), X + 320, Y + 280);
+    DGRBP::Connect(MaxSafe->GetReturnValuePin(), MaxF->FindPin(TEXT("InInt")));
+    UK2Node_CallFunction* Pct = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Divide_FloatFloat"), X + 480, Y + 240);
+    DGRBP::Connect(CurF->GetReturnValuePin(), Pct->FindPin(TEXT("A"))); DGRBP::Connect(MaxF->GetReturnValuePin(), Pct->FindPin(TEXT("B")));
+    UK2Node_CallFunction* Ge67 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), X + 640, Y + 200);
+    DGRBP::Connect(Pct->GetReturnValuePin(), Ge67->FindPin(TEXT("A"))); Ge67->FindPin(TEXT("B"))->DefaultValue = TEXT("0.67");
+    UK2Node_CallFunction* Ge34 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("GreaterEqual_FloatFloat"), X + 640, Y + 280);
+    DGRBP::Connect(Pct->GetReturnValuePin(), Ge34->FindPin(TEXT("A"))); Ge34->FindPin(TEXT("B"))->DefaultValue = TEXT("0.34");
+    UK2Node_CallFunction* P1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), X + 820, Y + 280);
+    DGRBP::Connect(Ge34->GetReturnValuePin(), P1->FindPin(TEXT("bPickA"))); P1->FindPin(TEXT("A"))->DefaultValue = TEXT("1"); P1->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+    UK2Node_CallFunction* P2 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectInt"), X + 980, Y + 240);
+    DGRBP::Connect(Ge67->GetReturnValuePin(), P2->FindPin(TEXT("bPickA"))); P2->FindPin(TEXT("A"))->DefaultValue = TEXT("2"); DGRBP::Connect(P1->GetReturnValuePin(), P2->FindPin(TEXT("B")));
+    UK2Node_CallFunction* UpdJB = DGRBP::AddCall(G, JBClass, TEXT("UpdateAlcoholPhase"), X + 560, Y - 40);
+    DGRBP::Connect(GetJB->FindPin(TEXT("JukeboxController")), UpdJB->FindPin(UEdGraphSchema_K2::PN_Self));
+    DGRBP::Connect(P2->GetReturnValuePin(), UpdJB->FindPin(TEXT("NewPhase")));
+    DGRBP::Exec(BrJB, UpdJB, UEdGraphSchema_K2::PN_Then);
+    UK2Node_ExecutionSequence* Merge = DGRBP::AddSequence(G, 1, X + 880, Y);
+    DGRBP::Exec(UpdJB, Merge); DGRBP::Exec(BrJB, Merge, UEdGraphSchema_K2::PN_Else);
+    return Merge;
+}
+
+} // namespace DGRPlayerProgressSSOT

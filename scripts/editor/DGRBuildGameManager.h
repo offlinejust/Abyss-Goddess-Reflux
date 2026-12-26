@@ -2,13 +2,14 @@
 #include "DGRBuildRoundXP.h"
 
 #include "DGRBlueprintBuilder.h"
-#include "DGRBuildPlayerProgressSSOT.h"
+#include "DGRK2PlayerProgressSSOT.h"
+#include "DGRLegacyMathHelpers.h"
 #include "DGRK2SoulGameHooks.h"
-#include "DGRBuildCombatAV.h"
-#include "DGRBuildDiegeticScreens.h"
+#include "DGRK2CombatAV.h"
+#include "DGRK2DiegeticScreens.h"
 #include "DGRBuildFemmeBillboard.h"
-#include "DGRBuildNativeSubtitles.h"
-#include "DGRBuildPassedOutState.h"
+#include "DGRK2NativeSubtitles.h"
+#include "DGRK2PassedOut.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
 
@@ -24,6 +25,7 @@
 #include "Engine/World.h"
 #include "FSDGameState.h"
 #include "FSDPlayerController.h"
+#include "GameFunctionLibrary.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/GameStateBase.h"
@@ -259,7 +261,7 @@ inline UBlueprint* CreateGameManagerSkeleton(
     DGRBP::AddVariable(GMBP, TEXT("PlayerActiveSoulsCountByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerPendingSoulsCountByKey"), MakeStrIntMap());
     DGRBP::AddVariable(GMBP, TEXT("PlayerCardRankByKey"), MakeStrIntMap());
-    DGRPlayerProgressSSOT::AddSSOTVariables(GMBP);
+    DGRK2::AddSSOTVariables(GMBP);
 
     // --- Telemetry counters ---
     DGRBP::AddVariable(GMBP, TEXT("IronWillActivationCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
@@ -282,8 +284,8 @@ inline UBlueprint* CreateGameManagerSkeleton(
     UK2Node_CustomEvent* EvEnded = DGRBP::AddCustomEvent(EG, TEXT("HandleBattleRoundEnded"), 0, 0, 4900);
     DGRBP::AddCustomEventParam(EvEnded, TEXT("Outcome"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
     DGRBP::AddCustomEventParam(EvEnded, TEXT("WonLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int));
-    DGRCombatAV::AddCombatAVSkeletonOnGameManager(GMBP, EG);
-    DGRScreens::AddDiegeticSyncSkeletonOnGM(GMBP);
+    DGRK2::AddCombatAVSkeletonOnGameManager(GMBP);
+    DGRK2::AddDiegeticSyncSkeletonOnGM(GMBP);
 
     // --- Leaf callbacks implemented immediately (no circular deps) ---
     // 1. SyncPlayerIntoxication(TargetChar, CurrentAlcohol, AlcoholMax, bIsBust) -> int32 AppliedTargetPct
@@ -417,8 +419,10 @@ inline UBlueprint* CreateGameManagerSkeleton(
     }
 
     // --- Single Source of Truth (*ByKey) per-player progress functions (callable by BattleCore) ---
-    DGRPlayerProgressSSOT::AddSSOTLeafFunctions(
-        GMBP, BattleMathBP->GeneratedClass, DeckRulesBP->GeneratedClass, BridgeClass, SoulMgrClass);
+    if (!DGRK2::AddSSOTLeafFunctions(
+            GMBP, BattleMathBP->GeneratedClass, DeckRulesBP->GeneratedClass, BridgeClass, SoulMgrClass, OutErr)) {
+        return nullptr;
+    }
 
     if (!DGRBP::CompileAndSaveBlueprint(GMBP, OutErr)) return nullptr;
     return GMBP;
@@ -1523,7 +1527,7 @@ inline bool AddSession7SystemFunctions(
         DGRBP::Exec(Bump, SyncScrSob);
 
         // Update Jukebox BGM alcohol phase if Fam sobered below a threshold during idle
-        DGRCombatAV::Detail::WireUpdateJukeboxAlcoholPhase(
+        DGRPlayerProgressSSOT::WireUpdateJukeboxAlcoholPhase(
             G, JukeboxCtrlClass, Clamp0->GetReturnValuePin(), GetFMax->FindPin(TEXT("FamAlcoholMax")), 7820, 0, SyncScrSob);
     }
 
@@ -5764,7 +5768,7 @@ inline bool FinalizeGameManager(
     }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
-    if (!DGRNativeSubtitles::AddNativeSubtitleHelpers(GMBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
+    if (!DGRK2::AddNativeSubtitleHelpers(GMBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, OutErr)) return false;
     if (!AddBarAndRoundFunctions(GMBP, CounterClass, JukeboxCtrlClass, SeatCtrlClass, BridgeClass, FemmeClass, MathClass, CoreClass, IntoxClass, SoulMgrClass, OutErr)) return false;
     if (!AddIntoxAndPassedOutFunctions(GMBP, SeatClass, CoreClass, IntoxClass, PassedOutClass, MathClass, FemmeClass, OutErr)) return false;
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, SoulMgrClass, OutErr)) return false;
@@ -5776,9 +5780,9 @@ inline bool FinalizeGameManager(
         UK2Node_CallFunction* CallClrNative = DGRBP::AddSelfCall(EG, TEXT("ClearNativeFemmeSubtitle"), 260, 3900);
         DGRBP::Exec(EvClearSubs, CallClrNative);
     }
-    DGRPlayerProgressSSOT::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass);
-    if (!DGRCombatAV::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
-    if (!DGRScreens::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
+    if (!DGRK2::AddCombatAndEconomyServerHandlers(GMBP, CoreClass, SeatCtrlClass, BridgeClass, MathClass, CounterClass, OutErr)) return false;
+    if (!DGRK2::FinalizeCombatAVOnGameManager(GMBP, LocBP, FemmeBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, BridgeBP, BattleMathBP, OutErr)) return false;
+    if (!DGRK2::FinalizeDiegeticSyncOnGM(GMBP, BarCounterBP, SeatCtrlBP, ShotGlassBP, BattleCoreBP, CoinFlipBP, OutErr)) return false;
 
     if (AActor* CDO = Cast<AActor>(GMBP->GeneratedClass->GetDefaultObject())) {
         CDO->SetReplicates(true);

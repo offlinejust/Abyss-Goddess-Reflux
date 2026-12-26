@@ -118,6 +118,8 @@ public:
     FK2Val BinaryOp(const TCHAR* Op, const FK2Val& Lhs, const FK2Val& Rhs);
     FK2Val UnaryNeg(const FK2Val& Val);
     FK2Val UnaryNot(const FK2Val& Val);
+    FK2Val BoolAnd(const FK2Val& A, const FK2Val& B);
+    FK2Val BoolOr(const FK2Val& A, const FK2Val& B);
     FK2Val MakeStruct(UScriptStruct* StructType, const TArray<FK2FieldInit>& Fields);
     FK2Val Field(const FK2Val& StructVal, FName FieldName);
     FK2Val IsValidObj(const FK2Val& ObjVal);
@@ -137,6 +139,9 @@ public:
     FK2Val ArrAdd(const FK2Val& Arr, const FK2Val& Val);
     FK2Val ArrAddUnique(const FK2Val& Arr, const FK2Val& Val);
     void ArrRemoveAt(const FK2Val& Arr, const FK2Val& Index);
+    FK2Val ArrRemoveItem(const FK2Val& Arr, const FK2Val& Val);
+    FK2Val ArrFind(const FK2Val& Arr, const FK2Val& Val);
+    void ArrAppend(const FK2Val& Arr, const FK2Val& SourceArr);
     void ArrClear(const FK2Val& Arr);
     FK2Val ArrContains(const FK2Val& Arr, const FK2Val& Val);
 

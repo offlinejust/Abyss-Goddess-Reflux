@@ -56,37 +56,42 @@ FK2Builder FK2Builder::BeginFunction(
         B.CurrentExec = ThenPin;
     }
 
+    bool bAddedAnyPin = false;
     for (const FK2ParamSpec& P : InParams) {
         if (P.bIsOut) {
-            UEdGraphPin* OutPin = B.PrimaryResult->CreateUserDefinedPin(P.Name, P.PinType, EGPD_Input);
+            UEdGraphPin* OutPin = B.PrimaryResult->FindPin(P.Name);
+            if (!OutPin) { OutPin = B.PrimaryResult->CreateUserDefinedPin(P.Name, P.PinType, EGPD_Input); bAddedAnyPin = true; }
             const FName LocalN = B.AllocTempVar(*FString::Printf(TEXT("out_%s"), *P.Name.ToString()), P.PinType);
             B.OutParamLocals.Add(P.Name, LocalN);
             B.Em.ApplyValToPin(B.GetTempVar(LocalN, P.PinType), OutPin, TEXT("BeginFunction.OutPin"));
         } else {
             FEdGraphPinType PType = P.PinType;
             if (P.bIsRef) PType.bIsReference = true;
-            UEdGraphPin* InPin = B.FuncEntry->CreateUserDefinedPin(P.Name, PType, EGPD_Output);
-            if (InPin && !P.DefaultValue.IsEmpty()) {
-                if (B.FuncEntry->UserDefinedPins.Num() > 0) {
-                    B.FuncEntry->UserDefinedPins.Last()->PinDefaultValue = P.DefaultValue;
+            UEdGraphPin* InPin = B.FuncEntry->FindPin(P.Name);
+            if (!InPin) {
+                InPin = B.FuncEntry->CreateUserDefinedPin(P.Name, PType, EGPD_Output);
+                bAddedAnyPin = true;
+                if (InPin && !P.DefaultValue.IsEmpty()) {
+                    if (B.FuncEntry->UserDefinedPins.Num() > 0) B.FuncEntry->UserDefinedPins.Last()->PinDefaultValue = P.DefaultValue;
+                    InPin->DefaultValue = P.DefaultValue;
                 }
-                InPin->DefaultValue = P.DefaultValue;
             }
             B.Params.Add(P.Name, B.MakeVal(InPin, PType));
         }
     }
-
+    for (UEdGraphPin* Existing : B.FuncEntry->Pins)
+        if (Existing && Existing->Direction == EGPD_Output && Existing->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec && !B.Params.Contains(Existing->PinName))
+            B.Params.Add(Existing->PinName, B.MakeVal(Existing, Existing->PinType));
     if (OptReturnType) {
         B.bHasReturnValue = true;
         B.ReturnPinName = CustomReturnPinName.IsNone() ? UEdGraphSchema_K2::PN_ReturnValue : CustomReturnPinName;
         B.ReturnPinType = *OptReturnType;
-        UEdGraphPin* RetPin = B.PrimaryResult->CreateUserDefinedPin(B.ReturnPinName, *OptReturnType, EGPD_Input);
+        UEdGraphPin* RetPin = B.PrimaryResult->FindPin(B.ReturnPinName);
+        if (!RetPin) { RetPin = B.PrimaryResult->CreateUserDefinedPin(B.ReturnPinName, *OptReturnType, EGPD_Input); bAddedAnyPin = true; }
         B.RetLocalName = B.AllocTempVar(TEXT("ret"), *OptReturnType);
         B.Em.ApplyValToPin(B.GetTempVar(B.RetLocalName, *OptReturnType), RetPin, TEXT("BeginFunction.RetPin"));
     }
-    if (InParams.Num() > 0 || OptReturnType != nullptr) {
-        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
-    }
+    if (bAddedAnyPin) FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     return B;
 }
 
@@ -197,22 +202,32 @@ FK2Builder FK2Builder::BeginCustomEvent(UBlueprint* BP, FName Name, FK2Diag& Dia
     FK2Builder B(BP, EG, true, Diag);
     if (!EG) return B;
     B.Em.CursorY = EG->Nodes.Num() * 60;
-    UK2Node_CustomEvent* Ev = B.Em.SpawnNode<UK2Node_CustomEvent>([Name, FuncFlags](UK2Node_CustomEvent* N) {
-        N->CustomFunctionName = Name;
-        N->FunctionFlags |= FuncFlags;
-    }, false);
+    UK2Node_CustomEvent* Ev = nullptr;
+    for (UEdGraphNode* N : EG->Nodes)
+        if (UK2Node_CustomEvent* Existing = Cast<UK2Node_CustomEvent>(N))
+            if (Existing->CustomFunctionName == Name) { Ev = Existing; break; }
+    const bool bReused = (Ev != nullptr);
+    if (!Ev) Ev = B.Em.SpawnNode<UK2Node_CustomEvent>([Name, FuncFlags](UK2Node_CustomEvent* N) { N->CustomFunctionName = Name; N->FunctionFlags |= FuncFlags; }, false);
+    else Ev->FunctionFlags |= FuncFlags;
     B.EventEntryNode = Ev;
     if (Ev) {
-        B.CurrentExec = Ev->FindPin(UEdGraphSchema_K2::PN_Then);
+        if (UEdGraphPin* ThenP = Ev->FindPin(UEdGraphSchema_K2::PN_Then)) { if (bReused) ThenP->BreakAllPinLinks(); B.CurrentExec = ThenP; }
+        bool bModified = !bReused;
         for (const FK2ParamSpec& P : InParams) {
-            UEdGraphPin* Pin = Ev->CreateUserDefinedPin(P.Name, P.PinType, EGPD_Output);
-            if (Pin && !P.DefaultValue.IsEmpty()) {
-                if (Ev->UserDefinedPins.Num() > 0) Ev->UserDefinedPins.Last()->PinDefaultValue = P.DefaultValue;
-                Pin->DefaultValue = P.DefaultValue;
+            UEdGraphPin* Pin = Ev->FindPin(P.Name);
+            if (!Pin) {
+                Pin = Ev->CreateUserDefinedPin(P.Name, P.PinType, EGPD_Output); bModified = true;
+                if (Pin && !P.DefaultValue.IsEmpty()) {
+                    if (Ev->UserDefinedPins.Num() > 0) Ev->UserDefinedPins.Last()->PinDefaultValue = P.DefaultValue;
+                    Pin->DefaultValue = P.DefaultValue;
+                }
             }
             B.Params.Add(P.Name, B.MakeVal(Pin, P.PinType));
         }
-        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+        for (UEdGraphPin* Existing : Ev->Pins)
+            if (Existing && Existing->Direction == EGPD_Output && Existing->PinType.PinCategory != UEdGraphSchema_K2::PC_Exec && !B.Params.Contains(Existing->PinName))
+                B.Params.Add(Existing->PinName, B.MakeVal(Existing, Existing->PinType));
+        if (bModified) FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     }
     return B;
 }

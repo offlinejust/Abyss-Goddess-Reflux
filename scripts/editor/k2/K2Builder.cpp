@@ -681,6 +681,32 @@ void FK2Builder::ArrRemoveAt(const FK2Val& Arr, const FK2Val& Index) {
     Em.ApplyValToPin(Index, N->FindPin(TEXT("IndexToRemove")), TEXT("ArrRemoveAt.Idx"));
     EmitExecNode(N, TEXT("ArrRemoveAt"));
 }
+FK2Val FK2Builder::ArrRemoveItem(const FK2Val& Arr, const FK2Val& Val) {
+    UK2Node_CallArrayFunction* N = SpawnArrayOp(*this, TEXT("Array_RemoveItem"), Arr, TEXT("ArrRemoveItem"));
+    if (!N) return FK2Val();
+    Em.ApplyValToPin(Val, N->FindPin(TEXT("Item")), TEXT("ArrRemoveItem.Item"));
+    EmitExecNode(N, TEXT("ArrRemoveItem"));
+    return MakeVal(N->GetReturnValuePin(), FK2Emitter::PinBool());
+}
+FK2Val FK2Builder::ArrFind(const FK2Val& Arr, const FK2Val& Val) {
+    UK2Node_CallArrayFunction* N = SpawnArrayOp(*this, TEXT("Array_Find"), Arr, TEXT("ArrFind"));
+    if (!N) return FK2Val();
+    Em.ApplyValToPin(Val, N->FindPin(TEXT("ItemToFind")), TEXT("ArrFind.Item"));
+    if (!N->IsNodePure()) EmitExecNode(N, TEXT("ArrFind"));
+    return MakeVal(N->GetReturnValuePin(), FK2Emitter::PinInt());
+}
+void FK2Builder::ArrAppend(const FK2Val& Arr, const FK2Val& SourceArr) {
+    UK2Node_CallArrayFunction* N = SpawnArrayOp(*this, TEXT("Array_Append"), Arr, TEXT("ArrAppend"));
+    if (!N) return;
+    Em.ApplyValToPin(SourceArr, N->FindPin(TEXT("SourceArray")), TEXT("ArrAppend.Src"));
+    EmitExecNode(N, TEXT("ArrAppend"));
+}
+FK2Val FK2Builder::BoolAnd(const FK2Val& A, const FK2Val& B) {
+    return Call(UKismetMathLibrary::StaticClass(), TEXT("BooleanAND"), { FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B) });
+}
+FK2Val FK2Builder::BoolOr(const FK2Val& A, const FK2Val& B) {
+    return Call(UKismetMathLibrary::StaticClass(), TEXT("BooleanOR"), { FK2Arg::Named(TEXT("A"), A), FK2Arg::Named(TEXT("B"), B) });
+}
 void FK2Builder::ArrClear(const FK2Val& Arr) {
     UK2Node_CallArrayFunction* N = SpawnArrayOp(*this, TEXT("Array_Clear"), Arr, TEXT("ArrClear"));
     if (N) EmitExecNode(N, TEXT("ArrClear"));

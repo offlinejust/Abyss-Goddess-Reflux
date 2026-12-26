@@ -161,13 +161,23 @@ def find_loaded_datatables(sources: dict[Path, str]) -> set[str]:
     return loaded
 
 
+def _collect_matching_sources(sources: dict[Path, str], prefixes: tuple[str, ...]) -> tuple[set[Path], str]:
+    matched_paths: set[Path] = set()
+    parts: list[str] = []
+    for p, txt in sources.items():
+        if any(p.name.startswith(pref) for pref in prefixes):
+            matched_paths.add(p)
+            parts.append(txt)
+    return matched_paths, "\n".join(parts)
+
+
 def check_stage1(sources: dict[Path, str], loaded_dts: set[str], errors: list[str]) -> None:
     for dt in STAGE1_TABLES:
         if dt not in loaded_dts:
             errors.append(f"[STAGE 1] Required DataTable not loaded via LoadObject/RequireAsset<UDataTable>: {dt}")
 
-    bridge_text = sources.get(EDITOR_DIR / "DGRBuildPlayerBridge.h", "")
-    barmenu_text = sources.get(EDITOR_DIR / "DGRBuildBarMenuPanel.h", "")
+    _, bridge_text = _collect_matching_sources(sources, ("DGRBuildPlayerBridge", "DGRK2PlayerBridge"))
+    _, barmenu_text = _collect_matching_sources(sources, ("DGRBuildBarMenuPanel", "DGRK2BarMenuPanel"))
     for rpc in ("Server_RequestStartOrContinueGame", "Server_RequestCashOut"):
         if f'TEXT("{rpc}")' not in bridge_text:
             errors.append(f"[STAGE 1] BarMenuPanel RPC not declared on BP_DGR_PlayerBridge: {rpc}")
@@ -183,28 +193,37 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
         if dt not in loaded_dts:
             errors.append(f"[STAGE 2] Required combat localization DataTable not loaded: {dt}")
 
-    bridge_path = EDITOR_DIR / "DGRBuildPlayerBridge.h"
-    bridge_text = sources.get(bridge_path, "")
+    bridge_paths, bridge_text = _collect_matching_sources(sources, ("DGRBuildPlayerBridge", "DGRK2PlayerBridge"))
     for rpc in STAGE2_COMBAT_RPCS:
         if f'TEXT("{rpc}")' not in bridge_text:
             errors.append(f"[STAGE 2] Combat RPC missing on BP_DGR_PlayerBridge: {rpc}")
 
     # Every declared Server_* RPC on BP_DGR_PlayerBridge must have a real UI/gameplay caller
-    declared_rpcs = set(re.findall(r'(?:AddCustomEvent\([^,]+,\s*|AddBridgeRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)', bridge_text))
-    other_text = "\n".join(txt for p, txt in sources.items() if p != bridge_path)
+    declared_rpcs = set(
+        re.findall(
+            r'(?:AddCustomEvent\([^,]+,\s*|BeginCustomEvent\(\s*|AddBridgeRpc\(\s*|AddServerRpc\(\s*)TEXT\("(Server_[A-Za-z0-9_]+)"\)',
+            bridge_text,
+        )
+    )
+    other_text = "\n".join(txt for p, txt in sources.items() if p not in bridge_paths)
     for rpc in sorted(declared_rpcs):
         if rpc in ("Server_RegisterClientId", "Server_ConfirmEntryPaid"):
-            if not re.search(rf'AddSelfCall\([^,]+,\s*TEXT\("{re.escape(rpc)}"\)', bridge_text) and f'TEXT("{rpc}")' not in other_text:
+            if (
+                not re.search(rf'(?:AddSelfCall\([^,]+,\s*|SelfCall\(\s*)TEXT\("{re.escape(rpc)}"\)', bridge_text)
+                and f'TEXT("{rpc}")' not in other_text
+            ):
                 errors.append(f"[STAGE 2] Internal Bridge RPC has no caller: {rpc}")
             continue
         if f'TEXT("{rpc}")' not in other_text:
             errors.append(f"[STAGE 2] Declared Server RPC on BP_DGR_PlayerBridge has no UI/gameplay caller: {rpc}")
 
-    # Every *ByKey TMap that is read (Map_Find / Map_Keys) must have at least one runtime writer (Map_Add)
+    # Every *ByKey TMap that is read (Map_Find / Map_Keys / MapTryGet / MapKeys) must have at least one runtime writer (Map_Add / MapAdd)
     raw_text = "\n".join(sources.values())
     all_text = re.sub(r"/\*.*?\*/", "", raw_text, flags=re.DOTALL)
     all_text = re.sub(r"//[^\n]*", "", all_text)
-    bykey_vars = set(re.findall(r'AddVariable\([^,]+,\s*TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text))
+    bykey_vars = set(
+        re.findall(r'(?:AddVariable\([^,]+,\s*|AddVar\([^,]+,\s*|AddMapVar\([^,]+,\s*)TEXT\("([A-Za-z0-9_]*ByKey)"\)', all_text)
+    )
     for var in sorted(bykey_vars):
         has_read = False
         has_write = False
@@ -224,6 +243,10 @@ def check_stage2(sources: dict[Path, str], loaded_dts: set[str], errors: list[st
         if re.search(rf'WireMapFind\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
             has_read = True
         if re.search(rf'WireMapAdd\([^,]+,\s*TEXT\("{re.escape(var)}"\)', all_text):
+            has_write = True
+        if re.search(rf'(?:MapTryGet|MapKeys|MapGet(?:Int|Bool|Str)?)\s*\([^;]*?TEXT\("{re.escape(var)}"\)', all_text):
+            has_read = True
+        if re.search(rf'MapAdd\s*\([^;]*?TEXT\("{re.escape(var)}"\)', all_text):
             has_write = True
         if has_read and not has_write:
             errors.append(f"[STAGE 2] Read-only *ByKey TMap without runtime Map_Add writer: {var}")
