@@ -6,11 +6,13 @@
 #include "DGRK2BattleMath.h"
 #include "DGRK2DeckAndRules.h"
 #include "DGRK2DiegeticScreens.h"
+#include "DGRK2GameManager.h"
 #include "DGRK2Intoxication.h"
 #include "DGRK2Jukebox.h"
 #include "DGRK2Localization.h"
 #include "DGRK2PassedOut.h"
 #include "DGRK2PlayerBridge.h"
+#include "DGRK2PlayerHUD.h"
 #include "DGRK2SubtitlesAndToast.h"
 #include "DGRK2VFXAndCoin.h"
 #include "DGRBuildFemmeBillboard.h"
@@ -234,10 +236,10 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UWidgetBlueprint* SurrenderWBP = DGRK2::BuildSurrenderHUDSkeleton(Err);
     if (!SurrenderWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSurrenderHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* PlayerHUDWBP = DGRModTU::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
+    UWidgetBlueprint* PlayerHUDWBP = DGRK2::BuildPlayerHUDSkeleton(HUDSubtitlesStub, UISubtitleStub, Err);
     if (!PlayerHUDWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildPlayerHUDSkeleton failed: %s"), *Err); return 1; }
 
-    UBlueprint* GameManagerBP = DGRModTU::CreateGameManagerSkeleton(
+    UBlueprint* GameManagerBP = DGRK2::CreateGameManagerSkeleton(
         BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, JukeboxCtrlBP,
         BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, IntoxBP, SoulMgrBP, Err);
     if (!GameManagerBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("CreateGameManagerSkeleton failed: %s"), *Err); return 1; }
@@ -254,7 +256,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!BattleCoreBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildBattleCoreBlueprint failed: %s"), *Err); return 1; }
 
     // 5. Finalize GameManager, PlayerBridge, HUD widgets, and InitSpacerig in one clean pass each
-    if (!DGRModTU::FinalizeGameManager(
+    if (!DGRK2::FinalizeGameManager(
             GameManagerBP, BridgeBP, FemmeBP, SubtitlesWBP, BarCounterBP, BeerTapsBP, JukeboxCtrlBP,
             SeatCtrlBP, ShotGlassBP, BattleMathBP, DeckRulesBP, DrinkVFXBP, CoinBP, BattleCoreBP,
             IntoxBP, PassedOutBP, LocBP, SoulMgrBP, PlayerHUDWBP, HUDSubtitlesStub, UISubtitleStub, Err)) {
@@ -268,7 +270,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
         return 1;
     }
 
-    if (!DGRModTU::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
+    if (!DGRK2::FinalizePlayerHUD(PlayerHUDWBP, BridgeBP, GameManagerBP, BattleCoreBP, CoinBP, BarCounterBP, ShotGlassBP, LocBP, UISubtitleStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerHUD failed: %s"), *Err);
         return 1;
     }
