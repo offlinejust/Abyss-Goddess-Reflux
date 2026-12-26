@@ -53,7 +53,6 @@ struct FModBuildContext {
     // Mod assets
     UBlueprint* SaveBP = nullptr;
     UBlueprint* FemmeBP = nullptr;
-    UWidgetBlueprint* SubtitlesWBP = nullptr;
     UBlueprint* BeerTapsBP = nullptr;
     UBlueprint* JukeboxCtrlBP = nullptr;
     UBlueprint* LocBP = nullptr;
@@ -203,7 +202,6 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     // 2. Build leaf Blueprints (zero circular dependencies)
     if (!AssignOrFail(Ctx.SaveBP,          BuildClientIdSave(Err), TEXT("BuildClientIdSave"))) return 1;
     if (!AssignOrFail(Ctx.FemmeBP,         DGRK2::BuildFemmeBillboard(Err), TEXT("BuildFemmeBillboard"))) return 1;
-    if (!AssignOrFail(Ctx.SubtitlesWBP,    DGRK2::BuildSubtitlesOverlay(Err), TEXT("BuildSubtitlesOverlay"))) return 1;
     if (!AssignOrFail(Ctx.BeerTapsBP,      DGRK2::BuildBeerTaps(Ctx.DrinksBoxStub, Err), TEXT("BuildBeerTaps"))) return 1;
     if (!AssignOrFail(Ctx.JukeboxCtrlBP,   DGRK2::BuildJukeboxController(Ctx.JukeboxStub, Err), TEXT("BuildJukeboxController"))) return 1;
     if (!AssignOrFail(Ctx.LocBP,           DGRK2::BuildLocalizationLibrary(Err), TEXT("BuildLocalizationLibrary"))) return 1;
@@ -232,7 +230,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.SurrenderWBP,  DGRK2::BuildSurrenderHUDSkeleton(Err), TEXT("BuildSurrenderHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.PlayerHUDWBP,  DGRK2::BuildPlayerHUDSkeleton(Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err), TEXT("BuildPlayerHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.GameManagerBP, DGRK2::CreateGameManagerSkeleton(
-            Ctx.BridgeBP, Ctx.FemmeBP, Ctx.SubtitlesWBP, Ctx.BarCounterBP, Ctx.JukeboxCtrlBP,
+            Ctx.BridgeBP, Ctx.FemmeBP, Ctx.BarCounterBP, Ctx.JukeboxCtrlBP,
             Ctx.BattleMathBP, Ctx.DeckRulesBP, Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.IntoxBP, Ctx.SoulMgrBP, Err),
             TEXT("CreateGameManagerSkeleton"))) return 1;
 
@@ -243,7 +241,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
 
     // 5. Finalize GameManager, PlayerBridge, HUD widgets, SoulManager, and InitSpacerig
     if (!DGRK2::FinalizeGameManager(
-            Ctx.GameManagerBP, Ctx.BridgeBP, Ctx.FemmeBP, Ctx.SubtitlesWBP, Ctx.BarCounterBP, Ctx.BeerTapsBP,
+            Ctx.GameManagerBP, Ctx.BridgeBP, Ctx.FemmeBP, Ctx.BarCounterBP, Ctx.BeerTapsBP,
             Ctx.JukeboxCtrlBP, Ctx.SeatCtrlBP, Ctx.ShotGlassBP, Ctx.BattleMathBP, Ctx.DeckRulesBP,
             Ctx.DrinkVFXBP, Ctx.CoinBP, Ctx.BattleCoreBP, Ctx.IntoxBP, Ctx.PassedOutBP, Ctx.LocBP,
             Ctx.SoulMgrBP, Ctx.PlayerHUDWBP, Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err)) {

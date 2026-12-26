@@ -2,7 +2,7 @@
 #include "DGRK2GameManagerInternal.h"
 #include "DGRK2CombatAV.h"
 #include "DGRK2DiegeticScreens.h"
-#include "DGRK2NativeSubtitles.h"
+#include "DGRK2SubtitlesAndToast.h"
 #include "DGRK2PlayerProgressSSOT.h"
 #include "DGRK2SoulGameHooks.h"
 #include "../DGRBlueprintBuilder.h"
@@ -24,11 +24,11 @@
 namespace DGRK2 {
 
 UBlueprint* CreateGameManagerSkeleton(
-    UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
+    UBlueprint* BridgeBP, UBlueprint* FemmeBP,
     UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* IntoxBP, UBlueprint* SoulMgrBP, FString& OutErr) {
-    if (!BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !JukeboxCtrlBP ||
+    if (!BridgeBP || !FemmeBP || !BarCounterBP || !JukeboxCtrlBP ||
         !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP || !IntoxBP || !SoulMgrBP) {
         OutErr = TEXT("Null dependency passed to CreateGameManagerSkeleton");
         return nullptr;
@@ -40,7 +40,6 @@ UBlueprint* CreateGameManagerSkeleton(
 
     UClass* BridgeClass   = BridgeBP->GeneratedClass;
     UClass* FemmeClass    = FemmeBP->GeneratedClass;
-    UClass* SubtitlesCls  = SubtitlesWBP->GeneratedClass;
     UClass* CounterClass  = BarCounterBP->GeneratedClass;
     UClass* JukeboxClass  = JukeboxCtrlBP->GeneratedClass;
     UClass* DeckClass     = DeckRulesBP->GeneratedClass;
@@ -90,7 +89,6 @@ UBlueprint* CreateGameManagerSkeleton(
     AddV(TEXT("bUseCombatSfxB"),         BoolT, TEXT("false"));
     AddV(TEXT("bHideLloydVisuals"),      BoolT, TEXT("true"),  true, true);
     AddV(TEXT("FemmeBillboard"),         FK2Emitter::PinObject(FemmeClass), TEXT(""), true);
-    AddV(TEXT("SubtitlesWidget"),        FK2Emitter::PinObject(SubtitlesCls));
     AddV(TEXT("TipJarUsable"),           FK2Emitter::PinObject(UInstantUsable::StaticClass()));
     AddV(TEXT("TipReactionCount"),       IntT,  TEXT("0"));
     AddV(TEXT("bBarInteractionsBound"),  BoolT, TEXT("false"));
@@ -250,14 +248,14 @@ UBlueprint* CreateGameManagerSkeleton(
 }
 
 bool FinalizeGameManager(
-    UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
+    UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP,
     UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP,
     UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP, UBlueprint* BattleMathBP,
     UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
     UBlueprint* BattleCoreBP, UBlueprint* IntoxBP, UBlueprint* PassedOutBP, UBlueprint* LocBP,
     UBlueprint* SoulMgrBP, UWidgetBlueprint* PlayerHUDWBP, UWidgetBlueprint* HUDSubtitlesStub,
     UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
-    if (!GMBP || !BridgeBP || !FemmeBP || !SubtitlesWBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
+    if (!GMBP || !BridgeBP || !FemmeBP || !BarCounterBP || !BeerTapsBP || !JukeboxCtrlBP ||
         !SeatCtrlBP || !ShotGlassBP || !BattleMathBP || !DeckRulesBP || !DrinkVFXBP || !CoinFlipBP ||
         !BattleCoreBP || !IntoxBP || !PassedOutBP || !LocBP || !SoulMgrBP || !PlayerHUDWBP ||
         !HUDSubtitlesStub || !UISubtitleStub) {

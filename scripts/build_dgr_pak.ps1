@@ -187,7 +187,6 @@ $RequiredCookedMod = @(
     'Core\BP_DGR_BattleCore.uasset',
     'Data\DA_DGR_SyncAlcohol.uasset',
     'Items\ITM_DGR_ShotGlass_Item.uasset',
-    'UI\W_DGR_SubtitlesOverlay.uasset',
     'UI\W_DGR_BarMenuPanel.uasset',
     'UI\W_DGR_IronWillHUD.uasset',
     'UI\W_DGR_SurrenderHUD.uasset',

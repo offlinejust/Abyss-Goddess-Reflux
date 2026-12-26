@@ -1630,7 +1630,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                   FString::Printf(TEXT("W_DGR_PlayerHUD Phase5 refresh: bGlassPickActive=%d CachedBattlePhase=%d CatcherVisible=%d"),
                                                   GPA ? 1 : 0, CPh, CatcherVis ? 1 : 0));
 
-                            // Phase 1 -> TxtRerollCost shows "20"
+                            // Phase 1 -> live Hand Choice Obi TxtCoinLeft shows "20"
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), 1);
                             {
                                 FBPFuncCall Rf1(LiveHUD, TEXT("RefreshFromBattleState"));
@@ -1639,10 +1639,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                 Rf1.SetParam<UObject*>(TEXT("InCore"), AVCore);
                                 Rf1.Execute();
                             }
-                            UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtRerollCost"))) : nullptr;
+                            UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtCoinLeft"))) : nullptr;
                             const FString RrCostStr = RrCostTB ? RrCostTB->GetText().ToString() : TEXT("<null>");
                             Check(RrCostStr == TEXT("20"),
-                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtRerollCost == '20' (got '%s')"), *RrCostStr));
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '20' (got '%s')"), *RrCostStr));
 
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), SavedPh);
                         }
@@ -1837,7 +1837,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                      TEXT("HandleGlassHovered"), TEXT("HandleGlassUnhovered"),
                      TEXT("HandleWorldPickClicked"), TEXT("UpdateCardTooltip"),
                      TEXT("HandleStopCoinClicked"), TEXT("OnKeyDown"),
-                     TEXT("OnClick_PlayBoard"), TEXT("OnClick_StandUp"),
+                     TEXT("OnClick_HandLeft"), TEXT("OnClick_HandRight"), TEXT("OnClick_StandUp"),
                      TEXT("OnClick_StopGame"), TEXT("OnClick_WorldPick"),
                      TEXT("ExecuteDeferredStandUp"), TEXT("ReceiveCanCloseWindow"),
                      TEXT("ReceiveCloseCommand"), TEXT("RaycastWorldTargets"),
@@ -1870,8 +1870,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     if (WN == TEXT("BtnWorldPickCatcher")) HasPickCatcher = true;
                     if (WN == TEXT("CardTooltipBox")) HasCardTooltip = true;
                     if (WN == TEXT("BoxConfirmStop")) HasConfirmStop = true;
-                    if (WN == TEXT("BtnConfirmStopYes")) HasConfirmYes = true;
-                    if (WN == TEXT("BtnConfirmStopNo")) HasConfirmNo = true;
+                    if (WN == TEXT("BtnHandLeft")) HasConfirmYes = true;
+                    if (WN == TEXT("BtnHandRight")) HasConfirmNo = true;
                     if (UButton* B = Cast<UButton>(W)) {
                         if (B->IsFocusable) FocusableButtons++;
                     }
@@ -1879,7 +1879,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
             }
             Check(!HasRedundantUI, TEXT("W_DGR_PlayerHUD has NO TopBar/RowPlayerStatus/BtnGlass0/RowCards"));
             Check(HasPickCatcher && HasCardTooltip, TEXT("W_DGR_PlayerHUD has BtnWorldPickCatcher and CardTooltipBox"));
-            Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop/Yes/No)"));
+            Check(HasConfirmStop && HasConfirmYes && HasConfirmNo, TEXT("W_DGR_PlayerHUD has Stop Game confirmation modal (BoxConfirmStop + 3D Hand Choice Obi)"));
             Check(FocusableButtons == 0,
                   FString::Printf(TEXT("W_DGR_PlayerHUD buttons do not steal keyboard focus (focusable=%d)"), FocusableButtons));
             if (UFunction* RayFn = PHUDCls->FindFunctionByName(TEXT("RaycastWorldTargets"))) {
@@ -1894,13 +1894,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 WBGC->GetWidgetTreeArchetype()->GetAllWidgets(Ws2);
                 for (UWidget* W : Ws2) {
                     if (!W) continue;
-                    if (W->GetName() == TEXT("BoxRerollCoinIcon")) HasRrCoinBox = true;
-                    if (W->GetName() == TEXT("ImgRerollCoinIcon")) HasRrCoinImg = true;
-                    if (W->GetName() == TEXT("TxtRerollCost")) HasRrCostTxt = true;
+                    if (W->GetName() == TEXT("BoxCoinLeft")) HasRrCoinBox = true;
+                    if (W->GetName() == TEXT("ImgCoinLeft")) HasRrCoinImg = true;
+                    if (W->GetName() == TEXT("TxtCoinLeft")) HasRrCostTxt = true;
                 }
             }
             Check(HasRrCoinBox && HasRrCoinImg && HasRrCostTxt,
-                  TEXT("W_DGR_PlayerHUD BtnRerollBoard has BoxRerollCoinIcon/ImgRerollCoinIcon/TxtRerollCost"));
+                  TEXT("W_DGR_PlayerHUD Hand Choice Obi has BoxCoinLeft/ImgCoinLeft/TxtCoinLeft"));
         }
 
         // 11. v0.23.0: Diegetic 3D screens (W_DGR_ScreenLeft/Right + UWidgetComponent), BarMenu localization & Femme overkill/backroom
@@ -3356,8 +3356,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                         DispSub.Execute();
                         FBPFuncCall ClrSub(GM11, TEXT("ClearNativeFemmeSubtitle"));
                         ClrSub.Execute();
-                        Check(GetObjProp<UObject*>(GM11, TEXT("SubtitlesWidget")) == nullptr,
-                              TEXT("v24s11 Item 1: Legacy custom SubtitlesWidget is never spawned"));
+                        Check(GM11->GetClass()->FindPropertyByName(TEXT("SubtitlesWidget")) == nullptr,
+                              TEXT("v24s11 Item 1: Legacy custom SubtitlesWidget property removed from GameManager"));
                     }
                 }
                 if (UClass* HUDSubCls = LoadClass<UObject>(nullptr, TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles_C"))) {

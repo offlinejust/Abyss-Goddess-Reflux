@@ -8,13 +8,13 @@ class UWidgetBlueprint;
 namespace DGRK2 {
 
 UBlueprint* CreateGameManagerSkeleton(
-    UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
+    UBlueprint* BridgeBP, UBlueprint* FemmeBP,
     UBlueprint* BarCounterBP, UBlueprint* JukeboxCtrlBP,
     UBlueprint* BattleMathBP, UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP,
     UBlueprint* CoinFlipBP, UBlueprint* IntoxBP, UBlueprint* SoulMgrBP, FString& OutErr);
 
 bool FinalizeGameManager(
-    UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP, UWidgetBlueprint* SubtitlesWBP,
+    UBlueprint* GMBP, UBlueprint* BridgeBP, UBlueprint* FemmeBP,
     UBlueprint* BarCounterBP, UBlueprint* BeerTapsBP, UBlueprint* JukeboxCtrlBP,
     UBlueprint* SeatCtrlBP, UBlueprint* ShotGlassBP, UBlueprint* BattleMathBP,
     UBlueprint* DeckRulesBP, UBlueprint* DrinkVFXBP, UBlueprint* CoinFlipBP,
