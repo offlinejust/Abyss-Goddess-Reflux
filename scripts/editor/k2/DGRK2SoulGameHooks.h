@@ -9,7 +9,7 @@
 
 namespace DGRK2 {
 
-// Adds Server_HandleReplaceSoulSlot(RequesterPS, SpotIndex, ReplaceSlotIndex) onto BP_DGR_GameManager via FK2Builder.
+// Adds Server_HandleReplaceSoulSlot(RequesterPS, SpotIndex, ReplaceSlotIndex, ExpectedSoulRow) onto BP_DGR_GameManager.
 inline bool AddGameManagerSoulReplaceHandler(UBlueprint* GMBP, UClass* SoulMgrClass, FString& OutErr) {
     if (!GMBP || !SoulMgrClass) {
         OutErr = TEXT("Null GMBP or SoulMgrClass in AddGameManagerSoulReplaceHandler");
@@ -48,6 +48,44 @@ inline bool AddGameManagerSoulReplaceHandler(UBlueprint* GMBP, UClass* SoulMgrCl
             FK2Arg::Named(TEXT("SpotIndex"),        F.Param(TEXT("SpotIndex"))),
             FK2Arg::Named(TEXT("ReplaceSlotIndex"), F.Param(TEXT("ReplaceSlotIndex"))),
             FK2Arg::Named(TEXT("ExpectedSoulRow"),  F.Param(TEXT("ExpectedSoulRow"))),
+        });
+    });
+    F.End();
+
+    if (Diag.HasErrors()) {
+        OutErr = Diag.FormatSummary();
+        return false;
+    }
+    return true;
+}
+
+// Adds Server_HandleSoulInspectHandState(RequesterPS, GestureId) onto BP_DGR_GameManager:
+// plays 1P/3P dwarf choice hands (ChoiceIdle_Both, ChoiceHover_L/R, ChoiceNo_L) & Codex PraySoul absorb anim on ANY dwarf.
+inline bool AddGameManagerSoulInspectGestureHandler(UBlueprint* GMBP, UClass* SeatCtrlClass, FString& OutErr) {
+    if (!GMBP || !SeatCtrlClass) {
+        OutErr = TEXT("Null GMBP or SeatCtrlClass in AddGameManagerSoulInspectGestureHandler");
+        return false;
+    }
+
+    FK2Diag Diag;
+    FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleSoulInspectHandState"), Diag, {
+        FK2ParamSpec::In(TEXT("RequesterPS"), FK2Emitter::PinObject(APlayerState::StaticClass())),
+        FK2ParamSpec::In(TEXT("GestureId"),   FK2Emitter::PinName()),
+    });
+
+    F.IfAnd({
+        [&] { return F.Param(TEXT("RequesterPS")).IsValidObj(); },
+        [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
+    }, [&] {
+        FK2Val Own = F.CallOn(F.Param(TEXT("RequesterPS")), AActor::StaticClass(), TEXT("GetOwner"));
+        F.TryCast(Own, AController::StaticClass(), [&](const FK2Val& Ctrl) {
+            FK2Val Pwn = F.CallOn(Ctrl, AController::StaticClass(), TEXT("GetPawn"));
+            F.TryCast(Pwn, APlayerCharacter::StaticClass(), [&](const FK2Val& Ch) {
+                F.CallOn(F.Var(TEXT("SeatController")), SeatCtrlClass, TEXT("Multicast_PlayDwarfGesture"), {
+                    FK2Arg::Named(TEXT("TargetChar"), Ch),
+                    FK2Arg::Named(TEXT("GestureId"),  F.Param(TEXT("GestureId"))),
+                });
+            });
         });
     });
     F.End();

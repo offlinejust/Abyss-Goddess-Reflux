@@ -45,6 +45,7 @@ bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* Sa
                           UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                           UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
                           UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
+                          UWidgetBlueprint* EscapeStatsWBP, UBlueprint* SoulCatalogBP,
                           UBlueprint* BarOrderMenuStub, FString& OutErr);
 
 UWidgetBlueprint* BuildPlayerHUDSkeleton(UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub,

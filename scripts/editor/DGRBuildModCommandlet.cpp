@@ -10,6 +10,7 @@
 #include "DGRK2SoulCatalog.h"
 #include "DGRK2SoulManager.h"
 #include "DGRK2SoulReplaceHUD.h"
+#include "DGRK2EscapeStatsHUD.h"
 #include "DGRBuildPassedOutState.h"
 #include "DGRBuildSession5Stubs.h"
 #include "DGRBuildSession7Stubs.h"
@@ -174,8 +175,11 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     UBlueprint* RabbitActorBP = DGRK2::BuildRabbitActorBlueprint(SoulCatalogBP, Err);
     if (!RabbitActorBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildRabbitActorBlueprint failed: %s"), *Err); return 1; }
 
-    UWidgetBlueprint* SoulReplaceWBP = DGRK2::BuildSoulReplaceHUDSkeleton(SoulCatalogBP, Err);
+    UWidgetBlueprint* SoulReplaceWBP = DGRK2::BuildSoulReplaceHUDSkeleton(SoulCatalogBP, BattleMathBP, Err);
     if (!SoulReplaceWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildSoulReplaceHUDSkeleton failed: %s"), *Err); return 1; }
+
+    UWidgetBlueprint* EscapeStatsWBP = DGRK2::BuildEscapeStatsPanel(BattleMathBP, SoulCatalogBP, LocBP, Err);
+    if (!EscapeStatsWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildEscapeStatsPanel failed: %s"), *Err); return 1; }
 
     UWidgetBlueprint* LevelUpToastWBP = DGRModTU::BuildLevelUpToastWidget(LocBP, Err);
     if (!LevelUpToastWBP) { UE_LOG(LogDGRBuildMod, Error, TEXT("BuildLevelUpToastWidget failed: %s"), *Err); return 1; }
@@ -251,7 +255,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     }
 
     if (!DGRModTU::FinalizePlayerBridge(
-            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, SoulReplaceWBP, BarOrderMenuStub, Err)) {
+            BridgeBP, GameManagerBP, SaveBP, BarMenuWBP, IronWillWBP, SurrenderWBP, PlayerHUDWBP, LevelUpToastWBP, SoulReplaceWBP, EscapeStatsWBP, SoulCatalogBP, BarOrderMenuStub, Err)) {
         UE_LOG(LogDGRBuildMod, Error, TEXT("FinalizePlayerBridge failed: %s"), *Err);
         return 1;
     }

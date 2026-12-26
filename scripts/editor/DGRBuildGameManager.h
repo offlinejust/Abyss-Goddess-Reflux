@@ -5770,6 +5770,7 @@ inline bool FinalizeGameManager(
     if (!AddSession7SystemFunctions(GMBP, MathClass, DeckClass, CoreClass, SeatCtrlClass, JukeboxCtrlClass, IntoxClass, PassedOutClass, FemmeClass, SoulMgrClass, OutErr)) return false;
     if (!AddCoreAndEventGraph(GMBP, BridgeClass, FemmeClass, SubtitlesClass, CounterClass, JukeboxCtrlClass, SeatCtrlClass, MathClass, DeckClass, VFXClass, CoinClass, CoreClass, IntoxClass, LocBP->GeneratedClass, SoulMgrClass, EvMcSpeak, EvCloseMenus, EvInitS5, EvInitS6, OutErr)) return false;
     if (!DGRK2::AddGameManagerSoulReplaceHandler(GMBP, SoulMgrClass, OutErr)) return false;
+    if (!DGRK2::AddGameManagerSoulInspectGestureHandler(GMBP, SeatCtrlClass, OutErr)) return false;
     // Body of Multicast_ClearSubtitles: clear vanilla HUD_Subtitles::SubtitleShout
     {
         UK2Node_CallFunction* CallClrNative = DGRBP::AddSelfCall(EG, TEXT("ClearNativeFemmeSubtitle"), 260, 3900);

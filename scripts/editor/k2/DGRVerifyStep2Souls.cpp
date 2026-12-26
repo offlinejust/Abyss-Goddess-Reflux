@@ -247,14 +247,18 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
     if (SoulActorCls && World) {
         FActorSpawnParameters SP;
         SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        // Spawn a real host StaticMeshActor at Spot 0 (SM_Refrigerator01_2 coords) to verify host-object highlighting
+        // Spawn decoy SM_PosItNote_54 right beside fridge + exact-name host SM_Refrigerator01_2 (Bugs #1/#4 regression test!)
+        FActorSpawnParameters DecoySP = SP; DecoySP.Name = FName(TEXT("SM_PosItNote_54"));
+        AStaticMeshActor* DecoyObj = World->SpawnActor<AStaticMeshActor>(
+            AStaticMeshActor::StaticClass(), FVector(2717.6f, -644.8f, -699.1f), FRotator::ZeroRotator, DecoySP);
+        UStaticMeshComponent* DecoySMC = DecoyObj ? DecoyObj->GetStaticMeshComponent() : nullptr;
+        FActorSpawnParameters HostSP = SP; HostSP.Name = FName(TEXT("SM_Refrigerator01_2"));
         AStaticMeshActor* HostObj = World->SpawnActor<AStaticMeshActor>(
-            AStaticMeshActor::StaticClass(), FVector(2693.4f, -688.9f, -701.0f), FRotator::ZeroRotator, SP);
+            AStaticMeshActor::StaticClass(), FVector(2693.4f, -688.9f, -701.0f), FRotator::ZeroRotator, HostSP);
         UStaticMeshComponent* HostSMC = HostObj ? HostObj->GetStaticMeshComponent() : nullptr;
-        if (HostSMC) {
-            if (UStaticMesh* CubeM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))) {
-                HostSMC->SetStaticMesh(CubeM);
-            }
+        if (UStaticMesh* CubeM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))) {
+            if (DecoySMC) DecoySMC->SetStaticMesh(CubeM);
+            if (HostSMC)  HostSMC->SetStaticMesh(CubeM);
         }
         AActor* SoulA = World->SpawnActor<AActor>(SoulActorCls, FVector(2693.4f, -688.9f, -701.0f), FRotator::ZeroRotator, SP);
         Check(SoulA != nullptr, TEXT("Task 2: BP_DGR_SoulActor spawns cleanly"));
@@ -286,9 +290,11 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
             const int32 GotPrice = PriceP ? *PriceP->ContainerPtrToValuePtr<int32>(SoulA) : -1;
             Check(GotSpot == 0 && GotPrice == 50,
                   FString::Printf(TEXT("Task 2: SoulActor normal init Spot=%d Price=%d"), GotSpot, GotPrice));
-            Check(HostSMC != nullptr && HostSMC->bRenderCustomDepth && HostSMC->CustomDepthStencilValue == 252,
-                  FString::Printf(TEXT("Task 2: Host object highlighted Normal CustomDepth=%d Stencil=%d (expected 252)"),
-                                  HostSMC ? (HostSMC->bRenderCustomDepth ? 1 : 0) : -1, HostSMC ? HostSMC->CustomDepthStencilValue : -1));
+            Check(HostSMC != nullptr && HostSMC->bRenderCustomDepth && HostSMC->CustomDepthStencilValue == 252 &&
+                  DecoySMC != nullptr && !DecoySMC->bRenderCustomDepth,
+                  FString::Printf(TEXT("Task 2: Exact-name host SM_Refrigerator01_2 highlighted (252) & decoy SM_PosItNote_54 untouched (host=%d/%d decoy=%d)"),
+                                  HostSMC ? (HostSMC->bRenderCustomDepth ? 1 : 0) : -1, HostSMC ? HostSMC->CustomDepthStencilValue : -1,
+                                  DecoySMC ? (DecoySMC->bRenderCustomDepth ? 1 : 0) : -1));
 
             FStep2Call InitSG(SoulA, TEXT("InitSoulActor"), InOutMissingFuncCalls);
             InitSG.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_Soul_Special_Silver01")));
@@ -317,6 +323,7 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                   FString::Printf(TEXT("Task 2: Host object CustomDepth cleared after SoulActor Destroy (got %d)"),
                                   HostSMC ? (HostSMC->bRenderCustomDepth ? 1 : 0) : -1));
         }
+        if (DecoyObj) DecoyObj->Destroy();
         if (HostObj) HostObj->Destroy();
     }
 

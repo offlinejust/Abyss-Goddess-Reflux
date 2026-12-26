@@ -206,14 +206,24 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UK2Node_VariableSet* SetSouls = DGRBP::AddVarSet(G, TEXT("RepSoulsCount"), 4200, -80, BridgeClass);
         DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetSouls->FindPin(UEdGraphSchema_K2::PN_Self));
         DGRBP::Connect(Souls->FindPin(TEXT("Value")), SetSouls->FindPin(TEXT("RepSoulsCount")));
+        UK2Node_CallFunction* PendS = WireMapFind(G, TEXT("PlayerPendingSoulsCountByKey"), InKey, 4200, 300);
+        UK2Node_VariableSet* SetPendS = DGRBP::AddVarSet(G, TEXT("RepPendingSoulsCount"), 4420, -80, BridgeClass);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetPendS->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(PendS->FindPin(TEXT("Value")), SetPendS->FindPin(TEXT("RepPendingSoulsCount")));
+        UK2Node_CallFunction* AlcMaxF = WireMapFind(G, TEXT("PlayerAlcoholMaxByKey"), InKey, 4420, 300);
+        UK2Node_VariableSet* SetAlcMax = DGRBP::AddVarSet(G, TEXT("RepAlcoholMax"), 4640, -80, BridgeClass);
+        DGRBP::Connect(FindBr->FindPin(TEXT("Value")), SetAlcMax->FindPin(UEdGraphSchema_K2::PN_Self));
+        DGRBP::Connect(AlcMaxF->FindPin(TEXT("Value")), SetAlcMax->FindPin(TEXT("RepAlcoholMax")));
         DGRBP::Exec(SetBrPen, SetSouls);
+        DGRBP::Exec(SetSouls, SetPendS);
+        DGRBP::Exec(SetPendS, SetAlcMax);
 
         UK2Node_CallFunction* IncI = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), 3400, 120);
         DGRBP::Connect(GIdx->FindPin(TEXT("L_Idx")), IncI->FindPin(TEXT("A")));
         IncI->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
         UK2Node_VariableSet* SetI = DGRBP::AddLocalVarSet(G, G, TEXT("L_Idx"), 3560, 0);
         DGRBP::Connect(IncI->GetReturnValuePin(), SetI->FindPin(TEXT("L_Idx")));
-        DGRBP::Exec(SetSouls, SetI);
+        DGRBP::Exec(SetAlcMax, SetI);
         DGRBP::Exec(BrValidBr, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(BrMatch, SetI, UEdGraphSchema_K2::PN_Else);
         DGRBP::Exec(SetI, BrLoop);
@@ -440,9 +450,11 @@ inline void AddSSOTLeafFunctions(UBlueprint* GMBP, UClass* MathClass, UClass* De
         UEdGraphPin* OAM = Res->CreateUserDefinedPin(TEXT("NewAlcoholMax"), IntT, EGPD_Input);
         UEdGraphPin* OTC = Res->CreateUserDefinedPin(TEXT("NewTrickCount"), IntT, EGPD_Input);
         UEdGraphPin* OHL = Res->CreateUserDefinedPin(TEXT("NewHandLimit"), IntT, EGPD_Input);
+        // IMPORTANT: Return BASE CalcL.AlcoholMax on NewAlcoholMax so BattleCore's
+        // DeltaAlc = NewAlcoholMax - OldBaseAlc is 0 when level didn't change (prevents +6/+6/+6 soul bonus inflation!)
         DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_NewXP"), 3800, 140)->FindPin(TEXT("L_NewXP")), OXP);
         DGRBP::Connect(CalcL->FindPin(TEXT("Level")), OLv);
-        DGRBP::Connect(DGRBP::AddLocalVarGet(G, G, TEXT("L_EffAlcMax"), 3800, 190)->FindPin(TEXT("L_EffAlcMax")), OAM);
+        DGRBP::Connect(CalcL->FindPin(TEXT("AlcoholMax")), OAM);
         DGRBP::Connect(CalcL->FindPin(TEXT("TrickCount")), OTC);
         DGRBP::Connect(CalcL->FindPin(TEXT("HandLimit")), OHL);
 

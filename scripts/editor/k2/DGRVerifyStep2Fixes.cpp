@@ -1,14 +1,19 @@
 #include "DGRVerifyStep2Fixes.h"
 
+#include "Animation/AnimSequence.h"
+#include "Blueprint/UserWidget.h"
 #include "CharacterIntoxicationComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "InstantUsable.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Materials/Material.h"
 #include "PlayerCharacter.h"
 #include "UObject/UnrealType.h"
 
@@ -523,6 +528,173 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                   FString::Printf(TEXT("Fix6: BP_DGR_RabbitActor UseText localized to RU (got '%s')"), *UseTxt.ToString()));
         }
         if (Rab) Rab->Destroy();
+    }
+
+    // -------------------------------------------------------------------------
+    // Bug #7: AddPlayerLiverXP MUST return raw Base AlcoholMax (not Base + SoulBonus)
+    //         so BattleCore DeltaAlc = NewAlcoholMax - OldBaseAlc never compounds +6 per drink!
+    // -------------------------------------------------------------------------
+    {
+        AActor* GM   = World->SpawnActor<AActor>(GMCls, FVector::ZeroVector, FRotator::ZeroRotator, Sp);
+        AActor* Deck = World->SpawnActor<AActor>(DeckCls, FVector::ZeroVector, FRotator::ZeroRotator, Sp);
+        AActor* Core = World->SpawnActor<AActor>(CoreCls, FVector::ZeroVector, FRotator::ZeroRotator, Sp);
+        AActor* Mgr  = World->SpawnActor<AActor>(MgrCls, FVector::ZeroVector, FRotator::ZeroRotator, Sp);
+        SetObjProp(GM, TEXT("DeckAndRules"), Deck); SetObjProp(GM, TEXT("BattleCore"), Core); SetObjProp(GM, TEXT("SoulAndRabbitManager"), Mgr);
+        {
+            FFixCall InitM(Mgr, TEXT("InitManager"), InOutMissingFuncCalls);
+            InitM.Set<AActor*>(TEXT("InGM"), GM); InitM.Set<AActor*>(TEXT("InDeck"), Deck); InitM.Set<AActor*>(TEXT("InCore"), Core);
+            InitM.Exec();
+        }
+        const FString KeyD(TEXT("BUG7_DRUNK"));
+        {
+            FFixCall Ens(GM, TEXT("EnsurePlayerProgressInitialized"), InOutMissingFuncCalls);
+            Ens.Set<FString>(TEXT("PlayerKey"), KeyD); Ens.Exec();
+            if (FMapProperty* MP = CastField<FMapProperty>(GM->GetClass()->FindPropertyByName(TEXT("PlayerHasPaidEntryByKey")))) {
+                FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(GM));
+                bool bTrue = true; H.AddPair(&KeyD, &bTrue);
+            }
+            FFixCall SetC(GM, TEXT("SetPlayerCoins"), InOutMissingFuncCalls);
+            SetC.Set<FString>(TEXT("PlayerKey"), KeyD); SetC.Set<int32>(TEXT("NewCoins"), 200); SetC.Exec();
+            FFixCall SpD(Mgr, TEXT("SpawnSoulAtSpot"), InOutMissingFuncCalls);
+            SpD.Set<FName>(TEXT("RowName"), FName(TEXT("DA_Soul_Common_Drunkard01")));
+            SpD.Set<int32>(TEXT("Price"), 50); SpD.Set<int32>(TEXT("SpotIndex"), 0);
+            SpD.SetBool(TEXT("bIsCursed"), false); SpD.SetBool(TEXT("bIsSilverOrGold"), false); SpD.Exec();
+            FFixCall Buy(Mgr, TEXT("TryPurchaseSoul"), InOutMissingFuncCalls);
+            Buy.Set<FString>(TEXT("PlayerKey"), KeyD); Buy.Set<int32>(TEXT("SpotIndex"), 0); Buy.Set<int32>(TEXT("ReplaceSlotIndex"), -1);
+            if (Buy.HasParam(TEXT("ExpectedSoulRow"))) Buy.Set<FName>(TEXT("ExpectedSoulRow"), NAME_None);
+            Buy.Exec();
+            FFixCall StartR(Mgr, TEXT("OnNewRoundStarting"), InOutMissingFuncCalls);
+            StartR.Exec();
+        }
+        bool bNoCompound = true;
+        int32 LastRetAlc = -1;
+        for (int32 Shot = 0; Shot < 5; ++Shot) {
+            FFixCall AddXP(GM, TEXT("AddPlayerLiverXP"), InOutMissingFuncCalls);
+            AddXP.Set<FString>(TEXT("PlayerKey"), KeyD);
+            AddXP.Set<int32>(TEXT("DeltaXP"), 2);
+            AddXP.SetBool(TEXT("bNotifyToast"), false);
+            AddXP.Exec();
+            LastRetAlc = AddXP.Get<int32>(TEXT("NewAlcoholMax"), -1);
+            if (LastRetAlc != 15) bNoCompound = false;
+        }
+        int32 MapEffAlc = -1;
+        if (FMapProperty* MP = CastField<FMapProperty>(GM->GetClass()->FindPropertyByName(TEXT("PlayerAlcoholMaxByKey")))) {
+            FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(GM));
+            if (const int32* Val = reinterpret_cast<const int32*>(H.FindValueFromHash(&KeyD))) MapEffAlc = *Val;
+        }
+        Check(bNoCompound && MapEffAlc == 21,
+              FString::Printf(TEXT("Bug7: AddPlayerLiverXP returns raw BaseAlcoholMax=%d (expected 15) while GM eff=%d (expected 21)"),
+                              LastRetAlc, MapEffAlc));
+        Mgr->Destroy(); Core->Destroy(); Deck->Destroy(); GM->Destroy();
+    }
+
+    // -------------------------------------------------------------------------
+    // Bugs #1/#4: 3 souls spawned on spots 0,1,2 bind to 3 DISTINCT hosts (never all to spot 0!)
+    // -------------------------------------------------------------------------
+    {
+        UClass* SoulCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SoulActor.BP_DGR_SoulActor_C"));
+        UStaticMesh* CubeM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+        const TCHAR* HostNames[3] = { TEXT("SM_Refrigerator01_2"), TEXT("SM_Crate_D_SM_Crate_D2_31"), TEXT("SM_Crate_G4") };
+        TArray<AStaticMeshActor*> Hosts;
+        TArray<AActor*> Souls;
+        for (int32 i = 0; i < 3; ++i) {
+            FActorSpawnParameters HSP = Sp; HSP.Name = FName(HostNames[i]);
+            AStaticMeshActor* H = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FVector(i * 300.0f, 0, 0), FRotator::ZeroRotator, HSP);
+            if (H && H->GetStaticMeshComponent() && CubeM) H->GetStaticMeshComponent()->SetStaticMesh(CubeM);
+            Hosts.Add(H);
+        }
+        for (int32 i = 0; i < 3; ++i) {
+            AActor* S = World->SpawnActor<AActor>(SoulCls, FVector(i * 300.0f, 0, 0), FRotator::ZeroRotator, Sp);
+            Souls.Add(S);
+            if (S) {
+                FFixCall InitS(S, TEXT("InitSoulActor"), InOutMissingFuncCalls);
+                InitS.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_Soul_Unique_Pride01")));
+                InitS.Set<int32>(TEXT("InPrice"), 50); InitS.Set<int32>(TEXT("InSpotIndex"), i);
+                InitS.SetBool(TEXT("bInCursed"), false); InitS.SetBool(TEXT("bInSilverOrGold"), false);
+                InitS.Exec();
+            }
+        }
+        int32 Highlighted = 0;
+        for (AStaticMeshActor* H : Hosts) {
+            if (H && H->GetStaticMeshComponent() && H->GetStaticMeshComponent()->bRenderCustomDepth) ++Highlighted;
+        }
+        Check(Highlighted == 3, FString::Printf(TEXT("Bugs1/4: 3 spawned souls highlight 3 DISTINCT fixed hosts (%d/3)"), Highlighted));
+        for (AActor* S : Souls) if (S) S->Destroy();
+        for (AStaticMeshActor* H : Hosts) if (H) H->Destroy();
+    }
+
+    // -------------------------------------------------------------------------
+    // Bugs #2/#3/#5/#6 + Features A/B/C: Seat restore, Codex PraySoul anim, DGR Soul HUD,
+    // ESC Stats Panel, Bridge notifications & non-overlapping Toast FIFO queue
+    // -------------------------------------------------------------------------
+    {
+        UClass* SeatCls  = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+        UClass* EscCls   = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"));
+        UClass* ToastCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_LevelUpToast.W_DGR_LevelUpToast_C"));
+        UMaterial* SoulMat = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/UI/M_DGR_SoulSprite_UI.M_DGR_SoulSprite_UI"));
+        UAnimSequence* PrayFP = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_PraySoul.1P_DGR_PraySoul"));
+        UAnimSequence* PrayTP = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_PraySoul.3P_DGR_PraySoul"));
+
+        Check(SeatCls != nullptr &&
+              SeatCls->FindFunctionByName(TEXT("RestorePhase3HandAfterTrick")) != nullptr &&
+              SeatCls->FindFunctionByName(TEXT("Multicast_PlayDwarfGesture")) != nullptr,
+              TEXT("Bug6: BP_DGR_SeatController exposes RestorePhase3HandAfterTrick & Multicast_PlayDwarfGesture"));
+
+        Check(PrayFP != nullptr && PrayTP != nullptr &&
+              PrayFP->GetPlayLength() > 3.8f && PrayTP->GetPlayLength() > 3.8f,
+              FString::Printf(TEXT("FeatureC: Codex 48fps SoulAbsorb anims imported (1P=%.2fs, 3P=%.2fs, expected ~4.125s)"),
+                              PrayFP ? PrayFP->GetPlayLength() : -1.0f, PrayTP ? PrayTP->GetPlayLength() : -1.0f));
+
+        Check(SoulMat != nullptr && SoulMat->MaterialDomain == MD_UI &&
+              ReplaceCls->FindPropertyByName(TEXT("ImgSoulGhost")) != nullptr &&
+              ReplaceCls->FindPropertyByName(TEXT("TxtShortEffect")) != nullptr &&
+              ReplaceCls->FindPropertyByName(TEXT("BtnConfirmAbsorb")) != nullptr,
+              TEXT("Bugs2/5: W_DGR_SoulReplaceHUD has Ghost SubUV UI material (MD_UI), quick-effect card & DGR hand-choice Obi buttons"));
+
+        Check(BridgeCls->FindPropertyByName(TEXT("RepPendingSoulsCount")) != nullptr &&
+              BridgeCls->FindPropertyByName(TEXT("RepActiveSoulRowsCsv")) != nullptr &&
+              BridgeCls->FindFunctionByName(TEXT("Server_SetSoulInspectHandState")) != nullptr &&
+              BridgeCls->FindFunctionByName(TEXT("Client_NotifySoulAbsorbed")) != nullptr &&
+              BridgeCls->FindFunctionByName(TEXT("Client_NotifySoulsEjected")) != nullptr,
+              TEXT("Bug3/Features: BP_DGR_PlayerBridge exposes RepPendingSoulsCount, ESC CSVs, SoulInspect hands & toast RPCs"));
+
+        Check(EscCls != nullptr &&
+              EscCls->FindFunctionByName(TEXT("RefreshStatsData")) != nullptr &&
+              EscCls->FindPropertyByName(TEXT("BtnToggleDGRStats")) != nullptr &&
+              EscCls->FindPropertyByName(TEXT("StatsDrawer")) != nullptr,
+              TEXT("FeatureA: W_DGR_EscapeStatsPanel loads with RefreshStatsData, BtnToggleDGRStats & StatsDrawer"));
+
+        // Feature B: Verify W_DGR_LevelUpToast FIFO queue never overwrites an active toast
+        bool bQueueOk = false;
+        int32 QLen = -1;
+        if (ToastCls && ToastCls->FindFunctionByName(TEXT("EnqueueCustomToast")) &&
+            ToastCls->FindFunctionByName(TEXT("TryDequeueNextToast"))) {
+            UUserWidget* TW = NewObject<UUserWidget>(World, ToastCls);
+            if (TW) {
+                TW->Initialize();
+                FFixCall Enq1(TW, TEXT("EnqueueCustomToast"), InOutMissingFuncCalls);
+                Enq1.Set<FString>(TEXT("Header"), TEXT("Toast 1")); Enq1.Set<FString>(TEXT("Line1"), TEXT("Sub 1"));
+                Enq1.Set<FString>(TEXT("Line2"), TEXT("")); Enq1.Set<FString>(TEXT("Line3"), TEXT(""));
+                Enq1.Set<FString>(TEXT("SoundTag"), TEXT("none")); Enq1.Exec();
+
+                FFixCall Enq2(TW, TEXT("EnqueueCustomToast"), InOutMissingFuncCalls);
+                Enq2.Set<FString>(TEXT("Header"), TEXT("Toast 2")); Enq2.Set<FString>(TEXT("Line1"), TEXT("Sub 2"));
+                Enq2.Set<FString>(TEXT("Line2"), TEXT("")); Enq2.Set<FString>(TEXT("Line3"), TEXT(""));
+                Enq2.Set<FString>(TEXT("SoundTag"), TEXT("none")); Enq2.Exec();
+
+                if (FArrayProperty* QP = CastField<FArrayProperty>(ToastCls->FindPropertyByName(TEXT("QueuedToastPayloads")))) {
+                    QLen = QP->ContainerPtrToValuePtr<TArray<FString>>(TW)->Num();
+                }
+                FFixCall Deq(TW, TEXT("TryDequeueNextToast"), InOutMissingFuncCalls);
+                Deq.Exec();
+                int32 QLenAfter = -1;
+                if (FArrayProperty* QP = CastField<FArrayProperty>(ToastCls->FindPropertyByName(TEXT("QueuedToastPayloads")))) {
+                    QLenAfter = QP->ContainerPtrToValuePtr<TArray<FString>>(TW)->Num();
+                }
+                bQueueOk = (QLen == 1 && QLenAfter == 0);
+            }
+        }
+        Check(bQueueOk, FString::Printf(TEXT("FeatureB: W_DGR_LevelUpToast FIFO queue holds 2nd toast while active (beforeDeq=%d)"), QLen));
     }
 
     return Failures;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "k2/DGRK2PlayerBridgeHooks.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -53,6 +54,12 @@ inline UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     DGRBP::AddVariable(BP, TEXT("RepCurrentLP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
     DGRBP::AddVariable(BP, TEXT("RepSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepPendingSoulsCount"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepAlcoholMax"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("15"), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepActiveSoulRowsCsv"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepPendingSoulRowsCsv"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepActiveBuffRowsCsv"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""), true, true);
+    DGRBP::AddVariable(BP, TEXT("RepCardRanksCsv"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_String), TEXT(""), true, true);
     DGRBP::AddVariable(BP, TEXT("LastNotifiedLiverLevel"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"));
     DGRBP::AddVariable(BP, TEXT("RepLiverXP"),
                        DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), TEXT("0"), true, true);
@@ -160,8 +167,9 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
                                  UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
                                  UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
                                  UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
+                                 UWidgetBlueprint* EscapeStatsWBP, UBlueprint* SoulCatalogBP,
                                  UBlueprint* BarOrderMenuStub, FString& OutErr) {
-    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !BarOrderMenuStub) {
+    if (!BridgeBP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD || !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !EscapeStatsWBP || !SoulCatalogBP || !BarOrderMenuStub) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
@@ -185,6 +193,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
     DGRBP::AddVariable(BridgeBP, TEXT("LevelUpToastWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, ToastClass));
     DGRBP::AddVariable(BridgeBP, TEXT("SoulReplaceHUDWidget"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Object, SoulRepClass));
     DGRBP::AddVariable(BridgeBP, TEXT("bWasSession7HudCursorActive"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Boolean), TEXT("false"));
+    if (!DGRK2::AddPlayerBridgeSoulAndEscapeHooks(
+            BridgeBP, GMClass, EscapeStatsWBP->GeneratedClass, ToastClass, SoulCatalogBP->GeneratedClass, OutErr)) {
+        return false;
+    }
     if (!DGRBP::CompileAndSaveBlueprint(BridgeBP, OutErr)) return false;
 
     // 6a. RefreshLocalSession7HUDs() on BP_DGR_PlayerBridge (reads ONLY replicated Bridge & GM fields)
@@ -912,13 +924,16 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Exec(SetB, BindWM);
     }
 
-    // Body: TryInjectBarMenuPanel -> Cast<UI_Bar_OrderMenu>(GetCurrentWindow) -> MENU_SpaceRigTemplate->GetParent()->Cast<UCanvasPanel> -> AddChildToCanvas(W_DGR_BarMenuPanel)
+    // Body: TryInjectBarMenuPanel -> sync ESC stats overlay, then Cast<UI_Bar_OrderMenu>(GetCurrentWindow) -> AddChildToCanvas(W_DGR_BarMenuPanel)
     {
+        UK2Node_CallFunction* CallEsc = DGRBP::AddSelfCall(EG, TEXT("TryInjectOrRefreshEscapeStats"), 220, 1950);
+        DGRBP::Exec(EvTryInject, CallEsc);
+
         UK2Node_CallFunction* GetWM = DGRBP::AddCall(EG, UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"), 240, 2060);
         UK2Node_CallFunction* ValWM = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 480, 2060);
         DGRBP::Connect(GetWM->GetReturnValuePin(), ValWM->FindPin(TEXT("Object")));
         UK2Node_IfThenElse* BrWM = DGRBP::AddBranch(EG, 680, 1950);
-        DGRBP::Exec(EvTryInject, BrWM);
+        DGRBP::Exec(CallEsc, BrWM);
         DGRBP::Connect(ValWM->GetReturnValuePin(), BrWM->GetConditionPin());
 
         UK2Node_CallFunction* GetWin = DGRBP::AddCall(EG, UWindowManager::StaticClass(), TEXT("GetCurrentWindow"), 920, 2060);
@@ -1088,6 +1103,8 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
         DGRBP::Connect(GMyAlcPen->FindPin(TEXT("RepAlcPenalty")), CallRef->FindPin(TEXT("AlcPenalty")));
         UK2Node_VariableGet* Souls = DGRBP::AddVarGet(EG, TEXT("RepSoulsCount"), 1500, 3840);
         DGRBP::Connect(Souls->FindPin(TEXT("RepSoulsCount")), CallRef->FindPin(TEXT("CurrentSouls")));
+        UK2Node_VariableGet* PendSouls = DGRBP::AddVarGet(EG, TEXT("RepPendingSoulsCount"), 1500, 3920);
+        DGRBP::Connect(PendSouls->FindPin(TEXT("RepPendingSoulsCount")), CallRef->FindPin(TEXT("PendingSouls")));
         DGRBP::Exec(CastGM, CallRef);
     }
 
@@ -1440,8 +1457,11 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Connect(EvSR->FindPin(TEXT("PlayerCoins")), OpenM->FindPin(TEXT("PlayerCoins")));
             DGRBP::Connect(EvSR->FindPin(TEXT("bNeedsReplace")), OpenM->FindPin(TEXT("bNeedsReplace")));
             DGRBP::Connect(EvSR->FindPin(TEXT("CurrentSoulRows")), OpenM->FindPin(TEXT("CurrentRows")));
+            UK2Node_CallFunction* RaiseHands = DGRBP::AddSelfCall(EG, TEXT("Server_SetSoulInspectHandState"), 3340, SY);
+            RaiseHands->FindPin(TEXT("GestureId"))->DefaultValue = TEXT("ChoiceIdle_Both");
             DGRBP::Exec(BrW, OpenM, UEdGraphSchema_K2::PN_Then);
             DGRBP::Exec(AddVP, OpenM);
+            DGRBP::Exec(OpenM, RaiseHands);
         }
     }
 
@@ -1463,7 +1483,10 @@ inline bool FinalizePlayerBridge(UBlueprint* BridgeBP, UBlueprint* GMBP, UBluepr
             DGRBP::Connect(ValW->GetReturnValuePin(), BrW->GetConditionPin());
             UK2Node_CallFunction* CloseM = DGRBP::AddCall(EG, SoulRepClass, TEXT("CloseReplaceModal"), 920, SY);
             DGRBP::Connect(GetW->FindPin(TEXT("SoulReplaceHUDWidget")), CloseM->FindPin(UEdGraphSchema_K2::PN_Self));
+            UK2Node_CallFunction* StopHands = DGRBP::AddSelfCall(EG, TEXT("Server_SetSoulInspectHandState"), 1180, SY);
+            StopHands->FindPin(TEXT("GestureId"))->DefaultValue = TEXT("None");
             DGRBP::Exec(BrW, CloseM, UEdGraphSchema_K2::PN_Then);
+            DGRBP::Exec(CloseM, StopHands);
         }
     }
 

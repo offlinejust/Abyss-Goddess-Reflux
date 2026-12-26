@@ -435,6 +435,22 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
             });
         });
 
+        // Notify all players how many souls Femme ejected (queued non-overlapping toast)
+        F.If(F.Var(TEXT("LastIntermissionSpawnCount")) > F.Int(0), [&] {
+            F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+                FK2Val BrVals = F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")));
+                F.ForEach(BrVals, [&](const FK2Val&, const FK2Val& BrRaw) {
+                    F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                        if (Cls.Bridge->FindFunctionByName(TEXT("Client_NotifySoulsEjected"))) {
+                            F.CallOn(Br, Cls.Bridge, TEXT("Client_NotifySoulsEjected"), {
+                                FK2Arg::Named(TEXT("SoulCount"), F.Var(TEXT("LastIntermissionSpawnCount"))),
+                            });
+                        }
+                    });
+                });
+            });
+        });
+
         // 30% chance to spawn Rabbit on one of the 5 spots
         FK2Val RabRoll = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloatInRange"), { F.Float(0.0f), F.Float(1.0f) });
         F.If(RabRoll < F.Float(0.30f), [&] {
@@ -640,6 +656,52 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                                 });
                             });
                         });
+                    });
+                });
+            });
+        });
+        F.End();
+    }
+
+    // -------------------------------------------------------------------------
+    // 9c. SyncPlayerBridgeSoulCSVs(PlayerKey: FString) -> replicates passive/pending/round soul CSVs & card ranks to PlayerBridge
+    // -------------------------------------------------------------------------
+    {
+        RemoveExistingFunctionGraph(BP, TEXT("SyncPlayerBridgeSoulCSVs"));
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncPlayerBridgeSoulCSVs"), Diag, {
+            FK2ParamSpec::In(TEXT("PlayerKey"), StrT),
+        });
+        F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
+            FK2Val ActCsv  = F.MapGetOrDefault(F.Var(TEXT("ActiveSoulsByKey")),      F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
+            FK2Val PendCsv = F.MapGetOrDefault(F.Var(TEXT("PendingNextRoundByKey")), F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
+            FK2Val BuffCsv = F.MapGetOrDefault(F.Var(TEXT("ActiveRoundBuffsByKey")), F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
+
+            F.DeclareLocal(TEXT("RanksCsv"), StrT);
+            F.Set(TEXT("RanksCsv"), F.Str(TEXT("")));
+            F.ForRange(F.Int(1), F.Int(11), [&](const FK2Val& Sk) {
+                FK2Val Rk;
+                F.CallOn(GM, Cls.GM, TEXT("GetPlayerSkillRank"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))),
+                    FK2Arg::Named(TEXT("SkillID"),   Sk),
+                    FK2Arg::Out(Rk, TEXT("Rank")),
+                });
+                FK2Val Tok = F.Str(TEXT("R")) + F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Rk + F.Int(1) });
+                F.IfElse(Sk == F.Int(1), [&] {
+                    F.Set(TEXT("RanksCsv"), Tok);
+                }, [&] {
+                    F.Set(TEXT("RanksCsv"), F.Var(TEXT("RanksCsv")) + F.Str(TEXT(",")) + Tok);
+                });
+            });
+
+            FK2Val BrVals = F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")));
+            F.ForEach(BrVals, [&](const FK2Val&, const FK2Val& BrRaw) {
+                F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    FK2Val BrKey = F.ExtGet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey"));
+                    F.If(BrKey == F.Param(TEXT("PlayerKey")), [&] {
+                        F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveSoulRowsCsv"),  ActCsv);
+                        F.ExtSet(Br, Cls.Bridge, TEXT("RepPendingSoulRowsCsv"), PendCsv);
+                        F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveBuffRowsCsv"),  BuffCsv);
+                        F.ExtSet(Br, Cls.Bridge, TEXT("RepCardRanksCsv"),       F.Var(TEXT("RanksCsv")));
                     });
                 });
             });

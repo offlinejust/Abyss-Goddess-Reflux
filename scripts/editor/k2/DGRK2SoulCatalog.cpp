@@ -225,13 +225,13 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
             { FK2ParamSpec::In(TEXT("SpotIndex"), IntT) }, &VecT);
         const FVector Spots[8] = {
             FVector(2693.4f, -688.9f, -701.0f), // 0: SM_Refrigerator01_2 (red fridge right of bar)
-            FVector(2526.4f, -714.5f, -632.1f), // 1: SM_Crate_D_SM_Crate_D2_31 (crate right of bar near fridge)
-            FVector(2823.7f, -552.4f, -700.0f), // 2: SM_Furniture_Chair_10 (chair 1 right of bar)
-            FVector(2844.7f, -453.0f, -700.0f), // 3: SM_Furniture_Chair_7 (chair 2 right of bar)
-            FVector(2589.9f,  350.4f, -700.0f), // 4: SM_Furniture_Tabel_2 (right hall table)
-            FVector(2487.1f,  360.0f, -700.0f), // 5: SM_Furniture_Chair_3 (chair at right table)
-            FVector(1820.8f,  302.4f, -700.0f), // 6: SM_Furniture_Tabel_001_49 (left hall table)
-            FVector(1945.5f,  324.8f, -700.0f), // 7: SM_Furniture_Chair_2 (chair at left table)
+            FVector(2526.4f, -714.5f, -632.1f), // 1: SM_Crate_D_SM_Crate_D2_31 (large crate right of bar)
+            FVector(2075.6f, -710.5f, -644.6f), // 2: SM_Crate_G4 (large crate left of bar)
+            FVector(2823.7f, -552.4f, -700.0f), // 3: SM_Furniture_Chair_10 (chair 1 right of bar)
+            FVector(2844.7f, -453.0f, -700.0f), // 4: SM_Furniture_Chair_7 (chair 2 right of bar)
+            FVector(2589.9f,  350.4f, -700.0f), // 5: SM_Furniture_Tabel_2 (right hall table)
+            FVector(2487.1f,  360.0f, -700.0f), // 6: SM_Furniture_Chair_3 (chair at right table)
+            FVector(1820.8f,  302.4f, -700.0f), // 7: SM_Furniture_Tabel_001_49 (left hall table)
         };
         auto MakeVec = [&](const FVector& V) {
             return F.MakeStruct(TBaseStructure<FVector>::Get(), {
@@ -259,12 +259,12 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
         const TCHAR* Names[8] = {
             TEXT("SM_Refrigerator01_2"),
             TEXT("SM_Crate_D_SM_Crate_D2_31"),
+            TEXT("SM_Crate_G4"),
             TEXT("SM_Furniture_Chair_10"),
             TEXT("SM_Furniture_Chair_7"),
             TEXT("SM_Furniture_Tabel_2"),
             TEXT("SM_Furniture_Chair_3"),
             TEXT("SM_Furniture_Tabel_001_49"),
-            TEXT("SM_Furniture_Chair_2"),
         };
         F.DeclareLocal(TEXT("OutName"), StrT);
         F.Set(TEXT("OutName"), F.Str(Names[0]));
@@ -375,6 +375,14 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
                 FK2ParamSpec::Out(TEXT("AbsorbFreeLabel"),     StrT),
                 FK2ParamSpec::Out(TEXT("NotEnoughCoinsLabel"), StrT),
                 FK2ParamSpec::Out(TEXT("CoinsBalancePrefix"),  StrT),
+                FK2ParamSpec::Out(TEXT("RefuseLabel"),         StrT),
+                FK2ParamSpec::Out(TEXT("AbsorbShortLabel"),    StrT),
+                FK2ParamSpec::Out(TEXT("FreeShortLabel"),      StrT),
+                FK2ParamSpec::Out(TEXT("NoSlotLabel"),         StrT),
+                FK2ParamSpec::Out(TEXT("SlotsPrefix"),         StrT),
+                FK2ParamSpec::Out(TEXT("SoulsEjectedPrefix"),  StrT),
+                FK2ParamSpec::Out(TEXT("SoulsEjectedSub"),     StrT),
+                FK2ParamSpec::Out(TEXT("SoulAbsorbedSuffix"),  StrT),
             });
         FK2Val Col;
         F.Call(LocClass, TEXT("ResolveDGRLocale"), {
@@ -399,6 +407,93 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
         Pick(TEXT("AbsorbFreeLabel"),     TEXT("Всосать душу (Бесплатно)"),                      TEXT("Absorb Soul (Free)"));
         Pick(TEXT("NotEnoughCoinsLabel"), TEXT("Недостаточно монет"),                            TEXT("Not enough coins"));
         Pick(TEXT("CoinsBalancePrefix"),  TEXT("Ваши монеты: "),                                 TEXT("Your coins: "));
+        Pick(TEXT("RefuseLabel"),         TEXT("Отказаться"),                                    TEXT("Refuse"));
+        Pick(TEXT("AbsorbShortLabel"),    TEXT("Всосать"),                                       TEXT("Absorb"));
+        Pick(TEXT("FreeShortLabel"),      TEXT("Бесплатно"),                                     TEXT("Free"));
+        Pick(TEXT("NoSlotLabel"),         TEXT("Не занимает слот"),                              TEXT("No slot used"));
+        Pick(TEXT("SlotsPrefix"),         TEXT("Слоты душ: "),                                   TEXT("Soul slots: "));
+        Pick(TEXT("SoulsEjectedPrefix"),  TEXT("Фемм изрыгнула душ: "),                          TEXT("Femme ejected souls: "));
+        Pick(TEXT("SoulsEjectedSub"),     TEXT("Осмотрите подсвеченные объекты в баре"),         TEXT("Inspect highlighted objects in Abyss Bar"));
+        Pick(TEXT("SoulAbsorbedSuffix"),  TEXT(" — поглощена!"),                                 TEXT(" — absorbed!"));
+        F.End();
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. GetSoulShortEffectText(SoulRowName, CultureOverride) -> concise 2-5 word summary for quick reading
+    // -------------------------------------------------------------------------
+    {
+        FK2Builder F = FK2Builder::BeginFunction(
+            BP, TEXT("GetSoulShortEffectText"), Diag,
+            {
+                FK2ParamSpec::In(TEXT("SoulRowName"),      NameT),
+                FK2ParamSpec::In(TEXT("CultureOverride"),  StrT),
+                FK2ParamSpec::Out(TEXT("ShortEffect"),     StrT),
+                FK2ParamSpec::Out(TEXT("bIsPassiveSlot"),  BoolT),
+            });
+        FK2Val Col;
+        F.Call(LocClass, TEXT("ResolveDGRLocale"), {
+            FK2Arg::Named(TEXT("InCulture"), F.Param(TEXT("CultureOverride"))),
+            FK2Arg::Out(Col, TEXT("LocaleColumn")),
+        });
+        FK2Val IsRu = F.Call(UKismetStringLibrary::StaticClass(), TEXT("EqualEqual_StriStri"), { Col, F.Str(TEXT("ru")) });
+        auto Sel = [&](const TCHAR* RuTxt, const TCHAR* EnTxt) {
+            return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
+                FK2Arg::Named(TEXT("A"), F.Str(RuTxt)),
+                FK2Arg::Named(TEXT("B"), F.Str(EnTxt)),
+                FK2Arg::Named(TEXT("bPickA"), IsRu),
+            });
+        };
+
+        FK2Val bF, Cat, Alc, Hnd, Free, Off, Mult, Drw;
+        F.SelfCall(TEXT("GetSoulSpec"), {
+            FK2Arg::Named(TEXT("SoulRowName"), F.Param(TEXT("SoulRowName"))),
+            FK2Arg::Out(bF,   TEXT("bFound")),
+            FK2Arg::Out(Cat,  TEXT("Category")),
+            FK2Arg::Out(Alc,  TEXT("AlcoholMaxBonus")),
+            FK2Arg::Out(Hnd,  TEXT("HandLimitBonus")),
+            FK2Arg::Out(Free, TEXT("FreeChangeBonus")),
+            FK2Arg::Out(Off,  TEXT("ReqAlcoholOffset")),
+            FK2Arg::Out(Mult, TEXT("CoinMult")),
+            FK2Arg::Out(Drw,  TEXT("BlessedDrawBonus")),
+        });
+        F.Set(TEXT("bIsPassiveSlot"), Cat >= F.Int(6));
+        F.If(bF, [&] {
+            F.If(Cat == F.Int(1), [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("Открыть особый напиток и карту"), TEXT("Unlock special drink & card"))); });
+            F.If(Cat == F.Int(2), [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("Ранг особой карты +1"), TEXT("Special card rank +1"))); });
+            F.If(Cat == F.Int(3), [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("Ранг базовых карт +1"), TEXT("Basic cards rank +1"))); });
+            F.If(Cat == F.Int(4), [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: выше шанс особого напитка"), TEXT("1 round: higher special drink chance"))); });
+            F.If(Cat == F.Int(5), [&] {
+                F.If(Alc > F.Int(0), [&] {
+                    FK2Val S = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Alc });
+                    F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: Предел опьянения +"), TEXT("1 round: Alcohol Max +")) + S);
+                });
+                F.If(Free > F.Int(0), [&] {
+                    F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: Бесплатная замена +1"), TEXT("1 round: Free reroll +1")));
+                });
+                F.If(Mult > F.Float(1.0f), [&] {
+                    F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: Монеты за победу x2"), TEXT("1 round: Victory coins x2")));
+                });
+                F.If(Drw > F.Int(0), [&] {
+                    F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: +1 карта, требования карт -3"), TEXT("1 round: +1 card, card req -3")));
+                });
+                F.If(Off < F.Int(0), [&] {
+                    F.If(Drw == F.Int(0), [&] {
+                        F.Set(TEXT("ShortEffect"), Sel(TEXT("На 1 раунд: требования карт -3"), TEXT("1 round: card req -3")));
+                    });
+                });
+            });
+            F.If(Cat == F.Int(6), [&] {
+                FK2Val S = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Alc });
+                F.Set(TEXT("ShortEffect"), Sel(TEXT("Пассив: Предел опьянения +"), TEXT("Passive: Alcohol Max +")) + S);
+            });
+            F.If(Cat == F.Int(7), [&] {
+                F.Set(TEXT("ShortEffect"), Sel(TEXT("Пассив: Лимит руки +1"), TEXT("Passive: Hand Limit +1")));
+            });
+            F.If(Cat == F.Int(8), [&] {
+                FK2Val S = F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { Alc });
+                F.Set(TEXT("ShortEffect"), Sel(TEXT("Проклятая: Предел +"), TEXT("Cursed: Alcohol Max +")) + S + Sel(TEXT(", Замена +1"), TEXT(", Free reroll +1")));
+            });
+        });
         F.End();
     }
 

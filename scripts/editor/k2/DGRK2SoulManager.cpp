@@ -108,6 +108,7 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     AddStub(TEXT("OnNewRoundStarting"), {});
     AddStub(TEXT("OnRoundEndedCleanup"), {});
     AddStub(TEXT("ApplyActivePlayerBonusesToBattleCore"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
+    AddStub(TEXT("SyncPlayerBridgeSoulCSVs"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
     AddStub(TEXT("ResetForNewRun"), {});
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
@@ -338,6 +339,8 @@ bool FinalizeSoulAndRabbitManager(
 
             F.CallOn(GM, Cls.GM, TEXT("SyncBridgeEconomyFromKey"),
                      { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
+            F.SelfCall(TEXT("SyncPlayerBridgeSoulCSVs"),
+                       { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
 
             // Resolve TargetChar by PlayerKey if caller passed nullptr (e.g. OnNewRoundStarting / OnRoundEndedCleanup)
             F.DeclareLocal(TEXT("ResolvedChar"), CharT);
@@ -703,6 +706,20 @@ bool FinalizeSoulAndRabbitManager(
                                     F.SelfCall(TEXT("SyncPlayerSoulStateToGM"), {
                                         FK2Arg::Named(TEXT("PlayerKey"),  F.Param(TEXT("PlayerKey"))),
                                         FK2Arg::Named(TEXT("TargetChar"), F.Param(TEXT("RequesterChar"))),
+                                    });
+                                    F.If(F.Param(TEXT("RequesterPS")).IsValidObj(), [&] {
+                                        FK2Val BrN;
+                                        FK2Val HasN = F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")),
+                                                                  F.Param(TEXT("RequesterPS")), BrN);
+                                        F.If(HasN, [&] {
+                                            F.TryCast(BrN, Cls.Bridge, [&](const FK2Val& Br) {
+                                                if (Cls.Bridge->FindFunctionByName(TEXT("Client_NotifySoulAbsorbed"))) {
+                                                    F.CallOn(Br, Cls.Bridge, TEXT("Client_NotifySoulAbsorbed"), {
+                                                        FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("EffRow"))),
+                                                    });
+                                                }
+                                            });
+                                        });
                                     });
                                     F.Set(TEXT("bSuccess"), F.Bool(true));
                                     F.Set(TEXT("FailCode"), F.Int(0));

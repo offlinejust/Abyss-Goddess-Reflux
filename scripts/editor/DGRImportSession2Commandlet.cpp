@@ -245,7 +245,8 @@ UObject* ImportFbxAsset(
     const FString& DestPackagePath,
     const FString& AssetName,
     EFBXImportType ImportType,
-    USkeleton* TargetSkeleton = nullptr) {
+    USkeleton* TargetSkeleton = nullptr,
+    int32 ForcedSampleRate = 0) {
     if (!FPaths::FileExists(FbxPath)) {
         UE_LOG(LogTemp, Error, TEXT("DGR_S2: FBX not found: %s"), *FbxPath);
         return nullptr;
@@ -280,6 +281,10 @@ UObject* ImportFbxAsset(
         UI->AnimSequenceImportData->bConvertSceneUnit = true;
         UI->AnimSequenceImportData->bImportBoneTracks = true;
         UI->AnimSequenceImportData->AnimationLength = FBXALIT_ExportedTime;
+        if (ForcedSampleRate > 0) {
+            UI->AnimSequenceImportData->bUseDefaultSampleRate = false;
+            UI->AnimSequenceImportData->CustomSampleRate = ForcedSampleRate;
+        }
     }
 
     UAssetImportTask* Task = NewObject<UAssetImportTask>();
@@ -967,6 +972,30 @@ int32 UDGRImportSession2Commandlet::Main(const FString& Params) {
     if (bFullImport || OnlyAssets.Contains(TEXT("AnimsV24"))) {
         ImportRigAndGestures(TEXT("1P"), TEXT("FP"), FName(TEXT("DefaultSlot")));
         ImportRigAndGestures(TEXT("3P"), TEXT("TP"), FName(TEXT("UpperBody_WithAim")));
+    } else if (OnlyAssets.Contains(TEXT("SoulAbsorb"))) {
+        // Import Codex 48-fps 1P/3P soul absorb animation (4.125s, frames 0-198) into 1P_DGR_PraySoul & 3P_DGR_PraySoul
+        const FString SoulAbsDir = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/soul_absorb"));
+        auto ImportOneSoulAbsorb = [&](const TCHAR* RigLabel, const TCHAR* SubDir, const TCHAR* SkelPath, FName SlotName) {
+            USkeleton* Skel = LoadObject<USkeleton>(nullptr, SkelPath);
+            if (!Skel) {
+                UE_LOG(LogTemp, Error, TEXT("DGR_S2: Failed to load skeleton %s for SoulAbsorb"), SkelPath);
+                ErrorCount++;
+                return;
+            }
+            const FString DestPkg = FString::Printf(TEXT("/Game/DGR_Mod/Animations/%s"), SubDir);
+            const FString FbxFile = FPaths::Combine(SoulAbsDir, FString::Printf(TEXT("%s_DGR_SoulAbsorb.fbx"), RigLabel));
+            const FString AnimName = FString::Printf(TEXT("%s_DGR_PraySoul"), RigLabel);
+            UAnimSequence* Seq = Cast<UAnimSequence>(ImportFbxAsset(FbxFile, DestPkg, AnimName, FBXIT_Animation, Skel, 48));
+            if (!Seq) {
+                ErrorCount++;
+                return;
+            }
+            UAnimMontage* Montage = CreateGestureMontage(Seq, DestPkg, AnimName + TEXT("_Montage"), SlotName, false, 0.15f, 0.20f);
+            if (!Montage) ErrorCount++;
+            UE_LOG(LogTemp, Display, TEXT("DGR_S2: Imported %s (len=%.3fs frames=%d)"), *AnimName, Seq->GetPlayLength(), Seq->GetNumberOfFrames());
+        };
+        ImportOneSoulAbsorb(TEXT("1P"), TEXT("FP"), TEXT("/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton.1P_Dwarf_Rig_Skeleton"), FName(TEXT("DefaultSlot")));
+        ImportOneSoulAbsorb(TEXT("3P"), TEXT("TP"), TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"), FName(TEXT("UpperBody_WithAim")));
     } else if (OnlyAssets.Contains(TEXT("LeftHand_Cards"))) {
         // Fast incremental import of 1P_DGR_LeftHand_Cards onto existing 1P_Dwarf_Rig_Skeleton
         if (USkeleton* Skel1P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton.1P_Dwarf_Rig_Skeleton"))) {

@@ -3,6 +3,7 @@
 #include "DGRBlueprintBuilder.h"
 #include "DGRBuildCardFan.h"
 #include "DGRBuildSession5Stubs.h"
+#include "k2/DGRK2SeatHooks.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -1231,7 +1232,10 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         DGRBP::Exec(BrSG, ClrH, UEdGraphSchema_K2::PN_Else);
     }
 
-    // Body of HideTrickPropAfterAnim
+    // Add RestorePhase3HandAfterTrick & Multicast_PlayDwarfGesture before HideTrickPropAfterAnim calls it
+    if (!DGRK2::AddSeatDwarfGestureAndRestoreHooks(BP, ShotGlassClass, OutErr)) return nullptr;
+
+    // Body of HideTrickPropAfterAnim (also restores LeftHand_Cards / ChoiceIdle_RightOnly in Phase 3 — Bug #6)
     {
         UK2Node_VariableGet* GetSGP = DGRBP::AddVarGet(EG, TEXT("ShotGlassItem"), 180, 2060);
         UK2Node_CallFunction* ValSGP = DGRBP::AddCall(EG, UKismetSystemLibrary::StaticClass(), TEXT("IsValid"), 360, 2060);
@@ -1242,7 +1246,9 @@ inline UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBluepr
         UK2Node_CallFunction* HideP = DGRBP::AddCall(EG, ShotGlassClass, TEXT("ShowTrickProp"), 780, 1940);
         DGRBP::Connect(GetSGP->FindPin(TEXT("ShotGlassItem")), HideP->FindPin(UEdGraphSchema_K2::PN_Self));
         HideP->FindPin(TEXT("PropId"))->DefaultValue = TEXT("None");
+        UK2Node_CallFunction* RestHand = DGRBP::AddSelfCall(EG, TEXT("RestorePhase3HandAfterTrick"), 1040, 1940);
         DGRBP::Exec(BrSGP, HideP, UEdGraphSchema_K2::PN_Then);
+        DGRBP::Exec(HideP, RestHand);
     }
 
     // Body of Multicast_SetChoiceHandState(ChoiceGestureId: FName)

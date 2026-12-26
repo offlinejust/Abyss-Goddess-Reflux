@@ -400,6 +400,7 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
         UEdGraphPin* InCoins = Entry->CreateUserDefinedPin(TEXT("HellCoins"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InLiverXP = Entry->CreateUserDefinedPin(TEXT("LiverXP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InSouls = Entry->CreateUserDefinedPin(TEXT("CurrentSouls"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
+        UEdGraphPin* InPendingSouls = Entry->CreateUserDefinedPin(TEXT("PendingSouls"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InCurLP = Entry->CreateUserDefinedPin(TEXT("CurrentLP"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
         UEdGraphPin* InAlcPen = Entry->CreateUserDefinedPin(TEXT("AlcPenalty"), DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int), EGPD_Output);
 
@@ -616,7 +617,16 @@ inline UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint
 
         UEdGraphPin* IWPart = Cat(Cat(LocStrs->FindPin(TEXT("MetaIWPrefix")), nullptr, IntS(InCurLP, 7600, 420), nullptr, 7740, 420), nullptr, Cat(nullptr, TEXT(" / "), IntS(CalcXP->FindPin(TEXT("MaxLP")), 7740, 480), nullptr, 7880, 480), nullptr, 8020, 420);
         UEdGraphPin* CoinsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaCoinsPrefix")), nullptr, IntS(InCoins, 7880, 540), nullptr, 8020, 540), nullptr, 8160, 540);
-        UEdGraphPin* SoulsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaSoulsPrefix")), nullptr, Cat(IntS(InSouls, 7600, 660), nullptr, Cat(nullptr, TEXT("/"), IntS(CalcXP->FindPin(TEXT("SoulCapacity")), 7880, 600), nullptr, 8020, 660), nullptr, 8100, 660), nullptr, 8020, 600), nullptr, 8160, 600);
+        UK2Node_CallFunction* HasPend = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), 7820, 740);
+        DGRBP::Connect(InPendingSouls, HasPend->FindPin(TEXT("A")));
+        HasPend->FindPin(TEXT("B"))->DefaultValue = TEXT("0");
+        UEdGraphPin* PendSuffixRaw = Cat(nullptr, TEXT(" (+"), Cat(IntS(InPendingSouls, 7820, 820), nullptr, nullptr, TEXT(")"), 7960, 820), nullptr, 8040, 820);
+        UK2Node_CallFunction* PendSuffix = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("SelectString"), 8120, 760);
+        DGRBP::Connect(HasPend->GetReturnValuePin(), PendSuffix->FindPin(TEXT("bPickA")));
+        DGRBP::Connect(PendSuffixRaw, PendSuffix->FindPin(TEXT("A")));
+        PendSuffix->FindPin(TEXT("B"))->DefaultValue = TEXT("");
+        UEdGraphPin* SoulsBase = Cat(IntS(InSouls, 7600, 660), nullptr, Cat(nullptr, TEXT("/"), IntS(CalcXP->FindPin(TEXT("SoulCapacity")), 7880, 600), nullptr, 8020, 660), nullptr, 8100, 660);
+        UEdGraphPin* SoulsPart = Cat(nullptr, TEXT("  |  "), Cat(LocStrs->FindPin(TEXT("MetaSoulsPrefix")), nullptr, Cat(SoulsBase, nullptr, PendSuffix->GetReturnValuePin(), nullptr, 8200, 660), nullptr, 8280, 660), nullptr, 8340, 660);
         UEdGraphPin* Line2 = Cat(Cat(IWPart, nullptr, CoinsPart, nullptr, 8300, 420), nullptr, SoulsPart, nullptr, 8460, 420);
         SetTxt(TEXT("TxtMetaStatsLine2"), Line2, 8020, 0, S_L1);
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DGRBlueprintBuilder.h"
+#include "k2/DGRK2ToastQueue.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -149,145 +150,66 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         }
     }
 
+    // Add FIFO queue helpers BEFORE ShowLevelUpToast & Tick so both use the same non-overlapping queue
+    if (!DGRK2::AddToastQueueSupport(WBP, OutErr)) return nullptr;
+
     // ShowLevelUpToast(OldLevel, NewLevel, OldAlcMax, NewAlcMax, OldHandLim, NewHandLim, OldTricks, NewTricks, OldLP, NewLP, OldSoulCap, NewSoulCap)
+    // Builds up to 6 lines and routes through EnqueueEncodedToast so level-up, soul-absorbed, and souls-ejected toasts NEVER overlap!
     {
-        UK2Node_FunctionEntry* Entry = nullptr;
-        UEdGraph* G = DGRBP::AddFunctionGraph(WBP, TEXT("ShowLevelUpToast"), Entry);
-        const auto IntT = DGRBP::MakePinType(UEdGraphSchema_K2::PC_Int);
-        UEdGraphPin* OldLv = Entry->CreateUserDefinedPin(TEXT("OldLevel"), IntT, EGPD_Output);
-        UEdGraphPin* NewLv = Entry->CreateUserDefinedPin(TEXT("NewLevel"), IntT, EGPD_Output);
-        UEdGraphPin* OldAM = Entry->CreateUserDefinedPin(TEXT("OldAlcMax"), IntT, EGPD_Output);
-        UEdGraphPin* NewAM = Entry->CreateUserDefinedPin(TEXT("NewAlcMax"), IntT, EGPD_Output);
-        UEdGraphPin* OldHL = Entry->CreateUserDefinedPin(TEXT("OldHandLim"), IntT, EGPD_Output);
-        UEdGraphPin* NewHL = Entry->CreateUserDefinedPin(TEXT("NewHandLim"), IntT, EGPD_Output);
-        UEdGraphPin* OldTr = Entry->CreateUserDefinedPin(TEXT("OldTricks"), IntT, EGPD_Output);
-        UEdGraphPin* NewTr = Entry->CreateUserDefinedPin(TEXT("NewTricks"), IntT, EGPD_Output);
-        UEdGraphPin* OldLP = Entry->CreateUserDefinedPin(TEXT("OldLP"), IntT, EGPD_Output);
-        UEdGraphPin* NewLP = Entry->CreateUserDefinedPin(TEXT("NewLP"), IntT, EGPD_Output);
-        UEdGraphPin* OldSC = Entry->CreateUserDefinedPin(TEXT("OldSoulCap"), IntT, EGPD_Output);
-        UEdGraphPin* NewSC = Entry->CreateUserDefinedPin(TEXT("NewSoulCap"), IntT, EGPD_Output);
-
-        DGRBP::AddLocalVariable(WBP, G, TEXT("L_Cnt"), IntT, TEXT("0"));
-
-        auto Cat = [&](UEdGraphPin* A, UEdGraphPin* B, const TCHAR* BDef, int32 X, int32 Y) -> UEdGraphPin* {
-            UK2Node_CallFunction* C = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Concat_StrStr"), X, Y);
-            DGRBP::Connect(A, C->FindPin(TEXT("A")));
-            if (B) DGRBP::Connect(B, C->FindPin(TEXT("B")));
-            else if (BDef) C->FindPin(TEXT("B"))->DefaultValue = BDef;
-            return C->GetReturnValuePin();
+        FK2Diag QDiag;
+        const FEdGraphPinType IntT = FK2Emitter::PinInt();
+        const FEdGraphPinType StrT = FK2Emitter::PinString();
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("ShowLevelUpToast"), QDiag, {
+            FK2ParamSpec::In(TEXT("OldLevel"),   IntT),
+            FK2ParamSpec::In(TEXT("NewLevel"),   IntT),
+            FK2ParamSpec::In(TEXT("OldAlcMax"),  IntT),
+            FK2ParamSpec::In(TEXT("NewAlcMax"),  IntT),
+            FK2ParamSpec::In(TEXT("OldHandLim"), IntT),
+            FK2ParamSpec::In(TEXT("NewHandLim"), IntT),
+            FK2ParamSpec::In(TEXT("OldTricks"),  IntT),
+            FK2ParamSpec::In(TEXT("NewTricks"),  IntT),
+            FK2ParamSpec::In(TEXT("OldLP"),      IntT),
+            FK2ParamSpec::In(TEXT("NewLP"),      IntT),
+            FK2ParamSpec::In(TEXT("OldSoulCap"), IntT),
+            FK2ParamSpec::In(TEXT("NewSoulCap"), IntT),
+        });
+        F.Set(TEXT("LastToastLevel"), F.Param(TEXT("NewLevel")));
+        FK2Val Cult = F.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentLanguage"));
+        FK2Val HdrPref, LblAlc, LblHnd, LblTrk, LblLP, LblSC;
+        F.Call(LocClass, TEXT("GetLevelUpToastStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), Cult),
+            FK2Arg::Out(HdrPref, TEXT("HeaderPrefix")),
+            FK2Arg::Out(LblAlc,  TEXT("AlcMaxLabel")),
+            FK2Arg::Out(LblHnd,  TEXT("HandLimitLabel")),
+            FK2Arg::Out(LblTrk,  TEXT("TricksLabel")),
+            FK2Arg::Out(LblLP,   TEXT("IronWillLabel")),
+            FK2Arg::Out(LblSC,   TEXT("SoulCapLabel")),
+        });
+        auto I2S = [&](const FK2Val& V) {
+            return F.Call(UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), { V });
         };
-        auto I2S = [&](UEdGraphPin* P, int32 X, int32 Y) -> UEdGraphPin* {
-            UK2Node_CallFunction* C = DGRBP::AddCall(G, UKismetStringLibrary::StaticClass(), TEXT("Conv_IntToString"), X, Y);
-            DGRBP::Connect(P, C->FindPin(TEXT("InInt")));
-            return C->GetReturnValuePin();
+        auto StatLine = [&](const FK2Val& Lbl, const FK2Val& OldV, const FK2Val& NewV) {
+            FK2Val Txt = Lbl + I2S(OldV) + F.Str(TEXT(" → ")) + I2S(NewV);
+            return F.Call(UKismetMathLibrary::StaticClass(), TEXT("SelectString"), {
+                FK2Arg::Named(TEXT("A"), Txt),
+                FK2Arg::Named(TEXT("B"), F.Str(TEXT(""))),
+                FK2Arg::Named(TEXT("bPickA"), NewV > OldV),
+            });
         };
-
-        UK2Node_CallFunction* Hide0 = DGRBP::AddSelfCall(G, TEXT("HideAllLines"), 240, 0);
-        UK2Node_CallFunction* GetCult = DGRBP::AddCall(G, UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentLanguage"), 240, 180);
-        UK2Node_CallFunction* LocStr = DGRBP::AddCall(G, LocClass, TEXT("GetLevelUpToastStrings"), 480, 180);
-        DGRBP::Connect(GetCult->GetReturnValuePin(), LocStr->FindPin(TEXT("CultureOverride")));
-        DGRBP::Exec(Entry, Hide0);
-        DGRBP::Exec(Hide0, LocStr);
-
-        // Line 0: HeaderPrefix + OldLv + " -> " + NewLv
-        UEdGraphPin* HdrS = Cat(Cat(Cat(LocStr->FindPin(TEXT("HeaderPrefix")), I2S(OldLv, 660, -140), nullptr, 760, -140),
-                                    nullptr, TEXT(" → "), 920, -140),
-                                I2S(NewLv, 920, -80), nullptr, 1080, -140);
-        UK2Node_CallFunction* App0 = DGRBP::AddSelfCall(G, TEXT("ApplyLineText"), 1260, 0);
-        App0->FindPin(TEXT("Index"))->DefaultValue = TEXT("0");
-        DGRBP::Connect(HdrS, App0->FindPin(TEXT("Text")));
-        UK2Node_VariableSet* SetCnt1 = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cnt"), 1500, 0);
-        SetCnt1->FindPin(TEXT("L_Cnt"))->DefaultValue = TEXT("1");
-        DGRBP::Exec(LocStr, App0);
-        DGRBP::Exec(App0, SetCnt1);
-
-        // Helper: conditionally append stat line if New > Old
-        UEdGraphNode* CurExec = SetCnt1;
-        FName CurPin = UEdGraphSchema_K2::PN_Then;
-        int32 CurX = 1760;
-        auto AddStatIfGt = [&](UEdGraphPin* LabelPin, UEdGraphPin* OldP, UEdGraphPin* NewP, int32 SY) {
-            UK2Node_CallFunction* Gt = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Greater_IntInt"), CurX - 40, SY + 160);
-            DGRBP::Connect(NewP, Gt->FindPin(TEXT("A")));
-            DGRBP::Connect(OldP, Gt->FindPin(TEXT("B")));
-            UK2Node_IfThenElse* Br = DGRBP::AddBranch(G, CurX, SY);
-            DGRBP::Exec(CurExec, Br, CurPin);
-            DGRBP::Connect(Gt->GetReturnValuePin(), Br->GetConditionPin());
-
-            UEdGraphPin* LineS = Cat(Cat(Cat(LabelPin, I2S(OldP, CurX + 120, SY + 180), nullptr, CurX + 200, SY + 180),
-                                         nullptr, TEXT(" → "), CurX + 340, SY + 180),
-                                     I2S(NewP, CurX + 340, SY + 240), nullptr, CurX + 480, SY + 180);
-            UK2Node_VariableGet* GCnt = DGRBP::AddLocalVarGet(G, G, TEXT("L_Cnt"), CurX + 160, SY + 80);
-            UK2Node_CallFunction* App = DGRBP::AddSelfCall(G, TEXT("ApplyLineText"), CurX + 260, SY - 40);
-            DGRBP::Connect(GCnt->FindPin(TEXT("L_Cnt")), App->FindPin(TEXT("Index")));
-            DGRBP::Connect(LineS, App->FindPin(TEXT("Text")));
-            UK2Node_CallFunction* Inc = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_IntInt"), CurX + 480, SY + 80);
-            DGRBP::Connect(GCnt->FindPin(TEXT("L_Cnt")), Inc->FindPin(TEXT("A")));
-            Inc->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-            UK2Node_VariableSet* SC = DGRBP::AddLocalVarSet(G, G, TEXT("L_Cnt"), CurX + 540, SY - 40);
-            DGRBP::Connect(Inc->GetReturnValuePin(), SC->FindPin(TEXT("L_Cnt")));
-            DGRBP::Exec(Br, App, UEdGraphSchema_K2::PN_Then);
-            DGRBP::Exec(App, SC);
-
-            UK2Node_ExecutionSequence* Join = DGRBP::AddSequence(G, 1, CurX + 780, SY);
-            DGRBP::Exec(SC, Join);
-            DGRBP::Exec(Br, Join, UEdGraphSchema_K2::PN_Else);
-            CurExec = Join;
-            CurPin = TEXT("then_0");
-            CurX += 960;
-        };
-        AddStatIfGt(LocStr->FindPin(TEXT("AlcMaxLabel")),    OldAM, NewAM, 0);
-        AddStatIfGt(LocStr->FindPin(TEXT("HandLimitLabel")), OldHL, NewHL, 0);
-        AddStatIfGt(LocStr->FindPin(TEXT("TricksLabel")),    OldTr, NewTr, 0);
-        AddStatIfGt(LocStr->FindPin(TEXT("IronWillLabel")),  OldLP, NewLP, 0);
-        AddStatIfGt(LocStr->FindPin(TEXT("SoulCapLabel")),   OldSC, NewSC, 0);
-
-        // Compute TotalDuration = (L_Cnt - 1) * 0.14 + 0.35 + 2.8 + (L_Cnt - 1) * 0.12 + 0.45
-        //                       = (L_Cnt - 1) * 0.26 + 3.60
-        UK2Node_VariableGet* GFCnt = DGRBP::AddLocalVarGet(G, G, TEXT("L_Cnt"), CurX, 140);
-        UK2Node_CallFunction* Sub1 = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Subtract_IntInt"), CurX + 140, 140);
-        DGRBP::Connect(GFCnt->FindPin(TEXT("L_Cnt")), Sub1->FindPin(TEXT("A")));
-        Sub1->FindPin(TEXT("B"))->DefaultValue = TEXT("1");
-        UK2Node_CallFunction* Sub1F = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Conv_IntToFloat"), CurX + 280, 140);
-        DGRBP::Connect(Sub1->GetReturnValuePin(), Sub1F->FindPin(TEXT("InInt")));
-        UK2Node_CallFunction* MulStag = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Multiply_FloatFloat"), CurX + 420, 140);
-        DGRBP::Connect(Sub1F->GetReturnValuePin(), MulStag->FindPin(TEXT("A")));
-        MulStag->FindPin(TEXT("B"))->DefaultValue = TEXT("0.26");
-        UK2Node_CallFunction* AddBase = DGRBP::AddCall(G, UKismetMathLibrary::StaticClass(), TEXT("Add_FloatFloat"), CurX + 560, 140);
-        DGRBP::Connect(MulStag->GetReturnValuePin(), AddBase->FindPin(TEXT("A")));
-        AddBase->FindPin(TEXT("B"))->DefaultValue = TEXT("5.60");
-
-        UK2Node_VariableSet* SetActCnt = DGRBP::AddVarSet(G, TEXT("ActiveLineCount"), CurX + 200, 0);
-        DGRBP::Connect(GFCnt->FindPin(TEXT("L_Cnt")), SetActCnt->FindPin(TEXT("ActiveLineCount")));
-        UK2Node_VariableSet* SetDur = DGRBP::AddVarSet(G, TEXT("TotalDuration"), CurX + 440, 0);
-        DGRBP::Connect(AddBase->GetReturnValuePin(), SetDur->FindPin(TEXT("TotalDuration")));
-        UK2Node_VariableSet* SetEl = DGRBP::AddVarSet(G, TEXT("ElapsedTime"), CurX + 680, 0);
-        SetEl->FindPin(TEXT("ElapsedTime"))->DefaultValue = TEXT("0.0");
-        UK2Node_VariableSet* SetLastL = DGRBP::AddVarSet(G, TEXT("LastToastLevel"), CurX + 900, 0);
-        DGRBP::Connect(NewLv, SetLastL->FindPin(TEXT("LastToastLevel")));
-        UK2Node_VariableSet* SetOn = DGRBP::AddVarSet(G, TEXT("bToastActive"), CurX + 1120, 0);
-        SetOn->FindPin(TEXT("bToastActive"))->DefaultValue = TEXT("true");
-
-        DGRBP::Exec(CurExec, SetActCnt, CurPin);
-        DGRBP::Exec(SetActCnt, SetDur);
-        DGRBP::Exec(SetDur, SetEl);
-        DGRBP::Exec(SetEl, SetLastL);
-        DGRBP::Exec(SetLastL, SetOn);
-
-        // Soft level-up chime (SW_DGR_LevelUp @ 0.45 volume; SW_DGR_* SE SoundWaves carry SoundClassObject=SFX)
-        UK2Node_CallFunction* MkS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), CurX + 1120, 160);
-        MkS->FindPin(TEXT("PathString"))->DefaultValue = TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_LevelUp.SW_DGR_LevelUp");
-        UK2Node_CallFunction* CvS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"), CurX + 1340, 160);
-        DGRBP::Connect(MkS->GetReturnValuePin(), CvS->FindPin(TEXT("SoftObjectPath")));
-        UK2Node_CallFunction* LdS = DGRBP::AddCall(G, UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset_Blocking"), CurX + 1560, 0);
-        DGRBP::Connect(CvS->GetReturnValuePin(), LdS->FindPin(TEXT("Asset")));
-        UK2Node_DynamicCast* CastSnd = DGRBP::AddCast(G, USoundBase::StaticClass(), CurX + 1800, 0);
-        DGRBP::Connect(LdS->GetReturnValuePin(), CastSnd->GetCastSourcePin());
-        UK2Node_CallFunction* Play2D = DGRBP::AddCall(G, UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), CurX + 2040, 0);
-        DGRBP::Connect(CastSnd->GetCastResultPin(), Play2D->FindPin(TEXT("Sound")));
-        if (UEdGraphPin* Vol = Play2D->FindPin(TEXT("VolumeMultiplier"))) Vol->DefaultValue = TEXT("0.45");
-        DGRBP::Exec(SetOn, LdS);
-        DGRBP::Exec(LdS, CastSnd);
-        DGRBP::Exec(CastSnd, Play2D);
+        FK2Val Sep = F.Str(TEXT("\t"));
+        FK2Val L0 = HdrPref + I2S(F.Param(TEXT("OldLevel"))) + F.Str(TEXT(" → ")) + I2S(F.Param(TEXT("NewLevel")));
+        FK2Val L1 = StatLine(LblAlc, F.Param(TEXT("OldAlcMax")),  F.Param(TEXT("NewAlcMax")));
+        FK2Val L2 = StatLine(LblHnd, F.Param(TEXT("OldHandLim")), F.Param(TEXT("NewHandLim")));
+        FK2Val L3 = StatLine(LblTrk, F.Param(TEXT("OldTricks")),  F.Param(TEXT("NewTricks")));
+        FK2Val L4 = StatLine(LblLP,  F.Param(TEXT("OldLP")),      F.Param(TEXT("NewLP")));
+        FK2Val L5 = StatLine(LblSC,  F.Param(TEXT("OldSoulCap")), F.Param(TEXT("NewSoulCap")));
+        FK2Val Payload = L0 + Sep + L1 + Sep + L2 + Sep + L3 + Sep + L4 + Sep + L5 + Sep + F.Str(TEXT("levelup"));
+        F.SelfCall(TEXT("EnqueueEncodedToast"), { FK2Arg::Named(TEXT("Payload"), Payload) });
+        F.End();
+        if (QDiag.HasErrors()) {
+            OutErr = QDiag.FormatSummary();
+            return nullptr;
+        }
     }
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
@@ -361,8 +283,10 @@ inline UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& Out
         UK2Node_VariableSet* StopT = DGRBP::AddVarSet(EG, TEXT("bToastActive"), 1360, 480);
         StopT->FindPin(TEXT("bToastActive"))->DefaultValue = TEXT("false");
         UK2Node_CallFunction* HideEnd = DGRBP::AddSelfCall(EG, TEXT("HideAllLines"), 1580, 480);
+        UK2Node_CallFunction* DeqNext = DGRBP::AddSelfCall(EG, TEXT("TryDequeueNextToast"), 1800, 480);
         DGRBP::Exec(BrDone, StopT, UEdGraphSchema_K2::PN_Then);
         DGRBP::Exec(StopT, HideEnd);
+        DGRBP::Exec(HideEnd, DeqNext);
 
         // Animate each active line i: stagger in 0.14s (ease-out 0.35s), hold 2.8s, stagger out 0.12s (ease-in 0.40s)
         UK2Node_VariableGet* GAC = DGRBP::AddVarGet(EG, TEXT("ActiveLineCount"), 1180, 900);
