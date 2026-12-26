@@ -103,7 +103,7 @@ def check_all_stages(sources: dict[Path, str], stage: int, errors: list[str]) ->
     find_eg_re = re.compile(r"\bFBlueprintEditorUtils::FindEventGraph\b")
     dead_dt_re = re.compile(r"\(void\)\s*[A-Za-z0-9_]*DT\b")
     req_fg_re = re.compile(r"\bRequire(?:Empty)?FunctionGraph\s*\(")
-    manual_k2_re = re.compile(r"\bDGRBP::(?:AddCall|AddSelfCall|AddArrayCall|AddBranch|AddSequence|AddCast|AddSpawnActor|AddVarGet|AddVarSet|Connect|Exec|SpawnNode)\s*\(")
+    manual_k2_re = re.compile(r"\bDGRBP::(?:AddCall|AddSelfCall|AddArrayCall|AddBranch|AddSequence|AddCast|AddSpawnActor|AddVarGet|AddVarSet|AddEventNode|AddCustomEvent|AddPrint|AddFunctionGraph|AddGetDataTableRow|AddBreakStruct|Connect|Exec|RequireConnect|RequireExec|SpawnNode)\s*\(")
 
     find_eg_whitelist = {"DGRBlueprintBuilder.h", "K2Emitter.cpp"}
     k2_dir = EDITOR_DIR / "k2"

@@ -371,12 +371,15 @@ void TestT21_CommonOpsAndInfra(FK2SuiteCounters& R, UWorld* World) {
         FK2Val RowNm = DGRK2::K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Int(20));
         FK2Val RowBonus = DGRK2::K2Ops::SelectInt(F, RowNm == FName(TEXT("DA_Drink_0020")), F.Int(7), F.Int(0));
 
-        // EmitWeightedPick with deterministic single non-zero weight at index 2
-        FK2Val Weights = F.MakeArray(FltT, { F.Float(0.0f), F.Float(0.0f), F.Float(10.0f) });
+        // EmitWeightedPick with leading & trailing zero weights + EmitWeightedPickInt (two calls in same graph!)
+        FK2Val Weights = F.MakeArray(FltT, { F.Float(0.0f), F.Float(0.0f), F.Float(10.0f), F.Float(0.0f) });
         F.Local(TEXT("PickedIdx"), F.Int(-1));
-        DGRK2::K2Ops::EmitWeightedPick(F, Weights, TEXT("PickedIdx"), TEXT("T21"));
+        DGRK2::K2Ops::EmitWeightedPick(F, Weights, TEXT("PickedIdx"));
+        FK2Val IntWeights = F.MakeArray(IntT, { F.Int(0), F.Int(5), F.Int(0) });
+        F.Local(TEXT("PickedIntIdx"), F.Int(-1));
+        DGRK2::K2Ops::EmitWeightedPickInt(F, IntWeights, TEXT("PickedIntIdx"));
 
-        F.Set(TEXT("Acc"), Clamped + Elem1 + Extracted + RowBonus + F.Var(TEXT("PickedIdx")));
+        F.Set(TEXT("Acc"), Clamped + Elem1 + Extracted + RowBonus + F.Var(TEXT("PickedIdx")) + F.Var(TEXT("PickedIntIdx")));
         F.Return(F.Var(TEXT("Acc")));
         F.End();
     }
@@ -389,8 +392,8 @@ void TestT21_CommonOpsAndInfra(FK2SuiteCounters& R, UWorld* World) {
         C.Set<int32>(TEXT("BaseVal"), 5); // 5*2+3 = 13
         C.Set<FString>(TEXT("Json"), TEXT("{\"alc\":42,\"ok\":1}")); // 42
         const int32 Got = C.Exec() ? C.Get<int32>(TEXT("ReturnValue"), -1) : -1;
-        // 13 + 35 + 42 + 7 + 2 = 99
-        R.Expect(Got == 99, TEXT("T21_CommonOpsRuntime"), FString::Printf(TEXT("got=%d expected=99"), Got));
+        // 13 + 35 + 42 + 7 + 2 + 1 = 100
+        R.Expect(Got == 100, TEXT("T21_CommonOpsRuntime"), FString::Printf(TEXT("got=%d expected=100"), Got));
         Inst->Destroy();
     }
 

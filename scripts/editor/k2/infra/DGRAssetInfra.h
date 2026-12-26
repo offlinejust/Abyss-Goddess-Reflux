@@ -32,7 +32,7 @@ struct FActorCDOOptions {
     float NetUpdateFrequency = 0.0f; // <= 0 => leave UE4 default
     bool bOverrideTick = false;
     bool bCanEverTick = false;
-    bool bStartWithTickEnabled = false;
+    bool bStartWithTickEnabled = true;
     float TickInterval = 0.0f;
 };
 
@@ -69,21 +69,24 @@ inline bool CompileAndFinalizeActor(UBlueprint* BP, FK2Diag& Diag, FString& OutE
         OutErr = Diag.FormatSummary();
         return false;
     }
-    if (AActor* CDO = BP->GeneratedClass ? Cast<AActor>(BP->GeneratedClass->GetDefaultObject()) : nullptr) {
-        if (Opts.bReplicates) {
-            CDO->SetReplicates(true);
-            CDO->bAlwaysRelevant = Opts.bAlwaysRelevant;
-            CDO->bOnlyRelevantToOwner = Opts.bOnlyRelevantToOwner;
-            if (Opts.NetUpdateFrequency > 0.0f) {
-                CDO->NetUpdateFrequency = Opts.NetUpdateFrequency;
-            }
+    AActor* CDO = BP->GeneratedClass ? Cast<AActor>(BP->GeneratedClass->GetDefaultObject()) : nullptr;
+    if (!CDO) {
+        OutErr = FString::Printf(TEXT("CompileAndFinalizeActor(%s): GeneratedClass CDO is not an AActor"), *BP->GetName());
+        return false;
+    }
+    CDO->SetReplicates(Opts.bReplicates);
+    if (Opts.bReplicates) {
+        CDO->bAlwaysRelevant = Opts.bAlwaysRelevant;
+        CDO->bOnlyRelevantToOwner = Opts.bOnlyRelevantToOwner;
+        if (Opts.NetUpdateFrequency > 0.0f) {
+            CDO->NetUpdateFrequency = Opts.NetUpdateFrequency;
         }
-        if (Opts.bOverrideTick) {
-            CDO->PrimaryActorTick.bCanEverTick = Opts.bCanEverTick;
-            CDO->PrimaryActorTick.bStartWithTickEnabled = Opts.bStartWithTickEnabled;
-            if (Opts.TickInterval > 0.0f) {
-                CDO->PrimaryActorTick.TickInterval = Opts.TickInterval;
-            }
+    }
+    if (Opts.bOverrideTick) {
+        CDO->PrimaryActorTick.bCanEverTick = Opts.bCanEverTick;
+        CDO->PrimaryActorTick.bStartWithTickEnabled = Opts.bCanEverTick && Opts.bStartWithTickEnabled;
+        if (Opts.TickInterval > 0.0f) {
+            CDO->PrimaryActorTick.TickInterval = Opts.TickInterval;
         }
     }
     if (!FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
@@ -135,10 +138,11 @@ inline UAudioComponent* ConfigureAudio(
     return AC;
 }
 
-inline void ConfigureInstantUsable(UInstantUsable* Usable, const TCHAR* DefaultText, int32 PriorityVal = 0) {
+inline void ConfigureInstantUsable(UInstantUsable* Usable, const TCHAR* DefaultText,
+                                   int32 PriorityVal = 0, bool bInitialUsable = true) {
     if (!Usable) return;
     if (FBoolProperty* PU = FindFProperty<FBoolProperty>(UInstantUsable::StaticClass(), TEXT("Usable"))) {
-        PU->SetPropertyValue_InContainer(Usable, true);
+        PU->SetPropertyValue_InContainer(Usable, bInitialUsable);
     }
     if (FBoolProperty* PUI = FindFProperty<FBoolProperty>(UInstantUsable::StaticClass(), TEXT("bShowUsingUI"))) {
         PUI->SetPropertyValue_InContainer(Usable, true);
@@ -159,6 +163,9 @@ inline bool PopulateCDONameStringMap(UBlueprint* BP, FName PropName, const TMap<
     UObject* CDO = BP->GeneratedClass->GetDefaultObject();
     FMapProperty* MapProp = CastField<FMapProperty>(BP->GeneratedClass->FindPropertyByName(PropName));
     if (!CDO || !MapProp) return false;
+    if (!CastField<FNameProperty>(MapProp->KeyProp) || !CastField<FStrProperty>(MapProp->ValueProp)) {
+        return false;
+    }
     FScriptMapHelper Helper(MapProp, MapProp->ContainerPtrToValuePtr<void>(CDO));
     Helper.EmptyValues();
     for (const TPair<FName, FString>& Pair : Entries) {

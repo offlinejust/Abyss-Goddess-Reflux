@@ -181,6 +181,10 @@ public:
     }
 
     UMaterialInterface* FinalizeAndSave(FString& OutErr) {
+        if (!Mat || !Pkg) {
+            OutErr = FString::Printf(TEXT("FinalizeAndSave(%s): material or package is null (transient?)"), *FullPkgPath);
+            return nullptr;
+        }
         Mat->PostEditChange();
         Pkg->MarkPackageDirty();
         FAssetRegistryModule::AssetCreated(Mat);

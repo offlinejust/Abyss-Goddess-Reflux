@@ -394,28 +394,59 @@ inline void SetComponentRelScale(FK2Builder& F, const FK2Val& Comp, const FK2Val
 }
 
 // ============================================================================
-// Weighted random pick (float weights array -> picked index in OutIndexLocal)
+// Weighted random pick (float or int32 weights -> picked index in OutIndexLocal)
 // ============================================================================
 inline void EmitWeightedPick(FK2Builder& F, const FK2Val& WeightsArr, FName OutIndexLocalName,
                              const TCHAR* TempPrefix = TEXT("WP")) {
-    const FName SumName  = FName(*FString::Printf(TEXT("%s_Sum"), TempPrefix));
-    const FName RollName = FName(*FString::Printf(TEXT("%s_Roll"), TempPrefix));
-    const FName AccName  = FName(*FString::Printf(TEXT("%s_Acc"), TempPrefix));
+    const FName SumName  = F.Em.NextTempName(*FString::Printf(TEXT("%s_Sum"), TempPrefix));
+    const FName RollName = F.Em.NextTempName(*FString::Printf(TEXT("%s_Roll"), TempPrefix));
+    const FName AccName  = F.Em.NextTempName(*FString::Printf(TEXT("%s_Acc"), TempPrefix));
 
     F.Local(SumName, F.Float(0.0f));
     F.ForEach(WeightsArr, [&](const FK2Val&, const FK2Val& W) {
-        F.Set(SumName, F.Var(SumName) + FMax(F, W, F.Float(0.0f)));
+        F.If(W > 0.0f, [&] {
+            F.Set(SumName, F.Var(SumName) + W);
+        });
     });
     F.Set(OutIndexLocalName, -1);
     F.If(F.Var(SumName) > 0.0f, [&] {
         F.Local(RollName, RandomFloatInRange(F, F.Float(0.0f), F.Var(SumName)));
         F.Local(AccName, F.Float(0.0f));
-        F.Set(OutIndexLocalName, F.ArrLen(WeightsArr) - 1);
         F.ForEach(WeightsArr, [&](const FK2Val& Idx, const FK2Val& W) {
-            F.Set(AccName, F.Var(AccName) + FMax(F, W, F.Float(0.0f)));
-            F.If(F.Var(RollName) <= F.Var(AccName), [&] {
+            F.If(W > 0.0f, [&] {
                 F.Set(OutIndexLocalName, Idx);
-                F.Break();
+                F.Set(AccName, F.Var(AccName) + W);
+                F.If(F.Var(RollName) <= F.Var(AccName), [&] {
+                    F.Break();
+                });
+            });
+        });
+    });
+}
+
+inline void EmitWeightedPickInt(FK2Builder& F, const FK2Val& IntWeightsArr, FName OutIndexLocalName,
+                                const TCHAR* TempPrefix = TEXT("WPI")) {
+    const FName SumName  = F.Em.NextTempName(*FString::Printf(TEXT("%s_Sum"), TempPrefix));
+    const FName RollName = F.Em.NextTempName(*FString::Printf(TEXT("%s_Roll"), TempPrefix));
+    const FName AccName  = F.Em.NextTempName(*FString::Printf(TEXT("%s_Acc"), TempPrefix));
+
+    F.Local(SumName, F.Int(0));
+    F.ForEach(IntWeightsArr, [&](const FK2Val&, const FK2Val& W) {
+        F.If(W > 0, [&] {
+            F.Set(SumName, F.Var(SumName) + W);
+        });
+    });
+    F.Set(OutIndexLocalName, -1);
+    F.If(F.Var(SumName) > 0, [&] {
+        F.Local(RollName, RandomIntInRange(F, F.Int(0), F.Var(SumName) - 1));
+        F.Local(AccName, F.Int(0));
+        F.ForEach(IntWeightsArr, [&](const FK2Val& Idx, const FK2Val& W) {
+            F.If(W > 0, [&] {
+                F.Set(OutIndexLocalName, Idx);
+                F.Set(AccName, F.Var(AccName) + W);
+                F.If(F.Var(RollName) < F.Var(AccName), [&] {
+                    F.Break();
+                });
             });
         });
     });

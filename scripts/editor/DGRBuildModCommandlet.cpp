@@ -102,6 +102,10 @@ UBlueprint* BuildClientIdSave(FString& OutErr) {
 }
 
 UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
+    if (!GameManagerBP || !GameManagerBP->GeneratedClass) {
+        OutErr = TEXT("BuildInitSpacerig: null GameManagerBP");
+        return nullptr;
+    }
     FK2Diag Diag;
     UBlueprint* BP = FK2Emitter::CreateFreshBlueprint(
         TEXT("/Game/DGR_Mod"), TEXT("InitSpacerig"), AActor::StaticClass(), Diag);

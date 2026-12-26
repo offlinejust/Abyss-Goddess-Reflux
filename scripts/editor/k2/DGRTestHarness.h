@@ -35,12 +35,18 @@ struct FDGRFunctionCall {
         }
     }
 
+    FDGRFunctionCall(const FDGRFunctionCall&) = delete;
+    FDGRFunctionCall& operator=(const FDGRFunctionCall&) = delete;
+    FDGRFunctionCall(FDGRFunctionCall&&) = delete;
+    FDGRFunctionCall& operator=(FDGRFunctionCall&&) = delete;
+
     bool IsValid() const { return Target != nullptr && Func != nullptr; }
 
     template <typename T>
     bool Set(const TCHAR* ParamName, const T& Val) {
         if (!Func) return false;
         if (FProperty* Prop = Func->FindPropertyByName(FName(ParamName))) {
+            if (Prop->GetSize() != sizeof(T)) return false;
             *Prop->ContainerPtrToValuePtr<T>(Buffer.GetData()) = Val;
             return true;
         }
@@ -51,6 +57,7 @@ struct FDGRFunctionCall {
     T Get(const TCHAR* ParamName, T DefaultVal = T()) const {
         if (!Func) return DefaultVal;
         if (FProperty* Prop = Func->FindPropertyByName(FName(ParamName))) {
+            if (Prop->GetSize() != sizeof(T)) return DefaultVal;
             return *Prop->ContainerPtrToValuePtr<T>(Buffer.GetData());
         }
         return DefaultVal;
