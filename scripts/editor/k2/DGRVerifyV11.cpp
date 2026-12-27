@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
@@ -14,6 +15,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshResources.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyV11, Log, All);
@@ -68,31 +70,81 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         UStaticMesh* BaseSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Base.SM_DGR_BarCounter_Base"));
         UStaticMesh* LidSM  = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_BarCounter_Lid.SM_DGR_BarCounter_Lid"));
 
+        auto HasMatName = [](UStaticMesh* SM, const TCHAR* TargetName) -> bool {
+            if (!SM) return false;
+            for (const FStaticMaterial& M : SM->GetStaticMaterials()) {
+                if (M.MaterialInterface && M.MaterialInterface->GetName() == TargetName) return true;
+            }
+            return false;
+        };
         auto MatNameAt = [](UStaticMesh* SM, int32 Idx) -> FString {
-            if (!SM || !SM->StaticMaterials.IsValidIndex(Idx) || !SM->StaticMaterials[Idx].MaterialInterface) return TEXT("<null>");
-            return SM->StaticMaterials[Idx].MaterialInterface->GetName();
+            if (!SM || !SM->GetStaticMaterials().IsValidIndex(Idx) || !SM->GetStaticMaterials()[Idx].MaterialInterface) return TEXT("<null>");
+            return SM->GetStaticMaterials()[Idx].MaterialInterface->GetName();
         };
 
-        const bool bMonOk  = MonSM && MonSM->StaticMaterials.Num() >= 5 &&
-                             MatNameAt(MonSM, 0) == TEXT("M_DGR_Candelabra_Platinum") &&
-                             MatNameAt(MonSM, 2) == TEXT("M_DGR_Monitor_Display");
-        const bool bTrayOk = TraySM && TraySM->StaticMaterials.Num() >= 4 &&
-                             MatNameAt(TraySM, 0) == TEXT("M_DGR_Candelabra_Iron") &&
-                             MatNameAt(TraySM, 1) == TEXT("M_DGR_Candelabra_Platinum");
-        const bool bCandOk = CandSM && CandSM->StaticMaterials.Num() >= 3 &&
-                             MatNameAt(CandSM, 1) == TEXT("M_DGR_Candelabra_Platinum");
-        const bool bCounterOk = BaseSM && LidSM &&
+        const bool bMonOk  = MonSM && MonSM->GetStaticMaterials().Num() >= 5 &&
+                             HasMatName(MonSM, TEXT("M_DGR_Candelabra_Platinum")) &&
+                             HasMatName(MonSM, TEXT("M_DGR_Candelabra_Iron")) &&
+                             HasMatName(MonSM, TEXT("M_DGR_Monitor_Display")) &&
+                             HasMatName(MonSM, TEXT("M_DGR_Candelabra_Amethyst")) &&
+                             HasMatName(MonSM, TEXT("M_DGR_Monitor_Recess"));
+        const bool bTrayOk = TraySM && TraySM->GetStaticMaterials().Num() >= 4 &&
+                             HasMatName(TraySM, TEXT("M_DGR_Candelabra_Iron")) &&
+                             HasMatName(TraySM, TEXT("M_DGR_Candelabra_Platinum")) &&
+                             HasMatName(TraySM, TEXT("M_DGR_Tray_Inlay")) &&
+                             HasMatName(TraySM, TEXT("M_DGR_Candelabra_Amethyst"));
+        const bool bCandOk = CandSM && CandSM->GetStaticMaterials().Num() >= 3 &&
+                             HasMatName(CandSM, TEXT("M_DGR_Candelabra_Iron")) &&
+                             HasMatName(CandSM, TEXT("M_DGR_Candelabra_Platinum")) &&
+                             HasMatName(CandSM, TEXT("M_DGR_Candelabra_Amethyst"));
+        auto HasVanillaBarMat = [](UStaticMesh* SM) -> bool {
+            if (!SM) return true;
+            for (const FStaticMaterial& M : SM->GetStaticMaterials()) {
+                if (M.MaterialInterface && M.MaterialInterface->GetName().Contains(TEXT("M_SpaceRig_BarCounter"))) return true;
+            }
+            return false;
+        };
+        const bool bCounterColOk = BaseSM && LidSM &&
+                                   BaseSM->GetBodySetup() && BaseSM->GetBodySetup()->AggGeom.GetElementCount() > 0 &&
+                                   LidSM->GetBodySetup()  && LidSM->GetBodySetup()->AggGeom.GetElementCount() > 0;
+        const bool bCounterOk = BaseSM && LidSM && !HasVanillaBarMat(BaseSM) && !HasVanillaBarMat(LidSM) &&
                                 MatNameAt(BaseSM, 0) == TEXT("M_DGR_BarSteel") &&
                                 MatNameAt(BaseSM, 1) == TEXT("M_DGR_Candelabra_Platinum") &&
                                 MatNameAt(LidSM,  0) == TEXT("M_DGR_BarSteel") &&
                                 MatNameAt(LidSM,  1) == TEXT("M_DGR_Candelabra_Platinum") &&
-                                BaseSM->BodySetup != nullptr && LidSM->BodySetup != nullptr;
+                                bCounterColOk;
 
-        Check(bMonOk && bTrayOk && bCandOk && bCounterOk,
-              FString::Printf(TEXT("V11 Black-Platinum meshes & materials (mon=%d[%s,%s] tray=%d cand=%d counter=%d[%s,%s])"),
-                              bMonOk ? 1 : 0, *MatNameAt(MonSM, 0), *MatNameAt(MonSM, 2),
-                              bTrayOk ? 1 : 0, bCandOk ? 1 : 0, bCounterOk ? 1 : 0,
-                              *MatNameAt(BaseSM, 0), *MatNameAt(BaseSM, 1)));
+        // Verify SM_DGR_ScreenFrame display surface (matched by material M_DGR_Monitor_Display) Y matches WidgetComponent (+Y = +1.05)
+        float DispAvgY = 0.0f;
+        int32 DispVertCount = 0;
+        if (MonSM && MonSM->GetRenderData() && MonSM->GetRenderData()->LODResources.Num() > 0) {
+            const FStaticMeshLODResources& LOD0 = MonSM->GetRenderData()->LODResources[0];
+            const FPositionVertexBuffer& PosBuf = LOD0.VertexBuffers.PositionVertexBuffer;
+            const FIndexArrayView Indices = LOD0.IndexBuffer.GetArrayView();
+            const TArray<FStaticMaterial>& MonMats = MonSM->GetStaticMaterials();
+            for (const FStaticMeshSection& Sec : LOD0.Sections) {
+                const bool bIsDisplayMat = MonMats.IsValidIndex(Sec.MaterialIndex) &&
+                                           MonMats[Sec.MaterialIndex].MaterialInterface &&
+                                           MonMats[Sec.MaterialIndex].MaterialInterface->GetName() == TEXT("M_DGR_Monitor_Display");
+                if (bIsDisplayMat) {
+                    const uint32 EndIdx = FMath::Min<uint32>(Sec.FirstIndex + Sec.NumTriangles * 3, Indices.Num());
+                    for (uint32 k = Sec.FirstIndex; k < EndIdx; ++k) {
+                        const uint32 VIdx = Indices[k];
+                        if (VIdx < PosBuf.GetNumVertices()) {
+                            DispAvgY += PosBuf.VertexPosition(VIdx).Y;
+                            ++DispVertCount;
+                        }
+                    }
+                }
+            }
+        }
+        if (DispVertCount > 0) DispAvgY /= static_cast<float>(DispVertCount);
+        const bool bDispFacingOk = DispVertCount > 0 && DispAvgY > 0.2f;
+
+        Check(bMonOk && bTrayOk && bCandOk && bCounterOk && bDispFacingOk,
+              FString::Printf(TEXT("V11 Black-Platinum meshes, collision & display +Y (mon=%d dispY=%.2f[%d] tray=%d cand=%d counter=%d col=%d)"),
+                              bMonOk ? 1 : 0, DispAvgY, DispVertCount, bTrayOk ? 1 : 0,
+                              bCandOk ? 1 : 0, bCounterOk ? 1 : 0, bCounterColOk ? 1 : 0));
     }
 
     // ------------------------------------------------------------------------
@@ -144,9 +196,20 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                             HudCls->FindFunctionByName(TEXT("OnClosed")) != nullptr &&
                             BridgeCls->FindFunctionByName(TEXT("RestoreVanillaSpaceRigHUD")) != nullptr &&
                             BridgeCls->FindPropertyByName(TEXT("bVanillaSpaceRigHUDHidden")) != nullptr;
-        Check(bSlotOk && bApiOk,
-              FString::Printf(TEXT("V11 Dwarf subtitles slot (full-screen bottom=145, no AutoSize clip) & HUD restore API (slot=%d api=%d)"),
-                              bSlotOk ? 1 : 0, bApiOk ? 1 : 0));
+
+        // Verify OnClosed clears bLastVisible and ResetCardGainAnim cleanly (external close safety)
+        bool bCloseClearsVis = false;
+        if (HudW) {
+            if (FBoolProperty* PVis = CastField<FBoolProperty>(HudCls->FindPropertyByName(TEXT("bLastVisible")))) {
+                PVis->SetPropertyValue_InContainer(HudW, true);
+            }
+            DGRK2::FDGRFunctionCall OnClosedCall(HudW, TEXT("OnClosed"));
+            OnClosedCall.Exec();
+            bCloseClearsVis = !GetBool(HudW, TEXT("bLastVisible"));
+        }
+        Check(bSlotOk && bApiOk && bCloseClearsVis,
+              FString::Printf(TEXT("V11 Dwarf subtitles slot, HUD restore API & OnClosed cleanup (slot=%d api=%d closeClear=%d)"),
+                              bSlotOk ? 1 : 0, bApiOk ? 1 : 0, bCloseClearsVis ? 1 : 0));
 
         // 4. Card-gain flight animation queue (TwoHands 2-card queue -> flip -> complete)
         bool bCardFlyOk = false;
@@ -197,12 +260,14 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         UWidgetComponent* LeftWC = BC ? Cast<UWidgetComponent>(GetObj(BC, TEXT("LeftScreenWidget"))) : nullptr;
         UWidgetComponent* RightWC = BC ? Cast<UWidgetComponent>(GetObj(BC, TEXT("RightScreenWidget"))) : nullptr;
 
+        const float BadgeWorldSize = Badge0 ? (Badge0->GetDrawSize().Y * Badge0->GetRelativeScale3D().Y) : 0.0f;
         const bool bBadgeBig = Badge0 != nullptr &&
-                               Badge0->GetRelativeScale3D().Y >= 0.085f &&
+                               FMath::IsNearlyEqual(Badge0->GetDrawSize().Y, 256.0f, 1.0f) &&
+                               BadgeWorldSize >= 22.0f &&
                                Badge0->GetRelativeLocation().Z >= 22.0f;
         Check(bBadgeBig,
-              FString::Printf(TEXT("V11 Enlarged GlassBadge0 (scaleY=%.4f >= 0.085, Z=%.1f >= 22.0)"),
-                              Badge0 ? Badge0->GetRelativeScale3D().Y : 0.0f,
+              FString::Printf(TEXT("V11 Enlarged non-clipping GlassBadge0 (drawY=%.0f worldSize=%.1fuu >= 22, Z=%.1f >= 22)"),
+                              Badge0 ? Badge0->GetDrawSize().Y : 0.0f, BadgeWorldSize,
                               Badge0 ? Badge0->GetRelativeLocation().Z : 0.0f));
 
         bool bIntoxOk = false;
@@ -247,13 +312,49 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     }
 
     // ------------------------------------------------------------------------
-    // 6. BattleCore pre-drink screen hold & Breakthrough CardGain suppression
+    // 6. BattleCore pre-drink hold -> TriggerIntoxGainAnimation & Breakthrough CardGain suppression
     // ------------------------------------------------------------------------
     {
-        const bool bCoreProps = CoreCls->FindPropertyByName(TEXT("bHoldPreDrinkScreenValues")) != nullptr &&
-                                CoreCls->FindPropertyByName(TEXT("LastPlayerAlcBeforeDrink")) != nullptr &&
-                                CoreCls->FindFunctionByName(TEXT("TriggerIntoxGainAnimation")) != nullptr;
-        Check(bCoreProps, TEXT("V11 BattleCore pre-drink hold & staged IntoxGain/CardGain functions exist"));
+        FActorSpawnParameters SP;
+        SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        AActor* Core = World->SpawnActor<AActor>(CoreCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        UClass* GMCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+        AActor* GM = GMCls ? World->SpawnActor<AActor>(GMCls, FVector::ZeroVector, FRotator::ZeroRotator, SP) : nullptr;
+        bool bPreHoldCleared = false;
+        bool bBreakthroughNoCardGain = false;
+        if (Core && GM) {
+            if (FObjectPropertyBase* PGM = CastField<FObjectPropertyBase>(CoreCls->FindPropertyByName(TEXT("OwnerGameManager")))) {
+                PGM->SetObjectPropertyValue_InContainer(Core, GM);
+            }
+            if (FBoolProperty* PHold = CastField<FBoolProperty>(CoreCls->FindPropertyByName(TEXT("bHoldPreDrinkScreenValues")))) {
+                PHold->SetPropertyValue_InContainer(Core, true);
+            }
+            DGRK2::FDGRFunctionCall TrigIntox(Core, TEXT("TriggerIntoxGainAnimation"));
+            if (!TrigIntox.IsValid()) ++OutMissingFuncCalls;
+            TrigIntox.Exec();
+            bPreHoldCleared = !GetBool(Core, TEXT("bHoldPreDrinkScreenValues"));
+
+            // Breakthrough sets PlayerPickedGlass0 = -1 and PendingBreakthroughChecks = 1 -> must NOT emit CardGain
+            if (FIntProperty* P0 = CastField<FIntProperty>(CoreCls->FindPropertyByName(TEXT("PlayerPickedGlass0")))) {
+                P0->SetPropertyValue_InContainer(Core, -1);
+            }
+            if (FIntProperty* P1 = CastField<FIntProperty>(CoreCls->FindPropertyByName(TEXT("PlayerPickedGlass1")))) {
+                P1->SetPropertyValue_InContainer(Core, -1);
+            }
+            if (FIntProperty* PBrk = CastField<FIntProperty>(CoreCls->FindPropertyByName(TEXT("PendingBreakthroughChecks")))) {
+                PBrk->SetPropertyValue_InContainer(Core, 1);
+            }
+            DGRK2::FDGRFunctionCall DrawPhase(Core, TEXT("RunDrawCardPhase"));
+            DrawPhase.Exec();
+            FName LastEv = NAME_None;
+            if (FNameProperty* PEv = CastField<FNameProperty>(GMCls->FindPropertyByName(TEXT("LastAVEventName")))) {
+                LastEv = PEv->GetPropertyValue_InContainer(GM);
+            }
+            bBreakthroughNoCardGain = (LastEv != FName(TEXT("CardGain")));
+        }
+        Check(bPreHoldCleared && bBreakthroughNoCardGain,
+              FString::Printf(TEXT("V11 BattleCore pre-drink hold release & Breakthrough CardGain suppression (preHoldClear=%d noCardGain=%d)"),
+                              bPreHoldCleared ? 1 : 0, bBreakthroughNoCardGain ? 1 : 0));
     }
 
     return Failures;

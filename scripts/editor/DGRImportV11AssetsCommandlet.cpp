@@ -154,18 +154,32 @@ UStaticMesh* ImportStaticMeshFbx(
     return SM;
 }
 
-bool AssignMaterialsAndSave(UStaticMesh* SM, const TArray<UMaterialInterface*>& Mats) {
+bool AssignMaterialsBySlotName(
+    UStaticMesh* SM, const TMap<FName, UMaterialInterface*>& NameMap,
+    const TArray<UMaterialInterface*>& FallbackByIdx) {
     if (!SM) return false;
-    for (int32 i = 0; i < SM->StaticMaterials.Num() && i < Mats.Num(); ++i) {
-        if (Mats[i]) {
-            SM->StaticMaterials[i].MaterialInterface = Mats[i];
+    TArray<FStaticMaterial>& Slots = SM->GetStaticMaterials();
+    for (int32 i = 0; i < Slots.Num(); ++i) {
+        UMaterialInterface* Chosen = nullptr;
+        if (UMaterialInterface* const* Found = NameMap.Find(Slots[i].ImportedMaterialSlotName)) {
+            Chosen = *Found;
+        } else if (UMaterialInterface* const* Found2 = NameMap.Find(Slots[i].MaterialSlotName)) {
+            Chosen = *Found2;
+        } else if (FallbackByIdx.IsValidIndex(i)) {
+            Chosen = FallbackByIdx[i];
         }
+        if (Chosen) {
+            Slots[i].MaterialInterface = Chosen;
+        }
+        UE_LOG(LogDGRImportV11, Display, TEXT("  %s slot[%d] imported='%s' -> '%s'"),
+               *SM->GetName(), i, *Slots[i].ImportedMaterialSlotName.ToString(),
+               Slots[i].MaterialInterface ? *Slots[i].MaterialInterface->GetName() : TEXT("<null>"));
     }
     SM->PostEditChange();
     const bool bOk = SaveAssetPkg(SM);
     const FVector Sz = SM->GetBounds().BoxExtent * 2.0f;
     UE_LOG(LogDGRImportV11, Display, TEXT("SM %s: mats=%d verts=%d uv=%d size=(%.1f,%.1f,%.1f) saved=%d"),
-           *SM->GetName(), SM->StaticMaterials.Num(), SM->GetNumVertices(0),
+           *SM->GetName(), Slots.Num(), SM->GetNumVertices(0),
            SM->GetNumUVChannels(0), Sz.X, Sz.Y, Sz.Z, bOk ? 1 : 0);
     return bOk;
 }
@@ -285,24 +299,34 @@ int32 ImportPlatinumPhase(const FString& RepoRoot) {
         return 1;
     }
 
-    // 2. Import Codex gothic black-platinum StaticMeshes
+    TMap<FName, UMaterialInterface*> SlotNameMap;
+    SlotNameMap.Add(TEXT("M_DGR_Candelabra_Platinum"), MatPlatinum);
+    SlotNameMap.Add(TEXT("M_DGR_Candelabra_Gold"),     MatPlatinum);
+    SlotNameMap.Add(TEXT("M_DGR_Candelabra_Iron"),     MatIron);
+    SlotNameMap.Add(TEXT("M_DGR_Tray_Inlay"),          MatTrayInlay);
+    SlotNameMap.Add(TEXT("M_DGR_Monitor_Display"),     MatMonDisp);
+    SlotNameMap.Add(TEXT("M_DGR_Monitor_Recess"),      MatMonRecess);
+    SlotNameMap.Add(TEXT("M_DGR_Candelabra_Amethyst"), MatAmethyst);
+
+    // 2. Import Codex gothic black-platinum StaticMeshes (match by ImportedMaterialSlotName!)
     if (UStaticMesh* MonSM = ImportStaticMeshFbx(FPaths::Combine(FbxDir, TEXT("SM_DGR_ScreenFrame_Gothic_Platinum.fbx")), MeshFolder, TEXT("SM_DGR_ScreenFrame"), false)) {
-        if (!AssignMaterialsAndSave(MonSM, { MatPlatinum, MatIron, MatMonDisp, MatAmethyst, MatMonRecess })) ++Errors;
+        if (!AssignMaterialsBySlotName(MonSM, SlotNameMap, { MatPlatinum, MatIron, MatMonDisp, MatAmethyst, MatMonRecess })) ++Errors;
     } else { ++Errors; }
 
     if (UStaticMesh* TraySM = ImportStaticMeshFbx(FPaths::Combine(FbxDir, TEXT("SM_DGR_Tray_Gothic_Platinum.fbx")), MeshFolder, TEXT("SM_DGR_Tray"), false)) {
-        if (!AssignMaterialsAndSave(TraySM, { MatIron, MatPlatinum, MatTrayInlay, MatAmethyst })) ++Errors;
+        if (!AssignMaterialsBySlotName(TraySM, SlotNameMap, { MatIron, MatPlatinum, MatTrayInlay, MatAmethyst })) ++Errors;
     } else { ++Errors; }
 
     if (UStaticMesh* CandSM = ImportStaticMeshFbx(FPaths::Combine(FbxDir, TEXT("SM_DGR_Candelabra_Platinum.fbx")), MeshFolder, TEXT("SM_DGR_Candelabra"), true)) {
-        if (!AssignMaterialsAndSave(CandSM, { MatIron, MatPlatinum, MatAmethyst })) ++Errors;
+        if (!AssignMaterialsBySlotName(CandSM, SlotNameMap, { MatIron, MatPlatinum, MatAmethyst })) ++Errors;
     } else { ++Errors; }
 
     // 3. Recolor existing BarCounter Base & Lid in-place (preserves BlockAll collision and avoids excluded vanilla stubs)
+    TMap<FName, UMaterialInterface*> EmptyMap;
     for (const TCHAR* CounterMesh : { TEXT("SM_DGR_BarCounter_Base"), TEXT("SM_DGR_BarCounter_Lid") }) {
         const FString ObjPath = FString::Printf(TEXT("%s/%s.%s"), *MeshFolder, CounterMesh, CounterMesh);
         if (UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *ObjPath)) {
-            if (!AssignMaterialsAndSave(SM, { MatBarSteel, MatPlatinum })) ++Errors;
+            if (!AssignMaterialsBySlotName(SM, EmptyMap, { MatBarSteel, MatPlatinum })) ++Errors;
         } else {
             UE_LOG(LogDGRImportV11, Error, TEXT("Missing existing bar counter mesh: %s"), *ObjPath);
             ++Errors;

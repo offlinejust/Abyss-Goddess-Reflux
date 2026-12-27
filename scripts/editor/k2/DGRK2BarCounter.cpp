@@ -475,6 +475,9 @@ UBlueprint* BuildBarCounter(
         F.Set(TEXT("DiegeticScreenRefreshCount"), F.Var(TEXT("DiegeticScreenRefreshCount")) + 1);
         F.Set(TEXT("RepFamRuleGauge"), F.Param(TEXT("FamRuleGauge")));
 
+        F.If(!F.Param(TEXT("bHasSeatedPlayer")), [&] {
+            F.SelfCall(TEXT("StopIntoxGainAnim"));
+        });
         FK2Val AnimBusy = F.Var(TEXT("IntoxAnimTimer")) > 0.0f;
         FK2Val LUO = F.CallOn(F.Var(TEXT("LeftScreenWidget")), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
         F.TryCast(LUO, LeftWCls, [&](const FK2Val& LW) {

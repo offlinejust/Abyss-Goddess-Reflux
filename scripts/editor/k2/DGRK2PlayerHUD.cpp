@@ -666,6 +666,7 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("DiscardRequiredCount"), 0);
                         F.Set(TEXT("DiscardMarkedMask"),    0);
                         F.ArrClear(F.Var(TEXT("SelectedDiscardIndices")));
+                        F.SelfCall(TEXT("ResetCardGainAnim"));
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                             F.CallOn(SG, C.Shot, TEXT("SetCardDiscardMask"),    { FK2Arg::Named(TEXT("Mask"), F.Int(0)) });

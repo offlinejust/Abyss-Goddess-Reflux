@@ -16,6 +16,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/TextBlock.h"
@@ -51,8 +52,13 @@ UVerticalBox* BuildDGRStyledScreenShell(FWidgetTreeBuilder& UI, const FLinearCol
     Inner->SetPadding(InnerPad);
     Mid->SetContent(Inner);
 
+    UScaleBox* FitBox = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("ScreenFitScaleBox"));
+    FitBox->SetStretch(EStretch::ScaleToFit);
+    FitBox->SetStretchDirection(EStretchDirection::DownOnly);
+    Inner->SetContent(FitBox);
+
     UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
-    Inner->SetContent(VB);
+    FitBox->SetContent(VB);
     return VB;
 }
 
@@ -119,7 +125,8 @@ void BuildDrunkDrinksStrip(FWidgetTreeBuilder& UI, UVerticalBox* VB, const FLine
     }
 }
 
-void EmitSetIntoxAnimFrameFunction(UWidgetBlueprint* WBP, UClass* LocClass, FName AlcTextVar, FName BarVar, FK2Diag& Diag) {
+void EmitSetIntoxAnimFrameFunction(UWidgetBlueprint* WBP, UClass* LocClass, FName AlcTextVar, FName BarVar,
+                                   bool bHideCardRowsDuringAnim, FK2Diag& Diag) {
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
     const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     const FEdGraphPinType FltT  = FK2Emitter::PinFloat();
@@ -162,8 +169,16 @@ void EmitSetIntoxAnimFrameFunction(UWidgetBlueprint* WBP, UClass* LocClass, FNam
         FK2Val D = F.Param(TEXT("Delta"));
         FK2Val DStr = SelectString(F, D >= 0, F.Str(TEXT("+")) + IntToString(F, D), IntToString(F, D));
         SetTextBlockString(F, TEXT("TxtAlcDelta"), DStr);
+        if (bHideCardRowsDuringAnim) {
+            SetWidgetVisibility(F, TEXT("RowCards0"), ESlateVisibility::Collapsed);
+            SetWidgetVisibility(F, TEXT("RowCards1"), ESlateVisibility::Collapsed);
+        }
     }, [&] {
         SetWidgetVisibility(F, TEXT("BoxDrunkDrinks"), ESlateVisibility::Collapsed);
+        if (bHideCardRowsDuringAnim) {
+            SetWidgetVisibility(F, TEXT("RowCards0"), ESlateVisibility::SelfHitTestInvisible);
+            SetWidgetVisibility(F, TEXT("RowCards1"), ESlateVisibility::SelfHitTestInvisible);
+        }
     });
     F.End();
 }
@@ -250,7 +265,7 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
         SetImageFromPath(Ev, TEXT("ImgAlcoholDivider"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol")));
         Ev.End();
     }
-    EmitSetIntoxAnimFrameFunction(WBP, LocClass, TEXT("TxtFamAlcohol"), TEXT("BarFamAlcohol"), Diag);
+    EmitSetIntoxAnimFrameFunction(WBP, LocClass, TEXT("TxtFamAlcohol"), TEXT("BarFamAlcohol"), false, Diag);
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshLeftScreen"), Diag, {
             FK2ParamSpec::In(TEXT("Level"), IntT),         FK2ParamSpec::In(TEXT("Round"), IntT),
@@ -429,7 +444,7 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
         SetImageFromPath(Ev, TEXT("ImgIronWillIcon"),   Ev.Str(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks/Icon_Iron_Will.Icon_Iron_Will")));
         Ev.End();
     }
-    EmitSetIntoxAnimFrameFunction(WBP, LocClass, TEXT("TxtPlayerAlcohol"), TEXT("BarPlayerAlcohol"), Diag);
+    EmitSetIntoxAnimFrameFunction(WBP, LocClass, TEXT("TxtPlayerAlcohol"), TEXT("BarPlayerAlcohol"), true, Diag);
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshRightScreen"), Diag, {
             FK2ParamSpec::In(TEXT("PlayerName"), StrT),            FK2ParamSpec::In(TEXT("bHasSeatedPlayer"), BoolT),
@@ -503,10 +518,14 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
     UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
-    UBorder* Plate = UI.AddCanvasBorder(Root, TEXT("BadgePlate"), FAnchors(0.5f, 0.5f), FMargin(0.0f),
-        FVector2D(0.5f, 0.5f), FLinearColor(0.02f, 0.012f, 0.045f, 0.84f), false, FMargin(12.0f, 6.0f), true);
+    UBorder* Plate = UI.AddCanvasBorder(Root, TEXT("BadgePlate"), FAnchors(0.0f, 0.0f, 1.0f, 1.0f), FMargin(0.0f),
+        FVector2D(0.5f, 0.5f), FLinearColor(0.02f, 0.012f, 0.045f, 0.84f), false, FMargin(8.0f, 4.0f), false);
+    UScaleBox* FitBox = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("BadgeFitScaleBox"));
+    FitBox->SetStretch(EStretch::ScaleToFit);
+    FitBox->SetStretchDirection(EStretchDirection::DownOnly);
+    Plate->SetContent(FitBox);
     UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BadgeVBox"));
-    Plate->SetContent(VB);
+    FitBox->SetContent(VB);
     if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(UI.AddImage(TEXT("ImgDrink"), FVector2D(168.0f, 168.0f)))) {
         S->SetHorizontalAlignment(HAlign_Center);
     }
