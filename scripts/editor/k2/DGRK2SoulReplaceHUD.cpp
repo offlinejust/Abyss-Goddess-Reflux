@@ -594,7 +594,7 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         F.IfElse(F.Var(TEXT("Spot")) >= 0, [&] {
             F.Set(TEXT("bAbsorbAnimPlaying"), true);
             SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Visible);
-            SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(4.15f), false);
+            SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(2.95f), false);
             F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("PraySoul"))) });
             F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
                 if (BridgeClass->FindFunctionByName(TEXT("Server_ReplaceSoulSlot"))) {

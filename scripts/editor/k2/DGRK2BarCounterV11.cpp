@@ -4,6 +4,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationAsset.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -531,23 +533,33 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
     AddV(TEXT("bChainFreeSparkDone"),  BoolT, TEXT("false"));
     AddV(TEXT("ActiveChainSparkComp"), PsCT);
 
-    // Sync stool collision ignore list for seated dwarf across Host & all Remote Clients
+    auto EmitSetStoolIgnore = [](FK2Builder& B, const FK2Val& TargetAct, bool bIgnore) {
+        B.CallOn(B.Var(TEXT("RestraintStoolMesh")), UPrimitiveComponent::StaticClass(), TEXT("IgnoreActorWhenMoving"), {
+            FK2Arg::Named(TEXT("Actor"),         TargetAct),
+            FK2Arg::Named(TEXT("bShouldIgnore"), B.Bool(bIgnore)),
+        });
+        B.TryCast(TargetAct, ACharacter::StaticClass(), [&](const FK2Val& Ch) {
+            FK2Val Cap = B.ExtGet(Ch, ACharacter::StaticClass(), TEXT("CapsuleComponent"));
+            B.If(Cap.IsValidObj(), [&] {
+                B.CallOn(Cap, UPrimitiveComponent::StaticClass(), TEXT("IgnoreComponentWhenMoving"), {
+                    FK2Arg::Named(TEXT("Component"),     B.Var(TEXT("RestraintStoolMesh"))),
+                    FK2Arg::Named(TEXT("bShouldIgnore"), B.Bool(bIgnore)),
+                });
+            });
+        });
+    };
+
+    // Sync bidirectional stool collision ignore for seated dwarf across Host & all Remote Clients
     {
         FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("RepIgnoredSeatActor"), Diag);
         FK2Val Prev = R.Var(TEXT("LastIgnoredSeatActor"));
         FK2Val Cur  = R.Var(TEXT("RepIgnoredSeatActor"));
         R.If(R.BoolAnd(Prev.IsValidObj(), Prev != Cur), [&] {
-            R.CallOn(R.Var(TEXT("RestraintStoolMesh")), UPrimitiveComponent::StaticClass(), TEXT("IgnoreActorWhenMoving"), {
-                FK2Arg::Named(TEXT("Actor"),         Prev),
-                FK2Arg::Named(TEXT("bShouldIgnore"), R.Bool(false)),
-            });
+            EmitSetStoolIgnore(R, Prev, false);
         });
         R.Set(TEXT("LastIgnoredSeatActor"), Cur);
         R.If(Cur.IsValidObj(), [&] {
-            R.CallOn(R.Var(TEXT("RestraintStoolMesh")), UPrimitiveComponent::StaticClass(), TEXT("IgnoreActorWhenMoving"), {
-                FK2Arg::Named(TEXT("Actor"),         Cur),
-                FK2Arg::Named(TEXT("bShouldIgnore"), R.Bool(true)),
-            });
+            EmitSetStoolIgnore(R, Cur, true);
         });
         R.End();
     }
@@ -647,10 +659,7 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
                     FK2Arg::Named(TEXT("NewType"), F.Enum(StaticEnum<ECollisionEnabled::Type>(), static_cast<int64>(ECollisionEnabled::QueryAndPhysics))),
                 });
                 F.If(F.Var(TEXT("RepIgnoredSeatActor")).IsValidObj(), [&] {
-                    F.CallOn(F.Var(TEXT("RestraintStoolMesh")), UPrimitiveComponent::StaticClass(), TEXT("IgnoreActorWhenMoving"), {
-                        FK2Arg::Named(TEXT("Actor"),         F.Var(TEXT("RepIgnoredSeatActor"))),
-                        FK2Arg::Named(TEXT("bShouldIgnore"), F.Bool(true)),
-                    });
+                    EmitSetStoolIgnore(F, F.Var(TEXT("RepIgnoredSeatActor")), true);
                 });
             }, [&] {
                 F.CallOn(F.Var(TEXT("RestraintStoolMesh")), UPrimitiveComponent::StaticClass(), TEXT("SetCollisionEnabled"), {

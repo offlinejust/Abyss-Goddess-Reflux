@@ -318,6 +318,11 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     Ev.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                     FK2Val PaidV; FK2Val HasP = Ev.MapTryGet(Ev.Var(TEXT("PlayerHasPaidEntryByKey")), RegK, PaidV);
                     Ev.IfElse(Ev.BoolAnd(HasP, PaidV), [&] {
+                        Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                            Ev.CallOn(Ev.Var(TEXT("BarCounter")), C.Counter, TEXT("SetStoolIgnoredActor"), {
+                                FK2Arg::Named(TEXT("InActor"), User),
+                            });
+                        });
                         Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), User) });
                         FK2Val BC = Ev.Var(TEXT("BattleCore"));
                         Ev.If(BC.IsValidObj(), [&] {

@@ -187,7 +187,11 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     F.IfElse(NeedsTarget, [&] {
                         F.Set(TEXT("SelectedCardIdx"),
                             SelectInt(F, F.Var(TEXT("SelectedCardIdx")) == F.Param(TEXT("CardIdx")), F.Int(-1), F.Param(TEXT("CardIdx"))));
-                        F.Set(TEXT("bGlassPickActive"), F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.Set(TEXT("bGlassPickActive"),  F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.Set(TEXT("bGlassHoverActive"), F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.If(F.Var(TEXT("SelectedCardIdx")) < 0, [&] {
+                            F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+                        });
                         F.SelfCall(TEXT("SyncShotGlassCardHighlights"));
                         F.SelfCall(TEXT("UpdateCardTooltip"));
                     }, [&] {
@@ -459,7 +463,10 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     FK2Arg::Named(TEXT("HandIndex"), F.Var(TEXT("SelectedCardIdx"))),
                     FK2Arg::Named(TEXT("TargetGlassIdx"), F.Param(TEXT("GlassIdx"))),
                 });
-                F.Set(TEXT("SelectedCardIdx"), -1);
+                F.Set(TEXT("SelectedCardIdx"),      -1);
+                F.Set(TEXT("bGlassPickActive"),     false);
+                F.Set(TEXT("bGlassHoverActive"),    false);
+                F.Set(TEXT("LocalHoveredGlassIdx"), -1);
             }, [&] {
                 F.If(F.Var(TEXT("CachedBattlePhase")) == 5, [&] {
                     F.TryCast(GetActorOfClass(F, C.GM), C.GM, [&](const FK2Val& GM) {

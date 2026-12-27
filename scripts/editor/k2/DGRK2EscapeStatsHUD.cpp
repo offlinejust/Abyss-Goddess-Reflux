@@ -51,20 +51,43 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         return TB;
     };
 
-    // Toggle button anchored on right edge (above Loadout/Build hex button)
+    // Toggle button styled like DRG ESC menu "QUIT" button (crisp thin steel frame, dark slate fill, clean shadowless white text) in bottom-right corner
+    UBorder* BtnFrame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BtnToggleFrame"));
+    BtnFrame->SetBrushColor(FLinearColor(0.76f, 0.78f, 0.82f, 0.90f));
+    BtnFrame->SetPadding(FMargin(2.0f));
     UButton* BtnToggle = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnToggleDGRStats"));
-    BtnToggle->SetBackgroundColor(FLinearColor(0.85f, 0.52f, 0.08f, 0.96f));
-    BtnToggle->SetContent(MakeWrapTxt(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 16, FLinearColor(0.05f, 0.04f, 0.03f, 1.0f)));
-    if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnToggle)) {
-        BS->SetAnchors(FAnchors(1.0f, 0.44f, 1.0f, 0.44f));
-        BS->SetAlignment(FVector2D(1.0f, 0.5f));
-        BS->SetOffsets(FMargin(-24.0f, 0.0f, 152.0f, 44.0f));
+    BtnToggle->SetBackgroundColor(FLinearColor::White);
+    {
+        FButtonStyle St = BtnToggle->WidgetStyle;
+        auto SetFlat = [](FSlateBrush& B, const FLinearColor& Col) {
+            B.SetResourceObject(nullptr);
+            B.DrawAs = ESlateBrushDrawType::Box;
+            B.TintColor = FSlateColor(Col);
+        };
+        SetFlat(St.Normal,   FLinearColor(0.045f, 0.052f, 0.068f, 0.92f));
+        SetFlat(St.Hovered,  FLinearColor(0.16f,  0.19f,  0.24f,  0.96f));
+        SetFlat(St.Pressed,  FLinearColor(0.24f,  0.28f,  0.34f,  0.98f));
+        SetFlat(St.Disabled, FLinearColor(0.04f,  0.045f, 0.055f, 0.65f));
+        St.NormalPadding  = FMargin(14.0f, 6.0f);
+        St.PressedPadding = FMargin(14.0f, 7.0f, 14.0f, 5.0f);
+        BtnToggle->WidgetStyle = St;
+    }
+    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 15, FLinearColor(0.96f, 0.97f, 0.99f, 1.0f), false);
+    ToggleLbl->SetJustification(ETextJustify::Center);
+    ToggleLbl->SetShadowOffset(FVector2D::ZeroVector);
+    ToggleLbl->SetShadowColorAndOpacity(FLinearColor::Transparent);
+    BtnToggle->SetContent(ToggleLbl);
+    BtnFrame->SetContent(BtnToggle);
+    if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnFrame)) {
+        BS->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f));
+        BS->SetAlignment(FVector2D(1.0f, 1.0f));
+        BS->SetOffsets(FMargin(-32.0f, -28.0f, 184.0f, 42.0f));
     }
 
-    // Collapsible stats drawer
+    // Collapsible stats drawer anchored directly above bottom-right toggle button
     UBorder* Drawer = UI.AddCanvasBorder(Root, TEXT("StatsDrawer"),
-        FAnchors(1.0f, 0.50f, 1.0f, 0.50f), FMargin(-190.0f, 20.0f, 760.0f, 470.0f),
-        FVector2D(1.0f, 0.5f), FLinearColor(0.04f, 0.04f, 0.06f, 0.90f), false, FMargin(22.0f, 16.0f), false);
+        FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-32.0f, -82.0f, 760.0f, 470.0f),
+        FVector2D(1.0f, 1.0f), FLinearColor(0.04f, 0.04f, 0.06f, 0.92f), false, FMargin(22.0f, 16.0f), false);
     Drawer->SetVisibility(ESlateVisibility::Collapsed);
 
     UVerticalBox* MainVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerVBox"));

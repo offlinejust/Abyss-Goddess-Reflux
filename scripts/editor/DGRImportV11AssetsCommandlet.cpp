@@ -526,6 +526,82 @@ UAnimMontage* CreateHoldLastFrameMontage(
     return Montage;
 }
 
+UAnimMontage* CreateTrimmedMontage(
+    UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
+    const FName& SlotName, float StartTimeSec, float BlendInSec, float BlendOutSec, bool bAutoBlendOut) {
+    if (!Seq || !Seq->GetSkeleton()) return nullptr;
+    USkeleton* Skel = Seq->GetSkeleton();
+    Skel->RegisterSlotNode(SlotName);
+    SaveAssetPkg(Skel);
+
+    const float SafeStart = FMath::Clamp(StartTimeSec, 0.0f, FMath::Max(0.0f, Seq->GetPlayLength() - 0.1f));
+    const float PlayLen   = FMath::Max(0.1f, Seq->GetPlayLength() - SafeStart);
+
+    const FString FullPkg = DestPkgPath / MontageName;
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) return nullptr;
+    Pkg->FullyLoad();
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Pkg, FName(*MontageName), RF_Public | RF_Standalone);
+    Montage->SetSkeleton(Skel);
+
+    FSlotAnimationTrack& SlotTrack = Montage->SlotAnimTracks[0];
+    SlotTrack.SlotName = SlotName;
+
+    FAnimSegment Seg;
+    Seg.AnimReference = Seq;
+    Seg.AnimStartTime = SafeStart;
+    Seg.AnimEndTime = Seq->GetPlayLength();
+    Seg.AnimPlayRate = 1.0f;
+    Seg.LoopingCount = 1;
+    Seg.StartPos = 0.0f;
+    SlotTrack.AnimTrack.AnimSegments.Add(Seg);
+
+    Montage->SequenceLength = PlayLen;
+    Montage->BlendIn.SetBlendTime(BlendInSec);
+    Montage->BlendOut.SetBlendTime(BlendOutSec);
+    Montage->bEnableAutoBlendOut = bAutoBlendOut;
+
+    FCompositeSection DefaultSec;
+    DefaultSec.SectionName = FName(TEXT("Default"));
+    DefaultSec.NextSectionName = NAME_None;
+    DefaultSec.LinkMontage(Montage, 0.0f);
+    Montage->CompositeSections.Add(DefaultSec);
+
+    Montage->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Montage);
+    SaveAssetPkg(Montage);
+    UE_LOG(LogDGRImportV11, Display, TEXT("Montage %s: slot='%s' start=%.2fs len=%.2fs autoBlendOut=%d saved"),
+           *MontageName, *SlotName.ToString(), SafeStart, Montage->SequenceLength, bAutoBlendOut ? 1 : 0);
+    return Montage;
+}
+
+int32 ImportPrayPhase(const FString& RepoRoot, const FString& PraySrc) {
+    int32 Errors = 0;
+    const bool bUseLegacy = PraySrc.Equals(TEXT("legacy"), ESearchCase::IgnoreCase);
+    const FString PrayDir = FPaths::Combine(RepoRoot, bUseLegacy ? TEXT("assets_src/animations/soul_absorb") : TEXT("assets_src/animations/soul_absorb_straight"));
+    const TCHAR* Suffix   = bUseLegacy ? TEXT("SoulAbsorb") : TEXT("SoulAbsorbFlat");
+    auto ImportOne = [&](const TCHAR* RigLabel, const TCHAR* SubDir, const TCHAR* SkelPath, FName SlotName) {
+        USkeleton* Skel = LoadObject<USkeleton>(nullptr, SkelPath);
+        if (!Skel) {
+            UE_LOG(LogDGRImportV11, Error, TEXT("Missing skeleton %s for PraySoul"), SkelPath);
+            ++Errors;
+            return;
+        }
+        const FString FbxFile  = FPaths::Combine(PrayDir, FString::Printf(TEXT("%s_DGR_%s.fbx"), RigLabel, Suffix));
+        const FString DestPkg  = FString::Printf(TEXT("/Game/DGR_Mod/Animations/%s"), SubDir);
+        const FString AnimName = FString::Printf(TEXT("%s_DGR_PraySoul"), RigLabel);
+        UAnimSequence* Seq = ImportAnimSequenceFbx(FbxFile, DestPkg, AnimName, Skel, 48);
+        if (!Seq) { ++Errors; return; }
+        // Trim static 0..1.20s lead-in so prayer motion starts immediately on Absorb click (~2.925s)
+        if (!CreateTrimmedMontage(Seq, DestPkg, AnimName + TEXT("_Montage"), SlotName, 1.20f, 0.12f, 0.18f, true)) {
+            ++Errors;
+        }
+    };
+    ImportOne(TEXT("1P"), TEXT("FP"), TEXT("/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton.1P_Dwarf_Rig_Skeleton"), FName(TEXT("DefaultSlot")));
+    ImportOne(TEXT("3P"), TEXT("TP"), TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"), FName(TEXT("UpperBody_WithAim")));
+    return Errors;
+}
+
 int32 ImportChairPhase(const FString& RepoRoot) {
     int32 Errors = 0;
     const FString MatFolder  = TEXT("/Game/DGR_Mod/Art/Materials");
@@ -631,6 +707,11 @@ int32 UDGRImportV11AssetsCommandlet::Main(const FString& Params) {
     }
     if (Phase == TEXT("chair") || Phase == TEXT("all")) {
         Errors += ImportChairPhase(RepoRoot);
+    }
+    if (Phase == TEXT("pray") || Phase == TEXT("all")) {
+        FString PraySrc = TEXT("straight");
+        FParse::Value(*Params, TEXT("PraySrc="), PraySrc, false);
+        Errors += ImportPrayPhase(RepoRoot, PraySrc);
     }
     UE_LOG(LogDGRImportV11, Display, TEXT("=== DGRImportV11Assets END (Errors=%d) ==="), Errors);
     return Errors == 0 ? 0 : 1;

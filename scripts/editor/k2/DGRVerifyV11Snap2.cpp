@@ -3,7 +3,9 @@
 #include "DGRTestHarness.h"
 #include "UObject/UnrealType.h"
 
+#include "Animation/AnimMontage.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SceneComponent.h"
 #include "Components/SizeBox.h"
@@ -449,6 +451,119 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
         Check(bSoulsDistinctOk, TEXT("V11Snap2 10x OnIntermissionStarted ALWAYS spawns 3 souls at 3 distinct spots"));
         Check(bTipRotateOk,     TEXT("V11Snap2 PickNextTipVoiceRow rotates across >=3 lines with 0 consecutive repeats"));
         Check(bTurn1FreeOk,     TEXT("V11Snap2 Rejection01 soul grants Turn-1 free reroll (CostPaid=0 on 1st, >0 on 2nd)"));
+    }
+
+    // 8. V11Snap3 fixes: GlassBadge no bottom clip, clean monitor header & intox bar gap, ESC DGR STATUS style/corner, trimmed Codex PraySoul, Phase 3 glass hover gating
+    {
+        // 8a. GlassBadge no bottom clip & clean monitor spacing
+        bool bBadgeAndScreensOk = false;
+        UClass* LeftScrCls  = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenLeft.W_DGR_ScreenLeft_C"));
+        UClass* RightScrCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenRight.W_DGR_ScreenRight_C"));
+        UClass* BadgeScrCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_GlassBadge.W_DGR_GlassBadge_C"));
+        if (LeftScrCls && RightScrCls && BadgeScrCls) {
+            UUserWidget* LW = CreateWidget<UUserWidget>(World, LeftScrCls);
+            UUserWidget* RW = CreateWidget<UUserWidget>(World, RightScrCls);
+            UUserWidget* BW = CreateWidget<UUserWidget>(World, BadgeScrCls);
+            if (LW && RW && BW) {
+                LW->Initialize(); RW->Initialize(); BW->Initialize();
+                UTextBlock* BTxt = Cast<UTextBlock>(GetObjS2(BW, TEXT("TxtAlcohol")));
+                UCanvasPanelSlot* BSlot = BTxt ? Cast<UCanvasPanelSlot>(BTxt->Slot) : nullptr;
+                const bool bBadgeNoClip = BTxt && BSlot && BSlot->GetPosition().Y <= 180.0f && BTxt->Font.Size <= 80;
+
+                UWidget* LA = Cast<UWidget>(GetObjS2(LW, TEXT("TxtFamAlcohol")));
+                UWidget* LB = Cast<UWidget>(GetObjS2(LW, TEXT("FamAlcGaugeBox")));
+                UCanvasPanelSlot* LAS = LA ? Cast<UCanvasPanelSlot>(LA->Slot) : nullptr;
+                UCanvasPanelSlot* LBS = LB ? Cast<UCanvasPanelSlot>(LB->Slot) : nullptr;
+                const bool bLeftClean = GetObjS2(LW, TEXT("ImgHeaderBannerBg")) == nullptr &&
+                                        Cast<UBorder>(GetObjS2(LW, TEXT("HeaderBanner"))) != nullptr &&
+                                        LAS && LBS && (LBS->GetPosition().Y - LAS->GetPosition().Y) >= 120.0f;
+
+                UWidget* RA = Cast<UWidget>(GetObjS2(RW, TEXT("TxtPlayerAlcohol")));
+                UWidget* RB = Cast<UWidget>(GetObjS2(RW, TEXT("PlAlcGaugeBox")));
+                UCanvasPanelSlot* RAS = RA ? Cast<UCanvasPanelSlot>(RA->Slot) : nullptr;
+                UCanvasPanelSlot* RBS = RB ? Cast<UCanvasPanelSlot>(RB->Slot) : nullptr;
+                const bool bRightClean = GetObjS2(RW, TEXT("ImgHeaderBannerBg")) == nullptr &&
+                                         Cast<UBorder>(GetObjS2(RW, TEXT("HeaderBanner"))) != nullptr &&
+                                         RAS && RBS && (RBS->GetPosition().Y - RAS->GetPosition().Y) >= 114.0f;
+                bBadgeAndScreensOk = bBadgeNoClip && bLeftClean && bRightClean;
+            }
+        }
+        Check(bBadgeAndScreensOk, TEXT("V11Snap3 GlassBadge no bottom clip, clean UBorder monitor headers & intox-bar separation"));
+
+        // 8b. ESC DGR STATUS button: bottom-right corner, dark Quit style, crisp shadowless white text
+        bool bEscBtnOk = false;
+        UClass* EscCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"));
+        if (EscCls) {
+            UUserWidget* EW = CreateWidget<UUserWidget>(World, EscCls);
+            if (EW) {
+                EW->Initialize();
+                UWidget* Frame = Cast<UWidget>(GetObjS2(EW, TEXT("BtnToggleFrame")));
+                UCanvasPanelSlot* FS = Frame ? Cast<UCanvasPanelSlot>(Frame->Slot) : nullptr;
+                UTextBlock* Lbl = Cast<UTextBlock>(GetObjS2(EW, TEXT("TxtToggleLabel")));
+                const FAnchors Anc = FS ? FS->GetAnchors() : FAnchors();
+                bEscBtnOk = FS && Lbl &&
+                            FMath::IsNearlyEqual(Anc.Minimum.X, 1.0f, 0.01f) &&
+                            FMath::IsNearlyEqual(Anc.Minimum.Y, 1.0f, 0.01f) &&
+                            Lbl->ShadowOffset.IsNearlyZero() &&
+                            Lbl->ColorAndOpacity.GetSpecifiedColor().R > 0.85f;
+            }
+        }
+        Check(bEscBtnOk, TEXT("V11Snap3 W_DGR_EscapeStatsPanel button bottom-right, dark Quit style & shadowless white text"));
+
+        // 8c. Trimmed Codex flat-palms PraySoul montages (1.20s lead-in trimmed -> ~2.925s)
+        UAnimMontage* PrayM1P = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_PraySoul_Montage.1P_DGR_PraySoul_Montage"));
+        UAnimMontage* PrayM3P = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_PraySoul_Montage.3P_DGR_PraySoul_Montage"));
+        auto CheckTrimmed = [](UAnimMontage* M) -> bool {
+            if (!M || M->SlotAnimTracks.Num() < 1 || M->SlotAnimTracks[0].AnimTrack.AnimSegments.Num() < 1) return false;
+            const FAnimSegment& Seg = M->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+            return Seg.AnimStartTime >= 1.15f && M->SequenceLength >= 2.80f && M->SequenceLength <= 3.05f;
+        };
+        Check(CheckTrimmed(PrayM1P) && CheckTrimmed(PrayM3P),
+              FString::Printf(TEXT("V11Snap3 Codex flat-palms PraySoul montages trimmed (1P=%.2fs 3P=%.2fs)"),
+                              PrayM1P ? PrayM1P->SequenceLength : -1.0f,
+                              PrayM3P ? PrayM3P->SequenceLength : -1.0f));
+
+        // 8d. Phase 3 glass hover toggled by real HandleCardClicked(NeedsTarget) & cleared by HandleGlassClicked
+        bool bP3HoverGateOk = false;
+        UUserWidget* HudW3 = CreateWidget<UUserWidget>(World, HudCls);
+        FActorSpawnParameters SPBr;
+        SPBr.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        AActor* Br3 = World->SpawnActor<AActor>(BridgeCls, FVector::ZeroVector, FRotator::ZeroRotator, SPBr);
+        if (HudW3 && Br3) {
+            HudW3->Initialize();
+            if (FObjectPropertyBase* PO = CastField<FObjectPropertyBase>(HudCls->FindPropertyByName(TEXT("OwningBridge")))) {
+                PO->SetObjectPropertyValue_InContainer(HudW3, Br3);
+            }
+            if (FArrayProperty* PHC = CastField<FArrayProperty>(BridgeCls->FindPropertyByName(TEXT("RepHandCards")))) {
+                *PHC->ContainerPtrToValuePtr<TArray<int32>>(Br3) = { 1 }; // Card 1 (Check) requires target glass
+            }
+            if (FIntProperty* PPh = CastField<FIntProperty>(HudCls->FindPropertyByName(TEXT("CachedBattlePhase")))) {
+                PPh->SetPropertyValue_InContainer(HudW3, 3);
+            }
+            // Select target card -> glass pick & hover both ON
+            DGRK2::FDGRFunctionCall ClickC(HudW3, TEXT("HandleCardClicked"));
+            ClickC.Set<int32>(TEXT("CardIdx"), 0);
+            ClickC.Exec();
+            const bool bOnAfterSelect = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == 0 &&
+                                        GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
+                                        GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
+            // Toggle same card off -> glass pick & hover both OFF
+            ClickC.Exec();
+            const bool bOffAfterDeselect = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == -1 &&
+                                           !GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
+                                           !GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
+            // Re-select then click target glass -> glass pick & hover cleared cleanly
+            ClickC.Exec();
+            DGRK2::FDGRFunctionCall ClickG(HudW3, TEXT("HandleGlassClicked"));
+            ClickG.Set<int32>(TEXT("GlassIdx"), 1);
+            ClickG.Exec();
+            const bool bOffAfterGlass = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == -1 &&
+                                        !GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
+                                        !GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
+            bP3HoverGateOk = bOnAfterSelect && bOffAfterDeselect && bOffAfterGlass;
+            Br3->Destroy();
+        }
+        Check(bP3HoverGateOk, TEXT("V11Snap3 Phase 3 glass hover enabled ONLY when target card selected & cleared on deselect/use"));
     }
 
     return Failures;

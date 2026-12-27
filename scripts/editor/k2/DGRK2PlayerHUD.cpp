@@ -645,10 +645,13 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("bCachedCanConfirmDiscard"),     F.ArrLen(F.Var(TEXT("SelectedDiscardIndices"))) == F.Var(TEXT("L_Overflow")));
                         F.SelfCall(TEXT("SyncChoiceModeUI"));
 
-                        // 3D Glass & Card pick mode flags
+                        // 3D Glass & Card pick mode flags: Phase 1 (memorize), Phase 5 (pick shot), or Phase 3 ONLY when target card selected
                         FK2Val P3GlassOk = F.BoolAnd(F.BoolAnd(Ph == 3, F.Var(TEXT("SelectedCardIdx")) >= 0), !F.Var(TEXT("L_InDiscard")));
                         F.Set(TEXT("bGlassPickActive"),  F.BoolOr(Ph == 5, P3GlassOk));
-                        F.Set(TEXT("bGlassHoverActive"), F.BoolAnd(Ph >= 1, Ph <= 5));
+                        F.Set(TEXT("bGlassHoverActive"), F.BoolOr(Ph == 1, F.Var(TEXT("bGlassPickActive"))));
+                        F.If(!F.Var(TEXT("bGlassHoverActive")), [&] {
+                            F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+                        });
                         F.Set(TEXT("bCardPickActive"),   F.BoolAnd(Ph == 3, F.Var(TEXT("LocalHandLen")) > 0));
                         F.Set(TEXT("CachedBoardDrinkIDs"),    F.ExtGet(Cr, C.Core, TEXT("BoardDrinkIDs")));
                         F.Set(TEXT("CachedBoardGlassOpened"), F.ExtGet(Cr, C.Core, TEXT("BoardGlassOpened")));
