@@ -7,6 +7,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommunicationComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/CanvasPanel.h"
 #include "Components/SlateWrapperTypes.h"
@@ -230,8 +231,12 @@ UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, 
     }
     const FString FullPath = TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles");
     if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
-        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleShout")) &&
-            Existing->GeneratedClass->FindFunctionByName(TEXT("OnSubtitleShoutStart"))) {
+        if (Existing->GeneratedClass &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleShout")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("PlayerShout")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("Communication")) &&
+            Existing->GeneratedClass->FindFunctionByName(TEXT("OnSubtitleShoutStart")) &&
+            Existing->GeneratedClass->FindFunctionByName(TEXT("OnPlayerShoutStart"))) {
             return Existing;
         }
     }
@@ -246,21 +251,30 @@ UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, 
 
     UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     WBP->WidgetTree->RootWidget = Root;
-    UUserWidget* SubChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
-        TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("SubtitleShout"));
-    if (SubChild) {
+    if (UUserWidget* SubChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
+            TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("SubtitleShout"))) {
         SubChild->bIsVariable = true;
         Root->AddChildToCanvas(SubChild);
     }
+    if (UUserWidget* PlChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
+            TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("PlayerShout"))) {
+        PlChild->bIsVariable = true;
+        Root->AddChildToCanvas(PlChild);
+    }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
-    {
-        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("OnSubtitleShoutStart"), Diag, {
+    FK2Emitter::AddVariable(WBP, TEXT("Communication"), FK2Emitter::PinObject(UCommunicationComponent::StaticClass()), {}, Diag);
+
+    for (const auto& Pair : {
+        TPair<const TCHAR*, const TCHAR*>(TEXT("OnSubtitleShoutStart"), TEXT("SubtitleShout")),
+        TPair<const TCHAR*, const TCHAR*>(TEXT("OnPlayerShoutStart"),   TEXT("PlayerShout")),
+    }) {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, Pair.Key, Diag, {
             FK2ParamSpec::In(TEXT("InSender"), FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
             FK2ParamSpec::In(TEXT("InText"), FK2Emitter::PinText()),
             FK2ParamSpec::In(TEXT("InDuration"), FK2Emitter::PinFloat()),
         });
-        F.CallOn(F.Var(TEXT("SubtitleShout")), UISubtitleStub->GeneratedClass, TEXT("ShoutStart"), {
+        F.CallOn(F.Var(Pair.Value), UISubtitleStub->GeneratedClass, TEXT("ShoutStart"), {
             FK2Arg::Named(TEXT("InSender"), F.Param(TEXT("InSender"))),
             FK2Arg::Named(TEXT("InText"), F.Param(TEXT("InText"))),
             FK2Arg::Named(TEXT("InDuration"), F.Param(TEXT("InDuration"))),

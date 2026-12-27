@@ -175,9 +175,9 @@ UBlueprint* BuildBarCounter(
             WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             WC->SetCastShadow(false);
             WC->SetVisibility(false);
-            WC->SetRelativeLocation(FVector(ShotXs[i], 0.0f, 19.5f));
+            WC->SetRelativeLocation(FVector(ShotXs[i], 0.0f, 22.5f));
             WC->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(1.0f, 0.0625f, 0.0625f));
+            WC->SetRelativeScale3D(FVector(1.0f, 0.088f, 0.088f));
         }
     }
     Infra::ConfigureStaticMesh(CandelabraNode, CandelabraSM, FVector(54.0f, -23.0f, 0.0f), FRotator(0.0f, -32.0f, 0.0f));
@@ -266,6 +266,11 @@ UBlueprint* BuildBarCounter(
         AddV(*FString::Printf(TEXT("GlassScaleAlpha%d"), i), FltT,  TEXT("1.0"));
         AddV(*FString::Printf(TEXT("GlassFillAlpha%d"),  i), FltT,  TEXT("1.0"));
         AddV(*FString::Printf(TEXT("bWantBadgeVis%d"),   i), BoolT, TEXT("false"));
+    }
+
+    if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, Diag)) {
+        OutErr = Diag.FormatSummary();
+        return nullptr;
     }
 
     // 1. HideVanillaBarMesh()
@@ -369,6 +374,7 @@ UBlueprint* BuildBarCounter(
             F.CallOn(F.Var(TEXT("LeftScreenWidget")),  UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
             F.CallOn(F.Var(TEXT("RightScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         }, [&] {
+            F.SelfCall(TEXT("StopIntoxGainAnim"));
             for (int32 i = 0; i < 3; ++i) {
                 F.Set(*FString::Printf(TEXT("bWantBadgeVis%d"), i), false);
                 K2Ops::SetComponentVisibility(F, F.Var(*FString::Printf(TEXT("ShotRing%d"),   i)), F.Bool(false));
@@ -440,6 +446,7 @@ UBlueprint* BuildBarCounter(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ClearTray"), Diag);
+        F.SelfCall(TEXT("StopIntoxGainAnim"));
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
         for (int32 i = 0; i < 3; ++i) {
@@ -468,20 +475,22 @@ UBlueprint* BuildBarCounter(
         F.Set(TEXT("DiegeticScreenRefreshCount"), F.Var(TEXT("DiegeticScreenRefreshCount")) + 1);
         F.Set(TEXT("RepFamRuleGauge"), F.Param(TEXT("FamRuleGauge")));
 
+        FK2Val AnimBusy = F.Var(TEXT("IntoxAnimTimer")) > 0.0f;
         FK2Val LUO = F.CallOn(F.Var(TEXT("LeftScreenWidget")), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
         F.TryCast(LUO, LeftWCls, [&](const FK2Val& LW) {
             F.CallOn(LW, LeftWCls, TEXT("RefreshLeftScreen"), {
-                FK2Arg::Named(TEXT("Level"),        F.Param(TEXT("Level"))),
-                FK2Arg::Named(TEXT("Round"),        F.Param(TEXT("Round"))),
-                FK2Arg::Named(TEXT("bHardMode"),    F.Param(TEXT("bHardMode"))),
-                FK2Arg::Named(TEXT("FamAlcohol"),   F.Param(TEXT("FamAlcohol"))),
-                FK2Arg::Named(TEXT("FamAlcoholMax"),F.Param(TEXT("FamAlcoholMax"))),
-                FK2Arg::Named(TEXT("FamRuleGauge"), F.Param(TEXT("FamRuleGauge"))),
-                FK2Arg::Named(TEXT("TrickA"),       F.Param(TEXT("TrickA"))),
-                FK2Arg::Named(TEXT("TrickB"),       F.Param(TEXT("TrickB"))),
-                FK2Arg::Named(TEXT("BattlePhase"),  F.Param(TEXT("BattlePhase"))),
-                FK2Arg::Named(TEXT("CoinPhase"),    F.Param(TEXT("CoinPhase"))),
-                FK2Arg::Named(TEXT("bCoinActive"),  F.Param(TEXT("bCoinActive"))),
+                FK2Arg::Named(TEXT("Level"),                F.Param(TEXT("Level"))),
+                FK2Arg::Named(TEXT("Round"),                F.Param(TEXT("Round"))),
+                FK2Arg::Named(TEXT("bHardMode"),            F.Param(TEXT("bHardMode"))),
+                FK2Arg::Named(TEXT("FamAlcohol"),           F.Param(TEXT("FamAlcohol"))),
+                FK2Arg::Named(TEXT("FamAlcoholMax"),        F.Param(TEXT("FamAlcoholMax"))),
+                FK2Arg::Named(TEXT("FamRuleGauge"),         F.Param(TEXT("FamRuleGauge"))),
+                FK2Arg::Named(TEXT("TrickA"),               F.Param(TEXT("TrickA"))),
+                FK2Arg::Named(TEXT("TrickB"),               F.Param(TEXT("TrickB"))),
+                FK2Arg::Named(TEXT("BattlePhase"),          F.Param(TEXT("BattlePhase"))),
+                FK2Arg::Named(TEXT("CoinPhase"),            F.Param(TEXT("CoinPhase"))),
+                FK2Arg::Named(TEXT("bCoinActive"),          F.Param(TEXT("bCoinActive"))),
+                FK2Arg::Named(TEXT("bPreserveAlcoholAnim"), AnimBusy),
             });
             F.CallOn(F.Var(TEXT("LeftScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         });
@@ -489,15 +498,16 @@ UBlueprint* BuildBarCounter(
         FK2Val RUO = F.CallOn(F.Var(TEXT("RightScreenWidget")), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
         F.TryCast(RUO, RightWCls, [&](const FK2Val& RW) {
             F.CallOn(RW, RightWCls, TEXT("RefreshRightScreen"), {
-                FK2Arg::Named(TEXT("PlayerName"),       F.Param(TEXT("PlayerName"))),
-                FK2Arg::Named(TEXT("bHasSeatedPlayer"), F.Param(TEXT("bHasSeatedPlayer"))),
-                FK2Arg::Named(TEXT("PlayerAlcohol"),    F.Param(TEXT("PlayerAlcohol"))),
-                FK2Arg::Named(TEXT("PlayerAlcoholMax"), F.Param(TEXT("PlayerAlcoholMax"))),
-                FK2Arg::Named(TEXT("HellCoins"),        F.Param(TEXT("HellCoins"))),
-                FK2Arg::Named(TEXT("CurrentLP"),        F.Param(TEXT("CurrentLP"))),
-                FK2Arg::Named(TEXT("ActiveSoulsCount"), F.Param(TEXT("ActiveSoulsCount"))),
-                FK2Arg::Named(TEXT("HandCards"),        F.Param(TEXT("HandCards"))),
-                FK2Arg::Named(TEXT("HandRanks"),        F.Param(TEXT("HandRanks"))),
+                FK2Arg::Named(TEXT("PlayerName"),           F.Param(TEXT("PlayerName"))),
+                FK2Arg::Named(TEXT("bHasSeatedPlayer"),     F.Param(TEXT("bHasSeatedPlayer"))),
+                FK2Arg::Named(TEXT("PlayerAlcohol"),        F.Param(TEXT("PlayerAlcohol"))),
+                FK2Arg::Named(TEXT("PlayerAlcoholMax"),     F.Param(TEXT("PlayerAlcoholMax"))),
+                FK2Arg::Named(TEXT("HellCoins"),            F.Param(TEXT("HellCoins"))),
+                FK2Arg::Named(TEXT("CurrentLP"),            F.Param(TEXT("CurrentLP"))),
+                FK2Arg::Named(TEXT("ActiveSoulsCount"),     F.Param(TEXT("ActiveSoulsCount"))),
+                FK2Arg::Named(TEXT("HandCards"),            F.Param(TEXT("HandCards"))),
+                FK2Arg::Named(TEXT("HandRanks"),            F.Param(TEXT("HandRanks"))),
+                FK2Arg::Named(TEXT("bPreserveAlcoholAnim"), AnimBusy),
             });
             F.CallOn(F.Var(TEXT("RightScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         });
@@ -571,6 +581,7 @@ UBlueprint* BuildBarCounter(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("FlipToSideA"), Diag);
+        F.SelfCall(TEXT("StopIntoxGainAnim"));
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
         F.Set(TEXT("ShuffleTimer"),       0.0f);

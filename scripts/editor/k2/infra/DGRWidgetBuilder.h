@@ -238,13 +238,21 @@ inline void SetProgressBarPercent(FK2Builder& F, FName BarVar, const FK2Val& Cur
     F.CallOn(F.Var(BarVar), UProgressBar::StaticClass(), TEXT("SetPercent"), { Pct });
 }
 
-inline void EmitConstructFonts(FK2Builder& Ev, const TArray<FWidgetFontSpec>& Specs) {
-    FK2Val FontObj = Ev.LoadAsset(
+inline void EmitConstructFonts(FK2Builder& Ev, const TArray<FWidgetFontSpec>& Specs,
+                               const TCHAR* PrimaryFontPath = nullptr) {
+    FK2Val FallbackFont = Ev.LoadAsset(
         Ev.Str(TEXT("/Game/Art/Fonts/Acumin_Pro_Condensed.Acumin_Pro_Condensed")), UFont::StaticClass());
-    Ev.If(FontObj.IsValidObj(), [&] {
+    FK2Val ChosenFont = FallbackFont;
+    if (PrimaryFontPath && *PrimaryFontPath) {
+        FK2Val PrimaryFont = Ev.LoadAsset(Ev.Str(PrimaryFontPath), UFont::StaticClass());
+        ChosenFont = Ev.Select(PrimaryFont.IsValidObj(), FK2Emitter::PinObject(UFont::StaticClass()),
+            [&] { return PrimaryFont; },
+            [&] { return FallbackFont; });
+    }
+    Ev.If(ChosenFont.IsValidObj(), [&] {
         for (const FWidgetFontSpec& Sp : Specs) {
             FK2Val FI = Ev.MakeStruct(FSlateFontInfo::StaticStruct(), {
-                { TEXT("FontObject"), FontObj },
+                { TEXT("FontObject"), ChosenFont },
                 { TEXT("Size"), Ev.Int(Sp.FontSize) },
             });
             Ev.CallOn(Ev.Var(Sp.WidgetVarName), UTextBlock::StaticClass(), TEXT("SetFont"), {

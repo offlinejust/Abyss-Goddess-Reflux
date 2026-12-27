@@ -12,6 +12,9 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/Widget.h"
+#include "EHUDVisibilityReason.h"
+#include "FSDHUD.h"
+#include "FSDMainHUDWidget.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -120,7 +123,13 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulAbsorbed"),    Diag, { FK2ParamSpec::In(TEXT("SoulRowName"), NameT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"),    Diag, { FK2ParamSpec::In(TEXT("SoulCount"), IntT) }, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayCardGainAnim"),      Diag, {
+        FK2ParamSpec::In(TEXT("DrinkID"), IntT),
+        FK2ParamSpec::In(TEXT("SkillID"), IntT),
+        FK2ParamSpec::In(TEXT("Rank"),    IntT),
+    }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"),       Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalSession7HUDs"), Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalCombatHUD"),    Diag).End();
 
@@ -135,13 +144,19 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 // ============================================================================
 // 2. FinalizePlayerBridge
 // ============================================================================
-bool FinalizePlayerBridge(
-    UBlueprint* BP, UBlueprint* GMBP, UBlueprint* SaveBP,
-    UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
-    UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-    UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
-    UWidgetBlueprint* EscapeStatsWBP, UBlueprint* SoulCatalogBP,
-    UBlueprint* BarOrderMenuStub, FString& OutErr) {
+bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr) {
+    UBlueprint* BP                   = Ctx.BridgeBP;
+    UBlueprint* GMBP                 = Ctx.GMBP;
+    UBlueprint* SaveBP               = Ctx.SaveBP;
+    UWidgetBlueprint* BarMenuPanelWBP = Ctx.BarMenuPanelWBP;
+    UWidgetBlueprint* IronWillHUD    = Ctx.IronWillHUD;
+    UWidgetBlueprint* SurrenderHUD   = Ctx.SurrenderHUD;
+    UWidgetBlueprint* PlayerHUDWBP   = Ctx.PlayerHUDWBP;
+    UWidgetBlueprint* LevelUpToastWBP = Ctx.LevelUpToastWBP;
+    UWidgetBlueprint* SoulReplaceWBP = Ctx.SoulReplaceWBP;
+    UWidgetBlueprint* EscapeStatsWBP = Ctx.EscapeStatsWBP;
+    UBlueprint* SoulCatalogBP        = Ctx.SoulCatalogBP;
+    UBlueprint* BarOrderMenuStub     = Ctx.BarOrderMenuStub;
     if (!BP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD ||
         !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !EscapeStatsWBP ||
         !SoulCatalogBP || !BarOrderMenuStub) {
@@ -176,9 +191,31 @@ bool FinalizePlayerBridge(
     FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass), Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),       Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWasSession7HudCursorActive"), BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bVanillaSpaceRigHUDHidden"),   BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SavedVanillaHUDVis"),          FK2Emitter::PinByte(VisEnum), { TEXT("SelfHitTestInvisible") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),       IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
+
+    // RestoreVanillaSpaceRigHUD() — idempotent guard so Space Rig HUD can never get stuck Collapsed
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"), Diag);
+        F.If(F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+            F.Set(TEXT("bVanillaSpaceRigHUDHidden"), false);
+            F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                F.If(HUD.IsValidObj(), [&] {
+                    FK2Val MainW = F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("GetHUDWidget"));
+                    F.If(MainW.IsValidObj(), [&] {
+                        F.CallOn(MainW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                            FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
+                        });
+                    });
+                });
+            });
+        });
+        F.End();
+    }
 
     // EnsureToastWidgetReady
     {
@@ -331,16 +368,42 @@ bool FinalizePlayerBridge(
                             });
                             FK2Val WRef = F.Var(TEXT("PlayerHUDWidget"));
                             F.If(WRef.IsValidObj(), [&] {
+                                // Keep AFSDHUD::IsVisibleFlags == 0 ONLY while W_DGR_PlayerHUD is the top window
+                                // so UCommunicationComponent broadcasts OnSubtitleShout / OnPlayerShout for dwarf subtitles,
+                                // while collapsing vanilla Space Rig HUD widget so crosshair/interact prompts stay hidden.
+                                FK2Val IsTop = F.Select(WM.IsValidObj(), BoolT,
+                                    [&] { return F.CallOn(WM, UWindowManager::StaticClass(), TEXT("IsTopWindow"), { WRef }); },
+                                    [&] { return F.Bool(true); });
+                                F.If(IsTop, [&] {
+                                    FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                    F.If(HUD.IsValidObj(), [&] {
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(true)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::MenuActive))),
+                                        });
+                                        F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+                                            FK2Val MainW = F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("GetHUDWidget"));
+                                            F.If(MainW.IsValidObj(), [&] {
+                                                F.Set(TEXT("SavedVanillaHUDVis"), F.CallOn(MainW, UWidget::StaticClass(), TEXT("GetVisibility")));
+                                                F.CallOn(MainW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                                                    FK2Arg::Named(TEXT("InVisibility"), F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed))),
+                                                });
+                                                F.Set(TEXT("bVanillaSpaceRigHUDHidden"), true);
+                                            });
+                                        });
+                                    });
+                                });
                                 F.CallOn(WRef, PHUDClass, TEXT("RefreshFromBattleState"), {
                                     FK2Arg::Named(TEXT("InBridge"), F.Self()),
                                     FK2Arg::Named(TEXT("InGM"),     GM),
                                     FK2Arg::Named(TEXT("InCore"),   BC),
                                 });
-                                F.If(!F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus")), [&] {
+                                F.If(F.BoolAnd(IsTop, !F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus"))), [&] {
                                     F.CallOn(WRef, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
                                 });
                             });
                         }, [&] {
+                            F.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
                             FK2Val WOff = F.Var(TEXT("PlayerHUDWidget"));
                             F.If(WOff.IsValidObj(), [&] {
                                 FK2Val IsOpen = F.Select(WM.IsValidObj(), BoolT,
@@ -578,7 +641,13 @@ bool FinalizePlayerBridge(
         Ev.End();
     }
 
-    AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, Diag);
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        Ev.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
+        Ev.End();
+    }
+
+    AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, PHUDClass, Diag);
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
         OutErr = Diag.FormatSummary();

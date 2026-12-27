@@ -434,7 +434,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtConfirmStop"), 24 }, { TEXT("TxtStopCoin"), 18 },
             { TEXT("TxtSuggestedRule"), 18 }, { TEXT("TxtSuggestedRuleDesc"), 14 },
             { TEXT("TxtCardTooltipTitle"), 16 }, { TEXT("TxtCardTooltipDesc"), 13 },
-            { TEXT("TxtCardHoverCost"), 20 },
+            { TEXT("TxtCardHoverCost"), 20 }, { TEXT("TxtCardGainName"), 22 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
         });
@@ -485,6 +485,9 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
                     Ev.SelfCall(TEXT("UpdateCardTooltip"));
                 });
                 Ev.SelfCall(TEXT("UpdateCardHoverCostBadge"));
+            });
+            Ev.SelfCall(TEXT("TickCardGainAnim"), {
+                FK2Arg::Named(TEXT("DeltaTime"), Ev.Param(TEXT("InDeltaTime"))),
             });
         });
         Ev.End();

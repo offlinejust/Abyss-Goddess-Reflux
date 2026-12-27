@@ -273,13 +273,23 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!DGRK2::FinalizeGameManager(GMCtx, Err)) {
         return FailStep(TEXT("FinalizeGameManager"), Err), 1;
     }
-    if (!DGRK2::FinalizePlayerBridge(
-            Ctx.BridgeBP, Ctx.GameManagerBP, Ctx.SaveBP, Ctx.BarMenuWBP, Ctx.IronWillWBP, Ctx.SurrenderWBP,
-            Ctx.PlayerHUDWBP, Ctx.LevelUpToastWBP, Ctx.SoulReplaceWBP, Ctx.EscapeStatsWBP, Ctx.SoulCatalogBP,
-            Ctx.BarOrderMenuStub, Err)) {
+    DGRK2::FPlayerBridgeBuildContext BrCtx;
+    BrCtx.BridgeBP         = Ctx.BridgeBP;
+    BrCtx.GMBP             = Ctx.GameManagerBP;
+    BrCtx.SaveBP           = Ctx.SaveBP;
+    BrCtx.BarMenuPanelWBP  = Ctx.BarMenuWBP;
+    BrCtx.IronWillHUD      = Ctx.IronWillWBP;
+    BrCtx.SurrenderHUD     = Ctx.SurrenderWBP;
+    BrCtx.PlayerHUDWBP     = Ctx.PlayerHUDWBP;
+    BrCtx.LevelUpToastWBP  = Ctx.LevelUpToastWBP;
+    BrCtx.SoulReplaceWBP   = Ctx.SoulReplaceWBP;
+    BrCtx.EscapeStatsWBP   = Ctx.EscapeStatsWBP;
+    BrCtx.SoulCatalogBP    = Ctx.SoulCatalogBP;
+    BrCtx.BarOrderMenuStub = Ctx.BarOrderMenuStub;
+    if (!DGRK2::FinalizePlayerBridge(BrCtx, Err)) {
         return FailStep(TEXT("FinalizePlayerBridge"), Err), 1;
     }
-    if (!DGRK2::FinalizePlayerHUD(Ctx.PlayerHUDWBP, Ctx.BridgeBP, Ctx.GameManagerBP, Ctx.BattleCoreBP, Ctx.CoinBP, Ctx.BarCounterBP, Ctx.ShotGlassBP, Ctx.LocBP, Ctx.UISubtitleStub, Err)) {
+    if (!DGRK2::FinalizePlayerHUD(Ctx.PlayerHUDWBP, Ctx.BridgeBP, Ctx.GameManagerBP, Ctx.BattleCoreBP, Ctx.CoinBP, Ctx.BarCounterBP, Ctx.ShotGlassBP, Ctx.LocBP, Ctx.HUDSubtitlesStub, Ctx.UISubtitleStub, Err)) {
         return FailStep(TEXT("FinalizePlayerHUD"), Err), 1;
     }
     if (!DGRK2::FinalizeBarMenuPanel(Ctx.BarMenuWBP, Ctx.BridgeBP, Ctx.LocBP, Err)) return FailStep(TEXT("FinalizeBarMenuPanel"), Err), 1;

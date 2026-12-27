@@ -263,6 +263,53 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             });
         });
 
+        // IntoxGain (staged post-drink 3D monitor count-up + drunk beer emblems)
+        F.If(EvC == F.Name(TEXT("IntoxGain")), [&] {
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                FK2Val EffPlMax;
+                F.CallOn(BC, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffPlMax, TEXT("MaxAlc")) });
+                FK2Val Dur = K2Ops::SelectFloat(F, F.ExtGet(BC, CoreClass, TEXT("CheerHoldSeconds")) > 0.0f, F.Float(1.65f), F.Float(0.0f));
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_PlayIntoxGainAnim"), {
+                    FK2Arg::Named(TEXT("FamDrink0"),    F.ExtGet(BC, CoreClass, TEXT("LastFamDrinkID0"))),
+                    FK2Arg::Named(TEXT("FamDrink1"),    F.ExtGet(BC, CoreClass, TEXT("LastFamDrinkID1"))),
+                    FK2Arg::Named(TEXT("PlayerDrink0"), F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkID0"))),
+                    FK2Arg::Named(TEXT("PlayerDrink1"), F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkID1"))),
+                    FK2Arg::Named(TEXT("FamFrom"),      F.ExtGet(BC, CoreClass, TEXT("LastFamAlcBeforeDrink"))),
+                    FK2Arg::Named(TEXT("FamTo"),        F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"))),
+                    FK2Arg::Named(TEXT("FamMax"),       F.ExtGet(BC, CoreClass, TEXT("FamAlcoholMax"))),
+                    FK2Arg::Named(TEXT("FamDelta"),     F.ExtGet(BC, CoreClass, TEXT("LastFamDelta"))),
+                    FK2Arg::Named(TEXT("PlayerFrom"),   F.ExtGet(BC, CoreClass, TEXT("LastPlayerAlcBeforeDrink"))),
+                    FK2Arg::Named(TEXT("PlayerTo"),     F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"))),
+                    FK2Arg::Named(TEXT("PlayerMax"),    EffPlMax),
+                    FK2Arg::Named(TEXT("PlayerDelta"),  F.ExtGet(BC, CoreClass, TEXT("LastPlayerDelta"))),
+                    FK2Arg::Named(TEXT("AnimDuration"), Dur),
+                });
+            });
+        });
+
+        // CardGain (targeted Client RPC to seated player's HUD for beer-emblem -> card flight)
+        F.If(EvC == F.Name(TEXT("CardGain")), [&] {
+            FK2Val SC = F.Var(TEXT("SeatController"));
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            F.IfAnd({ [&] { return SC.IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                FK2Val SPS = F.ExtGet(SC, SeatClass, TEXT("SeatedPlayerState"));
+                FK2Val Br;
+                F.IfAnd({ [&] { return SPS.IsValidObj(); }, [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), SPS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
+                    FK2Val Rk;
+                    F.CallOn(BC, CoreClass, TEXT("GetSkillRank"), {
+                        FK2Arg::Named(TEXT("SkillID"), PB),
+                        FK2Arg::Out(Rk, TEXT("Rank")),
+                    });
+                    F.CallOn(Br, BridgeClass, TEXT("Client_PlayCardGainAnim"), {
+                        FK2Arg::Named(TEXT("DrinkID"), PA),
+                        FK2Arg::Named(TEXT("SkillID"), PB),
+                        FK2Arg::Named(TEXT("Rank"),    Rk + 1),
+                    });
+                });
+            });
+        });
+
         // PlayDrinkToBoard
         F.If(EvC == F.Name(TEXT("PlayDrinkToBoard")), [&] {
             F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {

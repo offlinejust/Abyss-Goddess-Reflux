@@ -128,7 +128,8 @@ bool AddDrinkSequenceDuration(UBlueprint* BP, FString& OutErr) {
             }
         });
     }
-    F.Set(TEXT("Duration"),         F.Var(TEXT("L_Duration")) + 0.25f);
+    FK2Val MinTotal = F.Var(TEXT("L_DrinkEnd")) + 1.80f;
+    F.Set(TEXT("Duration"),         K2Ops::FMax(F, F.Var(TEXT("L_Duration")) + 0.25f, MinTotal));
     F.Set(TEXT("DrinkEndDuration"), F.Var(TEXT("L_DrinkEnd")));
     F.End();
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }

@@ -17,6 +17,7 @@ struct FHUDClasses {
     UClass* Counter = nullptr;
     UClass* Shot    = nullptr;
     UClass* Loc     = nullptr;
+    UClass* HUDSub  = nullptr;
     UClass* UISub   = nullptr;
 };
 
@@ -37,5 +38,6 @@ inline void PlayHUDClickSE(FK2Builder& F, const TCHAR* SoundPath) {
 
 bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
 bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
+bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
 
 } // namespace DGRK2

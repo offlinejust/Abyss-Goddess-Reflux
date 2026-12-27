@@ -48,6 +48,12 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.SelfCall(TEXT("RunReduceAlcoholAndNextTurn"));
         F.End();
     }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TriggerIntoxGainAnimation"), Diag);
+        F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
+        NotifyAV(F, C.GMClass, TEXT("IntoxGain"), F.Var(TEXT("FamCurrentAlcohol")), F.Var(TEXT("PlayerCurrentAlcohol")));
+        F.End();
+    }
 
     // 16. RerollSuggestedRule() -> (bSuccess, CostPaid) & AcceptSuggestedRule() -> bSuccess
     {
@@ -281,13 +287,14 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
             for (const TCHAR* GVar : { TEXT("PlayerPickedGlass0"), TEXT("PlayerPickedGlass1") }) {
                 FK2Val GI = F.Var(GVar);
                 F.If(GI >= 0, [&] {
-                    FK2Val C1, C2, C3, HCards, Drawn;
+                    FK2Val DID = F.ArrGet(F.Var(TEXT("BoardDrinkIDs")), GI);
+                    FK2Val C1, C2, C3, HCards, Drawn, bAdded;
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(1)), FK2Arg::Out(C1, TEXT("Copies")) });
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(2)), FK2Arg::Out(C2, TEXT("Copies")) });
                     F.SelfCall(TEXT("CountActiveSkillCopies"), { FK2Arg::Named(TEXT("TargetID"), F.Int(3)), FK2Arg::Out(C3, TEXT("Copies")) });
                     F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(HCards, TEXT("Cards")) });
                     F.CallOn(F.Var(TEXT("DeckAndRules")), C.DeckClass, TEXT("DrawCardForDrink"), {
-                        FK2Arg::Named(TEXT("DrinkID"),          F.ArrGet(F.Var(TEXT("BoardDrinkIDs")), GI)),
+                        FK2Arg::Named(TEXT("DrinkID"),          DID),
                         FK2Arg::Named(TEXT("CurrentHandCount"), F.ArrLen(HCards)),
                         FK2Arg::Named(TEXT("HandLimit"),        F.Var(TEXT("PlayerHandLimit"))),
                         FK2Arg::Named(TEXT("Copies1"),          C1),
@@ -299,6 +306,10 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
                     F.SelfCall(TEXT("AddCardToHandOrCoins"), {
                         FK2Arg::Named(TEXT("SkillID"),     Drawn),
                         FK2Arg::Named(TEXT("RemainTurns"), F.Int(0)),
+                        FK2Arg::Out(bAdded, TEXT("bAdded")),
+                    });
+                    F.If(F.BoolAnd(bAdded, Drawn > 0), [&] {
+                        NotifyAV(F, C.GMClass, TEXT("CardGain"), DID, Drawn);
                     });
                 });
             }
@@ -483,11 +494,26 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         });
         F.Set(TEXT("LastPlayerDelta"), OutPD);
         F.Set(TEXT("LastFamDelta"),    OutFD);
+        F.Set(TEXT("LastPlayerAlcBeforeDrink"), F.Var(TEXT("PlayerCurrentAlcohol")));
+        F.Set(TEXT("LastFamAlcBeforeDrink"),    F.Var(TEXT("FamCurrentAlcohol")));
+        auto StorePickDrink = [&](const TCHAR* PickVar, const TCHAR* OutDrinkVar) {
+            FK2Val GI = F.Var(PickVar);
+            F.IfElse(GI >= 0, [&] {
+                F.Set(OutDrinkVar, F.ArrGet(F.Var(TEXT("BoardDrinkIDs")), GI));
+            }, [&] {
+                F.Set(OutDrinkVar, 0);
+            });
+        };
+        StorePickDrink(TEXT("PlayerPickedGlass0"), TEXT("LastPlayerDrinkID0"));
+        StorePickDrink(TEXT("PlayerPickedGlass1"), TEXT("LastPlayerDrinkID1"));
+        StorePickDrink(TEXT("FamPickedGlass0"),    TEXT("LastFamDrinkID0"));
+        StorePickDrink(TEXT("FamPickedGlass1"),    TEXT("LastFamDrinkID1"));
+        F.Set(TEXT("bHoldPreDrinkScreenValues"), F.Var(TEXT("CheerHoldSeconds")) > 0.0f);
+
         F.Set(TEXT("PlayerCurrentAlcohol"), F.Call(C.MathClass, TEXT("ApplyAlcoholDelta"), {
             FK2Arg::Named(TEXT("CurrentAlcohol"), F.Var(TEXT("PlayerCurrentAlcohol"))),
             FK2Arg::Named(TEXT("Delta"),          F.Var(TEXT("LastPlayerDelta"))),
         }));
-        F.Set(TEXT("LastFamAlcBeforeDrink"), F.Var(TEXT("FamCurrentAlcohol")));
         F.Set(TEXT("FamCurrentAlcohol"), F.Call(C.MathClass, TEXT("ApplyAlcoholDelta"), {
             FK2Arg::Named(TEXT("CurrentAlcohol"), F.Var(TEXT("FamCurrentAlcohol"))),
             FK2Arg::Named(TEXT("Delta"),          F.Var(TEXT("LastFamDelta"))),
@@ -562,14 +588,19 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.Set(TEXT("BattlePhase"), 7);
         F.SelfCall(TEXT("BumpTableStateRevision"));
 
-        FK2Val DurBase;
-        F.SelfCall(TEXT("GetFullDrinkSequenceDuration"), { FK2Arg::Out(DurBase, TEXT("Duration")) });
+        FK2Val DurBase, DrinkEndDur;
+        F.SelfCall(TEXT("GetFullDrinkSequenceDuration"), {
+            FK2Arg::Out(DurBase,     TEXT("Duration")),
+            FK2Arg::Out(DrinkEndDur, TEXT("DrinkEndDuration")),
+        });
         FK2Val DurFinal = DurBase + K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(2.0f), F.Float(0.0f));
         FK2Val HoldGt0  = F.Var(TEXT("CheerHoldSeconds")) > 0.0f;
         F.Set(TEXT("LastComputedCheerHoldSec"), K2Ops::SelectFloat(F, HoldGt0, DurFinal, F.Float(0.0f)));
         F.IfElse(HoldGt0, [&] {
+            K2Ops::SetSelfTimer(F, TEXT("TriggerIntoxGainAnimation"), K2Ops::FMax(F, DrinkEndDur, F.Float(0.10f)));
             K2Ops::SetSelfTimer(F, TEXT("RunPostCheerPhases"), DurFinal);
         }, [&] {
+            F.SelfCall(TEXT("TriggerIntoxGainAnimation"));
             F.SelfCall(TEXT("RunPostCheerPhases"));
         });
         F.End();

@@ -225,14 +225,59 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     BuildHandChoiceObi(UI, Root, true);
     BuildHandChoiceObi(UI, Root, false);
 
-    // Round subtitles: vanilla DRG HUD_Subtitles for dwarf shouts + top-center native UI_Subtitle for Femme
+    // Card-gain flight animation overlay (beer emblem -> card -> flies into dwarf)
+    {
+        UOverlay* FlyBox = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("BoxCardGainFly"));
+        FlyBox->SetVisibility(ESlateVisibility::Collapsed);
+        FlyBox->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+        if (UCanvasPanelSlot* S = Root->AddChildToCanvas(FlyBox)) {
+            S->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
+            S->SetAlignment(FVector2D(0.5f, 0.5f));
+            S->SetOffsets(FMargin(0.0f));
+            S->SetAutoSize(true);
+            S->SetZOrder(25);
+        }
+        UVerticalBox* FlyV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardGainFlyVBox"));
+        FlyV->SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (UOverlaySlot* OS = FlyBox->AddChildToOverlay(FlyV)) {
+            OS->SetHorizontalAlignment(HAlign_Center);
+            OS->SetVerticalAlignment(VAlign_Center);
+        }
+        UOverlay* IconSlot = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CardGainIconSlot"));
+        IconSlot->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UImage* ImgDrk = UI.AddImage(TEXT("ImgCardGainDrink"), FVector2D(144.0f, 144.0f));
+        ImgDrk->SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (UOverlaySlot* OS = IconSlot->AddChildToOverlay(ImgDrk)) {
+            OS->SetHorizontalAlignment(HAlign_Center);
+            OS->SetVerticalAlignment(VAlign_Center);
+        }
+        UImage* ImgCrd = UI.AddImage(TEXT("ImgCardGainCard"), FVector2D(144.0f, 186.0f));
+        ImgCrd->SetVisibility(ESlateVisibility::Collapsed);
+        if (UOverlaySlot* OS = IconSlot->AddChildToOverlay(ImgCrd)) {
+            OS->SetHorizontalAlignment(HAlign_Center);
+            OS->SetVerticalAlignment(VAlign_Center);
+        }
+        if (UVerticalBoxSlot* VS = FlyV->AddChildToVerticalBox(IconSlot)) {
+            VS->SetHorizontalAlignment(HAlign_Center);
+        }
+        UTextBlock* FlyName = UI.AddTextBlock(TEXT("TxtCardGainName"), TEXT(""), 22, Theme.Gold, true);
+        FlyName->SetJustification(ETextJustify::Center);
+        if (UVerticalBoxSlot* VS = FlyV->AddChildToVerticalBox(FlyName)) {
+            VS->SetHorizontalAlignment(HAlign_Center);
+            VS->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+        }
+    }
+
+    // Round subtitles: vanilla DRG HUD_Subtitles kept full-screen (RetainerBox_Parabolic requires full viewport)
+    // lifted 145px from bottom to match HUD_SpaceRig; top-center native UI_Subtitle for Femme.
     if (HUDSubtitlesStub && HUDSubtitlesStub->GeneratedClass) {
         if (UUserWidget* VanillaSub = UI.Tree->ConstructWidget<UUserWidget>(
                 TSubclassOf<UWidget>(HUDSubtitlesStub->GeneratedClass.Get()), TEXT("RoundVanillaHUDSubtitles"))) {
             VanillaSub->SetVisibility(ESlateVisibility::HitTestInvisible);
             if (UCanvasPanelSlot* S = Root->AddChildToCanvas(VanillaSub)) {
                 S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-                S->SetOffsets(FMargin(0.0f));
+                S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 145.0f));
+                S->SetAutoSize(false);
             }
         }
     }
@@ -326,11 +371,31 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("bCachedCanAffordRuleRR"), BoolT, TEXT("true"));
     AddV(TEXT("bCachedCanConfirmDiscard"), BoolT, TEXT("false"));
 
+    // Dwarf subtitle rebinding & card-gain flight animation state
+    AddV(TEXT("BoundDwarfCommComp"),     FK2Emitter::PinObject(UCommunicationComponent::StaticClass()));
+    AddV(TEXT("DwarfSubRebindCount"),    IntT,  TEXT("0"));
+    AddV(TEXT("bCardGainAnimActive"),    BoolT, TEXT("false"));
+    AddV(TEXT("bCardGainFlipped"),       BoolT, TEXT("false"));
+    AddV(TEXT("CardGainElapsed"),        FltT,  TEXT("0.0"));
+    AddV(TEXT("CardGainAnimCount"),      IntT,  TEXT("0"));
+    AddV(TEXT("PendingCardGainDrinks"),  FK2Emitter::PinArray(IntT));
+    AddV(TEXT("PendingCardGainSkills"),  FK2Emitter::PinArray(IntT));
+    AddV(TEXT("PendingCardGainRanks"),   FK2Emitter::PinArray(IntT));
+
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {
         FK2Builder F = FK2Builder::BeginFunction(WBP, N, Diag, Params);
         F.End();
     };
+    StubFn(TEXT("RebindDwarfSubtitles"));
+    StubFn(TEXT("EnqueueCardGainAnim"), {
+        FK2ParamSpec::In(TEXT("DrinkID"), IntT),
+        FK2ParamSpec::In(TEXT("SkillID"), IntT),
+        FK2ParamSpec::In(TEXT("Rank"),    IntT),
+    });
+    StubFn(TEXT("StartNextCardGainAnim"));
+    StubFn(TEXT("TickCardGainAnim"), { FK2ParamSpec::In(TEXT("DeltaTime"), FltT) });
+    StubFn(TEXT("ResetCardGainAnim"));
     StubFn(TEXT("RefreshFromBattleState"), {
         FK2ParamSpec::In(TEXT("InBridge"), ActT),
         FK2ParamSpec::In(TEXT("InGM"), ActT),
@@ -366,8 +431,9 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
 bool FinalizePlayerHUD(
     UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* CoreBP,
     UBlueprint* CoinBP, UBlueprint* BarCounterBP, UBlueprint* ShotGlassBP, UBlueprint* LocBP,
-    UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
+    UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr) {
     if (!WBP || !BridgeBP || !GMBP || !CoreBP || !CoinBP || !BarCounterBP || !ShotGlassBP || !LocBP ||
+        !HUDSubtitlesStub || !HUDSubtitlesStub->GeneratedClass ||
         !UISubtitleStub || !UISubtitleStub->GeneratedClass) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerHUD");
         return false;
@@ -381,6 +447,7 @@ bool FinalizePlayerHUD(
     C.Counter = BarCounterBP->GeneratedClass;
     C.Shot    = ShotGlassBP->GeneratedClass;
     C.Loc     = LocBP->GeneratedClass;
+    C.HUDSub  = HUDSubtitlesStub->GeneratedClass;
     C.UISub   = UISubtitleStub->GeneratedClass;
 
     FK2Diag Diag;
@@ -433,6 +500,7 @@ bool FinalizePlayerHUD(
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
                         });
+                        F.SelfCall(TEXT("RebindDwarfSubtitles"));
 
                         F.Set(TEXT("L_Phase"), F.ExtGet(Cr, C.Core, TEXT("BattlePhase")));
                         F.If(F.Var(TEXT("L_Phase")) != F.Var(TEXT("CachedBattlePhase")), [&] {
@@ -617,6 +685,7 @@ bool FinalizePlayerHUD(
 
     if (!BuildPlayerHUDActions(WBP, C, Diag)) { OutErr = Diag.FormatSummary(); return false; }
     if (!BuildPlayerHUDChoiceAndEvents(WBP, C, Diag)) { OutErr = Diag.FormatSummary(); return false; }
+    if (!BuildPlayerHUDAnimations(WBP, C, Diag)) { OutErr = Diag.FormatSummary(); return false; }
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
 
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr);

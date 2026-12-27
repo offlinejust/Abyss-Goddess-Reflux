@@ -24,7 +24,7 @@ constexpr uint32 kNetServerRel = FUNC_Net | FUNC_NetServer | FUNC_NetReliable;
 
 bool AddPlayerBridgeRPCsAndOnReps(
     UBlueprint* BP, UClass* GMClass, UClass* SoulRepClass,
-    UClass* ToastClass, UClass* SoulCatalogClass, FK2Diag& Diag) {
+    UClass* ToastClass, UClass* SoulCatalogClass, UClass* PHUDClass, FK2Diag& Diag) {
     const FEdGraphPinType BoolT   = FK2Emitter::PinBool();
     const FEdGraphPinType IntT    = FK2Emitter::PinInt();
     const FEdGraphPinType NameT   = FK2Emitter::PinName();
@@ -271,6 +271,19 @@ bool AddPlayerBridgeRPCsAndOnReps(
                     FK2Arg::Named(TEXT("Line2"), Ev.Str(TEXT(""))), FK2Arg::Named(TEXT("Line3"), Ev.Str(TEXT(""))),
                     FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("eject"))),
                 });
+            });
+        });
+        Ev.End();
+    }
+
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayCardGainAnim"), Diag, {}, kNetClientRel);
+        FK2Val PW = Ev.Var(TEXT("PlayerHUDWidget"));
+        Ev.If(PW.IsValidObj(), [&] {
+            Ev.CallOn(PW, PHUDClass, TEXT("EnqueueCardGainAnim"), {
+                FK2Arg::Named(TEXT("DrinkID"), Ev.Param(TEXT("DrinkID"))),
+                FK2Arg::Named(TEXT("SkillID"), Ev.Param(TEXT("SkillID"))),
+                FK2Arg::Named(TEXT("Rank"),    Ev.Param(TEXT("Rank"))),
             });
         });
         Ev.End();
