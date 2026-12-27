@@ -555,7 +555,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         UClass* FemmeCls   = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
         UClass* JukeboxCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_JukeboxController.BP_DGR_JukeboxController_C"));
         bool bDanceOk = false;
-        int32 dInit = 0, dDance = 0, dVoice = 0, dCombat = 0, dRestore = 0, dStop = 0;
+        int32 dInit = 0, dDance = 0, dVoice = 0, dCombat = 0, dRestore = 0, dBackroom = 0, dStop = 0;
         if (FemmeCls && JukeboxCls) {
             FActorSpawnParameters SP;
             SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -587,19 +587,36 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 CombatOff.Exec();
                 dRestore = (!GetBool(FM, TEXT("bCombatMode")) && GetInt(FM, TEXT("TotalFrames")) > 1) ? 1 : 0;
 
+                // BackroomState != 0 must suppress dance even when ApplyClipByRowName / RefreshNonCombatVisualState runs
+                if (FIntProperty* PBr = CastField<FIntProperty>(FemmeCls->FindPropertyByName(TEXT("BackroomState")))) {
+                    PBr->SetPropertyValue_InContainer(FM, 3);
+                }
+                DGRK2::FDGRFunctionCall RefNC(FM, TEXT("RefreshNonCombatVisualState"));
+                RefNC.Exec();
+                DGRK2::FDGRFunctionCall TryClip(FM, TEXT("ApplyClipByRowName"));
+                TryClip.Set<FName>(TEXT("InRowName"), FName(TEXT("DA_FamAnim_Idle_A_00")));
+                TryClip.Exec();
+                dBackroom = (GetInt(FM, TEXT("TotalFrames")) == 1) ? 1 : 0;
+                if (FIntProperty* PBr = CastField<FIntProperty>(FemmeCls->FindPropertyByName(TEXT("BackroomState")))) {
+                    PBr->SetPropertyValue_InContainer(FM, 0);
+                }
+                RefNC.Exec();
+
                 // Disabling jukebox dance returns Femme to standing pose (TotalFrames == 1)
                 DGRK2::FDGRFunctionCall StopDance(FM, TEXT("SetJukeboxDanceMode"));
                 StopDance.Set<bool>(TEXT("bDance"), false);
                 StopDance.Exec();
                 dStop = (!GetBool(FM, TEXT("bJukeboxDanceMode")) && GetInt(FM, TEXT("TotalFrames")) == 1) ? 1 : 0;
 
-                bDanceOk = dInit && dDance && dVoice && dCombat && dRestore && dStop &&
-                           JukeboxCls->FindPropertyByName(TEXT("bLastPushedJukeboxDance")) != nullptr;
+                bDanceOk = dInit && dDance && dVoice && dCombat && dRestore && dBackroom && dStop &&
+                           JukeboxCls->FindPropertyByName(TEXT("bLastPushedJukeboxDance")) != nullptr &&
+                           JukeboxCls->FindFunctionByName(TEXT("EnforceStreamerModeGuardOnce")) != nullptr;
+                FM->Destroy();
             }
         }
         Check(bDanceOk, FString::Printf(
-            TEXT("V11 Femme outside-round Jukebox dance (init=%d dance=%d voice=%d combat=%d restore=%d stop=%d)"),
-            dInit, dDance, dVoice, dCombat, dRestore, dStop));
+            TEXT("V11 Femme outside-round Jukebox dance (init=%d dance=%d voice=%d combat=%d restore=%d backroom=%d stop=%d)"),
+            dInit, dDance, dVoice, dCombat, dRestore, dBackroom, dStop));
 
         // Silver/Gold soul texts cleaned (no story key mentions) & EN UI localization clean (0 Cyrillic)
         UClass* LocCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
@@ -645,12 +662,19 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             if (!V11En.IsValid()) ++OutMissingFuncCalls;
             V11En.Set<FString>(TEXT("CultureOverride"), TEXT("en"));
             V11En.Exec();
-            const FString EnCost  = V11En.Get<FString>(TEXT("CardCostPrefix"));
-            const FString EnNoC   = V11En.Get<FString>(TEXT("CardNotEnoughCoinsPrefix"));
-            const FString EnReset = V11En.Get<FString>(TEXT("SpaceRigResetWarning"));
-            const FString EnSeat  = V11En.Get<FString>(TEXT("SeatPromptText"));
-            bEnCleanOk = !EnCost.IsEmpty() && !EnNoC.IsEmpty() && !EnReset.IsEmpty() && !EnSeat.IsEmpty() &&
-                         !HasCyrillic(EnCost) && !HasCyrillic(EnNoC) && !HasCyrillic(EnReset) && !HasCyrillic(EnSeat);
+            const FString EnCost   = V11En.Get<FString>(TEXT("CardCostPrefix"));
+            const FString EnNoC    = V11En.Get<FString>(TEXT("CardNotEnoughCoinsPrefix"));
+            const FString EnReset  = V11En.Get<FString>(TEXT("SpaceRigResetWarning"));
+            const FString EnSurr   = V11En.Get<FString>(TEXT("SurrenderBtn"));
+            DGRK2::FDGRFunctionCall LocNoticeEn(LocCDO, TEXT("LocalizeSystemNotice"));
+            if (!LocNoticeEn.IsValid()) ++OutMissingFuncCalls;
+            LocNoticeEn.Set<FString>(TEXT("InNotice"), TEXT("Недостаточно кредитов (нужно 500)"));
+            LocNoticeEn.Set<FString>(TEXT("CultureOverride"), TEXT("en"));
+            LocNoticeEn.Exec();
+            const FString EnNotice = LocNoticeEn.Get<FString>(TEXT("LocalizedNotice"));
+            bEnCleanOk = !EnCost.IsEmpty() && !EnNoC.IsEmpty() && !EnReset.IsEmpty() && !EnSurr.IsEmpty() &&
+                         EnNotice.Contains(TEXT("500")) && !HasCyrillic(EnNotice) &&
+                         !HasCyrillic(EnCost) && !HasCyrillic(EnNoC) && !HasCyrillic(EnReset) && !HasCyrillic(EnSurr);
         }
         Check(bSoulCleanOk && bEnCleanOk,
               FString::Printf(TEXT("V11 Silver/Gold soul cleanup (0 story keys), adapted Help/UI & clean EN loc (souls=%d en=%d)"),

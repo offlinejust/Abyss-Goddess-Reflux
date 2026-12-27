@@ -176,7 +176,6 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     // Forward-declare cross-file functions
     {
-        FK2Builder::BeginFunction(BP, TEXT("RefreshNonCombatVisualState"), Diag).End();
         FK2Builder::BeginFunction(BP, TEXT("AdvanceAfterPukeFinished"), Diag).End();
         FK2Builder::BeginFunction(BP, TEXT("TickBackroomMovement"), Diag, { FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT) }).End();
     }
@@ -199,7 +198,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     // 1. ApplyClipByRowName(InRowName)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyClipByRowName"), Diag, { FK2ParamSpec::In(TEXT("InRowName"), NmT) });
-        F.If(F.BoolOr(F.Var(TEXT("bCombatMode")), F.Var(TEXT("bJukeboxDanceMode"))), [&] {
+        FK2Val CanAnimate = F.BoolOr(F.Var(TEXT("bCombatMode")), F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0));
+        F.If(CanAnimate, [&] {
             K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), ComputeFemmeContactLocation(F, F.Param(TEXT("InRowName"))));
             K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 2.24f, 1.26f, 1.0f));
             F.TryRow(FamAnimsDT, F.Param(TEXT("InRowName")), [&](const FK2Val& Anim) {
@@ -211,7 +211,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                 F.Set(TEXT("Frames1"),         Anim.Field(TEXT("FramesPage1")));
                 F.Set(TEXT("TotalFrames"),     Anim.Field(TEXT("TotalFrames")));
                 F.Set(TEXT("CurrentFPS"),      Anim.Field(TEXT("FPS")));
-                F.Set(TEXT("bCurrentLooping"), Anim.Field(TEXT("bLooping")));
+                FK2Val IsBlinkClip = F.Param(TEXT("InRowName")) == F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_MABATAKI"));
+                F.Set(TEXT("bCurrentLooping"), F.BoolAnd(Anim.Field(TEXT("bLooping")), !IsBlinkClip));
                 F.Set(TEXT("AnimElapsed"),     0.0f);
                 F.Set(TEXT("CurrentFrameIdx"), 0);
                 F.Set(TEXT("bApplyingClip"),   true);
@@ -522,7 +523,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("CurrentClipRowName"), Diag);
         F.If(!F.Var(TEXT("bApplyingClip")), [&] {
-            FK2Val Already = F.BoolAnd(F.Var(TEXT("bCombatMode")), F.Var(TEXT("CurrentClipRowName")) == F.Var(TEXT("LastAppliedClipRowName")));
+            FK2Val AnimActive = F.BoolOr(F.Var(TEXT("bCombatMode")), F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0));
+            FK2Val Already = F.BoolAnd(AnimActive, F.Var(TEXT("CurrentClipRowName")) == F.Var(TEXT("LastAppliedClipRowName")));
             F.If(!Already, [&] {
                 F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
             });

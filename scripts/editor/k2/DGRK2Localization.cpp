@@ -447,9 +447,51 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         { TEXT("HelpResetSectionBody"),     TEXT("Прогресс, уровень печени, души и монеты ада хранятся в текущем Space Rig и сбрасываются при его пересоздании. Обналичивайте монеты ада в кредиты DRG в меню бара!"), TEXT("Progress, liver level, souls, and Hell Coins persist only in the current Space Rig and reset when it reloads. Cash out Hell Coins into DRG credits at the bar menu!") },
         { TEXT("CardCostPrefix"),           TEXT("\nСтоимость: "),                                                       TEXT("\nCost: ") },
         { TEXT("CardNotEnoughCoinsPrefix"), TEXT("\nНе хватает монет: "),                                                TEXT("\nNot enough coins: ") },
-        { TEXT("SeatPromptText"),           TEXT("Сесть за стойку"),                                                     TEXT("Sit at the Bar") },
+        { TEXT("SurrenderPrompt"),          TEXT("СДАТЬСЯ"),                                                             TEXT("SURRENDER RUN") },
+        { TEXT("SurrenderBtn"),             TEXT("СДАТЬСЯ"),                                                             TEXT("SURRENDER") },
     };
     EmitLocalizedBundle(TEXT("GetV11UIStrings"), V11Strs, UE_ARRAY_COUNT(V11Strs));
+
+    // 10b. LocalizeSystemNotice(InNotice, CultureOverride) -> translates Russian runtime bar notices for non-RU clients
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("LocalizeSystemNotice"), Diag, {
+            FK2ParamSpec::In(TEXT("InNotice"),        StrT),
+            FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
+            FK2ParamSpec::Out(TEXT("LocalizedNotice"), StrT),
+        });
+        F.Set(TEXT("LocalizedNotice"), F.Param(TEXT("InNotice")));
+        FK2Val Col;
+        F.SelfCall(TEXT("ResolveDGRLocale"), {
+            FK2Arg::Named(TEXT("InCulture"), F.Param(TEXT("CultureOverride"))),
+            FK2Arg::Out(Col, TEXT("LocaleColumn")),
+        });
+        F.If(!K2Ops::StringEqualsIgnoreCase(F, Col, F.Str(TEXT("ru"))), [&] {
+            FK2Val S = F.Param(TEXT("InNotice"));
+            struct FNoticeMap { const TCHAR* RuSub; const TCHAR* EnFull; };
+            static const FNoticeMap Maps[] = {
+                { TEXT("Дождитесь окончания разлива"),  TEXT("Wait for beer pouring to finish") },
+                { TEXT("Инициализация профиля"),        TEXT("Initializing profile, please try again") },
+                { TEXT("Профиль ещё не зарегистрирован"), TEXT("Profile not registered yet, please retry") },
+                { TEXT("Менеджер игры недоступен"),     TEXT("Game manager unavailable — entry fee refunded") },
+                { TEXT("Ошибка регистрации профиля"),   TEXT("Profile registration error — entry fee refunded") },
+                { TEXT("Ошибка оплаты входа"),          TEXT("Entry payment error (SaveGame unavailable)") },
+                { TEXT("Ошибка начисления кредитов"),   TEXT("Credits payout error") },
+            };
+            F.If(K2Ops::StringContains(F, S, F.Str(TEXT("Недостаточно кредитов (нужно "))), [&] {
+                F.Set(TEXT("LocalizedNotice"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Replace"), {
+                    FK2Arg::Named(TEXT("SourceString"), S),
+                    FK2Arg::Named(TEXT("From"), F.Str(TEXT("Недостаточно кредитов (нужно "))),
+                    FK2Arg::Named(TEXT("To"),   F.Str(TEXT("Not enough credits (need "))),
+                }));
+            });
+            for (const FNoticeMap& M : Maps) {
+                F.If(K2Ops::StringContains(F, S, F.Str(M.RuSub)), [&] {
+                    F.Set(TEXT("LocalizedNotice"), F.Str(M.EnFull));
+                });
+            }
+        });
+        F.End();
+    }
 
     // 11. GetBarDrinkCardMapping(DrinkAssetName, CultureOverride) -> DGR roulette drink & trick card mapping for DRG bar menu
     {

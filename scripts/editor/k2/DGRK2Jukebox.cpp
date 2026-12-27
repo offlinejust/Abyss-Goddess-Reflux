@@ -352,9 +352,14 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         Ev.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("EnforceStreamerModeGuardOnce"), Diag);
+        Ev.SelfCall(TEXT("EnforceStreamerModeGuard"));
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleStreamerModeChanged"), Diag, { FK2ParamSpec::In(TEXT("NewValue"), BoolT) });
         Ev.SelfCall(TEXT("EnforceStreamerModeGuard"));
-        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(0.05f));
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuardOnce"), Ev.Float(0.05f));
         Ev.End();
     }
     {

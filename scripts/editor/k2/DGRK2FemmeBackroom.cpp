@@ -528,8 +528,9 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TickLipsyncMouth"), Diag);
         F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
             FK2Val MID = F.Var(TEXT("BillboardMID"));
+            FK2Val AnimMode  = F.BoolOr(F.Var(TEXT("bCombatMode")), F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0));
             FK2Val ShowMouth = F.BoolAnd(
-                F.BoolAnd(F.BoolAnd(F.Var(TEXT("bCombatMode")), F.Var(TEXT("bIsSpeaking"))), F.Var(TEXT("bHasMouthData"))),
+                F.BoolAnd(F.BoolAnd(AnimMode, F.Var(TEXT("bIsSpeaking"))), F.Var(TEXT("bHasMouthData"))),
                 F.BoolAnd(F.Var(TEXT("CurrentMouthState")) > 0, F.Var(TEXT("PukeHoldRemaining")) <= 0.0f));
             F.IfElse(ShowMouth, [&] {
                 FK2Val SafeMFC = K2Ops::MaxInt(F, F.Var(TEXT("MouthFrameCount")), F.Int(1));

@@ -310,7 +310,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     }
     if (!DGRK2::FinalizeBarMenuPanel(Ctx.BarMenuWBP, Ctx.BridgeBP, Ctx.LocBP, Err)) return FailStep(TEXT("FinalizeBarMenuPanel"), Err), 1;
     if (!DGRK2::FinalizeIronWillHUD(Ctx.IronWillWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeIronWillHUD"), Err), 1;
-    if (!DGRK2::FinalizeSurrenderHUD(Ctx.SurrenderWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeSurrenderHUD"), Err), 1;
+    if (!DGRK2::FinalizeSurrenderHUD(Ctx.SurrenderWBP, Ctx.BridgeBP, Ctx.LocBP, Err)) return FailStep(TEXT("FinalizeSurrenderHUD"), Err), 1;
     if (!DGRK2::FinalizeSoulReplaceHUD(Ctx.SoulReplaceWBP, Ctx.BridgeBP, Err)) return FailStep(TEXT("FinalizeSoulReplaceHUD"), Err), 1;
     if (!DGRK2::FinalizeSoulAndRabbitManager(
             Ctx.SoulMgrBP, Ctx.GameManagerBP, Ctx.DeckRulesBP, Ctx.BattleCoreBP, Ctx.BridgeBP,

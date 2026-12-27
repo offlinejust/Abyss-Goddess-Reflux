@@ -450,9 +450,13 @@ UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr) {
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }
 
-bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr) {
-    if (!WBP || !BridgeBP || !BridgeBP->GeneratedClass) { OutErr = TEXT("Null WBP or BridgeBP in FinalizeSurrenderHUD"); return false; }
+bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlueprint* LocBP, FString& OutErr) {
+    if (!WBP || !BridgeBP || !BridgeBP->GeneratedClass || !LocBP || !LocBP->GeneratedClass) {
+        OutErr = TEXT("Null WBP, BridgeBP, or LocBP in FinalizeSurrenderHUD");
+        return false;
+    }
     UClass* BridgeClass = BridgeBP->GeneratedClass;
+    UClass* LocClass    = LocBP->GeneratedClass;
     FK2Diag Diag;
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandleSurrenderClicked"), Diag);
@@ -464,6 +468,15 @@ bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Ev.BindDelegate(Ev.Var(TEXT("Btn_Surrender")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleSurrenderClicked"));
+        Infra::EmitConstructFonts(Ev, { { TEXT("Txt_Prompt"), 18 }, { TEXT("Txt_SurrenderBtn"), 16 } });
+        FK2Val PromptS, BtnS;
+        Ev.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
+            FK2Arg::Out(PromptS, TEXT("SurrenderPrompt")),
+            FK2Arg::Out(BtnS,    TEXT("SurrenderBtn")),
+        });
+        Infra::SetTextBlockString(Ev, TEXT("Txt_Prompt"),       PromptS);
+        Infra::SetTextBlockString(Ev, TEXT("Txt_SurrenderBtn"), BtnS);
         Ev.End();
     }
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }

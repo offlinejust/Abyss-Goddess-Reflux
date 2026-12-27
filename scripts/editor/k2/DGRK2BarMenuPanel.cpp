@@ -227,8 +227,14 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("ShowNotice"), Diag, {
             FK2ParamSpec::In(TEXT("InNotice"), StrT),
         });
-        F.Set(TEXT("LastNotice"), F.Param(TEXT("InNotice")));
-        SetTextBlockString(F, TEXT("StatusNoticeText"), F.Param(TEXT("InNotice")));
+        FK2Val LocNotice;
+        F.Call(LocClass, TEXT("LocalizeSystemNotice"), {
+            FK2Arg::Named(TEXT("InNotice"),        F.Param(TEXT("InNotice"))),
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(LocNotice, TEXT("LocalizedNotice")),
+        });
+        F.Set(TEXT("LastNotice"), LocNotice);
+        SetTextBlockString(F, TEXT("StatusNoticeText"), LocNotice);
         F.End();
     }
 
