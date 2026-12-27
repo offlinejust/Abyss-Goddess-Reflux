@@ -68,6 +68,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
             FK2ParamSpec::In(TEXT("GlassIdx"), FK2Emitter::PinInt()),
         });
         F.Set(TEXT("LocalHoveredGlassIdx"), F.Param(TEXT("GlassIdx")));
+        F.SelfCall(TEXT("UpdateGlassTooltip"));
         F.TryCast(F.Var(TEXT("CachedBarCounter")), C.Counter, [&](const FK2Val& BC) {
             F.ExtSet(BC, C.Counter, TEXT("RepHoveredGlassIdx"), F.Param(TEXT("GlassIdx")));
         });
@@ -85,6 +86,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
         });
         F.If(F.Var(TEXT("LocalHoveredGlassIdx")) == F.Param(TEXT("GlassIdx")), [&] {
             F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+            F.SelfCall(TEXT("UpdateGlassTooltip"));
             F.TryCast(F.Var(TEXT("CachedBarCounter")), C.Counter, [&](const FK2Val& BC) {
                 F.ExtSet(BC, C.Counter, TEXT("RepHoveredGlassIdx"), F.Int(-1));
             });
@@ -356,9 +358,10 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     F.Local(TEXT("L_RayO"), RayO);
                     F.Local(TEXT("L_RayD"), RayD);
 
-                    // A. 3D Shot Glass Raycast
-                    F.If(F.BoolAnd(F.Var(TEXT("bGlassPickActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.0f), [&] {
+                    // A. 3D Shot Glass & Floating Badge Hover Raycast (Phases 1..5 so badges show beer+card tooltip in Phase 1 too)
+                    F.If(F.BoolAnd(F.Var(TEXT("bGlassHoverActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.0f), [&] {
                         FK2Val OffZ = MakeVector(F, 0.0f, 0.0f, 5.5f);
+                        FK2Val BdgOffZ = MakeVector(F, 0.0f, 0.0f, 24.0f);
                         for (int32 i = 0; i < 3; ++i) {
                             const FName RingN(*FString::Printf(TEXT("ShotRing%d"), i));
                             const FName BrkN (*FString::Printf(TEXT("GlassBroken%d"), i));
@@ -366,11 +369,17 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                             FK2Val CanG = !F.BoolOr(F.ExtGet(BC, C.Counter, BrkN), F.ExtGet(BC, C.Counter, TknN));
                             F.If(CanG, [&] {
                                 FK2Val WLoc = F.CallOn(F.ExtGet(BC, C.Counter, RingN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
-                                FK2Val Dist = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
+                                FK2Val DistG = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
                                     FK2Arg::Named(TEXT("Point"), WLoc + OffZ),
                                     FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
                                     FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
                                 });
+                                FK2Val DistB = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
+                                    FK2Arg::Named(TEXT("Point"), WLoc + BdgOffZ),
+                                    FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
+                                    FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
+                                });
+                                FK2Val Dist = FMin(F, DistG, DistB);
                                 F.If(Dist < F.Var(TEXT("L_BestGlassDist")), [&] {
                                     F.Set(TEXT("OutGlassIdx"), i);
                                     F.Set(TEXT("L_BestGlassDist"), Dist);

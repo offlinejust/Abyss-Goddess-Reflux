@@ -1,0 +1,382 @@
+#include "DGRVerifyV11.h"
+
+#include "DGRTestHarness.h"
+#include "UObject/UnrealType.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/SceneComponent.h"
+#include "Components/SizeBox.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextBlock.h"
+#include "Components/Widget.h"
+#include "Components/WidgetComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "TimerManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyV11Snap2, Log, All);
+
+namespace DGRVerifyV11 {
+namespace {
+
+bool GetBoolS2(UObject* Obj, FName Prop) {
+    if (!Obj || !Obj->GetClass()) return false;
+    if (FBoolProperty* P = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(Prop))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return false;
+}
+
+int32 GetIntS2(UObject* Obj, FName Prop) {
+    if (!Obj || !Obj->GetClass()) return 0;
+    if (FIntProperty* P = CastField<FIntProperty>(Obj->GetClass()->FindPropertyByName(Prop))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return 0;
+}
+
+UObject* GetObjS2(UObject* Obj, FName Prop) {
+    if (!Obj || !Obj->GetClass()) return nullptr;
+    if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(Obj->GetClass()->FindPropertyByName(Prop))) {
+        return P->GetObjectPropertyValue_InContainer(Obj);
+    }
+    return nullptr;
+}
+
+} // namespace
+
+int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
+    int32 Failures = 0;
+    auto Check = [&](bool bCond, const FString& Desc) {
+        if (bCond) {
+            UE_LOG(LogDGRVerifyV11Snap2, Display, TEXT("[PASS] %s"), *Desc);
+        } else {
+            UE_LOG(LogDGRVerifyV11Snap2, Error, TEXT("[FAIL] %s"), *Desc);
+            ++Failures;
+        }
+    };
+
+    if (!World) return 1;
+    UClass* HudCls     = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
+    UClass* BridgeCls  = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+    UClass* CounterCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BarCounter.BP_DGR_BarCounter_C"));
+    UClass* LocCls     = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
+    if (!HudCls || !BridgeCls || !CounterCls || !LocCls) {
+        Check(false, TEXT("V11Snap2 core classes loaded"));
+        return Failures;
+    }
+
+    // 1. 2D CardGain dead code removed & GlassTooltipBox + GetDrinkCardTooltipByID SSOT
+    {
+        UUserWidget* HudW = CreateWidget<UUserWidget>(World, HudCls);
+        if (HudW) HudW->Initialize();
+        const bool bOld2DCardRemoved =
+            BridgeCls->FindFunctionByName(TEXT("Client_PlayCardGainAnim")) == nullptr &&
+            HudCls->FindFunctionByName(TEXT("EnqueueCardGainAnim")) == nullptr &&
+            (HudW == nullptr || GetObjS2(HudW, TEXT("BoxCardGainFly")) == nullptr);
+        const bool bGlassTipUiOk =
+            HudW != nullptr &&
+            GetObjS2(HudW, TEXT("GlassTooltipBox")) != nullptr &&
+            HudCls->FindFunctionByName(TEXT("UpdateGlassTooltip")) != nullptr &&
+            HudCls->FindPropertyByName(TEXT("bGlassHoverActive")) != nullptr;
+
+        DGRK2::FDGRFunctionCall TipCall(LocCls->GetDefaultObject(), TEXT("GetDrinkCardTooltipByID"));
+        if (!TipCall.IsValid()) ++OutMissingFuncCalls;
+        TipCall.Set<int32>(TEXT("DrinkID"), 50);
+        TipCall.Set<FString>(TEXT("CultureOverride"), TEXT("ru"));
+        TipCall.Exec();
+        const bool bTooltipLocOk = TipCall.Get<bool>(TEXT("bFound")) &&
+                                   !TipCall.Get<FString>(TEXT("DrinkName")).IsEmpty() &&
+                                   !TipCall.Get<FString>(TEXT("CardName")).IsEmpty() &&
+                                   !TipCall.Get<FString>(TEXT("CardDesc")).IsEmpty();
+        Check(bOld2DCardRemoved && bGlassTipUiOk && bTooltipLocOk,
+              FString::Printf(TEXT("V11Snap2 2D CardGain removed + GlassTooltipBox & GetDrinkCardTooltipByID (no2d=%d ui=%d loc=%d)"),
+                              bOld2DCardRemoved ? 1 : 0, bGlassTipUiOk ? 1 : 0, bTooltipLocOk ? 1 : 0));
+    }
+
+    // 2. Fixed-band monitors (no ScaleBox/R1, 5-card single-row overlap) & transparent GlassBadge
+    {
+        bool bScreensFixedOk = false;
+        UClass* LeftScrCls  = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenLeft.W_DGR_ScreenLeft_C"));
+        UClass* RightScrCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScreenRight.W_DGR_ScreenRight_C"));
+        UClass* BadgeScrCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_GlassBadge.W_DGR_GlassBadge_C"));
+        if (LeftScrCls && RightScrCls && BadgeScrCls) {
+            UUserWidget* LW = CreateWidget<UUserWidget>(World, LeftScrCls);
+            UUserWidget* RW = CreateWidget<UUserWidget>(World, RightScrCls);
+            UUserWidget* BW = CreateWidget<UUserWidget>(World, BadgeScrCls);
+            if (LW && RW && BW) {
+                LW->Initialize(); RW->Initialize(); BW->Initialize();
+                const bool bNoShiftBoxes = GetObjS2(LW, TEXT("ScreenFitScaleBox")) == nullptr &&
+                                           GetObjS2(RW, TEXT("ScreenFitScaleBox")) == nullptr &&
+                                           GetObjS2(LW, TEXT("BoxDrunkDrinks")) == nullptr &&
+                                           GetObjS2(RW, TEXT("BoxDrunkDrinks")) == nullptr &&
+                                           GetObjS2(RW, TEXT("TxtCardRank0")) == nullptr &&
+                                           GetObjS2(BW, TEXT("BadgePlate")) == nullptr;
+                DGRK2::FDGRFunctionCall RefR(RW, TEXT("RefreshRightScreen"));
+                if (!RefR.IsValid()) ++OutMissingFuncCalls;
+                RefR.Set<FString>(TEXT("PlayerName"), TEXT("TestDwarf"));
+                RefR.Set<bool>(TEXT("bHasSeatedPlayer"), true);
+                RefR.Set<int32>(TEXT("PlayerAlcohol"), 3);
+                RefR.Set<int32>(TEXT("PlayerAlcoholMax"), 15);
+                RefR.Set<int32>(TEXT("HellCoins"), 50);
+                RefR.Set<int32>(TEXT("CurrentLP"), 1);
+                RefR.Set<int32>(TEXT("ActiveSoulsCount"), 0);
+                RefR.Set<TArray<int32>>(TEXT("HandCards"), TArray<int32>({ 1, 2, 3, 4, 5 }));
+                RefR.Set<TArray<int32>>(TEXT("HandRanks"), TArray<int32>({ 1, 1, 1, 1, 1 }));
+                RefR.Set<bool>(TEXT("bPreserveAlcoholAnim"), false);
+                RefR.Exec();
+                UWidget* C0 = Cast<UWidget>(GetObjS2(RW, TEXT("ImgCard0")));
+                UWidget* C4 = Cast<UWidget>(GetObjS2(RW, TEXT("ImgCard4")));
+                UCanvasPanelSlot* S0 = C0 ? Cast<UCanvasPanelSlot>(C0->Slot) : nullptr;
+                UCanvasPanelSlot* S4 = C4 ? Cast<UCanvasPanelSlot>(C4->Slot) : nullptr;
+                const bool bSingleRowOverlap = S0 && S4 &&
+                    FMath::IsNearlyEqual(S0->GetPosition().Y, 34.0f, 1.0f) &&
+                    FMath::IsNearlyEqual(S4->GetPosition().Y, 34.0f, 1.0f) &&
+                    S4->GetPosition().X > S0->GetPosition().X &&
+                    (S4->GetPosition().X - S0->GetPosition().X) < (4.0f * 124.0f);
+                DGRK2::FDGRFunctionCall FocOn(BW, TEXT("SetBadgeFocus"));
+                FocOn.Set<bool>(TEXT("bFocused"), true);
+                FocOn.Exec();
+                const bool bBadgeFocusOk = GetBoolS2(BW, TEXT("bIsFocused"));
+                bScreensFixedOk = bNoShiftBoxes && bSingleRowOverlap && bBadgeFocusOk;
+            }
+        }
+        Check(bScreensFixedOk, TEXT("V11Snap2 Fixed-band monitors (0 ScaleBox/R1, 5-card single-row overlap) & transparent GlassBadge"));
+    }
+
+    // 3. BarCounter flush screens, enlarged GlassBadge, stepped intox + audio, floating emblems & 3D FlyingCard 2-card queue
+    {
+        FActorSpawnParameters SP;
+        SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        AActor* BC = World->SpawnActor<AActor>(CounterCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        UWidgetComponent* Badge0  = BC ? Cast<UWidgetComponent>(GetObjS2(BC, TEXT("GlassBadge0"))) : nullptr;
+        UWidgetComponent* LeftWC  = BC ? Cast<UWidgetComponent>(GetObjS2(BC, TEXT("LeftScreenWidget"))) : nullptr;
+        UWidgetComponent* RightWC = BC ? Cast<UWidgetComponent>(GetObjS2(BC, TEXT("RightScreenWidget"))) : nullptr;
+        USceneComponent* RightEmb0 = BC ? Cast<USceneComponent>(GetObjS2(BC, TEXT("RightDrinkEmblem0"))) : nullptr;
+        USceneComponent* FlyCard   = BC ? Cast<USceneComponent>(GetObjS2(BC, TEXT("FlyingCardMesh"))) : nullptr;
+
+        const float BadgeWorldSize = Badge0 ? (Badge0->GetDrawSize().Y * Badge0->GetRelativeScale3D().Y) : 0.0f;
+        const bool bBadgeBig = Badge0 != nullptr &&
+                               FMath::IsNearlyEqual(Badge0->GetDrawSize().Y, 320.0f, 1.0f) &&
+                               BadgeWorldSize >= 35.0f &&
+                               LeftWC != nullptr && FMath::IsNearlyEqual(LeftWC->GetRelativeLocation().Y, 0.96f, 0.02f);
+        Check(bBadgeBig,
+              FString::Printf(TEXT("V11Snap2 Enlarged GlassBadge0 (drawY=%.0f worldSize=%.1fuu >= 35) & flush screens (Y=%.2f)"),
+                              Badge0 ? Badge0->GetDrawSize().Y : 0.0f, BadgeWorldSize,
+                              LeftWC ? LeftWC->GetRelativeLocation().Y : 0.0f));
+
+        bool bIntoxAnd3DCardOk = false;
+        if (BC && LeftWC && RightWC && RightEmb0 && FlyCard) {
+            DGRK2::FDGRFunctionCall PlayAnim(BC, TEXT("Multicast_PlayIntoxGainAnim"));
+            if (!PlayAnim.IsValid()) ++OutMissingFuncCalls;
+            PlayAnim.Set<int32>(TEXT("FamDrink0"),    20);
+            PlayAnim.Set<int32>(TEXT("FamDrink1"),    0);
+            PlayAnim.Set<int32>(TEXT("PlayerDrink0"), 10);
+            PlayAnim.Set<int32>(TEXT("PlayerDrink1"), 0);
+            PlayAnim.Set<int32>(TEXT("FamFrom"),      0);
+            PlayAnim.Set<int32>(TEXT("FamTo"),        4);
+            PlayAnim.Set<int32>(TEXT("FamMax"),       6);
+            PlayAnim.Set<int32>(TEXT("FamDelta"),     4);
+            PlayAnim.Set<int32>(TEXT("PlayerFrom"),   0);
+            PlayAnim.Set<int32>(TEXT("PlayerTo"),     1);
+            PlayAnim.Set<int32>(TEXT("PlayerMax"),    15);
+            PlayAnim.Set<int32>(TEXT("PlayerDelta"),  1);
+            PlayAnim.Set<float>(TEXT("AnimDuration"), 1.65f);
+            PlayAnim.Exec();
+
+            const bool bPausedAndEmblem = GetBoolS2(BC, TEXT("bIntoxManualRedrawPaused")) &&
+                                          !LeftWC->GetManuallyRedraw() && !RightWC->GetManuallyRedraw() &&
+                                          RightEmb0->IsVisible();
+
+            DGRK2::FDGRFunctionCall TickA(BC, TEXT("TickIntoxGainAnim"));
+            for (int32 s = 0; s < 7; ++s) {
+                TickA.Set<float>(TEXT("DeltaSeconds"), 0.25f);
+                TickA.Exec();
+            }
+            const bool bSteppedOk = !GetBoolS2(BC, TEXT("bIntoxManualRedrawPaused")) &&
+                                    LeftWC->GetManuallyRedraw() && RightWC->GetManuallyRedraw() &&
+                                    GetIntS2(BC, TEXT("IntoxStepSoundCount")) >= 3;
+
+            DGRK2::FDGRFunctionCall ClearFn(BC, TEXT("ClearTray"));
+            ClearFn.Exec();
+            const bool bEmblemSurvivedClear = GetBoolS2(BC, TEXT("bRightEmblemActive0")) && RightEmb0->IsVisible();
+
+            const int32 PrevSfx = GetIntS2(BC, TEXT("IntoxStepSoundCount"));
+            PlayAnim.Set<int32>(TEXT("FamFrom"), 4); PlayAnim.Set<int32>(TEXT("FamTo"), 4); PlayAnim.Set<int32>(TEXT("FamDelta"), 0);
+            PlayAnim.Set<int32>(TEXT("PlayerFrom"), 1); PlayAnim.Set<int32>(TEXT("PlayerTo"), 1); PlayAnim.Set<int32>(TEXT("PlayerDelta"), 0);
+            PlayAnim.Exec();
+            TickA.Set<float>(TEXT("DeltaSeconds"), 0.50f); TickA.Exec();
+            const bool bZeroDeltaSafe = GetIntS2(BC, TEXT("IntoxStepSoundCount")) == PrevSfx;
+
+            DGRK2::FDGRFunctionCall Card1(BC, TEXT("Multicast_PlayWorldCardGain"));
+            if (!Card1.IsValid()) ++OutMissingFuncCalls;
+            Card1.Set<int32>(TEXT("DrinkID"), 10); Card1.Set<int32>(TEXT("SkillID"), 1); Card1.Set<int32>(TEXT("Rank"), 1);
+            Card1.Exec();
+            DGRK2::FDGRFunctionCall Card2(BC, TEXT("Multicast_PlayWorldCardGain"));
+            Card2.Set<int32>(TEXT("DrinkID"), 20); Card2.Set<int32>(TEXT("SkillID"), 2); Card2.Set<int32>(TEXT("Rank"), 1);
+            Card2.Exec();
+            const bool bW1 = GetBoolS2(BC, TEXT("bWorldCardAnimActive")) && GetIntS2(BC, TEXT("WorldCardAnimCount")) == 1 && FlyCard->IsVisible();
+            DGRK2::FDGRFunctionCall TickC(BC, TEXT("TickWorldCardGainAnim"));
+            TickC.Set<float>(TEXT("DeltaSeconds"), 0.42f); TickC.Exec();
+            const bool bWFlip = GetBoolS2(BC, TEXT("bWorldCardFlipped"));
+            TickC.Set<float>(TEXT("DeltaSeconds"), 0.60f); TickC.Exec();
+            const bool bW2 = GetBoolS2(BC, TEXT("bWorldCardAnimActive")) && GetIntS2(BC, TEXT("WorldCardAnimCount")) == 2;
+            TickC.Set<float>(TEXT("DeltaSeconds"), 1.00f); TickC.Exec();
+            const bool bWEnd = !GetBoolS2(BC, TEXT("bWorldCardAnimActive")) && !FlyCard->IsVisible();
+
+            DGRK2::FDGRFunctionCall FlipA(BC, TEXT("FlipToSideA"));
+            FlipA.Exec();
+            bIntoxAnd3DCardOk = bPausedAndEmblem && bSteppedOk && bEmblemSurvivedClear && bZeroDeltaSafe &&
+                                bW1 && bWFlip && bW2 && bWEnd && !GetBoolS2(BC, TEXT("bRightEmblemActive0"));
+            BC->Destroy();
+        }
+        Check(bIntoxAnd3DCardOk, TEXT("V11Snap2 Stepped Intox+SE (0-delta safe), floating emblems across ClearTray & 3D FlyingCard 2-card queue"));
+    }
+
+    // 4. Coin upright facing dwarf (Pitch -90/+90), auto-hide timer & HideCoin cleanup
+    {
+        UClass* CoinCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_CoinFlipActor.BP_DGR_CoinFlipActor_C"));
+        bool bCoinOk = false;
+        if (CoinCls) {
+            FActorSpawnParameters SP;
+            SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* Coin = World->SpawnActor<AActor>(CoinCls, FVector::ZeroVector, FRotator(0.0f, 90.0f, 0.0f), SP);
+            UStaticMeshComponent* CM = Coin ? Cast<UStaticMeshComponent>(GetObjS2(Coin, TEXT("CoinMesh"))) : nullptr;
+            if (Coin && CM) {
+                DGRK2::FDGRFunctionCall StartC(Coin, TEXT("StartCoinFlip"));
+                StartC.Set<int32>(TEXT("SkillRank"), 1);
+                StartC.Exec();
+                DGRK2::FDGRFunctionCall StopH(Coin, TEXT("StopCoinFlipAtPhase"));
+                StopH.Set<int32>(TEXT("ClientStopPhase"), 0); // Heaven
+                StopH.Exec();
+                const bool bHeavPitch = FMath::IsNearlyEqual(CM->GetRelativeRotation().Pitch, -90.0f, 1.0f);
+                DGRK2::FDGRFunctionCall HideC(Coin, TEXT("HideCoin"));
+                HideC.Exec();
+                const bool bHiddenAfter = !GetBoolS2(Coin, TEXT("bCoinActive")) && !CM->IsVisible();
+
+                StartC.Exec();
+                DGRK2::FDGRFunctionCall StopHell(Coin, TEXT("StopCoinFlipAtPhase"));
+                StopHell.Set<int32>(TEXT("ClientStopPhase"), 9); // Hell
+                StopHell.Exec();
+                const bool bHellPitch = FMath::IsNearlyEqual(CM->GetRelativeRotation().Pitch, 90.0f, 1.0f);
+                HideC.Exec();
+                bCoinOk = bHeavPitch && bHellPitch && bHiddenAfter;
+                Coin->Destroy();
+            }
+        }
+        Check(bCoinOk, TEXT("V11Snap2 Coin upright facing dwarf (Heaven -90 / Hell +90) & HideCoin cleanup"));
+    }
+
+    // 5. Soul spawning 10x stress test: ALWAYS 3 souls at 3 distinct SpotIndex values (0 pure-node duplicates)
+    //    + 6. Tip voice rotation across 12 pulls (0 consecutive repeats, >= 3 distinct lines)
+    //    + 7. Turn-1 Rejection01 free reroll works (PlayerFreeChangeCount == 1, 1st Reroll CostPaid == 0)
+    {
+        UClass* GMCls   = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+        UClass* DeckCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules_C"));
+        UClass* CoreCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+        UClass* SMCls   = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SoulAndRabbitManager.BP_DGR_SoulAndRabbitManager_C"));
+        bool bSoulsDistinctOk = false;
+        bool bTipRotateOk     = false;
+        bool bTurn1FreeOk     = false;
+        if (GMCls && DeckCls && CoreCls && SMCls) {
+            FActorSpawnParameters SP;
+            SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* GM   = World->SpawnActor<AActor>(GMCls,   FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            AActor* Deck = World->SpawnActor<AActor>(DeckCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            AActor* Core = World->SpawnActor<AActor>(CoreCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            AActor* SM   = World->SpawnActor<AActor>(SMCls,   FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            if (GM && Deck && Core && SM) {
+                if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(CoreCls->FindPropertyByName(TEXT("OwnerGameManager")))) P->SetObjectPropertyValue_InContainer(Core, GM);
+                if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(CoreCls->FindPropertyByName(TEXT("DeckAndRules")))) P->SetObjectPropertyValue_InContainer(Core, Deck);
+                DGRK2::FDGRFunctionCall InitSM(SM, TEXT("InitManager"));
+                InitSM.Set<UObject*>(TEXT("InGM"), GM);
+                InitSM.Set<UObject*>(TEXT("InDeck"), Deck);
+                InitSM.Set<UObject*>(TEXT("InCore"), Core);
+                InitSM.Exec();
+
+                // 5. 10x OnIntermissionStarted -> always 3 unique spots
+                bSoulsDistinctOk = true;
+                FArrayProperty* SpotsProp = CastField<FArrayProperty>(SMCls->FindPropertyByName(TEXT("SpawnedSoulSpots")));
+                for (int32 Run = 0; Run < 10 && bSoulsDistinctOk; ++Run) {
+                    DGRK2::FDGRFunctionCall Interm(SM, TEXT("OnIntermissionStarted"));
+                    Interm.Exec();
+                    const int32 Cnt = GetIntS2(SM, TEXT("LastIntermissionSpawnCount"));
+                    TSet<int32> UniqueSpots;
+                    if (SpotsProp) {
+                        const TArray<int32>* SpotsArr = SpotsProp->ContainerPtrToValuePtr<TArray<int32>>(SM);
+                        if (SpotsArr) {
+                            for (int32 Sp : *SpotsArr) UniqueSpots.Add(Sp);
+                        }
+                    }
+                    if (Cnt != 3 || UniqueSpots.Num() != 3) {
+                        bSoulsDistinctOk = false;
+                    }
+                }
+                DGRK2::FDGRFunctionCall DespAll(SM, TEXT("DespawnAllSoulsAndRabbit"));
+                DespAll.Exec();
+
+                // 6. Tip voice rotation: 12 pulls, 0 consecutive repeats, >= 3 distinct
+                TSet<FName> DistinctTips;
+                FName PrevTip = NAME_None;
+                bool bNoConsec = true;
+                for (int32 i = 0; i < 12; ++i) {
+                    DGRK2::FDGRFunctionCall PickTip(GM, TEXT("PickNextTipVoiceRow"));
+                    if (!PickTip.IsValid()) { ++OutMissingFuncCalls; bNoConsec = false; break; }
+                    PickTip.Exec();
+                    const FName CurTip = PickTip.Get<FName>(TEXT("VoiceRow"));
+                    if (CurTip.IsNone() || CurTip == PrevTip) bNoConsec = false;
+                    PrevTip = CurTip;
+                    DistinctTips.Add(CurTip);
+                }
+                bTipRotateOk = bNoConsec && DistinctTips.Num() >= 3;
+
+                // 7. Turn-1 Rejection01 free reroll
+                const FString PKey(TEXT("Snap2Tester"));
+                DGRK2::FDGRFunctionCall InitProg(GM, TEXT("EnsurePlayerProgressInitialized"));
+                InitProg.Set<FString>(TEXT("PlayerKey"), PKey);
+                InitProg.Exec();
+                if (FMapProperty* PendProp = CastField<FMapProperty>(SMCls->FindPropertyByName(TEXT("PendingNextRoundByKey")))) {
+                    TMap<FString, FString>* PendMap = PendProp->ContainerPtrToValuePtr<TMap<FString, FString>>(SM);
+                    if (PendMap) PendMap->Add(PKey, TEXT("DA_Soul_Common_Rejection01"));
+                }
+                DGRK2::FDGRFunctionCall NewRnd(SM, TEXT("OnNewRoundStarting"));
+                NewRnd.Exec();
+                DGRK2::FDGRFunctionCall ApplyB(SM, TEXT("ApplyActivePlayerBonusesToBattleCore"));
+                ApplyB.Set<FString>(TEXT("PlayerKey"), PKey);
+                ApplyB.Exec();
+                if (FStrProperty* PKP = CastField<FStrProperty>(CoreCls->FindPropertyByName(TEXT("ActivePlayerKey")))) {
+                    PKP->SetPropertyValue_InContainer(Core, PKey);
+                }
+                DGRK2::FDGRFunctionCall StartR(Core, TEXT("StartBattleRound"));
+                StartR.Set<int32>(TEXT("Level"), 1);
+                StartR.Set<int32>(TEXT("Round"), 1);
+                StartR.Set<bool>(TEXT("bInHardMode"), false);
+                StartR.Set<int32>(TEXT("InPlayerAlcMax"), GetIntS2(Core, TEXT("PlayerAlcoholMax")));
+                StartR.Set<int32>(TEXT("InPlayerTrickCount"), 1);
+                StartR.Set<int32>(TEXT("InPlayerHandLimit"), GetIntS2(Core, TEXT("PlayerHandLimit")));
+                StartR.Set<int32>(TEXT("InPlayerCoins"), 100);
+                StartR.Set<int32>(TEXT("InPlayerTotalXP"), 0);
+                StartR.Exec();
+
+                const int32 FreeCnt = GetIntS2(Core, TEXT("PlayerFreeChangeCount"));
+                DGRK2::FDGRFunctionCall Rer1(Core, TEXT("RerollBoard"));
+                Rer1.Exec();
+                const bool bR1Ok = Rer1.Get<bool>(TEXT("bSuccess")) && Rer1.Get<int32>(TEXT("CostPaid")) == 0;
+                DGRK2::FDGRFunctionCall Rer2(Core, TEXT("RerollBoard"));
+                Rer2.Exec();
+                const bool bR2Paid = Rer2.Get<bool>(TEXT("bSuccess")) && Rer2.Get<int32>(TEXT("CostPaid")) > 0;
+                bTurn1FreeOk = (FreeCnt == 1) && bR1Ok && bR2Paid;
+
+                GM->Destroy(); Deck->Destroy(); Core->Destroy(); SM->Destroy();
+            }
+        }
+        Check(bSoulsDistinctOk, TEXT("V11Snap2 10x OnIntermissionStarted ALWAYS spawns 3 souls at 3 distinct spots"));
+        Check(bTipRotateOk,     TEXT("V11Snap2 PickNextTipVoiceRow rotates across >=3 lines with 0 consecutive repeats"));
+        Check(bTurn1FreeOk,     TEXT("V11Snap2 Rejection01 soul grants Turn-1 free reroll (CostPaid=0 on 1st, >0 on 2nd)"));
+    }
+
+    return Failures;
+}
+
+} // namespace DGRVerifyV11

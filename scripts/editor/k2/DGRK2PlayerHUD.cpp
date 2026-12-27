@@ -168,10 +168,27 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         TDS->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
     }
 
-    // Minimalist top-left BottomPanel: phase hint + Stand Up / Stop Game buttons
-    UBorder* BotB = UI.AddCanvasBorder(Root, TEXT("BottomPanel"),
-        FAnchors(0.0f, 0.0f, 0.0f, 0.0f), FMargin(20.0f, 20.0f, 0.0f, 0.0f),
-        FVector2D(0.0f, 0.0f), FLinearColor(0.075f, 0.065f, 0.075f, 0.90f));
+    // Minimalist top-left column: finish menu (BottomPanel) + GlassTooltipBox docked cleanly beneath it
+    UVerticalBox* TopLeftV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TopLeftVBox"));
+    TopLeftV->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    if (UCanvasPanelSlot* TLS = Root->AddChildToCanvas(TopLeftV)) {
+        TLS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
+        TLS->SetOffsets(FMargin(20.0f, 20.0f, 0.0f, 0.0f));
+        TLS->SetAlignment(FVector2D(0.0f, 0.0f));
+        TLS->SetAutoSize(true);
+    }
+
+    UBorder* BotB = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BottomPanel"));
+    if (Theme.DialogueBox) {
+        BotB->SetBrushFromTexture(Theme.DialogueBox);
+        BotB->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.90f));
+    } else {
+        BotB->SetBrushColor(FLinearColor(0.075f, 0.065f, 0.075f, 0.90f));
+    }
+    BotB->SetPadding(FMargin(14.0f, 10.0f));
+    if (UVerticalBoxSlot* BS = TopLeftV->AddChildToVerticalBox(BotB)) {
+        BS->SetHorizontalAlignment(HAlign_Left);
+    }
     UVerticalBox* BotV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BotBox"));
     BotB->AddChild(BotV);
 
@@ -205,6 +222,54 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         }
     }
 
+    // Shot-glass beer & card hover tooltip docked directly below top-left finish menu
+    UBorder* GlassTipB = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("GlassTooltipBox"));
+    GlassTipB->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
+    GlassTipB->SetPadding(FMargin(14.0f, 10.0f));
+    GlassTipB->SetVisibility(ESlateVisibility::Collapsed);
+    USizeBox* GlassTipSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("GlassTooltipSizeBox"));
+    GlassTipSB->SetWidthOverride(370.0f);
+    GlassTipB->SetContent(GlassTipSB);
+    UVerticalBox* GlassTipV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("GlassTooltipVBox"));
+    GlassTipSB->SetContent(GlassTipV);
+    UHorizontalBox* GTHeader = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("GlassTipHeaderRow"));
+    UTextBlock* GTBeerName = UI.AddTextBlock(TEXT("TxtGlassTipBeerName"), TEXT(""), 16, Theme.Gold, true);
+    GTBeerName->SetAutoWrapText(true);
+    if (UHorizontalBoxSlot* HS = GTHeader->AddChildToHorizontalBox(GTBeerName)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* GTBeerAlc = UI.AddTextBlock(TEXT("TxtGlassTipBeerAlc"), TEXT(""), 16, Theme.AccentPink, true);
+    if (UHorizontalBoxSlot* HS = GTHeader->AddChildToHorizontalBox(GTBeerAlc)) {
+        HS->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* VS = GlassTipV->AddChildToVerticalBox(GTHeader)) {
+        VS->SetHorizontalAlignment(HAlign_Fill);
+        VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+    }
+    UTextBlock* GTBeerDesc = UI.AddTextBlock(TEXT("TxtGlassTipBeerDesc"), TEXT(""), 13, Theme.White);
+    GTBeerDesc->SetAutoWrapText(true);
+    if (UVerticalBoxSlot* VS = GlassTipV->AddChildToVerticalBox(GTBeerDesc)) {
+        VS->SetHorizontalAlignment(HAlign_Fill);
+        VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+    }
+    UTextBlock* GTCardName = UI.AddTextBlock(TEXT("TxtGlassTipCardName"), TEXT(""), 14, FLinearColor(0.45f, 0.90f, 1.0f, 1.0f), true);
+    GTCardName->SetAutoWrapText(true);
+    if (UVerticalBoxSlot* VS = GlassTipV->AddChildToVerticalBox(GTCardName)) {
+        VS->SetHorizontalAlignment(HAlign_Fill);
+        VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
+    }
+    UTextBlock* GTCardDesc = UI.AddTextBlock(TEXT("TxtGlassTipCardDesc"), TEXT(""), 12, Theme.MutedText);
+    GTCardDesc->SetAutoWrapText(true);
+    if (UVerticalBoxSlot* VS = GlassTipV->AddChildToVerticalBox(GTCardDesc)) {
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+    if (UVerticalBoxSlot* GTS = TopLeftV->AddChildToVerticalBox(GlassTipB)) {
+        GTS->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+        GTS->SetHorizontalAlignment(HAlign_Left);
+    }
+
     // Stop Game Confirmation Modal (Yes/No choices live on 3D hands Obi)
     UBorder* BoxConfirm = UI.AddCanvasBorder(Root, TEXT("BoxConfirmStop"),
         FAnchors(0.5f, 0.45f, 0.5f, 0.45f), FMargin(0.0f), FVector2D(0.5f, 0.5f),
@@ -234,49 +299,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     // DGR Hand Choice Overlays (Left & Right Obi banners)
     BuildHandChoiceObi(UI, Root, true);
     BuildHandChoiceObi(UI, Root, false);
-
-    // Card-gain flight animation overlay (beer emblem -> card -> flies into dwarf)
-    {
-        UOverlay* FlyBox = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("BoxCardGainFly"));
-        FlyBox->SetVisibility(ESlateVisibility::Collapsed);
-        FlyBox->RenderTransformPivot = FVector2D(0.5f, 0.5f);
-        if (UCanvasPanelSlot* S = Root->AddChildToCanvas(FlyBox)) {
-            S->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
-            S->SetAlignment(FVector2D(0.5f, 0.5f));
-            S->SetOffsets(FMargin(0.0f));
-            S->SetAutoSize(true);
-            S->SetZOrder(25);
-        }
-        UVerticalBox* FlyV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardGainFlyVBox"));
-        FlyV->SetVisibility(ESlateVisibility::HitTestInvisible);
-        if (UOverlaySlot* OS = FlyBox->AddChildToOverlay(FlyV)) {
-            OS->SetHorizontalAlignment(HAlign_Center);
-            OS->SetVerticalAlignment(VAlign_Center);
-        }
-        UOverlay* IconSlot = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CardGainIconSlot"));
-        IconSlot->SetVisibility(ESlateVisibility::HitTestInvisible);
-        UImage* ImgDrk = UI.AddImage(TEXT("ImgCardGainDrink"), FVector2D(144.0f, 144.0f));
-        ImgDrk->SetVisibility(ESlateVisibility::HitTestInvisible);
-        if (UOverlaySlot* OS = IconSlot->AddChildToOverlay(ImgDrk)) {
-            OS->SetHorizontalAlignment(HAlign_Center);
-            OS->SetVerticalAlignment(VAlign_Center);
-        }
-        UImage* ImgCrd = UI.AddImage(TEXT("ImgCardGainCard"), FVector2D(144.0f, 186.0f));
-        ImgCrd->SetVisibility(ESlateVisibility::Collapsed);
-        if (UOverlaySlot* OS = IconSlot->AddChildToOverlay(ImgCrd)) {
-            OS->SetHorizontalAlignment(HAlign_Center);
-            OS->SetVerticalAlignment(VAlign_Center);
-        }
-        if (UVerticalBoxSlot* VS = FlyV->AddChildToVerticalBox(IconSlot)) {
-            VS->SetHorizontalAlignment(HAlign_Center);
-        }
-        UTextBlock* FlyName = UI.AddTextBlock(TEXT("TxtCardGainName"), TEXT(""), 22, Theme.Gold, true);
-        FlyName->SetJustification(ETextJustify::Center);
-        if (UVerticalBoxSlot* VS = FlyV->AddChildToVerticalBox(FlyName)) {
-            VS->SetHorizontalAlignment(HAlign_Center);
-            VS->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
-        }
-    }
 
     // Round subtitles: vanilla DRG HUD_Subtitles kept full-screen (RetainerBox_Parabolic requires full viewport)
     // lifted 145px from bottom to match HUD_SpaceRig; top-center native UI_Subtitle for Femme.
@@ -339,7 +361,11 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("LocalHoveredCardIdx"), IntT, TEXT("-1"));
     AddV(TEXT("LocalHandLen"), IntT, TEXT("0"));
     AddV(TEXT("bGlassPickActive"), BoolT, TEXT("false"));
+    AddV(TEXT("bGlassHoverActive"), BoolT, TEXT("false"));
     AddV(TEXT("bCardPickActive"), BoolT, TEXT("false"));
+    AddV(TEXT("CachedBoardDrinkIDs"),    FK2Emitter::PinArray(IntT));
+    AddV(TEXT("CachedBoardGlassOpened"), FK2Emitter::PinArray(BoolT));
+    AddV(TEXT("CachedBoardGlassBroken"), FK2Emitter::PinArray(BoolT));
     AddV(TEXT("bDiscardMode"), BoolT, TEXT("false"));
     AddV(TEXT("DiscardRequiredCount"), IntT, TEXT("0"));
     AddV(TEXT("SelectedDiscardIndices"), FK2Emitter::PinArray(IntT));
@@ -381,16 +407,9 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("bCachedCanAffordRuleRR"), BoolT, TEXT("true"));
     AddV(TEXT("bCachedCanConfirmDiscard"), BoolT, TEXT("false"));
 
-    // Dwarf subtitle rebinding & card-gain flight animation state
+    // Dwarf subtitle rebinding state
     AddV(TEXT("BoundDwarfCommComp"),     FK2Emitter::PinObject(UCommunicationComponent::StaticClass()));
     AddV(TEXT("DwarfSubRebindCount"),    IntT,  TEXT("0"));
-    AddV(TEXT("bCardGainAnimActive"),    BoolT, TEXT("false"));
-    AddV(TEXT("bCardGainFlipped"),       BoolT, TEXT("false"));
-    AddV(TEXT("CardGainElapsed"),        FltT,  TEXT("0.0"));
-    AddV(TEXT("CardGainAnimCount"),      IntT,  TEXT("0"));
-    AddV(TEXT("PendingCardGainDrinks"),  FK2Emitter::PinArray(IntT));
-    AddV(TEXT("PendingCardGainSkills"),  FK2Emitter::PinArray(IntT));
-    AddV(TEXT("PendingCardGainRanks"),   FK2Emitter::PinArray(IntT));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {
@@ -398,14 +417,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         F.End();
     };
     StubFn(TEXT("RebindDwarfSubtitles"));
-    StubFn(TEXT("EnqueueCardGainAnim"), {
-        FK2ParamSpec::In(TEXT("DrinkID"), IntT),
-        FK2ParamSpec::In(TEXT("SkillID"), IntT),
-        FK2ParamSpec::In(TEXT("Rank"),    IntT),
-    });
-    StubFn(TEXT("StartNextCardGainAnim"));
-    StubFn(TEXT("TickCardGainAnim"), { FK2ParamSpec::In(TEXT("DeltaTime"), FltT) });
-    StubFn(TEXT("ResetCardGainAnim"));
+    StubFn(TEXT("UpdateGlassTooltip"));
     StubFn(TEXT("RefreshFromBattleState"), {
         FK2ParamSpec::In(TEXT("InBridge"), ActT),
         FK2ParamSpec::In(TEXT("InGM"), ActT),
@@ -632,8 +644,12 @@ bool FinalizePlayerHUD(
 
                         // 3D Glass & Card pick mode flags
                         FK2Val P3GlassOk = F.BoolAnd(F.BoolAnd(Ph == 3, F.Var(TEXT("SelectedCardIdx")) >= 0), !F.Var(TEXT("L_InDiscard")));
-                        F.Set(TEXT("bGlassPickActive"), F.BoolOr(Ph == 5, P3GlassOk));
-                        F.Set(TEXT("bCardPickActive"),  F.BoolAnd(Ph == 3, F.Var(TEXT("LocalHandLen")) > 0));
+                        F.Set(TEXT("bGlassPickActive"),  F.BoolOr(Ph == 5, P3GlassOk));
+                        F.Set(TEXT("bGlassHoverActive"), F.BoolAnd(Ph >= 1, Ph <= 5));
+                        F.Set(TEXT("bCardPickActive"),   F.BoolAnd(Ph == 3, F.Var(TEXT("LocalHandLen")) > 0));
+                        F.Set(TEXT("CachedBoardDrinkIDs"),    F.ExtGet(Cr, C.Core, TEXT("BoardDrinkIDs")));
+                        F.Set(TEXT("CachedBoardGlassOpened"), F.ExtGet(Cr, C.Core, TEXT("BoardGlassOpened")));
+                        F.Set(TEXT("CachedBoardGlassBroken"), F.ExtGet(Cr, C.Core, TEXT("BoardGlassBroken")));
                         SetWidgetVisibilityIf(F, TEXT("BtnWorldPickCatcher"),
                             F.BoolOr(F.Var(TEXT("bGlassPickActive")), F.Var(TEXT("bCardPickActive"))),
                             ESlateVisibility::Visible);
@@ -666,17 +682,19 @@ bool FinalizePlayerHUD(
                         });
                         F.SelfCall(TEXT("UpdateCardTooltip"));
                         F.SelfCall(TEXT("UpdateCardHoverCostBadge"));
+                        F.SelfCall(TEXT("UpdateGlassTooltip"));
                     }, [&] {
                         F.Set(TEXT("bConfirmStopOpen"),     false);
                         F.Set(TEXT("bGlassPickActive"),     false);
+                        F.Set(TEXT("bGlassHoverActive"),    false);
                         F.Set(TEXT("bCardPickActive"),      false);
                         F.Set(TEXT("SelectedCardIdx"),      -1);
+                        F.Set(TEXT("LocalHoveredGlassIdx"), -1);
                         F.Set(TEXT("LocalHoveredCardIdx"),  -1);
                         F.Set(TEXT("bDiscardMode"),         false);
                         F.Set(TEXT("DiscardRequiredCount"), 0);
                         F.Set(TEXT("DiscardMarkedMask"),    0);
                         F.ArrClear(F.Var(TEXT("SelectedDiscardIndices")));
-                        F.SelfCall(TEXT("ResetCardGainAnim"));
                         F.CallOn(Br, C.Bridge, TEXT("CloseHelpDrawer"));
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
@@ -684,6 +702,7 @@ bool FinalizePlayerHUD(
                         });
                         SetWidgetVisibility(F, TEXT("BoxConfirmStop"),   ESlateVisibility::Collapsed);
                         SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
+                        SetWidgetVisibility(F, TEXT("GlassTooltipBox"),  ESlateVisibility::Collapsed);
                         F.SelfCall(TEXT("SyncChoiceModeUI"));
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),

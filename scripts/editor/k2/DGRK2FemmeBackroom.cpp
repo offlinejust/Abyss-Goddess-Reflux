@@ -301,6 +301,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("AdvanceAfterPukeFinished"), Diag);
+        F.SelfCall(TEXT("StopPukeSparks"));
         F.Set(TEXT("bDefeatSequenceActive"),   false);
         F.Set(TEXT("DefeatHoldRemaining"),     0.0f);
         F.Set(TEXT("bGoBackroomAfterDefeat"),  false);
@@ -616,6 +617,11 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.SelfCall(TEXT("TickLipsyncMouth"));
         E.SelfCall(TEXT("TickVfxOverlay"),       { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
         E.SelfCall(TEXT("TickBackroomMovement"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+        E.End();
+    }
+    {
+        FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        E.SelfCall(TEXT("StopPukeSparks"));
         E.End();
     }
 

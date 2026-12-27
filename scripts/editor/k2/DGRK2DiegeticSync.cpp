@@ -92,8 +92,13 @@ bool FinalizeDiegeticSyncOnGM(
             });
             FK2Val Seat = R.Var(TEXT("SeatController"));
             R.If(Seat.IsValidObj(), [&] {
+                // Only update ShotGlass hand cards from DiegeticSync for remote observers; local seated player's W_DGR_PlayerHUD is single local writer
+                FK2Val SeatedCh = R.ExtGet(Seat, SeatClass, TEXT("SeatedCharacter"));
+                FK2Val IsLocalSeat = R.Select(SeatedCh.IsValidObj(), FK2Emitter::PinBool(),
+                    [&] { return R.CallOn(SeatedCh, APawn::StaticClass(), TEXT("IsLocallyControlled")); },
+                    [&] { return R.Bool(false); });
                 FK2Val Shot = R.ExtGet(Seat, SeatClass, TEXT("ShotGlassItem"));
-                R.If(Shot.IsValidObj(), [&] {
+                R.If(R.BoolAnd(Shot.IsValidObj(), !IsLocalSeat), [&] {
                     R.CallOn(Shot, ShotClass, TEXT("RefreshHandCards"), {
                         FK2Arg::Named(TEXT("Cards"),       R.Var(TEXT("RepActiveHandCards"))),
                         FK2Arg::Named(TEXT("Ranks"),       R.Var(TEXT("RepActiveHandRanks"))),
@@ -111,6 +116,14 @@ bool FinalizeDiegeticSyncOnGM(
         F.If(F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
             FK2Val SC = F.Var(TEXT("SeatController"));
             FK2Val Cr = F.Var(TEXT("BattleCore"));
+            F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                FK2Val CurSeatCh = F.Select(SC.IsValidObj(), FK2Emitter::PinObject(AActor::StaticClass()),
+                    [&] { return F.ExtGet(SC, SeatClass, TEXT("SeatedCharacter")); },
+                    [&] { return F.NullObj(AActor::StaticClass()); });
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetStoolIgnoredActor"), {
+                    FK2Arg::Named(TEXT("InActor"), CurSeatCh),
+                });
+            });
             auto ClearSeated = [&] {
                 F.Set(TEXT("bRepHasSeatedPlayer"), false);
                 F.Set(TEXT("RepActivePlayerName"), TEXT(""));

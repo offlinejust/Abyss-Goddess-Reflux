@@ -146,7 +146,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     }
 
     static const float BgmDurs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
-    static const float BgmBpms[5] = { 125.f, 128.f, 150.f, 128.f, 130.f };
+    static const float BgmBpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
     static const float BgmOffs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
     auto SelectProfile = [](FK2Builder& F, const FK2Val& Lv, const float Vals[5]) {
         FK2Val R = F.Float(Vals[0]);

@@ -260,7 +260,11 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.If(Ch.IsValidObj(), [&] {
             FK2Val Gest  = F.Param(TEXT("GestureId"));
             FK2Val IsDrk = F.BoolOr(Gest == F.Name(TEXT("Drinking")), Gest == F.Name(TEXT("Drinking_Both")));
-            FK2Val Rate  = K2Ops::SelectFloat(F, IsDrk, F.Var(TEXT("DrinkingPlayRate")), F.Float(1.0f));
+            FK2Val IsFastChoice = F.BoolOr(
+                F.BoolOr(Gest == F.Name(TEXT("ChoiceYes_R")), Gest == F.Name(TEXT("ChoiceYes_RightOnly"))),
+                F.BoolOr(Gest == F.Name(TEXT("ChoiceNo_L")),  Gest == F.Name(TEXT("ChoiceNo_Loop_L"))));
+            FK2Val Rate  = K2Ops::SelectFloat(F, IsDrk, F.Var(TEXT("DrinkingPlayRate")),
+                K2Ops::SelectFloat(F, IsFastChoice, F.Float(1.55f), F.Float(1.0f)));
             F.IfAnd({ [&] { return IsDrk; }, [&] { return F.Var(TEXT("ShotGlassItem")).IsValidObj(); } }, [&] {
                 F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("PlayDrinkLiquidAnim"), {
                     FK2Arg::Named(TEXT("PlayRate"), F.Float(1.35f)),
@@ -302,7 +306,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                     StopCharMontages(F, Ch, 0.20f, false);
                 });
             }, [&] {
-                PlayPairedMontagesOnChar(F, Ch, F.Param(TEXT("GestureId")), F.Float(1.0f), false);
+                FK2Val GId = F.Param(TEXT("GestureId"));
+                FK2Val IsFast = F.BoolOr(GId == F.Name(TEXT("ChoiceNo_L")), GId == F.Name(TEXT("ChoiceYes_R")));
+                PlayPairedMontagesOnChar(F, Ch, GId, K2Ops::SelectFloat(F, IsFast, F.Float(1.55f), F.Float(1.0f)), false);
             });
         });
         F.End();
@@ -420,6 +426,12 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 });
             });
             StopCharMontages(F, Ch, 0.15f);
+            // Step dwarf clear of raised RestraintStoolMesh UCX collision before restoring Walking state
+            F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
+                FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 2312.6f, -502.0f, -625.0f)),
+                FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
+                FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
+            });
             F.CallOn(Ch, AActor::StaticClass(), TEXT("SetActorScale3D"), {
                 FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f)),
             });
@@ -491,6 +503,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             { FK2ParamSpec::In(TEXT("GestureId"), NameT), FK2ParamSpec::In(TEXT("bShowShotGlass"), BoolT) },
             FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
         FK2Val Ch = E.Var(TEXT("SeatedCharacter"));
+        K2Ops::ClearSelfTimer(E, TEXT("HideTrickPropAfterAnim"));
         E.If(Ch.IsValidObj(), [&] {
             FK2Val Gest    = E.Param(TEXT("GestureId"));
             FK2Val ShowG   = E.Param(TEXT("bShowShotGlass"));
@@ -573,6 +586,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             { FK2ParamSpec::In(TEXT("ChoiceGestureId"), NameT) },
             FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
         FK2Val Ch = E.Var(TEXT("SeatedCharacter"));
+        K2Ops::ClearSelfTimer(E, TEXT("HideTrickPropAfterAnim"));
         E.If(Ch.IsValidObj(), [&] {
             E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
                 E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), {

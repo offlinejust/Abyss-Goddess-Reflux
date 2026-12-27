@@ -229,13 +229,42 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         Ev.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickNextTipVoiceRow"), Diag, {
+            FK2ParamSpec::Out(TEXT("VoiceRow"), FK2Emitter::PinName()),
+        });
+        FK2Val Pool = F.MakeArray(FK2Emitter::PinName(), {
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_040")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_030")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_020")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_050")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_060")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_010")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_020")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE020_020")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE020_030")),
+            F.Name(TEXT("BATTLE_CHEERS_PHASE000_020")),
+        });
+        F.Local(TEXT("PickIdx"), F.Int(0));
+        FK2Val LastIdx = F.Var(TEXT("LastTipVoiceIdx"));
+        F.IfElse(F.BoolAnd(LastIdx >= 0, LastIdx < 10), [&] {
+            F.Set(TEXT("PickIdx"), (LastIdx + K2Ops::RandomIntInRange(F, F.Int(1), F.Int(9))) % 10);
+        }, [&] {
+            F.Set(TEXT("PickIdx"), K2Ops::RandomIntInRange(F, F.Int(0), F.Int(9)));
+        });
+        F.Set(TEXT("LastTipVoiceIdx"), F.Var(TEXT("PickIdx")));
+        F.Set(TEXT("VoiceRow"), F.ArrGet(Pool, F.Var(TEXT("PickIdx"))));
+        F.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleTipJarUsed"), Diag, {
             FK2ParamSpec::In(TEXT("User"), CharT),
             FK2ParamSpec::In(TEXT("Key"), FK2Emitter::PinByte(StaticEnum<EInputKeys>())),
         });
         Ev.Set(TEXT("TipReactionCount"), Ev.Var(TEXT("TipReactionCount")) + 1);
+        FK2Val ChosenRow;
+        Ev.SelfCall(TEXT("PickNextTipVoiceRow"), { FK2Arg::Out(ChosenRow, TEXT("VoiceRow")) });
         Ev.SelfCall(TEXT("Multicast_FemmeSpeak"), {
-            FK2Arg::Named(TEXT("LocRowName"),  Ev.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_040"))),
+            FK2Arg::Named(TEXT("LocRowName"),  ChosenRow),
             FK2Arg::Named(TEXT("ClipRowName"), Ev.Name(TEXT("None"))),
             FK2Arg::Named(TEXT("Duration"),    Ev.Float(4.5f)),
         });
@@ -380,7 +409,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         const FVector BaseLoc(2323.0f, -610.0f, -687.0f);
         FK2Val Deck = Ev.SpawnActor(C.Deck,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val VFX  = Ev.SpawnActor(C.VFX,     K2Ops::MakeTransform(Ev, BaseLoc));
-        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -610.0f, -565.0f)));
+        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -610.0f, -565.0f), FRotator(0.0f, 90.0f, 0.0f)));
         FK2Val Core = Ev.SpawnActor(C.Core,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val SM   = Ev.SpawnActor(C.SoulMgr, K2Ops::MakeTransform(Ev, BaseLoc));
         Ev.Set(TEXT("DeckAndRules"),         Deck);

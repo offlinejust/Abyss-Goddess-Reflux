@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerState.h"
 #include "Materials/MaterialInterface.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyV11Chair, Log, All);
@@ -70,7 +71,10 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         UAnimSequence* ChainsAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Bind.A_DGR_FlowerChains_Bind"));
         UAnimMontage* SitMontage  = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit_Montage.3P_DGR_Sit_Montage"));
 
-        const bool bStoolOk = StoolSM != nullptr && StoolSM->GetStaticMaterials().Num() >= 4 && StoolSM->GetNumVertices(0) > 1000;
+        const bool bStoolOk = StoolSM != nullptr && StoolSM->GetStaticMaterials().Num() >= 4 &&
+                              StoolSM->GetNumVertices(0) > 1000 &&
+                              StoolSM->GetBodySetup() != nullptr &&
+                              StoolSM->GetBodySetup()->AggGeom.GetElementCount() > 0;
         const float ChainsMinZ = ChainsSK ? (ChainsSK->GetBounds().Origin.Z - ChainsSK->GetBounds().BoxExtent.Z) : 0.0f;
         const bool bChainsOk = ChainsSK != nullptr && ChainsSK->RefSkeleton.GetNum() >= 780 &&
                                ChainsSK->Materials.Num() >= 1 && ChainsSK->Materials[0].MaterialInterface != nullptr &&
@@ -78,7 +82,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                ChainsMinZ <= -700.0f;
         const bool bBindAnimOk = ChainsAnim != nullptr && FMath::IsNearlyEqual(ChainsAnim->GetPlayLength(), 3.0f, 0.15f);
         const bool bSitOk = SitMontage != nullptr &&
-                            FMath::IsNearlyEqual(SitMontage->SequenceLength, 2.4f, 0.15f) &&
+                            FMath::IsNearlyEqual(SitMontage->SequenceLength, 0.8f, 0.15f) &&
                             !SitMontage->bEnableAutoBlendOut &&
                             SitMontage->SlotAnimTracks.Num() >= 1 &&
                             SitMontage->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot"));
@@ -145,53 +149,71 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 Fn.Exec();
             };
 
-            // Round active (Side B) -> chair rises out of floor to Z=0
+            // Round active (Side B) -> chair rises out of floor to Z=0 and enables UCX collision
             DGRK2::FDGRFunctionCall FlipB(BC, TEXT("FlipToSideB"));
             FlipB.Exec();
             TickCC(1.0f);
             const bool bChairUp = GetFloat(BC, TEXT("ChairAlpha")) >= 0.99f &&
                                   StoolC->IsVisible() &&
+                                  StoolC->GetCollisionEnabled() == ECollisionEnabled::QueryAndPhysics &&
                                   FMath::IsNearlyEqual(StoolC->GetRelativeLocation().Z, 0.0f, 0.5f);
 
-            // Phase 1 seated -> Stand Up allowed -> chains MUST stay unlocked/hidden
+            // Phase 0, 1, 12 seated -> Stand Up allowed -> chains MUST stay unlocked/hidden
+            CallRefresh(0, true);
+            TickCC(0.5f);
+            const bool bP0Unlocked = !GetBool(BC, TEXT("bChainsLocked")) && GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f;
+            CallRefresh(12, true);
+            TickCC(0.5f);
+            const bool bP12Unlocked = !GetBool(BC, TEXT("bChainsLocked")) && GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f;
             CallRefresh(1, true);
-            TickCC(1.0f);
-            const bool bP1Unlocked = !GetBool(BC, TEXT("bChainsLocked")) &&
+            TickCC(0.5f);
+            const bool bP1Unlocked = bP0Unlocked && bP12Unlocked &&
+                                     !GetBool(BC, TEXT("bChainsLocked")) &&
                                      GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f &&
                                      !ChainsC->IsVisible();
 
-            // Phase 3 seated -> Stand Up blocked -> chains lock and erupt to full bind (alpha=1)
+            // Phase 3 seated -> Stand Up blocked -> chains lock fast (~0.74s) and survive ClearTray
             CallRefresh(3, true);
-            TickCC(3.5f);
+            TickCC(0.85f);
             const int32 ScrubAtFull = GetInt(BC, TEXT("ChainsAnimScrubCount"));
             TickCC(0.016f);
             TickCC(0.016f);
             const bool bNoIdleScrub = (GetInt(BC, TEXT("ChainsAnimScrubCount")) == ScrubAtFull);
+            DGRK2::FDGRFunctionCall ClearFn(BC, TEXT("ClearTray"));
+            ClearFn.Exec();
             const bool bP3Locked = GetBool(BC, TEXT("bChainsLocked")) &&
                                    GetFloat(BC, TEXT("ChainsAlpha")) >= 0.99f &&
                                    ChainsC->IsVisible() && bNoIdleScrub;
 
-            // Return to Phase 1 (or unseat) -> chains retract cleanly to 0
+            // Return to Phase 1 -> chains retract fast (~0.53s) to 0
             CallRefresh(1, true);
-            TickCC(3.5f);
+            TickCC(0.65f);
             const bool bP1Retracted = !GetBool(BC, TEXT("bChainsLocked")) &&
                                       GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f &&
                                       !ChainsC->IsVisible();
 
-            // Re-lock chains in Phase 5, then end round via FlipToSideA -> BOTH chair & chains retract!
+            // Re-lock chains in Phase 5, then end round via FlipToSideA:
+            // Chair MUST stay raised while chains are still retracting, then retract + disable collision!
             CallRefresh(5, true);
-            TickCC(3.5f);
+            TickCC(0.85f);
             DGRK2::FDGRFunctionCall FlipA(BC, TEXT("FlipToSideA"));
             FlipA.Exec();
-            TickCC(3.5f);
+            TickCC(0.25f);
+            const bool bChairWaitsForChains = GetFloat(BC, TEXT("ChainsAlpha")) > 0.05f &&
+                                              GetFloat(BC, TEXT("ChairAlpha")) >= 0.99f;
+            TickCC(0.40f);
+            TickCC(0.65f);
             const bool bRoundEndRetracted = !GetBool(BC, TEXT("bChainsLocked")) &&
                                             GetFloat(BC, TEXT("ChairAlpha")) <= 0.01f &&
                                             !StoolC->IsVisible() &&
+                                            StoolC->GetCollisionEnabled() == ECollisionEnabled::NoCollision &&
                                             FMath::IsNearlyEqual(StoolC->GetRelativeLocation().Z, -95.0f, 0.5f) &&
                                             GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f &&
                                             !ChainsC->IsVisible();
+            const bool bIgnoreApiOk = CounterCls->FindFunctionByName(TEXT("SetStoolIgnoredActor")) != nullptr &&
+                                      CounterCls->FindFunctionByName(TEXT("StopChainSparks")) != nullptr;
 
-            bChairCycleOk  = bChairUp && bRoundEndRetracted;
+            bChairCycleOk  = bChairUp && bChairWaitsForChains && bRoundEndRetracted && bIgnoreApiOk;
             bChainsCycleOk = bP1Unlocked && bP3Locked && bP1Retracted && bRoundEndRetracted;
             BC->Destroy();
         }

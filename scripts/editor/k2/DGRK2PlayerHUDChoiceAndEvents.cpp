@@ -316,11 +316,11 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             F.If(!F.Var(TEXT("bHandChoiceMuteLeftSE")), [&] {
                 PlayHUDClickSE(F, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"));
             });
-            SetSelfTimer(F, TEXT("PlayDelayedClickLeft2"), F.Float(0.25f));
+            SetSelfTimer(F, TEXT("PlayDelayedClickLeft2"), F.Float(0.16f));
             FK2Val NoStr = SelectString(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Str(TEXT("ChoiceNo_Loop_L")), F.Str(TEXT("ChoiceNo_L")));
             F.SelfCall(TEXT("SendChoiceHandState"), { FK2Arg::Named(TEXT("GestureId"), StringToName(F, NoStr)) });
             SetSelfTimer(F, TEXT("RestoreChoiceIdleAfterNoLoop"),
-                SelectFloat(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Float(1.35f), F.Float(0.95f)));
+                SelectFloat(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Float(0.85f), F.Float(0.60f)));
 
             FK2Val M = F.Var(TEXT("ActiveChoiceMode"));
             F.IfElse(M == 1, [&] { F.SelfCall(TEXT("HandleConfirmStopNoClicked")); }, [&] {
@@ -341,6 +341,9 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         F.Set(TEXT("bHandChoicePending"),    false);
         F.Set(TEXT("PendingHandChoiceMode"), 0);
         F.Set(TEXT("LastSentChoiceGesture"), FName(NAME_None));
+        F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
+            F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(false)) });
+        });
 
         F.If(F.BoolAnd(F.Var(TEXT("L_ClickMode")) == F.Var(TEXT("ActiveChoiceMode")), F.Var(TEXT("bLastVisible"))), [&] {
             FK2Val M = F.Var(TEXT("L_ClickMode"));
@@ -363,10 +366,10 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("PlayRightHandSnapConfirm"), Diag);
         PlayHUDClickSE(F, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"));
-        SetSelfTimer(F, TEXT("PlayDelayedClickRight2"), F.Float(0.38f));
+        SetSelfTimer(F, TEXT("PlayDelayedClickRight2"), F.Float(0.24f));
         FK2Val YesStr = SelectString(F, F.Var(TEXT("PendingHandChoiceMode")) >= 5, F.Str(TEXT("ChoiceYes_RightOnly")), F.Str(TEXT("ChoiceYes_R")));
         F.SelfCall(TEXT("SendChoiceHandState"), { FK2Arg::Named(TEXT("GestureId"), StringToName(F, YesStr)) });
-        SetSelfTimer(F, TEXT("FinishHandRightChoice"), F.Float(1.15f));
+        SetSelfTimer(F, TEXT("FinishHandRightChoice"), F.Float(0.72f));
         F.End();
     }
     {
@@ -381,7 +384,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
                 F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                     F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                 });
-                SetSelfTimer(F, TEXT("PlayRightHandSnapConfirm"), F.Float(0.24f));
+                SetSelfTimer(F, TEXT("PlayRightHandSnapConfirm"), F.Float(0.15f));
             }, [&] {
                 F.SelfCall(TEXT("PlayRightHandSnapConfirm"));
             });
@@ -454,7 +457,9 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtConfirmStop"), 24 }, { TEXT("TxtStopCoin"), 18 },
             { TEXT("TxtSuggestedRule"), 18 }, { TEXT("TxtSuggestedRuleDesc"), 14 },
             { TEXT("TxtCardTooltipTitle"), 16 }, { TEXT("TxtCardTooltipDesc"), 13 },
-            { TEXT("TxtCardHoverCost"), 20 }, { TEXT("TxtCardGainName"), 22 },
+            { TEXT("TxtCardHoverCost"), 20 },
+            { TEXT("TxtGlassTipBeerName"), 16 }, { TEXT("TxtGlassTipBeerAlc"), 16 },
+            { TEXT("TxtGlassTipBeerDesc"), 13 }, { TEXT("TxtGlassTipCardName"), 14 }, { TEXT("TxtGlassTipCardDesc"), 12 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
         }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
@@ -511,9 +516,6 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
                     Ev.SelfCall(TEXT("UpdateCardTooltip"));
                 });
                 Ev.SelfCall(TEXT("UpdateCardHoverCostBadge"));
-            });
-            Ev.SelfCall(TEXT("TickCardGainAnim"), {
-                FK2Arg::Named(TEXT("DeltaTime"), Ev.Param(TEXT("InDeltaTime"))),
             });
         });
         Ev.End();

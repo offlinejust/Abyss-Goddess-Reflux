@@ -173,14 +173,15 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                    FbFace && FbFace->LoadingPolicy == EFontLoadingPolicy::Inline && FbBytes > 200000 &&
                                    FMath::IsNearlyEqual(FbScale, 0.85f, 0.02f);
         UTexture2D* HelpTex  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
-        const bool bHelpCropped = HelpTex != nullptr && HelpTex->GetSizeX() <= 256 && HelpTex->GetSizeY() <= 256;
+        const int32 HelpW = HelpTex ? (HelpTex->Source.IsValid() ? HelpTex->Source.GetSizeX() : HelpTex->GetSizeX()) : 0;
+        const int32 HelpH = HelpTex ? (HelpTex->Source.IsValid() ? HelpTex->Source.GetSizeY() : HelpTex->GetSizeY()) : 0;
+        const bool bHelpCropped = HelpW > 0 && HelpW <= 256 && HelpH > 0 && HelpH <= 256;
         UTexture2D* LineTex  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol"));
         UTexture2D* FrameTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HeadingFrame.T_DGR_HeadingFrame"));
 
         Check(bFontInlineOk && bHelpCropped && LineTex != nullptr && FrameTex != nullptr,
               FString::Printf(TEXT("V11 Composite Amarante+NotoSerif font & cropped HelpIcon (font=%d priB=%d fbB=%d fbS=%.2f help=%dx%d line=%d frame=%d)"),
-                              bFontInlineOk ? 1 : 0, FaceBytes, FbBytes, FbScale,
-                              HelpTex ? HelpTex->GetSizeX() : 0, HelpTex ? HelpTex->GetSizeY() : 0,
+                              bFontInlineOk ? 1 : 0, FaceBytes, FbBytes, FbScale, HelpW, HelpH,
                               LineTex != nullptr ? 1 : 0, FrameTex != nullptr ? 1 : 0));
     }
 
@@ -224,106 +225,9 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         Check(bSlotOk && bApiOk && bCloseClearsVis,
               FString::Printf(TEXT("V11 Dwarf subtitles slot, HUD restore API & OnClosed cleanup (slot=%d api=%d closeClear=%d)"),
                               bSlotOk ? 1 : 0, bApiOk ? 1 : 0, bCloseClearsVis ? 1 : 0));
-
-        // 4. Card-gain flight animation queue (TwoHands 2-card queue -> flip -> complete)
-        bool bCardFlyOk = false;
-        if (HudW) {
-            DGRK2::FDGRFunctionCall Enq1(HudW, TEXT("EnqueueCardGainAnim"));
-            if (!Enq1.IsValid()) ++OutMissingFuncCalls;
-            Enq1.Set<int32>(TEXT("DrinkID"), 10);
-            Enq1.Set<int32>(TEXT("SkillID"), 1);
-            Enq1.Set<int32>(TEXT("Rank"),    1);
-            Enq1.Exec();
-
-            DGRK2::FDGRFunctionCall Enq2(HudW, TEXT("EnqueueCardGainAnim"));
-            Enq2.Set<int32>(TEXT("DrinkID"), 20);
-            Enq2.Set<int32>(TEXT("SkillID"), 2);
-            Enq2.Set<int32>(TEXT("Rank"),    1);
-            Enq2.Exec();
-
-            const bool bStarted = GetBool(HudW, TEXT("bCardGainAnimActive")) && GetInt(HudW, TEXT("CardGainAnimCount")) == 1;
-            // Tick past flip (0.48s)
-            DGRK2::FDGRFunctionCall T1(HudW, TEXT("TickCardGainAnim"));
-            T1.Set<float>(TEXT("DeltaTime"), 0.50f);
-            T1.Exec();
-            const bool bFlipped = GetBool(HudW, TEXT("bCardGainFlipped"));
-            // Tick past first card end (0.50 + 0.50 = 1.00 > 0.95) -> starts 2nd card
-            DGRK2::FDGRFunctionCall T2(HudW, TEXT("TickCardGainAnim"));
-            T2.Set<float>(TEXT("DeltaTime"), 0.50f);
-            T2.Exec();
-            const bool bSecondStarted = GetBool(HudW, TEXT("bCardGainAnimActive")) && GetInt(HudW, TEXT("CardGainAnimCount")) == 2;
-            // Tick past second card end
-            DGRK2::FDGRFunctionCall T3(HudW, TEXT("TickCardGainAnim"));
-            T3.Set<float>(TEXT("DeltaTime"), 1.00f);
-            T3.Exec();
-            const bool bFinishedAll = !GetBool(HudW, TEXT("bCardGainAnimActive"));
-
-            bCardFlyOk = bStarted && bFlipped && bSecondStarted && bFinishedAll;
-        }
-        Check(bCardFlyOk, TEXT("V11 CardGain 2-card queue animation (pop-in -> flip -> fly -> complete)"));
     }
 
-    // ------------------------------------------------------------------------
-    // 5. Enlarged GlassBadges + BarCounter IntoxGain animation & bManuallyRedraw restore
-    // ------------------------------------------------------------------------
-    {
-        FActorSpawnParameters SP;
-        SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        AActor* BC = World->SpawnActor<AActor>(CounterCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
-        UWidgetComponent* Badge0 = BC ? Cast<UWidgetComponent>(GetObj(BC, TEXT("GlassBadge0"))) : nullptr;
-        UWidgetComponent* LeftWC = BC ? Cast<UWidgetComponent>(GetObj(BC, TEXT("LeftScreenWidget"))) : nullptr;
-        UWidgetComponent* RightWC = BC ? Cast<UWidgetComponent>(GetObj(BC, TEXT("RightScreenWidget"))) : nullptr;
-
-        const float BadgeWorldSize = Badge0 ? (Badge0->GetDrawSize().Y * Badge0->GetRelativeScale3D().Y) : 0.0f;
-        const bool bBadgeBig = Badge0 != nullptr &&
-                               FMath::IsNearlyEqual(Badge0->GetDrawSize().Y, 256.0f, 1.0f) &&
-                               BadgeWorldSize >= 22.0f &&
-                               Badge0->GetRelativeLocation().Z >= 22.0f;
-        Check(bBadgeBig,
-              FString::Printf(TEXT("V11 Enlarged non-clipping GlassBadge0 (drawY=%.0f worldSize=%.1fuu >= 22, Z=%.1f >= 22)"),
-                              Badge0 ? Badge0->GetDrawSize().Y : 0.0f, BadgeWorldSize,
-                              Badge0 ? Badge0->GetRelativeLocation().Z : 0.0f));
-
-        bool bIntoxOk = false;
-        if (BC && LeftWC && RightWC) {
-            DGRK2::FDGRFunctionCall PlayAnim(BC, TEXT("Multicast_PlayIntoxGainAnim"));
-            if (!PlayAnim.IsValid()) ++OutMissingFuncCalls;
-            PlayAnim.Set<int32>(TEXT("FamDrink0"),    20);
-            PlayAnim.Set<int32>(TEXT("FamDrink1"),    0);
-            PlayAnim.Set<int32>(TEXT("PlayerDrink0"), 10);
-            PlayAnim.Set<int32>(TEXT("PlayerDrink1"), 0);
-            PlayAnim.Set<int32>(TEXT("FamFrom"),      0);
-            PlayAnim.Set<int32>(TEXT("FamTo"),        5);
-            PlayAnim.Set<int32>(TEXT("FamMax"),       6);
-            PlayAnim.Set<int32>(TEXT("FamDelta"),     5);
-            PlayAnim.Set<int32>(TEXT("PlayerFrom"),   0);
-            PlayAnim.Set<int32>(TEXT("PlayerTo"),     1);
-            PlayAnim.Set<int32>(TEXT("PlayerMax"),    15);
-            PlayAnim.Set<int32>(TEXT("PlayerDelta"),  1);
-            PlayAnim.Set<float>(TEXT("AnimDuration"), 1.65f);
-            PlayAnim.Exec();
-
-            const bool bPausedRedraw = GetBool(BC, TEXT("bIntoxManualRedrawPaused")) &&
-                                       !LeftWC->GetManuallyRedraw() && !RightWC->GetManuallyRedraw();
-
-            // Mid-anim FlipToSideA MUST immediately restore SetManuallyRedraw(true)
-            DGRK2::FDGRFunctionCall FlipA(BC, TEXT("FlipToSideA"));
-            FlipA.Exec();
-            const bool bRestoredOnAbort = !GetBool(BC, TEXT("bIntoxManualRedrawPaused")) &&
-                                          LeftWC->GetManuallyRedraw() && RightWC->GetManuallyRedraw();
-
-            // Re-run and tick to completion
-            PlayAnim.Exec();
-            DGRK2::FDGRFunctionCall TickA(BC, TEXT("TickIntoxGainAnim"));
-            TickA.Set<float>(TEXT("DeltaSeconds"), 1.75f);
-            TickA.Exec();
-            const bool bRestoredOnEnd = !GetBool(BC, TEXT("bIntoxManualRedrawPaused")) &&
-                                        LeftWC->GetManuallyRedraw() && RightWC->GetManuallyRedraw();
-
-            bIntoxOk = bPausedRedraw && bRestoredOnAbort && bRestoredOnEnd;
-        }
-        Check(bIntoxOk, TEXT("V11 BarCounter IntoxGain smooth anim pauses bManuallyRedraw and restores on abort & completion"));
-    }
+    // (Detailed Snap2 monitor/intox/3D card/GlassBadge/GlassTooltip checks live in DGRVerifyV11Snap2.cpp)
 
     // ------------------------------------------------------------------------
     // 6. BattleCore pre-drink hold -> TriggerIntoxGainAnimation & Breakthrough CardGain suppression
@@ -551,23 +455,46 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 bDrawerOk = bInitClosed && bScrimVisible && bFocusableEsc && bOpenedOk && bClosedOk;
             }
         }
-        // Verify W_DGR_SoulReplaceHUD header wrap + auto-sized panel & HUD_SpaceRig stub load
+        // Verify W_DGR_SoulReplaceHUD header + slot wrap + auto-sized panel & HUD_SpaceRig restore runtime test
         bool bSoulWrapOk = false;
         if (UClass* SoulRepCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_SoulReplaceHUD.W_DGR_SoulReplaceHUD_C"))) {
             if (UUserWidget* SRW = CreateWidget<UUserWidget>(World, SoulRepCls)) {
                 SRW->Initialize();
-                UTextBlock* HdrTB = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtReplaceHeader")));
-                UWidget* RepPan   = Cast<UWidget>(GetObj(SRW, TEXT("ReplaceSlotsPanel")));
+                UTextBlock* HdrTB  = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtReplaceHeader")));
+                UTextBlock* Slot0TB = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtSlot0")));
+                USizeBox* RepSB    = Cast<USizeBox>(GetObj(SRW, TEXT("ReplaceSlotsSizeBox")));
+                UWidget* RepPan    = Cast<UWidget>(GetObj(SRW, TEXT("ReplaceSlotsPanel")));
                 UCanvasPanelSlot* RepSlot = RepPan ? Cast<UCanvasPanelSlot>(RepPan->Slot) : nullptr;
                 FBoolProperty* WrapP = FindFProperty<FBoolProperty>(UTextLayoutWidget::StaticClass(), TEXT("AutoWrapText"));
-                const bool bWrapOn = HdrTB && WrapP && WrapP->GetPropertyValue_InContainer(HdrTB);
-                bSoulWrapOk = bWrapOn && RepSlot != nullptr && RepSlot->GetAutoSize();
+                const bool bWrapOn = HdrTB && Slot0TB && WrapP &&
+                                     WrapP->GetPropertyValue_InContainer(HdrTB) &&
+                                     WrapP->GetPropertyValue_InContainer(Slot0TB);
+                bSoulWrapOk = bWrapOn && RepSlot != nullptr && RepSlot->GetAutoSize() &&
+                              RepSB != nullptr && FMath::IsNearlyEqual(RepSB->WidthOverride, 460.0f, 1.0f);
             }
         }
-        const bool bSpaceRigStubOk = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/HUD_SpaceRig/HUD_SpaceRig.HUD_SpaceRig_C")) != nullptr;
-        Check(bSoulWrapOk && bSpaceRigStubOk,
-              FString::Printf(TEXT("V11 SoulReplace header AutoWrap+AutoSize & HUD_SpaceRig stub (wrap=%d stub=%d)"),
-                              bSoulWrapOk ? 1 : 0, bSpaceRigStubOk ? 1 : 0));
+        bool bSpaceRigRestoreOk = false;
+        if (UClass* SRHudCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/HUD_SpaceRig/HUD_SpaceRig.HUD_SpaceRig_C"))) {
+            UUserWidget* SRHudW = CreateWidget<UUserWidget>(World, SRHudCls);
+            FActorSpawnParameters SP;
+            SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* BrSR = World->SpawnActor<AActor>(BridgeCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            if (SRHudW && BrSR) {
+                SRHudW->Initialize();
+                SRHudW->SetVisibility(ESlateVisibility::Collapsed);
+                if (FBoolProperty* PH = CastField<FBoolProperty>(BridgeCls->FindPropertyByName(TEXT("bVanillaSpaceRigHUDHidden")))) {
+                    PH->SetPropertyValue_InContainer(BrSR, true);
+                }
+                DGRK2::FDGRFunctionCall RestFn(BrSR, TEXT("RestoreVanillaSpaceRigHUD"));
+                if (!RestFn.IsValid()) ++OutMissingFuncCalls;
+                RestFn.Exec();
+                bSpaceRigRestoreOk = !GetBool(BrSR, TEXT("bVanillaSpaceRigHUDHidden")) &&
+                                     SRHudW->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
+            }
+        }
+        Check(bSoulWrapOk && bSpaceRigRestoreOk,
+              FString::Printf(TEXT("V11 SoulReplace AutoWrap(hdr+slots)+AutoSize & HUD_SpaceRig runtime restore (wrap=%d restore=%d)"),
+                              bSoulWrapOk ? 1 : 0, bSpaceRigRestoreOk ? 1 : 0));
         const bool bBridgeExtApi = BridgeCls->FindFunctionByName(TEXT("ToggleHelpDrawer")) != nullptr &&
                                    BridgeCls->FindFunctionByName(TEXT("CloseHelpDrawer")) != nullptr &&
                                    BridgeCls->FindFunctionByName(TEXT("TryInjectSpaceRigExtensions")) != nullptr &&
@@ -595,12 +522,17 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 // Start standing (TotalFrames == 1 after BeginPlay -> OnRep_bCombatMode -> RefreshNonCombatVisualState)
                 dInit = (GetInt(FM, TEXT("TotalFrames")) == 1) ? 1 : 0;
 
-                // Enable jukebox dance outside combat -> TotalFrames > 1 (animated idle)
+                // Enable jukebox dance outside combat -> real dance clip (Idle_B_00 or Idle_B_01, never static Idle_A_00)
                 DGRK2::FDGRFunctionCall SetDance(FM, TEXT("SetJukeboxDanceMode"));
                 if (!SetDance.IsValid()) ++OutMissingFuncCalls;
                 SetDance.Set<bool>(TEXT("bDance"), true);
                 SetDance.Exec();
-                dDance = (GetBool(FM, TEXT("bJukeboxDanceMode")) && GetInt(FM, TEXT("TotalFrames")) > 1) ? 1 : 0;
+                FName DanceClip = NAME_None;
+                if (FNameProperty* PC = CastField<FNameProperty>(FemmeCls->FindPropertyByName(TEXT("CurrentClipRowName")))) {
+                    DanceClip = PC->GetPropertyValue_InContainer(FM);
+                }
+                const bool bIsRealDance = (DanceClip == FName(TEXT("DA_FamAnim_Idle_B_00")) || DanceClip == FName(TEXT("DA_FamAnim_Idle_B_01")));
+                dDance = (GetBool(FM, TEXT("bJukeboxDanceMode")) && GetInt(FM, TEXT("TotalFrames")) > 1 && bIsRealDance) ? 1 : 0;
 
                 // Voice finish outside combat must preserve dance (not reset to standing)
                 DGRK2::FDGRFunctionCall VoiceEnd(FM, TEXT("HandleVoiceFinished"));
@@ -711,6 +643,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                               bSoulCleanOk ? 1 : 0, bEnCleanOk ? 1 : 0));
     }
 
+    Failures += RunSnap2Checks(World, OutMissingFuncCalls);
     return Failures;
 }
 

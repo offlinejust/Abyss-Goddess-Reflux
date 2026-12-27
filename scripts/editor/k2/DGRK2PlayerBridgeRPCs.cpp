@@ -276,19 +276,6 @@ bool AddPlayerBridgeRPCsAndOnReps(
         Ev.End();
     }
 
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayCardGainAnim"), Diag, {}, kNetClientRel);
-        FK2Val PW = Ev.Var(TEXT("PlayerHUDWidget"));
-        Ev.If(PW.IsValidObj(), [&] {
-            Ev.CallOn(PW, PHUDClass, TEXT("EnqueueCardGainAnim"), {
-                FK2Arg::Named(TEXT("DrinkID"), Ev.Param(TEXT("DrinkID"))),
-                FK2Arg::Named(TEXT("SkillID"), Ev.Param(TEXT("SkillID"))),
-                FK2Arg::Named(TEXT("Rank"),    Ev.Param(TEXT("Rank"))),
-            });
-        });
-        Ev.End();
-    }
-
     // --- All OnRep handlers ---
     { FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("RepCombatHudRevision"), Diag); R.SelfCall(TEXT("RefreshLocalCombatHUD")); R.End(); }
     for (const TCHAR* V : { TEXT("bRepCanActivateIronWill"), TEXT("RepCurrentLP"), TEXT("bRepCanSurrender") }) {

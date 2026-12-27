@@ -401,7 +401,7 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
                 FK2Arg::Out(Heav, TEXT("bIsHeaven")),
             });
             K2Ops::SetComponentRelRot(F, F.Var(TEXT("CoinMesh")),
-                K2Ops::MakeRotator(F, K2Ops::SelectFloat(F, Heav, F.Float(0.0f), F.Float(180.0f)), F.Float(0.0f), F.Float(0.0f)));
+                K2Ops::MakeRotator(F, K2Ops::SelectFloat(F, Heav, F.Float(-90.0f), F.Float(90.0f)), F.Float(0.0f), F.Float(0.0f)));
         });
         F.End();
     }
@@ -414,6 +414,7 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     // StartCoinFlip(SkillRank), StopCoinFlipAtPhase(ClientStopPhase), HideCoin()
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StartCoinFlip"), Diag, { FK2ParamSpec::In(TEXT("SkillRank"), IntT) });
+        K2Ops::ClearSelfTimer(F, TEXT("HideCoin"));
         FK2Val Spd; F.SelfCall(TEXT("GetRotateSpeedForRank"), { FK2Arg::Named(TEXT("SkillRank"), F.Param(TEXT("SkillRank"))), FK2Arg::Out(Spd, TEXT("SpeedPercent")) });
         F.Set(TEXT("RotateSpeedPercent"), Spd);
         FK2Val Now; F.SelfCall(TEXT("GetSyncedServerTime"), { FK2Arg::Out(Now, TEXT("ServerTime")) });
@@ -445,23 +446,32 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
             F.Set(TEXT("bAccepted"), true);
             F.Set(TEXT("bIsHeaven"), Heav);
             F.Set(TEXT("ResultDrinkID"), DID);
+            F.If(F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                K2Ops::SetSelfTimer(F, TEXT("HideCoin"), F.Float(1.40f), false);
+            });
         });
         F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("HideCoin"), Diag);
+        K2Ops::ClearSelfTimer(F, TEXT("HideCoin"));
         F.Set(TEXT("bCoinActive"), false);
         F.Set(TEXT("FinalStopPhase"), -1);
         F.SelfCall(TEXT("SyncCoinVisual"));
         F.End();
     }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        K2Ops::ClearSelfTimer(Ev, TEXT("HideCoin"));
+        Ev.End();
+    }
 
-    // ReceiveTick: spin CoinMesh while bCoinActive && FinalStopPhase == -1
+    // ReceiveTick: spin CoinMesh upright facing seated dwarf (+Y via Actor Yaw=90, Pitch = P*20 - 90 matches ResolveCoinPhase)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
         Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bCoinActive")), Ev.Var(TEXT("FinalStopPhase")) == -1), [&] {
             FK2Val P; Ev.SelfCall(TEXT("GetCurrentPhase"), { FK2Arg::Out(P, TEXT("Phase")) });
-            FK2Val Rot = K2Ops::MakeRotator(Ev, K2Ops::IntToFloat(Ev, P) * 20.0f, Ev.Float(0.0f), Ev.Float(0.0f));
+            FK2Val Rot = K2Ops::MakeRotator(Ev, (K2Ops::IntToFloat(Ev, P) * 20.0f) - 90.0f, Ev.Float(0.0f), Ev.Float(0.0f));
             K2Ops::SetComponentRelRot(Ev, Ev.Var(TEXT("CoinMesh")), Rot);
         });
         Ev.End();

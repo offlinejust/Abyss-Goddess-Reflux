@@ -98,6 +98,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("LastAppliedClipRowName"), NmT,   TEXT("None"));
     AddV(TEXT("bCombatMode"),            BoolT, TEXT("false"), true, true);
     AddV(TEXT("bJukeboxDanceMode"),      BoolT, TEXT("false"), true, true);
+    AddV(TEXT("JukeboxDanceClipRow"),    NmT,   TEXT("DA_FamAnim_Idle_B_00"), true, true);
     AddV(TEXT("DefaultIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"));
     AddV(TEXT("CurrentIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, false);
     AddV(TEXT("QueuedClipRowName"),      NmT,   TEXT("None"), true, false);
@@ -261,9 +262,40 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
 
-    // 2. ApplyStandingPose, RefreshNonCombatVisualState, OnRep_bCombatMode, OnRep_bJukeboxDanceMode, SetCombatMode, SetJukeboxDanceMode
+    // 2. StopPukeSparks, SpawnPukeSparks, ApplyStandingPose, RefreshNonCombatVisualState, OnRep_*, SetCombatMode, SetJukeboxDanceMode
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopPukeSparks"), Diag);
+        K2Ops::ClearSelfTimer(F, TEXT("StopPukeSparks"));
+        F.If(F.Var(TEXT("ActivePukeSparkComp")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("Deactivate"));
+            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), {
+                FK2Arg::Named(TEXT("Object"), F.Self()),
+            });
+            F.Set(TEXT("ActivePukeSparkComp"), F.NullObj(UParticleSystemComponent::StaticClass()));
+        });
+        F.Set(TEXT("bPukeSparkSpawned"), false);
+        F.Set(TEXT("PukeSparkDelay"),    -1.0f);
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnPukeSparks"), Diag);
+        F.SelfCall(TEXT("StopPukeSparks"));
+        F.Set(TEXT("bPukeSparkSpawned"), true);
+        FK2Val PS = F.LoadAsset(F.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_DiscoStarDust.P_DiscoStarDust")), UParticleSystem::StaticClass());
+        F.If(PS.IsValidObj(), [&] {
+            F.Set(TEXT("ActivePukeSparkComp"), F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), {
+                FK2Arg::Named(TEXT("EmitterTemplate"), PS),
+                FK2Arg::Named(TEXT("Location"),        K2Ops::MakeVector(F, 2312.6f, -764.0f, -604.0f)),
+                FK2Arg::Named(TEXT("Scale"),           K2Ops::MakeVector(F, 0.35f, 0.35f, 0.35f)),
+                FK2Arg::Named(TEXT("bAutoDestroy"),    F.Bool(true)),
+            }));
+            K2Ops::SetSelfTimer(F, TEXT("StopPukeSparks"), F.Float(3.5f), false);
+        });
+        F.End();
+    }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyStandingPose"), Diag);
+        F.SelfCall(TEXT("StopPukeSparks"));
         K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.0f, 0.0f, 95.0f));
         K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.98f, 1.90f, 1.0f));
         F.Set(TEXT("TotalFrames"),   1);
@@ -282,12 +314,16 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshNonCombatVisualState"), Diag);
         F.If(F.BoolAnd(!F.Var(TEXT("bCombatMode")), !F.Var(TEXT("bDefeatSequenceActive"))), [&] {
             F.IfElse(F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0), [&] {
-                F.Set(TEXT("CurrentIdleRowName"), F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+                F.Local(TEXT("DanceClip"), F.Var(TEXT("JukeboxDanceClipRow")));
+                F.If(F.Var(TEXT("DanceClip")) == F.Name(NAME_None), [&] {
+                    F.Set(TEXT("DanceClip"), F.Name(TEXT("DA_FamAnim_Idle_B_00")));
+                });
+                F.Set(TEXT("CurrentIdleRowName"), F.Var(TEXT("DanceClip")));
                 F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
                 F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));
                 F.Set(TEXT("bHoldLastFrame"),     false);
-                F.If(F.BoolOr(F.Var(TEXT("TotalFrames")) <= 1, F.Var(TEXT("LastAppliedClipRowName")) != F.Name(TEXT("DA_FamAnim_Idle_A_00"))), [&] {
-                    F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Name(TEXT("DA_FamAnim_Idle_A_00"))) });
+                F.If(F.BoolOr(F.Var(TEXT("TotalFrames")) <= 1, F.Var(TEXT("LastAppliedClipRowName")) != F.Var(TEXT("DanceClip"))), [&] {
+                    F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("DanceClip"))) });
                 });
             }, [&] {
                 F.SelfCall(TEXT("ApplyStandingPose"));
@@ -312,8 +348,20 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("JukeboxDanceClipRow"), Diag);
+        F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        F.End();
+    }
+    {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetJukeboxDanceMode"), Diag, { FK2ParamSpec::In(TEXT("bDance"), BoolT) });
         F.If(F.Var(TEXT("bJukeboxDanceMode")) != F.Param(TEXT("bDance")), [&] {
+            F.If(F.Param(TEXT("bDance")), [&] {
+                F.IfElse(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(1)) == 0, [&] {
+                    F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_00")));
+                }, [&] {
+                    F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_01")));
+                });
+            });
             F.Set(TEXT("bJukeboxDanceMode"), F.Param(TEXT("bDance")));
             F.SelfCall(TEXT("OnRep_bJukeboxDanceMode"));
         });
@@ -434,33 +482,6 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
             F.If(F.BoolAnd(F.Var(TEXT("bCombatMode")), !F.Var(TEXT("bDefeatSequenceActive"))), [&] {
                 F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Param(TEXT("NewIdleClip"))) });
             });
-        });
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopPukeSparks"), Diag);
-        F.If(F.Var(TEXT("ActivePukeSparkComp")).IsValidObj(), [&] {
-            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("Deactivate"));
-            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), {
-                FK2Arg::Named(TEXT("Object"), F.Self()),
-            });
-            F.Set(TEXT("ActivePukeSparkComp"), F.NullObj(UParticleSystemComponent::StaticClass()));
-        });
-        F.Set(TEXT("bPukeSparkSpawned"), false);
-        F.Set(TEXT("PukeSparkDelay"),    -1.0f);
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnPukeSparks"), Diag);
-        F.Set(TEXT("bPukeSparkSpawned"), true);
-        FK2Val PS = F.LoadAsset(F.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_DiscoStarDust.P_DiscoStarDust")), UParticleSystem::StaticClass());
-        F.If(PS.IsValidObj(), [&] {
-            F.Set(TEXT("ActivePukeSparkComp"), F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), {
-                FK2Arg::Named(TEXT("EmitterTemplate"), PS),
-                FK2Arg::Named(TEXT("Location"),        K2Ops::MakeVector(F, 2312.6f, -764.0f, -604.0f)),
-                FK2Arg::Named(TEXT("Scale"),           K2Ops::MakeVector(F, 0.45f, 0.45f, 0.45f)),
-                FK2Arg::Named(TEXT("bAutoDestroy"),    F.Bool(true)),
-            }));
         });
         F.End();
     }

@@ -90,6 +90,7 @@ UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FStr
     AddVar(TEXT("FemmeBillboard"),         FK2Emitter::PinObject(FemmeClass), TEXT(""), true);
     AddVar(TEXT("TipJarUsable"),           FK2Emitter::PinObject(UInstantUsable::StaticClass()));
     AddVar(TEXT("TipReactionCount"),       IntT,  TEXT("0"));
+    AddVar(TEXT("LastTipVoiceIdx"),        IntT,  TEXT("-1"));
     AddVar(TEXT("bBarInteractionsBound"),  BoolT, TEXT("false"));
     AddVar(TEXT("BartenderActor"),         FK2Emitter::PinObject(ASpaceRigBar::StaticClass()));
     AddVar(TEXT("LloydHiddenCount"),       IntT,  TEXT("0"));

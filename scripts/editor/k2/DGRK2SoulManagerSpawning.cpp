@@ -332,30 +332,33 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
             });
         });
 
-        F.DeclareLocal(TEXT("PickIdx"), IntT);
+        F.DeclareLocal(TEXT("PickIdx"),         IntT);
+        F.DeclareLocal(TEXT("CachedSpArrIdx"),  IntT);
+        F.DeclareLocal(TEXT("CachedFreeSpot"),  IntT);
+        F.DeclareLocal(TEXT("CachedChosenRow"), NameT);
         F.ForRange(F.Int(0), F.Int(3), [&](const FK2Val&) {
             F.IfAnd({
                 [&] { return F.ArrLen(F.Var(TEXT("PoolRows"))) > 0; },
                 [&] { return F.ArrLen(F.Var(TEXT("FreeSpots"))) > 0; },
             }, [&] {
                 FK2Val MaxSpIdx = K2Ops::MaxInt(F, F.ArrLen(F.Var(TEXT("FreeSpots"))) - 1, F.Int(0));
-                FK2Val PickSpArrIdx = K2Ops::RandomIntInRange(F, F.Int(0), MaxSpIdx);
-                FK2Val FreeSpot = F.ArrGet(F.Var(TEXT("FreeSpots")), PickSpArrIdx);
-                F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), PickSpArrIdx);
+                F.Set(TEXT("CachedSpArrIdx"), K2Ops::RandomIntInRange(F, F.Int(0), MaxSpIdx));
+                F.Set(TEXT("CachedFreeSpot"), F.ArrGet(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx"))));
+                F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx")));
 
                 K2Ops::EmitWeightedPickInt(F, F.Var(TEXT("PoolW")), TEXT("PickIdx"), TEXT("SoulPick"));
                 F.If(F.Var(TEXT("PickIdx")) >= 0, [&] {
-                    FK2Val ChosenRow = F.ArrGet(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx")));
+                    F.Set(TEXT("CachedChosenRow"), F.ArrGet(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx"))));
                     FK2Val Price, bSG;
                     F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
-                        FK2Arg::Named(TEXT("SoulRowName"), ChosenRow),
+                        FK2Arg::Named(TEXT("SoulRowName"), F.Var(TEXT("CachedChosenRow"))),
                         FK2Arg::Out(Price, TEXT("Price")),
                         FK2Arg::Out(bSG,   TEXT("bIsSilverOrGold")),
                     });
                     F.SelfCall(TEXT("SpawnSoulAtSpot"), {
-                        FK2Arg::Named(TEXT("RowName"),         ChosenRow),
+                        FK2Arg::Named(TEXT("RowName"),         F.Var(TEXT("CachedChosenRow"))),
                         FK2Arg::Named(TEXT("Price"),           Price),
-                        FK2Arg::Named(TEXT("SpotIndex"),       FreeSpot),
+                        FK2Arg::Named(TEXT("SpotIndex"),       F.Var(TEXT("CachedFreeSpot"))),
                         FK2Arg::Named(TEXT("bIsCursed"),       F.Bool(false)),
                         FK2Arg::Named(TEXT("bIsSilverOrGold"), bSG),
                     });

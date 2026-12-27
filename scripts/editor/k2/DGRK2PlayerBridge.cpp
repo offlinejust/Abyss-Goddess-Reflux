@@ -124,11 +124,6 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulAbsorbed"),    Diag, { FK2ParamSpec::In(TEXT("SoulRowName"), NameT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"),    Diag, { FK2ParamSpec::In(TEXT("SoulCount"), IntT) }, kNetClientRel).End();
-    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayCardGainAnim"),      Diag, {
-        FK2ParamSpec::In(TEXT("DrinkID"), IntT),
-        FK2ParamSpec::In(TEXT("SkillID"), IntT),
-        FK2ParamSpec::In(TEXT("Rank"),    IntT),
-    }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("ToggleHelpDrawer"),                Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("CloseHelpDrawer"),                 Diag).End();
@@ -217,7 +212,7 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
 
-    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C (and GetHUDWidget fallback)
+    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"), Diag);
         F.If(F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
@@ -233,17 +228,6 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                 F.If(SRW.IsValidObj(), [&] {
                     F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
                         FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
-                    });
-                });
-            });
-            F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
-                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
-                F.If(HUD.IsValidObj(), [&] {
-                    FK2Val MainW = F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("GetHUDWidget"));
-                    F.If(MainW.IsValidObj(), [&] {
-                        F.CallOn(MainW, UWidget::StaticClass(), TEXT("SetVisibility"), {
-                            FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
-                        });
                     });
                 });
             });
@@ -431,7 +415,13 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                                     F.ForEach(FoundHUDs, [&](const FK2Val&, const FK2Val& SRW) {
                                         F.If(SRW.IsValidObj(), [&] {
                                             F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
-                                                F.Set(TEXT("SavedVanillaHUDVis"), F.CallOn(SRW, UWidget::StaticClass(), TEXT("GetVisibility")));
+                                                FK2Val CurVis = F.CallOn(SRW, UWidget::StaticClass(), TEXT("GetVisibility"));
+                                                FK2Val IsAlreadyHidden = F.BoolOr(
+                                                    CurVis == F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)),
+                                                    CurVis == F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Hidden)));
+                                                F.If(!IsAlreadyHidden, [&] {
+                                                    F.Set(TEXT("SavedVanillaHUDVis"), CurVis);
+                                                });
                                                 F.Set(TEXT("bVanillaSpaceRigHUDHidden"), true);
                                             });
                                             F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {

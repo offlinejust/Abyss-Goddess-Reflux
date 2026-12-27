@@ -343,19 +343,25 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                     FK2Arg::Out(AlcMax, TEXT("AlcoholMax")), FK2Arg::Out(TrkCnt, TEXT("TrickCount")), FK2Arg::Out(HLim, TEXT("HandLimit")),
                                 });
                                 FK2Val SM = F.Var(TEXT("SoulAndRabbitManager"));
-                                F.If(SM.IsValidObj(), [&] { F.CallOn(SM, C.SoulMgr, TEXT("OnNewRoundStarting")); });
+                                F.Local(TEXT("EffAlcMax"),  AlcMax);
+                                F.Local(TEXT("EffHandLim"), HLim);
+                                F.If(SM.IsValidObj(), [&] {
+                                    F.CallOn(SM, C.SoulMgr, TEXT("OnNewRoundStarting"));
+                                    F.CallOn(SM, C.SoulMgr, TEXT("ApplyActivePlayerBonusesToBattleCore"), { FK2Arg::Named(TEXT("PlayerKey"), StartK) });
+                                    F.Set(TEXT("EffAlcMax"),  F.ExtGet(BC, C.Core, TEXT("PlayerAlcoholMax")));
+                                    F.Set(TEXT("EffHandLim"), F.ExtGet(BC, C.Core, TEXT("PlayerHandLimit")));
+                                });
                                 F.CallOn(BC, C.Core, TEXT("StartBattleRound"), {
                                     FK2Arg::Named(TEXT("Level"),              F.Var(TEXT("CurrentLevel"))),
                                     FK2Arg::Named(TEXT("Round"),              F.Var(TEXT("CurrentRound"))),
                                     FK2Arg::Named(TEXT("bInHardMode"),        F.Var(TEXT("bHardMode"))),
-                                    FK2Arg::Named(TEXT("InPlayerAlcMax"),     AlcMax),
+                                    FK2Arg::Named(TEXT("InPlayerAlcMax"),     F.Var(TEXT("EffAlcMax"))),
                                     FK2Arg::Named(TEXT("InPlayerTrickCount"), TrkCnt),
-                                    FK2Arg::Named(TEXT("InPlayerHandLimit"),  HLim),
+                                    FK2Arg::Named(TEXT("InPlayerHandLimit"),  F.Var(TEXT("EffHandLim"))),
                                     FK2Arg::Named(TEXT("InPlayerCoins"),      Coins),
                                     FK2Arg::Named(TEXT("InPlayerTotalXP"),    XP),
                                 });
                                 F.If(SM.IsValidObj(), [&] {
-                                    F.CallOn(SM, C.SoulMgr, TEXT("ApplyActivePlayerBonusesToBattleCore"), { FK2Arg::Named(TEXT("PlayerKey"), StartK) });
                                     F.MapAdd(F.Var(TEXT("PlayerHandInitializedByKey")), StartK, F.Bool(false));
                                 });
                                 F.SelfCall(TEXT("InitAllPaidPlayersHands"));

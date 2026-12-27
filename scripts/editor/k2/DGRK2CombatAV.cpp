@@ -288,24 +288,19 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             });
         });
 
-        // CardGain (targeted Client RPC to seated player's HUD for beer-emblem -> card flight)
+        // CardGain (world-space 3D flying card from right monitor beer emblem into seated dwarf, visible to all players)
         F.If(EvC == F.Name(TEXT("CardGain")), [&] {
-            FK2Val SC = F.Var(TEXT("SeatController"));
             FK2Val BC = F.Var(TEXT("BattleCore"));
-            F.IfAnd({ [&] { return SC.IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
-                FK2Val SPS = F.ExtGet(SC, SeatClass, TEXT("SeatedPlayerState"));
-                FK2Val Br;
-                F.IfAnd({ [&] { return SPS.IsValidObj(); }, [&] { return F.MapTryGet(F.Var(TEXT("PlayerBridges")), SPS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
-                    FK2Val Rk;
-                    F.CallOn(BC, CoreClass, TEXT("GetSkillRank"), {
-                        FK2Arg::Named(TEXT("SkillID"), PB),
-                        FK2Arg::Out(Rk, TEXT("Rank")),
-                    });
-                    F.CallOn(Br, BridgeClass, TEXT("Client_PlayCardGainAnim"), {
-                        FK2Arg::Named(TEXT("DrinkID"), PA),
-                        FK2Arg::Named(TEXT("SkillID"), PB),
-                        FK2Arg::Named(TEXT("Rank"),    Rk + 1),
-                    });
+            F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                FK2Val Rk;
+                F.CallOn(BC, CoreClass, TEXT("GetSkillRank"), {
+                    FK2Arg::Named(TEXT("SkillID"), PB),
+                    FK2Arg::Out(Rk, TEXT("Rank")),
+                });
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_PlayWorldCardGain"), {
+                    FK2Arg::Named(TEXT("DrinkID"), PA),
+                    FK2Arg::Named(TEXT("SkillID"), PB),
+                    FK2Arg::Named(TEXT("Rank"),    Rk + 1),
                 });
             });
         });

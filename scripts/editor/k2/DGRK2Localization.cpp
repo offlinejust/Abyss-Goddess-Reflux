@@ -217,18 +217,20 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         F.End();
     }
 
-    // 5. GetDrinkDisplayInfo(DrinkID, CultureOverride) -> (Name, IconPath, Alcohol)
+    // 5. GetDrinkDisplayInfo(DrinkID, CultureOverride) -> (Name, Description, IconPath, Alcohol)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetDrinkDisplayInfo"), Diag, {
             FK2ParamSpec::In(TEXT("DrinkID"),         IntT),
             FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
             FK2ParamSpec::Out(TEXT("Name"),           StrT),
+            FK2ParamSpec::Out(TEXT("Description"),    StrT),
             FK2ParamSpec::Out(TEXT("IconPath"),       StrT),
             FK2ParamSpec::Out(TEXT("Alcohol"),        IntT),
         });
-        F.Set(TEXT("Name"),     TEXT(""));
-        F.Set(TEXT("IconPath"), TEXT(""));
-        F.Set(TEXT("Alcohol"),  0);
+        F.Set(TEXT("Name"),        TEXT(""));
+        F.Set(TEXT("Description"), TEXT(""));
+        F.Set(TEXT("IconPath"),    TEXT(""));
+        F.Set(TEXT("Alcohol"),     0);
         F.If(F.Param(TEXT("DrinkID")) > 0, [&] {
             F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Param(TEXT("DrinkID"))), [&](const FK2Val& Row) {
                 F.Set(TEXT("Name"),    Row.Field(TEXT("DRGBeerName")));
@@ -246,6 +248,8 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                     F.If(DA.IsValidObj(), [&] {
                         FK2Val LocS = K2Ops::TextToString(F, F.ExtGet(DA, UDrinkableDataAsset::StaticClass(), TEXT("DrinkableName")));
                         F.If(K2Ops::StringLength(F, LocS) > 0, [&] { F.Set(TEXT("Name"), LocS); });
+                        FK2Val DescS = K2Ops::TextToString(F, F.ExtGet(DA, UDrinkableDataAsset::StaticClass(), TEXT("DrinkableDescription")));
+                        F.If(K2Ops::StringLength(F, DescS) > 0, [&] { F.Set(TEXT("Description"), DescS); });
                     });
                 });
             });
@@ -569,6 +573,59 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                     F.Set(TEXT("CardDesc"),     BaseDesc);
                     F.Set(TEXT("CardIconPath"), CI1);
                 });
+            });
+        });
+        F.End();
+    }
+
+    // 12. GetDrinkCardTooltipByID(DrinkID, CultureOverride) -> SSOT beer description + mapped card for HUD glass hover
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetDrinkCardTooltipByID"), Diag, {
+            FK2ParamSpec::In(TEXT("DrinkID"),         IntT),
+            FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
+            FK2ParamSpec::Out(TEXT("bFound"),         BoolT),
+            FK2ParamSpec::Out(TEXT("DrinkName"),      StrT),
+            FK2ParamSpec::Out(TEXT("DrinkDesc"),      StrT),
+            FK2ParamSpec::Out(TEXT("AlcoholText"),    StrT),
+            FK2ParamSpec::Out(TEXT("CardName"),       StrT),
+            FK2ParamSpec::Out(TEXT("CardDesc"),       StrT),
+        });
+        F.Set(TEXT("bFound"),      false);
+        F.Set(TEXT("DrinkName"),   TEXT(""));
+        F.Set(TEXT("DrinkDesc"),   TEXT(""));
+        F.Set(TEXT("AlcoholText"), TEXT(""));
+        F.Set(TEXT("CardName"),    TEXT(""));
+        F.Set(TEXT("CardDesc"),    TEXT(""));
+
+        FK2Val InID = F.Param(TEXT("DrinkID"));
+        F.If(InID > 0, [&] {
+            F.Local(TEXT("L_MatchAsset"), F.Str(TEXT("")));
+            for (const FBeerMappingRow& B : kDGRBeers) {
+                F.If(InID == B.Id, [&] { F.Set(TEXT("L_MatchAsset"), B.Asset); });
+            }
+            F.If(K2Ops::StringLength(F, F.Var(TEXT("L_MatchAsset"))) > 0, [&] {
+                FK2Val DN, DD;
+                F.SelfCall(TEXT("GetDrinkDisplayInfo"), {
+                    FK2Arg::Named(TEXT("DrinkID"),         InID),
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                    FK2Arg::Out(DN, TEXT("Name")),
+                    FK2Arg::Out(DD, TEXT("Description")),
+                });
+                FK2Val IsDGR, AlcT, CN, CD;
+                F.SelfCall(TEXT("GetBarDrinkCardMapping"), {
+                    FK2Arg::Named(TEXT("DrinkAssetName"),  F.Var(TEXT("L_MatchAsset"))),
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                    FK2Arg::Out(IsDGR, TEXT("bIsDGRDrink")),
+                    FK2Arg::Out(AlcT,  TEXT("AlcoholText")),
+                    FK2Arg::Out(CN,    TEXT("CardName")),
+                    FK2Arg::Out(CD,    TEXT("CardDesc")),
+                });
+                F.Set(TEXT("bFound"),      IsDGR);
+                F.Set(TEXT("DrinkName"),   DN);
+                F.Set(TEXT("DrinkDesc"),   DD);
+                F.Set(TEXT("AlcoholText"), AlcT);
+                F.Set(TEXT("CardName"),    CN);
+                F.Set(TEXT("CardDesc"),    CD);
             });
         });
         F.End();

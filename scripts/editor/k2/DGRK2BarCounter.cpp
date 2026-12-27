@@ -95,8 +95,9 @@ UBlueprint* BuildBarCounter(
     USkeletalMesh* ChainsSK    = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_FlowerChains.SK_DGR_FlowerChains"), OutErr);
     UAnimSequence* ChainsAnim  = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Bind.A_DGR_FlowerChains_Bind"), OutErr);
     UMaterialInterface* ShotLiquidMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ShotGlass_Liquid.M_DGR_ShotGlass_Liquid"), OutErr);
+    UMaterialInterface* CardMeshMat   = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_CardMesh.M_DGR_CardMesh"), OutErr);
 
-    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !CylinderSM || !ShotLiquidMat ||
+    if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !CylinderSM || !ShotLiquidMat || !CardMeshMat ||
         !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM || !StoolSM || !ChainsSK || !ChainsAnim) {
         OutErr = TEXT("Missing required BarCounter StaticMesh/SkeletalMesh/Anim assets");
         return nullptr;
@@ -136,9 +137,18 @@ UBlueprint* BuildBarCounter(
     USCS_Node* LeftScreenPivotNode  = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("LeftScreenPivot"), RootNode);
     USCS_Node* LeftScreenNode       = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("LeftScreenMesh"), LeftScreenPivotNode);
     USCS_Node* LeftWidgetNode       = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("LeftScreenWidget"), LeftScreenNode);
+    USCS_Node* LeftEmbN[2] = {
+        DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("LeftDrinkEmblem0"), LeftScreenNode),
+        DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("LeftDrinkEmblem1"), LeftScreenNode),
+    };
     USCS_Node* RightScreenPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("RightScreenPivot"), RootNode);
     USCS_Node* RightScreenNode      = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RightScreenMesh"), RightScreenPivotNode);
     USCS_Node* RightWidgetNode      = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("RightScreenWidget"), RightScreenNode);
+    USCS_Node* RightEmbN[2] = {
+        DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RightDrinkEmblem0"), RightScreenNode),
+        DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RightDrinkEmblem1"), RightScreenNode),
+    };
+    USCS_Node* FlyingCardNode       = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("FlyingCardMesh"), RootNode);
     USCS_Node* UsableBoxNode        = DGRBP::AddSCSComponent(BP, UBoxComponent::StaticClass(), TEXT("CounterUsableCollider"), RootNode);
     USCS_Node* UsableNode           = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("CounterUsable"));
     USCS_Node* StoolMeshNode        = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RestraintStoolMesh"), RootNode);
@@ -174,7 +184,7 @@ UBlueprint* BuildBarCounter(
         if (UWidgetComponent* WC = Cast<UWidgetComponent>(BadgeN[i]->ComponentTemplate)) {
             WC->SetWidgetSpace(EWidgetSpace::World);
             WC->SetWidgetClass(TSubclassOf<UUserWidget>(GlassBadgeWBP->GeneratedClass.Get()));
-            WC->SetDrawSize(FVector2D(256.0f, 256.0f));
+            WC->SetDrawSize(FVector2D(320.0f, 320.0f));
             WC->SetPivot(FVector2D(0.5f, 0.5f));
             WC->SetDrawAtDesiredSize(false);
             WC->SetManuallyRedraw(true);
@@ -183,9 +193,9 @@ UBlueprint* BuildBarCounter(
             WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             WC->SetCastShadow(false);
             WC->SetVisibility(false);
-            WC->SetRelativeLocation(FVector(ShotXs[i], 0.0f, 22.5f));
+            WC->SetRelativeLocation(FVector(ShotXs[i], 0.0f, 27.5f));
             WC->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(1.0f, 0.088f, 0.088f));
+            WC->SetRelativeScale3D(FVector(1.0f, 0.115f, 0.115f));
         }
     }
     Infra::ConfigureStaticMesh(CandelabraNode, CandelabraSM, FVector(54.0f, -23.0f, 0.0f), FRotator(0.0f, -32.0f, 0.0f));
@@ -216,13 +226,29 @@ UBlueprint* BuildBarCounter(
             WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             WC->SetCastShadow(false);
             WC->SetVisibility(false);
-            WC->SetRelativeLocation(FVector(0.0f, 1.05f, 29.0f));
+            WC->SetRelativeLocation(FVector(0.0f, 0.96f, 29.0f));
             WC->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(1.0f, 0.053125f, 0.053125f));
+            WC->SetRelativeScale3D(FVector(1.0f, 0.0545f, 0.0545f));
         }
     };
     ConfigScreenWidget(LeftWidgetNode,  ScreenLeftWBP->GeneratedClass);
     ConfigScreenWidget(RightWidgetNode, ScreenRightWBP->GeneratedClass);
+
+    // Floating world-space beer emblems above monitors (normal +Y, U=+X, V=-Z) & 3D flying card (normal -Y toward seated dwarf)
+    const FRotator FacePlusYRot  = FMatrix(FVector(1.f, 0.f, 0.f),  FVector(0.f, 0.f, -1.f), FVector(0.f, 1.f, 0.f),  FVector::ZeroVector).Rotator();
+    const FRotator FaceMinusYRot = FMatrix(FVector(-1.f, 0.f, 0.f), FVector(0.f, 0.f, -1.f), FVector(0.f, -1.f, 0.f), FVector::ZeroVector).Rotator();
+    for (int32 i = 0; i < 2; ++i) {
+        for (USCS_Node* EN : { LeftEmbN[i], RightEmbN[i] }) {
+            if (UStaticMeshComponent* EC = Infra::ConfigureStaticMesh(EN, PlaneSM, FVector(0.0f, 1.5f, 60.0f), FacePlusYRot, FVector(0.22f, 0.22f, 1.0f), true, CardMeshMat)) {
+                EC->SetCastShadow(false);
+                EC->SetVisibility(false);
+            }
+        }
+    }
+    if (UStaticMeshComponent* FC = Infra::ConfigureStaticMesh(FlyingCardNode, PlaneSM, FVector(-72.0f, -6.0f, 159.0f), FaceMinusYRot, FVector(0.22f, 0.22f, 1.0f), true, CardMeshMat)) {
+        FC->SetCastShadow(false);
+        FC->SetVisibility(false);
+    }
 
     if (UBoxComponent* BoxC = Cast<UBoxComponent>(UsableBoxNode->ComponentTemplate)) {
         BoxC->SetBoxExtent(FVector(105.0f, 65.0f, 65.0f));
@@ -301,7 +327,7 @@ UBlueprint* BuildBarCounter(
         AddV(*FString::Printf(TEXT("bWantBadgeVis%d"),   i), BoolT, TEXT("false"));
     }
 
-    if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, Diag) ||
+    if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, LocClass, Diag) ||
         !BuildBarCounterV11ChairAndChains(BP, ChainsAnim, Diag)) {
         OutErr = Diag.FormatSummary();
         return nullptr;
@@ -408,7 +434,8 @@ UBlueprint* BuildBarCounter(
             F.CallOn(F.Var(TEXT("LeftScreenWidget")),  UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
             F.CallOn(F.Var(TEXT("RightScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         }, [&] {
-            F.SelfCall(TEXT("StopIntoxGainAnim"));
+            F.SelfCall(TEXT("StopIntoxGainAnim"), { FK2Arg::Named(TEXT("bPreserveRightEmblems"), F.Bool(false)) });
+            F.SelfCall(TEXT("ResetWorldCardGainAnim"));
             F.Set(TEXT("bChainsLocked"), false);
             for (int32 i = 0; i < 3; ++i) {
                 F.Set(*FString::Printf(TEXT("bWantBadgeVis%d"), i), false);
@@ -481,8 +508,7 @@ UBlueprint* BuildBarCounter(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ClearTray"), Diag);
-        F.SelfCall(TEXT("StopIntoxGainAnim"));
-        F.Set(TEXT("bChainsLocked"),      false);
+        F.SelfCall(TEXT("StopIntoxGainAnim"), { FK2Arg::Named(TEXT("bPreserveRightEmblems"), F.Bool(true)) });
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
         for (int32 i = 0; i < 3; ++i) {
@@ -512,10 +538,11 @@ UBlueprint* BuildBarCounter(
         F.Set(TEXT("RepFamRuleGauge"), F.Param(TEXT("FamRuleGauge")));
         F.Set(TEXT("bChainsLocked"), F.BoolAnd(
             F.BoolAnd(F.Var(TEXT("bIsSideB")), F.Param(TEXT("bHasSeatedPlayer"))),
-            F.Param(TEXT("BattlePhase")) != 1));
+            F.BoolAnd(F.Param(TEXT("BattlePhase")) >= 2, F.Param(TEXT("BattlePhase")) != 12)));
 
         F.If(!F.Param(TEXT("bHasSeatedPlayer")), [&] {
-            F.SelfCall(TEXT("StopIntoxGainAnim"));
+            F.SelfCall(TEXT("StopIntoxGainAnim"), { FK2Arg::Named(TEXT("bPreserveRightEmblems"), F.Bool(false)) });
+            F.SelfCall(TEXT("ResetWorldCardGainAnim"));
         });
         FK2Val AnimBusy = F.Var(TEXT("IntoxAnimTimer")) > 0.0f;
         FK2Val LUO = F.CallOn(F.Var(TEXT("LeftScreenWidget")), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
@@ -623,7 +650,8 @@ UBlueprint* BuildBarCounter(
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("FlipToSideA"), Diag);
-        F.SelfCall(TEXT("StopIntoxGainAnim"));
+        F.SelfCall(TEXT("StopIntoxGainAnim"), { FK2Arg::Named(TEXT("bPreserveRightEmblems"), F.Bool(false)) });
+        F.SelfCall(TEXT("ResetWorldCardGainAnim"));
         F.Set(TEXT("bChainsLocked"),      false);
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
@@ -671,9 +699,16 @@ UBlueprint* BuildBarCounter(
         E.End();
     }
 
-    if (!BuildBarCounterTick(BP, Diag)) {
+    if (!BuildBarCounterTick(BP, BadgeWCls, Diag)) {
         OutErr = Diag.FormatSummary();
         return nullptr;
+    }
+
+    // ReceiveEndPlay: ensure tracked chain spark emitter is deactivated & destroyed cleanly
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        Ev.SelfCall(TEXT("StopChainSparks"));
+        Ev.End();
     }
 
     Infra::FActorCDOOptions Opts;

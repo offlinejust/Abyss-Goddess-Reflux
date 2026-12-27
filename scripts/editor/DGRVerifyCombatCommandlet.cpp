@@ -1951,8 +1951,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
                 Check(CoinClipOk && CoinScaleOk, TEXT("W_DGR_ScreenRight BoxCoinIcon clips and scales ImgCoinIcon >= 1.8x"));
                 Check(IWBlueOk, TEXT("W_DGR_ScreenRight ImgIronWillIcon is canonical DRG cyan-blue (B > R)"));
-                Check(CoinBoxW >= 107.0f && IWBoxW >= 107.0f && CoinFontSz >= 78 && IWFontSz >= 78,
-                      FString::Printf(TEXT("W_DGR_ScreenRight +50%% sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
+                Check(CoinBoxW >= 86.0f && IWBoxW >= 86.0f && CoinFontSz >= 70 && IWFontSz >= 70,
+                      FString::Printf(TEXT("W_DGR_ScreenRight fixed-band sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
                                       CoinBoxW, IWBoxW, CoinFontSz, IWFontSz));
             }
 
@@ -2075,10 +2075,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     const FString WName = WC->GetName();
                     if (WName.StartsWith(TEXT("GlassBadge"))) {
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
-                              WC->GetDrawSize().Equals(FVector2D(256.0f, 256.0f), 0.1f) &&
+                              WC->GetDrawSize().Equals(FVector2D(320.0f, 320.0f), 0.1f) &&
                               WC->GetManuallyRedraw() &&
                               FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, -90.0f, 1.0f),
-                              FString::Printf(TEXT("%s config World/256x256/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
+                              FString::Printf(TEXT("%s config World/320x320/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetRelativeRotation().Yaw));
                     } else {
