@@ -50,7 +50,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
 
     USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
     RootSB->SetMaxDesiredWidth(460.0f);
-    RootSB->SetVisibility(ESlateVisibility::Collapsed);
+    RootSB->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     UI.Tree->RootWidget = RootSB;
 
     UBorder* PadWrap = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterPadBorder"));
@@ -276,7 +276,7 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
 
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
-    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Collapsed);
+    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::SelfHitTestInvisible);
 
     // Dim backdrop button (click outside panel closes drawer; visible 0.62 alpha scrim via brush tint)
     UButton* BgClose = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnBackdropClose"));
@@ -315,7 +315,7 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
 
     UHorizontalBox* Header = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DrawerHeaderRow"));
     UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
-    UImage* HelpImg = UI.AddImage(TEXT("ImgHelpIcon"), FVector2D(28.0f, 28.0f), HelpTex);
+    UImage* HelpImg = UI.AddImage(TEXT("ImgHelpIcon"), FVector2D(32.0f, 32.0f), HelpTex);
     if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(HelpImg)) {
         HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
@@ -418,7 +418,7 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
         F.IfElse(F.Param(TEXT("bOpen")), [&] {
             F.SelfCall(TEXT("RefreshHelpContent"));
             F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
-                F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Visible)),
+                F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
             });
         }, [&] {
             F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {

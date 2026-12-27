@@ -163,12 +163,13 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     UBlueprint* BarOrderMenuStub     = Ctx.BarOrderMenuStub;
     UWidgetBlueprint* PreviewStub    = Ctx.BarOrderMenuPreviewStub;
     UWidgetBlueprint* TopBarResStub  = Ctx.TopBarResourcesStub;
+    UWidgetBlueprint* SpaceRigHUDStub = Ctx.HUDSpaceRigStub;
     UWidgetBlueprint* DrinkCardWBP   = Ctx.DrinkCardInfoWBP;
     UWidgetBlueprint* TopBarCoinsWBP = Ctx.TopBarHellCoinsWBP;
     UWidgetBlueprint* InfoDrawerWBP  = Ctx.InfoDrawerWBP;
     if (!BP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD ||
         !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !EscapeStatsWBP ||
-        !SoulCatalogBP || !BarOrderMenuStub || !PreviewStub || !TopBarResStub ||
+        !SoulCatalogBP || !BarOrderMenuStub || !PreviewStub || !TopBarResStub || !SpaceRigHUDStub ||
         !DrinkCardWBP || !TopBarCoinsWBP || !InfoDrawerWBP) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
@@ -180,6 +181,7 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     UClass* OrderMenuClass     = BarOrderMenuStub->GeneratedClass;
     UClass* PreviewClass       = PreviewStub->GeneratedClass;
     UClass* TopBarResClass     = TopBarResStub->GeneratedClass;
+    UClass* SpaceRigHUDClass   = SpaceRigHUDStub->GeneratedClass;
     UClass* DrinkCardInfoClass = DrinkCardWBP->GeneratedClass;
     UClass* TopBarCoinsClass   = TopBarCoinsWBP->GeneratedClass;
     UClass* InfoDrawerClass    = InfoDrawerWBP->GeneratedClass;
@@ -215,11 +217,25 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
 
-    // RestoreVanillaSpaceRigHUD() — idempotent guard so Space Rig HUD can never get stuck Collapsed
+    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C (and GetHUDWidget fallback)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"), Diag);
         F.If(F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
             F.Set(TEXT("bVanillaSpaceRigHUDHidden"), false);
+            FK2Val FoundHUDs;
+            F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("GetAllWidgetsOfClass"), {
+                FK2Arg::Named(TEXT("WorldContextObject"), F.Self()),
+                FK2Arg::Out(FoundHUDs, TEXT("FoundWidgets")),
+                FK2Arg::Named(TEXT("WidgetClass"), F.Cls(SpaceRigHUDClass)),
+                FK2Arg::Named(TEXT("TopLevelOnly"), F.Bool(false)),
+            });
+            F.ForEach(FoundHUDs, [&](const FK2Val&, const FK2Val& SRW) {
+                F.If(SRW.IsValidObj(), [&] {
+                    F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                        FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
+                    });
+                });
+            });
             F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
                 FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
                 F.If(HUD.IsValidObj(), [&] {
@@ -387,27 +403,48 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                             FK2Val WRef = F.Var(TEXT("PlayerHUDWidget"));
                             F.If(WRef.IsValidObj(), [&] {
                                 // Keep AFSDHUD::IsVisibleFlags == 0 ONLY while W_DGR_PlayerHUD is the top window
+                                // (BP_PlayerController_SpaceRig::OnFirstWindowOpened sets EHUDVisibilityReason::UserChoice 0x01!)
                                 // so UCommunicationComponent broadcasts OnSubtitleShout / OnPlayerShout for dwarf subtitles,
-                                // while collapsing vanilla Space Rig HUD widget so crosshair/interact prompts stay hidden.
+                                // while collapsing vanilla HUD_SpaceRig_C on every tick (since OnVisibilityChanged re-shows it).
                                 FK2Val IsTop = F.Select(WM.IsValidObj(), BoolT,
                                     [&] { return F.CallOn(WM, UWindowManager::StaticClass(), TEXT("IsTopWindow"), { WRef }); },
                                     [&] { return F.Bool(true); });
-                                F.If(IsTop, [&] {
-                                    FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                F.IfElse(IsTop, [&] {
                                     F.If(HUD.IsValidObj(), [&] {
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(true)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
+                                        });
                                         F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
                                             FK2Arg::Named(TEXT("IsVisible"), F.Bool(true)),
                                             FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::MenuActive))),
                                         });
-                                        F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
-                                            FK2Val MainW = F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("GetHUDWidget"));
-                                            F.If(MainW.IsValidObj(), [&] {
-                                                F.Set(TEXT("SavedVanillaHUDVis"), F.CallOn(MainW, UWidget::StaticClass(), TEXT("GetVisibility")));
-                                                F.CallOn(MainW, UWidget::StaticClass(), TEXT("SetVisibility"), {
-                                                    FK2Arg::Named(TEXT("InVisibility"), F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed))),
-                                                });
+                                    });
+                                    FK2Val FoundHUDs;
+                                    F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("GetAllWidgetsOfClass"), {
+                                        FK2Arg::Named(TEXT("WorldContextObject"), F.Self()),
+                                        FK2Arg::Out(FoundHUDs, TEXT("FoundWidgets")),
+                                        FK2Arg::Named(TEXT("WidgetClass"), F.Cls(SpaceRigHUDClass)),
+                                        FK2Arg::Named(TEXT("TopLevelOnly"), F.Bool(false)),
+                                    });
+                                    F.ForEach(FoundHUDs, [&](const FK2Val&, const FK2Val& SRW) {
+                                        F.If(SRW.IsValidObj(), [&] {
+                                            F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+                                                F.Set(TEXT("SavedVanillaHUDVis"), F.CallOn(SRW, UWidget::StaticClass(), TEXT("GetVisibility")));
                                                 F.Set(TEXT("bVanillaSpaceRigHUDHidden"), true);
                                             });
+                                            F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                                                FK2Arg::Named(TEXT("InVisibility"), F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed))),
+                                            });
+                                        });
+                                    });
+                                }, [&] {
+                                    // Stacked window (e.g. EscapeMenu / SoulReplace) is on top: keep HUD_SpaceRig hidden and restore UserChoice mask
+                                    F.If(HUD.IsValidObj(), [&] {
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(false)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
                                         });
                                     });
                                 });

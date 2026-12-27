@@ -197,8 +197,8 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     {
         UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
         UButton* BtnHelp = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnHelpInfo"));
-        UI.ApplyStandardButtonStyle(BtnHelp, FMargin(6.0f, 4.0f));
-        BtnHelp->AddChild(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(22.0f, 22.0f), HelpTex));
+        UI.ApplyStandardButtonStyle(BtnHelp, FMargin(4.0f, 2.0f));
+        BtnHelp->AddChild(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(28.0f, 28.0f), HelpTex));
         if (UHorizontalBoxSlot* HS = RowA->AddChildToHorizontalBox(BtnHelp)) {
             HS->SetPadding(FMargin(6.0f, 0.0f));
             HS->SetVerticalAlignment(VAlign_Center);

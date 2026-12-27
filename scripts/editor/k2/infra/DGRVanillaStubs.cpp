@@ -192,6 +192,26 @@ UWidgetBlueprint* GetOrCreateTopBarResourcesStub(FString& OutErr) {
     return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
 }
 
+UWidgetBlueprint* GetOrCreateHUDSpaceRigStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/HUD_SpaceRig/HUD_SpaceRig.HUD_SpaceRig");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass) return Existing;
+    }
+
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/UI/HUD_SpaceRig"), TEXT("HUD_SpaceRig"),
+        UUserWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+
+    UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    WBP->WidgetTree->RootWidget = Root;
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
+}
+
 UBlueprint* GetOrCreateJukeboxStub(FString& OutErr) {
     const FString FullPath = TEXT("/Game/Art/Environments/ShipTesting/BP_JukeBox.BP_JukeBox");
     if (UBlueprint* Existing = LoadObject<UBlueprint>(nullptr, *FullPath)) {

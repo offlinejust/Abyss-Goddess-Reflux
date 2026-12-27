@@ -153,25 +153,34 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     }
 
     // ------------------------------------------------------------------------
-    // 2. Inline DGR Digit Font & V11 UI textures
+    // 2. Inline DGR Composite Round Font (Amarante-Regular + NotoSerif-Black @0.85) & cropped HelpIcon
     // ------------------------------------------------------------------------
     {
         UFont* DigFont = LoadObject<UFont>(nullptr, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         const UFontFace* Face = nullptr;
+        const UFontFace* FbFace = nullptr;
         if (DigFont && DigFont->CompositeFont.DefaultTypeface.Fonts.Num() > 0) {
             Face = Cast<UFontFace>(DigFont->CompositeFont.DefaultTypeface.Fonts[0].Font.GetFontFaceAsset());
         }
-        const int32 FacePolicy = Face ? static_cast<int32>(Face->LoadingPolicy) : -1;
-        const int32 FaceBytes  = (Face && Face->GetFontFaceData()->HasData()) ? Face->GetFontFaceData()->GetData().Num() : 0;
+        if (DigFont && DigFont->CompositeFont.FallbackTypeface.Typeface.Fonts.Num() > 0) {
+            FbFace = Cast<UFontFace>(DigFont->CompositeFont.FallbackTypeface.Typeface.Fonts[0].Font.GetFontFaceAsset());
+        }
+        const int32 FaceBytes = (Face && Face->GetFontFaceData()->HasData()) ? Face->GetFontFaceData()->GetData().Num() : 0;
+        const int32 FbBytes   = (FbFace && FbFace->GetFontFaceData()->HasData()) ? FbFace->GetFontFaceData()->GetData().Num() : 0;
+        const float FbScale   = DigFont ? DigFont->CompositeFont.FallbackTypeface.ScalingFactor : 0.0f;
         const bool bFontInlineOk = DigFont && DigFont->FontCacheType == EFontCacheType::Runtime &&
-                                   Face && Face->LoadingPolicy == EFontLoadingPolicy::Inline && FaceBytes > 10000;
+                                   Face && Face->LoadingPolicy == EFontLoadingPolicy::Inline && FaceBytes > 100000 &&
+                                   FbFace && FbFace->LoadingPolicy == EFontLoadingPolicy::Inline && FbBytes > 200000 &&
+                                   FMath::IsNearlyEqual(FbScale, 0.85f, 0.02f);
         UTexture2D* HelpTex  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
+        const bool bHelpCropped = HelpTex != nullptr && HelpTex->GetSizeX() <= 256 && HelpTex->GetSizeY() <= 256;
         UTexture2D* LineTex  = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol"));
         UTexture2D* FrameTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HeadingFrame.T_DGR_HeadingFrame"));
 
-        Check(bFontInlineOk && HelpTex != nullptr && LineTex != nullptr && FrameTex != nullptr,
-              FString::Printf(TEXT("V11 Inline digit font & UI textures (fontInline=%d policy=%d bytes=%d help=%d line=%d frame=%d)"),
-                              bFontInlineOk ? 1 : 0, FacePolicy, FaceBytes, HelpTex != nullptr ? 1 : 0,
+        Check(bFontInlineOk && bHelpCropped && LineTex != nullptr && FrameTex != nullptr,
+              FString::Printf(TEXT("V11 Composite Amarante+NotoSerif font & cropped HelpIcon (font=%d priB=%d fbB=%d fbS=%.2f help=%dx%d line=%d frame=%d)"),
+                              bFontInlineOk ? 1 : 0, FaceBytes, FbBytes, FbScale,
+                              HelpTex ? HelpTex->GetSizeX() : 0, HelpTex ? HelpTex->GetSizeY() : 0,
                               LineTex != nullptr ? 1 : 0, FrameTex != nullptr ? 1 : 0));
     }
 
@@ -436,20 +445,23 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             UUserWidget* DCW = CreateWidget<UUserWidget>(World, DrinkCardCls);
             if (DCW) {
                 DCW->Initialize();
+                const bool bRootVis = DCW->GetRootWidget() != nullptr &&
+                                      DCW->GetRootWidget()->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
                 DGRK2::FDGRFunctionCall Ref1(DCW, TEXT("RefreshFromDrinkAsset"));
                 if (!Ref1.IsValid()) ++OutMissingFuncCalls;
                 Ref1.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_WormholeSpecial"));
                 Ref1.Exec();
-                const bool bShown = GetBool(DCW, TEXT("bShowingCard")) && GetInt(DCW, TEXT("LastDrinkID")) == 50;
+                const bool bShown = GetBool(DCW, TEXT("bShowingCard")) && GetInt(DCW, TEXT("LastDrinkID")) == 50 &&
+                                    DCW->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
 
                 DGRK2::FDGRFunctionCall Ref2(DCW, TEXT("RefreshFromDrinkAsset"));
                 Ref2.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_UnknownEvent"));
                 Ref2.Exec();
                 const bool bHidden = !GetBool(DCW, TEXT("bShowingCard")) && DCW->GetVisibility() == ESlateVisibility::Collapsed;
-                bDrinkWidgetOk = bShown && bHidden;
+                bDrinkWidgetOk = bRootVis && bShown && bHidden;
             }
         }
-        Check(bDrinkWidgetOk, TEXT("V11 W_DGR_DrinkCardInfo shows for DGR beer & collapses for non-DGR beer"));
+        Check(bDrinkWidgetOk, TEXT("V11 W_DGR_DrinkCardInfo RootSizeBox visible + shows for DGR beer & collapses for non-DGR beer"));
 
         bool bTopCoinsOk = false;
         if (TopCoinsCls) {
@@ -508,9 +520,9 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             UUserWidget* DW = CreateWidget<UUserWidget>(World, InfoDrwCls);
             if (DW) {
                 DW->Initialize();
-                const bool bInitClosed = !GetBool(DW, TEXT("bDrawerOpen")) &&
-                                         DW->GetRootWidget() != nullptr &&
-                                         DW->GetRootWidget()->GetVisibility() == ESlateVisibility::Collapsed;
+                const bool bRootVis = DW->GetRootWidget() != nullptr &&
+                                      DW->GetRootWidget()->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
+                const bool bInitClosed = !GetBool(DW, TEXT("bDrawerOpen")) && bRootVis;
                 UButton* ScrimBtn = Cast<UButton>(GetObj(DW, TEXT("BtnBackdropClose")));
                 const bool bScrimVisible = ScrimBtn != nullptr &&
                                            ScrimBtn->WidgetStyle.Normal.TintColor.GetSpecifiedColor().A > 0.5f;
@@ -526,7 +538,8 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 const FString S5 = T5 ? T5->GetText().ToString() : FString();
                 const bool bNoHelp050 = !S5.IsEmpty() && !S5.Contains(TEXT("Выпей со мной")) && !S5.Contains(TEXT("One Drink"));
                 const bool bOpenedOk = GetBool(DW, TEXT("bDrawerOpen")) &&
-                                       DW->GetVisibility() == ESlateVisibility::Visible &&
+                                       DW->GetVisibility() == ESlateVisibility::SelfHitTestInvisible &&
+                                       DW->GetRootWidget()->GetVisibility() == ESlateVisibility::SelfHitTestInvisible &&
                                        T0 && !T0->GetText().IsEmpty() &&
                                        bNoHelp050 &&
                                        T6 && !T6->GetText().IsEmpty();
@@ -538,6 +551,23 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 bDrawerOk = bInitClosed && bScrimVisible && bFocusableEsc && bOpenedOk && bClosedOk;
             }
         }
+        // Verify W_DGR_SoulReplaceHUD header wrap + auto-sized panel & HUD_SpaceRig stub load
+        bool bSoulWrapOk = false;
+        if (UClass* SoulRepCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_SoulReplaceHUD.W_DGR_SoulReplaceHUD_C"))) {
+            if (UUserWidget* SRW = CreateWidget<UUserWidget>(World, SoulRepCls)) {
+                SRW->Initialize();
+                UTextBlock* HdrTB = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtReplaceHeader")));
+                UWidget* RepPan   = Cast<UWidget>(GetObj(SRW, TEXT("ReplaceSlotsPanel")));
+                UCanvasPanelSlot* RepSlot = RepPan ? Cast<UCanvasPanelSlot>(RepPan->Slot) : nullptr;
+                FBoolProperty* WrapP = FindFProperty<FBoolProperty>(UTextLayoutWidget::StaticClass(), TEXT("AutoWrapText"));
+                const bool bWrapOn = HdrTB && WrapP && WrapP->GetPropertyValue_InContainer(HdrTB);
+                bSoulWrapOk = bWrapOn && RepSlot != nullptr && RepSlot->GetAutoSize();
+            }
+        }
+        const bool bSpaceRigStubOk = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/HUD_SpaceRig/HUD_SpaceRig.HUD_SpaceRig_C")) != nullptr;
+        Check(bSoulWrapOk && bSpaceRigStubOk,
+              FString::Printf(TEXT("V11 SoulReplace header AutoWrap+AutoSize & HUD_SpaceRig stub (wrap=%d stub=%d)"),
+                              bSoulWrapOk ? 1 : 0, bSpaceRigStubOk ? 1 : 0));
         const bool bBridgeExtApi = BridgeCls->FindFunctionByName(TEXT("ToggleHelpDrawer")) != nullptr &&
                                    BridgeCls->FindFunctionByName(TEXT("CloseHelpDrawer")) != nullptr &&
                                    BridgeCls->FindFunctionByName(TEXT("TryInjectSpaceRigExtensions")) != nullptr &&

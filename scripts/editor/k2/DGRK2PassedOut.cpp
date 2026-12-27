@@ -468,7 +468,8 @@ bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlueprin
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Ev.BindDelegate(Ev.Var(TEXT("Btn_Surrender")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleSurrenderClicked"));
-        Infra::EmitConstructFonts(Ev, { { TEXT("Txt_Prompt"), 18 }, { TEXT("Txt_SurrenderBtn"), 16 } });
+        Infra::EmitConstructFonts(Ev, { { TEXT("Txt_Prompt"), 18 }, { TEXT("Txt_SurrenderBtn"), 16 } },
+                                  TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         FK2Val PromptS, BtnS;
         Ev.Call(LocClass, TEXT("GetV11UIStrings"), {
             FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),

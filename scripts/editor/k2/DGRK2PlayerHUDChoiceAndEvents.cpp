@@ -457,7 +457,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtCardHoverCost"), 20 }, { TEXT("TxtCardGainName"), 22 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
-        });
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         SetImageFromPath(Ev, TEXT("ImgCoinLeft"),    Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgCoinRight"),   Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));

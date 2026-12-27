@@ -22,6 +22,7 @@ struct FPlayerBridgeBuildContext {
     UBlueprint* BarOrderMenuStub = nullptr;
     UWidgetBlueprint* BarOrderMenuPreviewStub = nullptr;
     UWidgetBlueprint* TopBarResourcesStub = nullptr;
+    UWidgetBlueprint* HUDSpaceRigStub = nullptr;
     UWidgetBlueprint* DrinkCardInfoWBP = nullptr;
     UWidgetBlueprint* TopBarHellCoinsWBP = nullptr;
     UWidgetBlueprint* InfoDrawerWBP = nullptr;

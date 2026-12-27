@@ -89,8 +89,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
     UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
     UButton* BtnHelp = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnHelpInfo"));
     BtnHelp->IsFocusable = false;
-    UI.ApplyStandardButtonStyle(BtnHelp, FMargin(5.0f, 3.0f));
-    BtnHelp->SetContent(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(20.0f, 20.0f), HelpTex));
+    UI.ApplyStandardButtonStyle(BtnHelp, FMargin(4.0f, 2.0f));
+    BtnHelp->SetContent(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(28.0f, 28.0f), HelpTex));
     if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(BtnHelp)) {
         HS->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
         HS->SetHorizontalAlignment(HAlign_Right);

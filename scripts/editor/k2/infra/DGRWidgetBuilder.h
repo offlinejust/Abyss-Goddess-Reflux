@@ -53,6 +53,7 @@ struct FDGRTheme {
 struct FWidgetFontSpec {
     const TCHAR* WidgetVarName;
     int32 FontSize;
+    int32 OutlineSize = 0;
 };
 
 class FWidgetTreeBuilder {
@@ -251,10 +252,18 @@ inline void EmitConstructFonts(FK2Builder& Ev, const TArray<FWidgetFontSpec>& Sp
     }
     Ev.If(ChosenFont.IsValidObj(), [&] {
         for (const FWidgetFontSpec& Sp : Specs) {
-            FK2Val FI = Ev.MakeStruct(FSlateFontInfo::StaticStruct(), {
+            TArray<FK2FieldInit> Fields = {
                 { TEXT("FontObject"), ChosenFont },
                 { TEXT("Size"), Ev.Int(Sp.FontSize) },
-            });
+            };
+            if (Sp.OutlineSize > 0) {
+                FK2Val Outl = Ev.MakeStruct(FFontOutlineSettings::StaticStruct(), {
+                    { TEXT("OutlineSize"),  Ev.Int(Sp.OutlineSize) },
+                    { TEXT("OutlineColor"), K2Ops::MakeLinearColor(Ev, 0.0f, 0.0f, 0.0f, 1.0f) },
+                });
+                Fields.Add({ TEXT("OutlineSettings"), Outl });
+            }
+            FK2Val FI = Ev.MakeStruct(FSlateFontInfo::StaticStruct(), Fields);
             Ev.CallOn(Ev.Var(Sp.WidgetVarName), UTextBlock::StaticClass(), TEXT("SetFont"), {
                 FK2Arg::Named(TEXT("InFontInfo"), FI),
             });

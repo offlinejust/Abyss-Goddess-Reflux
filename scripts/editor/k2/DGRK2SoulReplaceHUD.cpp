@@ -188,21 +188,30 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     MakeHandObi(true,  TEXT("BoxHandLeft"),  TEXT("ImgObiLeft"),  TEXT("TxtCancel"),        TEXT("BtnCancel"),        ObiNormL);
     MakeHandObi(false, TEXT("BoxHandRight"), TEXT("ImgObiRight"), TEXT("TxtConfirmAbsorb"), TEXT("BtnConfirmAbsorb"), ObiNormR);
 
-    // 5. SoulCap Replacement Slot Panel
+    // 5. SoulCap Replacement Slot Panel (AutoSize + USizeBox + wrapped header/slots so Russian text never overflows)
     UBorder* RepPanel = UI.AddCanvasBorder(ModalOverlay, TEXT("ReplaceSlotsPanel"),
-        FAnchors(1.0f, 0.5f, 1.0f, 0.5f), FMargin(-42.0f, -40.0f, 430.0f, 360.0f),
-        FVector2D(1.0f, 0.5f), FLinearColor(0.05f, 0.04f, 0.09f, 0.90f), false, FMargin(16.0f, 12.0f), false);
+        FAnchors(1.0f, 0.5f, 1.0f, 0.5f), FMargin(-42.0f, -40.0f, 0.0f, 0.0f),
+        FVector2D(1.0f, 0.5f), FLinearColor(0.05f, 0.04f, 0.09f, 0.90f), false, FMargin(16.0f, 12.0f), true);
     RepPanel->SetVisibility(ESlateVisibility::Collapsed);
+    USizeBox* RepSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ReplaceSlotsSizeBox"));
+    RepSizeBox->SetWidthOverride(460.0f);
+    RepPanel->SetContent(RepSizeBox);
     UVerticalBox* RepVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ReplaceVBox"));
-    RepPanel->SetContent(RepVBox);
-    if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(UI.AddTextBlock(TEXT("TxtReplaceHeader"), TEXT("SELECT SLOT TO REPLACE"), 18, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), true))) {
+    RepSizeBox->SetContent(RepVBox);
+    UTextBlock* RepHdr = UI.AddTextBlock(TEXT("TxtReplaceHeader"), TEXT("SELECT SLOT TO REPLACE"), 16, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), true);
+    RepHdr->SetAutoWrapText(true);
+    RepHdr->SetJustification(ETextJustify::Center);
+    if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(RepHdr)) {
         VS->SetPadding(FMargin(0, 0, 0, 8));
+        VS->SetHorizontalAlignment(HAlign_Fill);
     }
     for (int32 i = 0; i < 7; ++i) {
         UButton* Btn = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), *FString::Printf(TEXT("BtnSlot%d"), i));
         Btn->SetBackgroundColor(FLinearColor(0.14f, 0.11f, 0.20f, 0.95f));
         Btn->SetVisibility(ESlateVisibility::Collapsed);
-        Btn->SetContent(UI.AddTextBlock(*FString::Printf(TEXT("TxtSlot%d"), i), TEXT("Slot"), 16, FLinearColor(0.95f, 0.96f, 1.0f, 1.0f), true));
+        UTextBlock* SlotTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtSlot%d"), i), TEXT("Slot"), 16, FLinearColor(0.95f, 0.96f, 1.0f, 1.0f), true);
+        SlotTB->SetAutoWrapText(true);
+        Btn->SetContent(SlotTB);
         if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(Btn)) {
             VS->SetPadding(FMargin(0, 0, 0, 6));
             VS->SetHorizontalAlignment(HAlign_Fill);
@@ -680,6 +689,14 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
     }
     {
         FK2Builder C = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
+        Infra::EmitConstructFonts(C, {
+            { TEXT("TxtTitle"), 24 }, { TEXT("TxtSoulDesc"), 17 },
+            { TEXT("TxtShortEffect"), 19 }, { TEXT("TxtIncomingSoul"), 15 }, { TEXT("TxtCoinsInfo"), 15 },
+            { TEXT("TxtCancel"), 26 }, { TEXT("TxtConfirmAbsorb"), 26 }, { TEXT("TxtAbsorbPrice"), 22 },
+            { TEXT("TxtReplaceHeader"), 16 },
+            { TEXT("TxtSlot0"), 16 }, { TEXT("TxtSlot1"), 16 }, { TEXT("TxtSlot2"), 16 },
+            { TEXT("TxtSlot3"), 16 }, { TEXT("TxtSlot4"), 16 }, { TEXT("TxtSlot5"), 16 }, { TEXT("TxtSlot6"), 16 },
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         C.BindDelegate(C.Var(TEXT("BtnSkipAbsorbAnim")), UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnSkipAbsorbClicked"));
         C.BindDelegate(C.Var(TEXT("BtnCancel")),         UButton::StaticClass(), TEXT("OnClicked"),   TEXT("OnCancelClicked"));
         C.BindDelegate(C.Var(TEXT("BtnCancel")),         UButton::StaticClass(), TEXT("OnHovered"),   TEXT("OnLeftHovered"));

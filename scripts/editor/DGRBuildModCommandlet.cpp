@@ -52,6 +52,7 @@ struct FModBuildContext {
     UBlueprint* PCStubBP = nullptr;
     UWidgetBlueprint* UISubtitleStub = nullptr;
     UWidgetBlueprint* HUDSubtitlesStub = nullptr;
+    UWidgetBlueprint* HUDSpaceRigStub = nullptr;
 
     // Mod assets
     UBlueprint* SaveBP = nullptr;
@@ -204,6 +205,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.PCStubBP,         DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err), TEXT("GetOrCreatePlayerControllerSpaceRigStub"))) return 1;
     if (!AssignOrFail(Ctx.UISubtitleStub,   DGRStubs::GetOrCreateUISubtitleStub(Err), TEXT("GetOrCreateUISubtitleStub"))) return 1;
     if (!AssignOrFail(Ctx.HUDSubtitlesStub, DGRStubs::GetOrCreateHUDSubtitlesStub(Ctx.UISubtitleStub, Err), TEXT("GetOrCreateHUDSubtitlesStub"))) return 1;
+    if (!AssignOrFail(Ctx.HUDSpaceRigStub,  DGRStubs::GetOrCreateHUDSpaceRigStub(Err), TEXT("GetOrCreateHUDSpaceRigStub"))) return 1;
 
     AuditSfxSoundClasses();
 
@@ -299,6 +301,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     BrCtx.BarOrderMenuStub        = Ctx.BarOrderMenuStub;
     BrCtx.BarOrderMenuPreviewStub = Ctx.BarOrderMenuPreviewStub;
     BrCtx.TopBarResourcesStub     = Ctx.TopBarResourcesStub;
+    BrCtx.HUDSpaceRigStub         = Ctx.HUDSpaceRigStub;
     BrCtx.DrinkCardInfoWBP        = Ctx.DrinkCardInfoWBP;
     BrCtx.TopBarHellCoinsWBP      = Ctx.TopBarHellCoinsWBP;
     BrCtx.InfoDrawerWBP           = Ctx.InfoDrawerWBP;

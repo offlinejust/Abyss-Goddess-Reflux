@@ -45,6 +45,7 @@ UBlueprint* GetOrCreateJukeboxStub(FString& OutErr);
 UBlueprint* GetOrCreatePlayerControllerSpaceRigStub(FString& OutErr);
 UWidgetBlueprint* GetOrCreateUISubtitleStub(FString& OutErr);
 UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, FString& OutErr);
+UWidgetBlueprint* GetOrCreateHUDSpaceRigStub(FString& OutErr);
 UBlueprint* GetOrCreateNativeHoldStub(FString& OutErr);
 UBlueprint* GetOrCreateLibIntoxicationStub(FString& OutErr);
 UBlueprint* GetOrCreateBarGlassPhysicsBaseStub(FString& OutErr);

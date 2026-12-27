@@ -226,23 +226,20 @@ UTexture2D* ImportUITexturePNG(const FString& DiskPath, const FString& DestFolde
     return Tex;
 }
 
-bool ImportInlineDigitFont(const FString& TtfDiskPath, const FString& DestFolder) {
+UFontFace* ImportSingleInlineFontFace(const FString& TtfDiskPath, const FString& DestFolder, const FString& FaceName) {
     TArray<uint8> Bytes;
     if (!FFileHelper::LoadFileToArray(Bytes, *TtfDiskPath) || Bytes.Num() < 16) {
         UE_LOG(LogDGRImportV11, Error, TEXT("TTF not found or too small: %s"), *TtfDiskPath);
-        return false;
+        return nullptr;
     }
     const bool bIsTTF = (Bytes[0] == 0x00 && Bytes[1] == 0x01 && Bytes[2] == 0x00 && Bytes[3] == 0x00);
     const bool bIsOTF = (Bytes[0] == 'O'  && Bytes[1] == 'T'  && Bytes[2] == 'T'  && Bytes[3] == 'O');
     if (!bIsTTF && !bIsOTF) {
         UE_LOG(LogDGRImportV11, Error, TEXT("Invalid TTF/OTF magic in %s"), *TtfDiskPath);
-        return false;
+        return nullptr;
     }
-
-    // 1. Create fresh inline UFontFace (idempotent on re-import; InitializeFromBulkData asserts !HasData())
-    const FString FaceName = TEXT("FF_DGR_Digits");
     UPackage* FacePkg = CreatePackage(*(DestFolder / FaceName));
-    if (!FacePkg) return false;
+    if (!FacePkg) return nullptr;
     FacePkg->FullyLoad();
     if (UObject* OldFace = StaticFindObjectFast(UObject::StaticClass(), FacePkg, FName(*FaceName))) {
         OldFace->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
@@ -258,10 +255,17 @@ bool ImportInlineDigitFont(const FString& TtfDiskPath, const FString& DestFolder
     FAssetRegistryModule::AssetCreated(Face);
     if (!SaveAssetPkg(Face)) {
         UE_LOG(LogDGRImportV11, Error, TEXT("Failed to save UFontFace %s"), *FaceName);
-        return false;
+        return nullptr;
     }
+    UE_LOG(LogDGRImportV11, Display, TEXT("FontFace %s (Inline %d bytes) saved"), *FaceName, Bytes.Num());
+    return Face;
+}
 
-    // 2. Create Runtime composite UFont referencing the inline UFontFace
+bool ImportInlineDigitFont(const FString& PrimaryTtfPath, const FString& FallbackTtfPath, const FString& DestFolder) {
+    UFontFace* PrimaryFace  = ImportSingleInlineFontFace(PrimaryTtfPath,  DestFolder, TEXT("FF_DGR_Digits_Amarante"));
+    UFontFace* FallbackFace = ImportSingleInlineFontFace(FallbackTtfPath, DestFolder, TEXT("FF_DGR_Digits_CyrFallback"));
+    if (!PrimaryFace || !FallbackFace) return false;
+
     const FString FontName = TEXT("F_DGR_Digits");
     UPackage* FontPkg = CreatePackage(*(DestFolder / FontName));
     if (!FontPkg) return false;
@@ -273,14 +277,22 @@ bool ImportInlineDigitFont(const FString& TtfDiskPath, const FString& DestFolder
     Font->FontCacheType = EFontCacheType::Runtime;
     Font->LegacyFontSize = 24;
     Font->CompositeFont.DefaultTypeface.Fonts.Empty();
-    FTypefaceEntry Entry(FName(TEXT("Regular")));
-    Entry.Font = FFontData(Face);
-    Font->CompositeFont.DefaultTypeface.Fonts.Add(Entry);
+    {
+        FTypefaceEntry Entry(FName(TEXT("Regular")));
+        Entry.Font = FFontData(PrimaryFace);
+        Font->CompositeFont.DefaultTypeface.Fonts.Add(Entry);
+    }
     Font->CompositeFont.FallbackTypeface.Typeface.Fonts.Empty();
+    {
+        FTypefaceEntry FbEntry(FName(TEXT("Regular")));
+        FbEntry.Font = FFontData(FallbackFace);
+        Font->CompositeFont.FallbackTypeface.Typeface.Fonts.Add(FbEntry);
+        Font->CompositeFont.FallbackTypeface.ScalingFactor = 0.85f;
+    }
     Font->PostEditChange();
     FAssetRegistryModule::AssetCreated(Font);
     const bool bOk = SaveAssetPkg(Font);
-    UE_LOG(LogDGRImportV11, Display, TEXT("Font %s (Inline %d bytes) saved=%d"), *FontName, Bytes.Num(), bOk ? 1 : 0);
+    UE_LOG(LogDGRImportV11, Display, TEXT("Composite Font %s (Amarante + NotoSerif-Black @0.85) saved=%d"), *FontName, bOk ? 1 : 0);
     return bOk;
 }
 
@@ -339,8 +351,11 @@ int32 ImportPlatinumPhase(const FString& RepoRoot) {
         }
     }
 
-    // 4. Import DGR Digit Font (Oswald-Medium inline TTF) & V11 UI PNGs
-    if (!ImportInlineDigitFont(FPaths::Combine(RepoRoot, TEXT("assets_src/fonts/Oswald-Medium.ttf")), TEXT("/Game/DGR_Mod/UI/Fonts"))) {
+    // 4. Import DGR Round Font (Amarante-Regular + NotoSerif-Black Cyrillic fallback inline TTF) & V11 UI PNGs
+    if (!ImportInlineDigitFont(
+            FPaths::Combine(RepoRoot, TEXT("assets_src/fonts/Amarante-Regular.ttf")),
+            FPaths::Combine(RepoRoot, TEXT("assets_src/fonts/NotoSerif-Black.ttf")),
+            TEXT("/Game/DGR_Mod/UI/Fonts"))) {
         ++Errors;
     }
 
@@ -599,6 +614,18 @@ int32 UDGRImportV11AssetsCommandlet::Main(const FString& Params) {
 
     UE_LOG(LogDGRImportV11, Display, TEXT("=== DGRImportV11Assets START (Phase=%s) ==="), *Phase);
     int32 Errors = 0;
+    if (Phase == TEXT("fonts")) {
+        if (!ImportInlineDigitFont(
+                FPaths::Combine(RepoRoot, TEXT("assets_src/fonts/Amarante-Regular.ttf")),
+                FPaths::Combine(RepoRoot, TEXT("assets_src/fonts/NotoSerif-Black.ttf")),
+                TEXT("/Game/DGR_Mod/UI/Fonts"))) {
+            ++Errors;
+        }
+        const FString UiSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/v11"));
+        if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("HELP_ICON.png")), TEXT("/Game/DGR_Mod/UI/Common"), TEXT("T_DGR_HelpIcon"))) {
+            ++Errors;
+        }
+    }
     if (Phase == TEXT("platinum") || Phase == TEXT("all")) {
         Errors += ImportPlatinumPhase(RepoRoot);
     }
