@@ -71,8 +71,9 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("CurrentTrackPath"),    StrT,  { TEXT("") },      Diag);
     FK2Emitter::AddVariable(BP, TEXT("TrackStartAudioTime"), FltT,  { TEXT("0.0") },   Diag);
     FK2Emitter::AddVariable(BP, TEXT("CurrentTrackLevel"),   IntT,  { TEXT("0") },     Diag);
-    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),      BoolT, { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"), IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),         BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bLastPushedJukeboxDance"), BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"),     IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("SyncCallCount"),      IntT,  { TEXT("0") },     Diag);
 
     // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure]
@@ -167,6 +168,15 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             F.TryCast(K2Ops::GetActorOfClass(F, FemmeClass), FemmeClass, [&](const FK2Val& FM) { F.Set(TEXT("DanceFemme"), FM); });
         });
         F.IfElse(Act, [&] {
+            F.IfAnd({
+                [&] { return F.Call(AActor::StaticClass(), TEXT("HasAuthority")); },
+                [&] { return F.Var(TEXT("DanceFemme")).IsValidObj(); },
+            }, [&] {
+                F.Set(TEXT("bLastPushedJukeboxDance"), false);
+                F.CallOn(F.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetJukeboxDanceMode"), {
+                    FK2Arg::Named(TEXT("bDance"), F.Bool(false)),
+                });
+            });
             FK2Val Lv   = Code / 10;
             FK2Val Now  = K2Ops::GetAudioTimeSeconds(F);
             FK2Val Dur  = SelectProfile(F, Lv, BgmDurs);
@@ -299,16 +309,43 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("EnforceStreamerModeGuard"), Diag);
         Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
-        Ev.IfAnd({ [&] { return Ev.Var(TEXT("MusicStateCode")) > 0; }, [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); } }, [&] {
-            FK2Val JB   = Ev.Var(TEXT("VanillaJukebox"));
-            FK2Val Cue  = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
-            FK2Val Need = Ev.BoolOr(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
-                Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
-            Ev.If(Need, [&] {
-                Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("Stop"));
-                Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + 1);
-                Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-                    Ev.CallOn(JB, JukeboxClass, TEXT("StopJukebox"));
+        Ev.IfElse(Ev.Var(TEXT("MusicStateCode")) > 0, [&] {
+            Ev.If(Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
+                FK2Val JB   = Ev.Var(TEXT("VanillaJukebox"));
+                FK2Val Cue  = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+                FK2Val Need = Ev.BoolOr(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
+                    Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
+                Ev.If(Need, [&] {
+                    Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("Stop"));
+                    Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + 1);
+                    Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                        Ev.CallOn(JB, JukeboxClass, TEXT("StopJukebox"));
+                    });
+                });
+            });
+        }, [&] {
+            // Outside active rounds, mirror vanilla Abyss Bar jukebox playback to Femme's outside-round dance mode
+            Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                Ev.If(!Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
+                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, JukeboxClass), JukeboxClass, [&](const FK2Val& JB) { Ev.Set(TEXT("VanillaJukebox"), JB); });
+                });
+                Ev.If(!Ev.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, FemmeClass), FemmeClass, [&](const FK2Val& FM) { Ev.Set(TEXT("DanceFemme"), FM); });
+                });
+                Ev.IfAnd({ [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); }, [&] { return Ev.Var(TEXT("DanceFemme")).IsValidObj(); } }, [&] {
+                    FK2Val JB  = Ev.Var(TEXT("VanillaJukebox"));
+                    FK2Val Cue = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+                    FK2Val Playing = Ev.Select(Cue.IsValidObj(), BoolT, [&] {
+                        return Ev.BoolAnd(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
+                                          Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
+                    }, [&] { return Ev.Bool(false); });
+                    Ev.Local(TEXT("L_JbPlay"), Playing);
+                    Ev.If(Ev.Var(TEXT("L_JbPlay")) != Ev.Var(TEXT("bLastPushedJukeboxDance")), [&] {
+                        Ev.Set(TEXT("bLastPushedJukeboxDance"), Ev.Var(TEXT("L_JbPlay")));
+                        Ev.CallOn(Ev.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetJukeboxDanceMode"), {
+                            FK2Arg::Named(TEXT("bDance"), Ev.Var(TEXT("L_JbPlay"))),
+                        });
+                    });
                 });
             });
         });
@@ -347,7 +384,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
         });
         Ev.If(Ev.Var(TEXT("MusicStateCode")) > 0, [&] { Ev.SelfCall(TEXT("SyncMusicPlayback")); });
-        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(1.0f), true);
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(0.5f), true);
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioA")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockA"));
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioB")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockB"));
         Ev.End();

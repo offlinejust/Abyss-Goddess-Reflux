@@ -444,7 +444,10 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         { TEXT("HelpDrawerTitle"),       TEXT("СПРАВКА И ПРАВИЛА DGR"),                                              TEXT("DGR HELP & RULES") },
         { TEXT("HelpCloseLabel"),        TEXT("Закрыть [ESC]"),                                                      TEXT("Close [ESC]") },
         { TEXT("HelpResetSectionTitle"), TEXT("Прогресс, монеты и Space Rig"),                                       TEXT("Progress, Coins & Space Rig") },
-        { TEXT("HelpResetSectionBody"),  TEXT("Прогресс, уровень печени, души и монеты ада хранятся в текущем Space Rig и сбрасываются при его пересоздании. Обналичивайте монеты ада в кредиты DRG в меню бара!"), TEXT("Progress, liver level, souls, and Hell Coins persist only in the current Space Rig and reset when it reloads. Cash out Hell Coins into DRG credits at the bar menu!") },
+        { TEXT("HelpResetSectionBody"),     TEXT("Прогресс, уровень печени, души и монеты ада хранятся в текущем Space Rig и сбрасываются при его пересоздании. Обналичивайте монеты ада в кредиты DRG в меню бара!"), TEXT("Progress, liver level, souls, and Hell Coins persist only in the current Space Rig and reset when it reloads. Cash out Hell Coins into DRG credits at the bar menu!") },
+        { TEXT("CardCostPrefix"),           TEXT("\nСтоимость: "),                                                       TEXT("\nCost: ") },
+        { TEXT("CardNotEnoughCoinsPrefix"), TEXT("\nНе хватает монет: "),                                                TEXT("\nNot enough coins: ") },
+        { TEXT("SeatPromptText"),           TEXT("Сесть за стойку"),                                                     TEXT("Sit at the Bar") },
     };
     EmitLocalizedBundle(TEXT("GetV11UIStrings"), V11Strs, UE_ARRAY_COUNT(V11Strs));
 

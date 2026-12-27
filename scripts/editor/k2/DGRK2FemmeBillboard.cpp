@@ -97,6 +97,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("CurrentClipRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, true);
     AddV(TEXT("LastAppliedClipRowName"), NmT,   TEXT("None"));
     AddV(TEXT("bCombatMode"),            BoolT, TEXT("false"), true, true);
+    AddV(TEXT("bJukeboxDanceMode"),      BoolT, TEXT("false"), true, true);
     AddV(TEXT("DefaultIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"));
     AddV(TEXT("CurrentIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, false);
     AddV(TEXT("QueuedClipRowName"),      NmT,   TEXT("None"), true, false);
@@ -175,6 +176,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
     // Forward-declare cross-file functions
     {
+        FK2Builder::BeginFunction(BP, TEXT("RefreshNonCombatVisualState"), Diag).End();
         FK2Builder::BeginFunction(BP, TEXT("AdvanceAfterPukeFinished"), Diag).End();
         FK2Builder::BeginFunction(BP, TEXT("TickBackroomMovement"), Diag, { FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT) }).End();
     }
@@ -197,7 +199,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     // 1. ApplyClipByRowName(InRowName)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyClipByRowName"), Diag, { FK2ParamSpec::In(TEXT("InRowName"), NmT) });
-        F.If(F.Var(TEXT("bCombatMode")), [&] {
+        F.If(F.BoolOr(F.Var(TEXT("bCombatMode")), F.Var(TEXT("bJukeboxDanceMode"))), [&] {
             K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), ComputeFemmeContactLocation(F, F.Param(TEXT("InRowName"))));
             K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 2.24f, 1.26f, 1.0f));
             F.TryRow(FamAnimsDT, F.Param(TEXT("InRowName")), [&](const FK2Val& Anim) {
@@ -258,7 +260,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
 
-    // 2. ApplyStandingPose, OnRep_bCombatMode, SetCombatMode
+    // 2. ApplyStandingPose, RefreshNonCombatVisualState, OnRep_bCombatMode, OnRep_bJukeboxDanceMode, SetCombatMode, SetJukeboxDanceMode
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyStandingPose"), Diag);
         K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.0f, 0.0f, 95.0f));
@@ -276,13 +278,43 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshNonCombatVisualState"), Diag);
+        F.If(F.BoolAnd(!F.Var(TEXT("bCombatMode")), !F.Var(TEXT("bDefeatSequenceActive"))), [&] {
+            F.IfElse(F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0), [&] {
+                F.Set(TEXT("CurrentIdleRowName"), F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+                F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
+                F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));
+                F.Set(TEXT("bHoldLastFrame"),     false);
+                F.If(F.BoolOr(F.Var(TEXT("TotalFrames")) <= 1, F.Var(TEXT("LastAppliedClipRowName")) != F.Name(TEXT("DA_FamAnim_Idle_A_00"))), [&] {
+                    F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Name(TEXT("DA_FamAnim_Idle_A_00"))) });
+                });
+            }, [&] {
+                F.SelfCall(TEXT("ApplyStandingPose"));
+            });
+        });
+        F.End();
+    }
+    {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bCombatMode"), Diag);
         F.IfElse(F.Var(TEXT("bCombatMode")), [&] {
             F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
         }, [&] {
             F.Set(TEXT("QueuedClipRowName"),    F.Name(NAME_None));
             F.Set(TEXT("bExitCombatOnClipEnd"), false);
-            F.SelfCall(TEXT("ApplyStandingPose"));
+            F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bJukeboxDanceMode"), Diag);
+        F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetJukeboxDanceMode"), Diag, { FK2ParamSpec::In(TEXT("bDance"), BoolT) });
+        F.If(F.Var(TEXT("bJukeboxDanceMode")) != F.Param(TEXT("bDance")), [&] {
+            F.Set(TEXT("bJukeboxDanceMode"), F.Param(TEXT("bDance")));
+            F.SelfCall(TEXT("OnRep_bJukeboxDanceMode"));
         });
         F.End();
     }

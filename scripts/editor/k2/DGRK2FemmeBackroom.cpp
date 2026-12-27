@@ -109,7 +109,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.Set(TEXT("bIsSpeaking"),       false);
         E.Set(TEXT("CurrentMouthState"), 0);
         E.Set(TEXT("LastEnvelopeValue"), 0.0f);
-        E.If(!E.Var(TEXT("bCombatMode")), [&] { E.SelfCall(TEXT("ApplyStandingPose")); });
+        E.If(!E.Var(TEXT("bCombatMode")), [&] { E.SelfCall(TEXT("RefreshNonCombatVisualState")); });
         E.End();
     }
     {
@@ -238,6 +238,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         FK2Val St = F.Var(TEXT("BackroomState"));
         F.IfElse(St == 0, [&] {
             SetActorLocTeleport(F, K2Ops::MakeVector(F, CounterHomeX, CounterHomeY, CounterHomeZ));
+            F.SelfCall(TEXT("RefreshNonCombatVisualState"));
         }, [&] {
             F.IfElse(St == 1, [&] {
                 F.Set(TEXT("bCombatMode"), true);
@@ -373,9 +374,11 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                     }, [&] {
                         F.Set(TEXT("BackroomState"),           0);
                         F.Set(TEXT("BackroomTransitionCount"), F.Var(TEXT("BackroomTransitionCount")) + 1);
-                        F.If(F.Var(TEXT("bPendingCombatAfterReturn")), [&] {
+                        F.IfElse(F.Var(TEXT("bPendingCombatAfterReturn")), [&] {
                             F.Set(TEXT("bPendingCombatAfterReturn"), false);
                             F.SelfCall(TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(true)) });
+                        }, [&] {
+                            F.SelfCall(TEXT("RefreshNonCombatVisualState"));
                         });
                     });
                 });
@@ -469,7 +472,9 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                         });
                         F.If(Trans, [&] { F.Set(TEXT("L_PushMID"), false); });
                     }, [&] {
-                        FK2Val CanBlink = F.BoolAnd(F.Var(TEXT("bCombatMode")), F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+                        FK2Val CanBlink = F.BoolAnd(
+                            F.BoolOr(F.Var(TEXT("bCombatMode")), F.Var(TEXT("bJukeboxDanceMode"))),
+                            F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")));
                         F.If(CanBlink, [&] {
                             F.Set(TEXT("IdleBlinkTimer"), F.Var(TEXT("IdleBlinkTimer")) + Dt);
                             F.If(F.Var(TEXT("IdleBlinkTimer")) >= 4.2f, [&] {

@@ -238,7 +238,13 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                 FK2Val Full = CardDesc + TEXT("\n\n") + ReqLbl + IntToString(F, F.ArrGet(HReq, F.Var(TEXT("L_Idx"))));
                 FK2Val CostVal = F.ExtGet(Br, C.Bridge, TEXT("RepTrickUseCoinCost"));
                 FK2Val CanAff = F.ExtGet(Br, C.Bridge, TEXT("HellCoins")) >= CostVal;
-                FK2Val CostLbl = SelectString(F, CanAff, F.Str(TEXT("\nСтоимость: ")), F.Str(TEXT("\nНе хватает монет: ")));
+                FK2Val CostPref, NoCoinsPref;
+                F.Call(C.Loc, TEXT("GetV11UIStrings"), {
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                    FK2Arg::Out(CostPref,    TEXT("CardCostPrefix")),
+                    FK2Arg::Out(NoCoinsPref, TEXT("CardNotEnoughCoinsPrefix")),
+                });
+                FK2Val CostLbl = SelectString(F, CanAff, CostPref, NoCoinsPref);
                 SetTextBlockString(F, TEXT("TxtCardTooltipDesc"),
                     SelectString(F, CostVal > 0, Full + CostLbl + IntToString(F, CostVal), Full));
             }, [&] {
