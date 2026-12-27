@@ -210,8 +210,16 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                             FMath::IsNearlyEqual(StoolC->GetRelativeLocation().Z, -95.0f, 0.5f) &&
                                             GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f &&
                                             !ChainsC->IsVisible();
-            const bool bIgnoreApiOk = CounterCls->FindFunctionByName(TEXT("SetStoolIgnoredActor")) != nullptr &&
-                                      CounterCls->FindFunctionByName(TEXT("StopChainSparks")) != nullptr;
+            DGRK2::FDGRFunctionCall SetIgn(BC, TEXT("SetStoolIgnoredActor"));
+            SetIgn.Set<UObject*>(TEXT("InActor"), BC);
+            SetIgn.Exec();
+            const bool bIgnSet = (GetObj(BC, TEXT("RepIgnoredSeatActor")) == BC);
+            SetIgn.Set<UObject*>(TEXT("InActor"), nullptr);
+            SetIgn.Exec();
+            DGRK2::FDGRFunctionCall StopSpk(BC, TEXT("StopChainSparks"));
+            StopSpk.Exec();
+            const bool bIgnoreApiOk = bIgnSet && (GetObj(BC, TEXT("RepIgnoredSeatActor")) == nullptr) &&
+                                      (GetObj(BC, TEXT("ActiveChainSparkComp")) == nullptr);
 
             bChairCycleOk  = bChairUp && bChairWaitsForChains && bRoundEndRetracted && bIgnoreApiOk;
             bChainsCycleOk = bP1Unlocked && bP3Locked && bP1Retracted && bRoundEndRetracted;

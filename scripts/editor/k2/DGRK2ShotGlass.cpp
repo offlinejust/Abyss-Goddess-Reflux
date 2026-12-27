@@ -381,45 +381,50 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             FK2ParamSpec::In(TEXT("BattlePhase"), IntT),
             FK2ParamSpec::In(TEXT("bHasSeated"),  BoolT),
         });
-        FK2Val Clp10 = K2Ops::MinInt(F, K2Ops::MinInt(F, F.ArrLen(F.Param(TEXT("Cards"))), F.ArrLen(F.Param(TEXT("Ranks")))), F.Int(10));
-        F.Set(TEXT("FanHandCount"),   Clp10);
         F.Set(TEXT("FanBattlePhase"), F.Param(TEXT("BattlePhase")));
         F.Set(TEXT("FanHasSeated"),   F.Param(TEXT("bHasSeated")));
+        FK2Val LenC = F.ArrLen(F.Param(TEXT("Cards")));
+        FK2Val LenR = F.ArrLen(F.Param(TEXT("Ranks")));
+        // Skip overwriting card fan if Cards arrived before sibling Ranks array in replication
+        F.If(!F.BoolAnd(LenC > 0, LenR < LenC), [&] {
+            FK2Val Clp10 = K2Ops::MinInt(F, K2Ops::MinInt(F, LenC, LenR), F.Int(10));
+            F.Set(TEXT("FanHandCount"), Clp10);
 
-        for (int32 i = 0; i < 10; ++i) {
-            const FName FPN(*FString::Printf(TEXT("FPCard%d"),    i));
-            const FName TPN(*FString::Printf(TEXT("TPCard%d"),    i));
-            const FName FPMN(*FString::Printf(TEXT("FPCardMID%d"), i));
-            const FName TPMN(*FString::Printf(TEXT("TPCardMID%d"), i));
+            for (int32 i = 0; i < 10; ++i) {
+                const FName FPN(*FString::Printf(TEXT("FPCard%d"),    i));
+                const FName TPN(*FString::Printf(TEXT("TPCard%d"),    i));
+                const FName FPMN(*FString::Printf(TEXT("FPCardMID%d"), i));
+                const FName TPMN(*FString::Printf(TEXT("TPCardMID%d"), i));
 
-            F.IfElse(F.Int(i) < F.Var(TEXT("FanHandCount")), [&] {
-                FK2Val IconPath;
-                F.Call(LocCls, TEXT("GetSkillCardDisplayInfo"), {
-                    FK2Arg::Named(TEXT("SkillID"),         F.ArrGet(F.Param(TEXT("Cards")), i)),
-                    FK2Arg::Named(TEXT("Rank"),            F.ArrGet(F.Param(TEXT("Ranks")), i)),
-                    FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
-                    FK2Arg::Out(IconPath, TEXT("IconPath")),
+                F.IfElse(F.Int(i) < F.Var(TEXT("FanHandCount")), [&] {
+                    FK2Val IconPath;
+                    F.Call(LocCls, TEXT("GetSkillCardDisplayInfo"), {
+                        FK2Arg::Named(TEXT("SkillID"),         F.ArrGet(F.Param(TEXT("Cards")), i)),
+                        FK2Arg::Named(TEXT("Rank"),            F.ArrGet(F.Param(TEXT("Ranks")), i)),
+                        FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                        FK2Arg::Out(IconPath, TEXT("IconPath")),
+                    });
+                    FK2Val Tex = F.LoadAsset(IconPath, UTexture2D::StaticClass());
+                    F.If(Tex.IsValidObj(), [&] {
+                        auto ApplyTex = [&](FName CompV, FName MidV) {
+                            F.If(!F.Var(MidV).IsValidObj(), [&] {
+                                F.Set(MidV, F.CallOn(F.Var(CompV), UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
+                                    FK2Arg::Named(TEXT("ElementIndex"), F.Int(0)),
+                                }));
+                            });
+                            F.If(F.Var(MidV).IsValidObj(), [&] {
+                                K2Ops::SetMIDTexture(F, F.Var(MidV), TEXT("CardTex"), Tex);
+                            });
+                        };
+                        ApplyTex(FPN, FPMN);
+                        ApplyTex(TPN, TPMN);
+                    });
+                }, [&] {
+                    K2Ops::SetComponentVisibility(F, F.Var(FPN), F.Bool(false));
+                    K2Ops::SetComponentVisibility(F, F.Var(TPN), F.Bool(false));
                 });
-                FK2Val Tex = F.LoadAsset(IconPath, UTexture2D::StaticClass());
-                F.If(Tex.IsValidObj(), [&] {
-                    auto ApplyTex = [&](FName CompV, FName MidV) {
-                        F.If(!F.Var(MidV).IsValidObj(), [&] {
-                            F.Set(MidV, F.CallOn(F.Var(CompV), UPrimitiveComponent::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
-                                FK2Arg::Named(TEXT("ElementIndex"), F.Int(0)),
-                            }));
-                        });
-                        F.If(F.Var(MidV).IsValidObj(), [&] {
-                            K2Ops::SetMIDTexture(F, F.Var(MidV), TEXT("CardTex"), Tex);
-                        });
-                    };
-                    ApplyTex(FPN, FPMN);
-                    ApplyTex(TPN, TPMN);
-                });
-            }, [&] {
-                K2Ops::SetComponentVisibility(F, F.Var(FPN), F.Bool(false));
-                K2Ops::SetComponentVisibility(F, F.Var(TPN), F.Bool(false));
-            });
-        }
+            }
+        });
         F.End();
     }
 

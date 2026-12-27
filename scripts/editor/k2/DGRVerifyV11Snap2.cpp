@@ -13,7 +13,7 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "TimerManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyV11Snap2, Log, All);
 
@@ -90,9 +90,43 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                                    !TipCall.Get<FString>(TEXT("DrinkName")).IsEmpty() &&
                                    !TipCall.Get<FString>(TEXT("CardName")).IsEmpty() &&
                                    !TipCall.Get<FString>(TEXT("CardDesc")).IsEmpty();
-        Check(bOld2DCardRemoved && bGlassTipUiOk && bTooltipLocOk,
-              FString::Printf(TEXT("V11Snap2 2D CardGain removed + GlassTooltipBox & GetDrinkCardTooltipByID (no2d=%d ui=%d loc=%d)"),
-                              bOld2DCardRemoved ? 1 : 0, bGlassTipUiOk ? 1 : 0, bTooltipLocOk ? 1 : 0));
+
+        // Runtime UpdateGlassTooltip gating: Phase 1 visible for DGR beer (50), Phase 3 unopened hidden, non-DGR ID hidden
+        bool bTipGateOk = false;
+        if (HudW) {
+            UWidget* TipBox = Cast<UWidget>(GetObjS2(HudW, TEXT("GlassTooltipBox")));
+            auto SetHudBool = [&](FName N, bool V) {
+                if (FBoolProperty* P = CastField<FBoolProperty>(HudCls->FindPropertyByName(N))) P->SetPropertyValue_InContainer(HudW, V);
+            };
+            auto SetHudInt = [&](FName N, int32 V) {
+                if (FIntProperty* P = CastField<FIntProperty>(HudCls->FindPropertyByName(N))) P->SetPropertyValue_InContainer(HudW, V);
+            };
+            if (FArrayProperty* PA = CastField<FArrayProperty>(HudCls->FindPropertyByName(TEXT("CachedBoardDrinkIDs")))) {
+                *PA->ContainerPtrToValuePtr<TArray<int32>>(HudW) = { 50, 9999, 20 };
+            }
+            if (FArrayProperty* PA = CastField<FArrayProperty>(HudCls->FindPropertyByName(TEXT("CachedBoardGlassOpened")))) {
+                *PA->ContainerPtrToValuePtr<TArray<bool>>(HudW) = { false, true, false };
+            }
+            if (FArrayProperty* PA = CastField<FArrayProperty>(HudCls->FindPropertyByName(TEXT("CachedBoardGlassBroken")))) {
+                *PA->ContainerPtrToValuePtr<TArray<bool>>(HudW) = { false, false, false };
+            }
+            DGRK2::FDGRFunctionCall UpdTip(HudW, TEXT("UpdateGlassTooltip"));
+            SetHudBool(TEXT("bGlassHoverActive"), true);
+            SetHudInt(TEXT("CachedBattlePhase"), 1);
+            SetHudInt(TEXT("LocalHoveredGlassIdx"), 0); // DGR beer 50 in Phase 1 -> Visible
+            UpdTip.Exec();
+            const bool bP1Show = TipBox && TipBox->GetVisibility() != ESlateVisibility::Collapsed;
+            SetHudInt(TEXT("CachedBattlePhase"), 3); // Unopened glass in Phase 3 -> Collapsed
+            UpdTip.Exec();
+            const bool bP3Hide = TipBox && TipBox->GetVisibility() == ESlateVisibility::Collapsed;
+            SetHudInt(TEXT("LocalHoveredGlassIdx"), 1); // Non-DGR drink ID 9999 -> Collapsed
+            UpdTip.Exec();
+            const bool bNonDgrHide = TipBox && TipBox->GetVisibility() == ESlateVisibility::Collapsed;
+            bTipGateOk = bP1Show && bP3Hide && bNonDgrHide;
+        }
+        Check(bOld2DCardRemoved && bGlassTipUiOk && bTooltipLocOk && bTipGateOk,
+              FString::Printf(TEXT("V11Snap2 2D CardGain removed + GlassTooltipBox gating & GetDrinkCardTooltipByID (no2d=%d ui=%d loc=%d gate=%d)"),
+                              bOld2DCardRemoved ? 1 : 0, bGlassTipUiOk ? 1 : 0, bTooltipLocOk ? 1 : 0, bTipGateOk ? 1 : 0));
     }
 
     // 2. Fixed-band monitors (no ScaleBox/R1, 5-card single-row overlap) & transparent GlassBadge
@@ -209,6 +243,20 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
             TickA.Set<float>(TEXT("DeltaSeconds"), 0.50f); TickA.Exec();
             const bool bZeroDeltaSafe = GetIntS2(BC, TEXT("IntoxStepSoundCount")) == PrevSfx;
 
+            // Negative delta (NumberDown without Playerlimit) & ascending across Max (Playerlimit)
+            PlayAnim.Set<int32>(TEXT("FamFrom"), 4); PlayAnim.Set<int32>(TEXT("FamTo"), 2); PlayAnim.Set<int32>(TEXT("FamMax"), 6); PlayAnim.Set<int32>(TEXT("FamDelta"), -2);
+            PlayAnim.Set<int32>(TEXT("PlayerFrom"), 5); PlayAnim.Set<int32>(TEXT("PlayerTo"), 3); PlayAnim.Set<int32>(TEXT("PlayerMax"), 15); PlayAnim.Set<int32>(TEXT("PlayerDelta"), -2);
+            PlayAnim.Set<float>(TEXT("AnimDuration"), 1.0f);
+            PlayAnim.Exec();
+            for (int32 s = 0; s < 5; ++s) { TickA.Set<float>(TEXT("DeltaSeconds"), 0.25f); TickA.Exec(); }
+            const bool bNegDeltaOk = GetIntS2(BC, TEXT("IntoxStepSoundCount")) > PrevSfx && !GetBoolS2(BC, TEXT("bIntoxLimitSfxPlayed"));
+
+            PlayAnim.Set<int32>(TEXT("FamFrom"), 4); PlayAnim.Set<int32>(TEXT("FamTo"), 6); PlayAnim.Set<int32>(TEXT("FamMax"), 6); PlayAnim.Set<int32>(TEXT("FamDelta"), 2);
+            PlayAnim.Set<int32>(TEXT("PlayerFrom"), 3); PlayAnim.Set<int32>(TEXT("PlayerTo"), 3); PlayAnim.Set<int32>(TEXT("PlayerMax"), 15); PlayAnim.Set<int32>(TEXT("PlayerDelta"), 0);
+            PlayAnim.Exec();
+            for (int32 s = 0; s < 5; ++s) { TickA.Set<float>(TEXT("DeltaSeconds"), 0.25f); TickA.Exec(); }
+            const bool bLimitCrossOk = GetBoolS2(BC, TEXT("bIntoxLimitSfxPlayed"));
+
             DGRK2::FDGRFunctionCall Card1(BC, TEXT("Multicast_PlayWorldCardGain"));
             if (!Card1.IsValid()) ++OutMissingFuncCalls;
             Card1.Set<int32>(TEXT("DrinkID"), 10); Card1.Set<int32>(TEXT("SkillID"), 1); Card1.Set<int32>(TEXT("Rank"), 1);
@@ -228,16 +276,19 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
             DGRK2::FDGRFunctionCall FlipA(BC, TEXT("FlipToSideA"));
             FlipA.Exec();
             bIntoxAnd3DCardOk = bPausedAndEmblem && bSteppedOk && bEmblemSurvivedClear && bZeroDeltaSafe &&
+                                bNegDeltaOk && bLimitCrossOk &&
                                 bW1 && bWFlip && bW2 && bWEnd && !GetBoolS2(BC, TEXT("bRightEmblemActive0"));
             BC->Destroy();
         }
-        Check(bIntoxAnd3DCardOk, TEXT("V11Snap2 Stepped Intox+SE (0-delta safe), floating emblems across ClearTray & 3D FlyingCard 2-card queue"));
+        Check(bIntoxAnd3DCardOk, TEXT("V11Snap2 Stepped Intox+SE (up/down/0-delta/Playerlimit), floating emblems across ClearTray & 3D FlyingCard 2-card queue"));
     }
 
-    // 4. Coin upright facing dwarf (Pitch -90/+90), auto-hide timer & HideCoin cleanup
+    // 4. Coin upright facing dwarf (Pitch -90/+90), Authority 1.40s HideCoin timer & HideCoin cleanup + partial-array hand fan guard
     {
         UClass* CoinCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_CoinFlipActor.BP_DGR_CoinFlipActor_C"));
+        UClass* ShotCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Items/ITM_DGR_ShotGlass_Item.ITM_DGR_ShotGlass_Item_C"));
         bool bCoinOk = false;
+        bool bPartialFanGuardOk = false;
         if (CoinCls) {
             FActorSpawnParameters SP;
             SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -251,9 +302,11 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 StopH.Set<int32>(TEXT("ClientStopPhase"), 0); // Heaven
                 StopH.Exec();
                 const bool bHeavPitch = FMath::IsNearlyEqual(CM->GetRelativeRotation().Pitch, -90.0f, 1.0f);
+                const bool bTimerArmed = UKismetSystemLibrary::K2_IsTimerActive(Coin, TEXT("HideCoin"));
                 DGRK2::FDGRFunctionCall HideC(Coin, TEXT("HideCoin"));
                 HideC.Exec();
-                const bool bHiddenAfter = !GetBoolS2(Coin, TEXT("bCoinActive")) && !CM->IsVisible();
+                const bool bHiddenAfter = !GetBoolS2(Coin, TEXT("bCoinActive")) && !CM->IsVisible() &&
+                                          !UKismetSystemLibrary::K2_IsTimerActive(Coin, TEXT("HideCoin"));
 
                 StartC.Exec();
                 DGRK2::FDGRFunctionCall StopHell(Coin, TEXT("StopCoinFlipAtPhase"));
@@ -261,11 +314,33 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 StopHell.Exec();
                 const bool bHellPitch = FMath::IsNearlyEqual(CM->GetRelativeRotation().Pitch, 90.0f, 1.0f);
                 HideC.Exec();
-                bCoinOk = bHeavPitch && bHellPitch && bHiddenAfter;
+                bCoinOk = bHeavPitch && bTimerArmed && bHellPitch && bHiddenAfter;
                 Coin->Destroy();
             }
         }
-        Check(bCoinOk, TEXT("V11Snap2 Coin upright facing dwarf (Heaven -90 / Hell +90) & HideCoin cleanup"));
+        if (ShotCls) {
+            FActorSpawnParameters SP;
+            SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* Shot = World->SpawnActor<AActor>(ShotCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            if (Shot) {
+                DGRK2::FDGRFunctionCall RefH(Shot, TEXT("RefreshHandCards"));
+                RefH.Set<TArray<int32>>(TEXT("Cards"), TArray<int32>({ 1, 2 }));
+                RefH.Set<TArray<int32>>(TEXT("Ranks"), TArray<int32>({ 1, 1 }));
+                RefH.Set<int32>(TEXT("BattlePhase"), 3);
+                RefH.Set<bool>(TEXT("bHasSeated"), true);
+                RefH.Exec();
+                const int32 CntValid = GetIntS2(Shot, TEXT("FanHandCount"));
+                // Partial replication: Cards non-empty, Ranks empty -> must preserve FanHandCount == 2!
+                RefH.Set<TArray<int32>>(TEXT("Ranks"), TArray<int32>());
+                RefH.Exec();
+                const int32 CntAfterPartial = GetIntS2(Shot, TEXT("FanHandCount"));
+                bPartialFanGuardOk = (CntValid == 2 && CntAfterPartial == 2);
+                Shot->Destroy();
+            }
+        }
+        Check(bCoinOk && bPartialFanGuardOk,
+              FString::Printf(TEXT("V11Snap2 Coin upright (-90/+90) + HideCoin timer & partial-array hand fan guard (coin=%d guard=%d)"),
+                              bCoinOk ? 1 : 0, bPartialFanGuardOk ? 1 : 0));
     }
 
     // 5. Soul spawning 10x stress test: ALWAYS 3 souls at 3 distinct SpotIndex values (0 pure-node duplicates)

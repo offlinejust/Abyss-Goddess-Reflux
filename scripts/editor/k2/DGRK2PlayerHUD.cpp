@@ -565,13 +565,16 @@ bool FinalizePlayerHUD(
                         SetTextBlockString(F, TEXT("TxtConfirmStop"), SConfTitle);
                         SetTextBlockString(F, TEXT("TxtStopCoin"),    SStopCoin);
 
-                        // Hand length & discard overflow
+                        // Hand length & discard overflow (guard against transient partial 4-array replication)
                         FK2Val HC = F.ExtGet(Br, C.Bridge, TEXT("RepHandCards"));
                         FK2Val HR = F.ExtGet(Br, C.Bridge, TEXT("RepHandCardRanks"));
                         FK2Val HU = F.ExtGet(Br, C.Bridge, TEXT("RepHandCanUse"));
                         FK2Val HS = F.ExtGet(Br, C.Bridge, TEXT("RepHandSealed"));
-                        FK2Val HLen = MinInt(F, F.ArrLen(HC), MinInt(F, F.ArrLen(HR), MinInt(F, F.ArrLen(HU), F.ArrLen(HS))));
-                        F.Set(TEXT("LocalHandLen"), HLen);
+                        FK2Val LenC = F.ArrLen(HC);
+                        FK2Val HLen = MinInt(F, LenC, MinInt(F, F.ArrLen(HR), MinInt(F, F.ArrLen(HU), F.ArrLen(HS))));
+                        F.If(!F.BoolAnd(LenC > 0, HLen < LenC), [&] {
+                            F.Set(TEXT("LocalHandLen"), HLen);
+                        });
 
                         FK2Val SafeLim = MaxInt(F, F.ExtGet(Br, C.Bridge, TEXT("RepPlayerHandLimit")), F.Int(1));
                         F.Set(TEXT("L_Overflow"), MaxInt(F, F.Var(TEXT("LocalHandLen")) - SafeLim, F.Int(0)));

@@ -206,13 +206,14 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     FK2Emitter::AddVariable(BP, TEXT("InfoDrawerWidget"),            FK2Emitter::PinObject(InfoDrawerClass),    Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWasSession7HudCursorActive"), BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bVanillaSpaceRigHUDHidden"),   BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bSavedUserChoiceHidden"),      BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("SavedVanillaHUDVis"),          FK2Emitter::PinByte(VisEnum), { TEXT("SelfHitTestInvisible") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),       IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("TopBarCoinsInjectionCount"),   IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
 
-    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C
+    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C & pre-seating H-key UserChoice state
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"), Diag);
         F.If(F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
@@ -228,6 +229,18 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                 F.If(SRW.IsValidObj(), [&] {
                     F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
                         FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
+                    });
+                });
+            });
+        });
+        F.If(F.Var(TEXT("bSavedUserChoiceHidden")), [&] {
+            F.Set(TEXT("bSavedUserChoiceHidden"), false);
+            F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                F.If(HUD.IsValidObj(), [&] {
+                    F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                        FK2Arg::Named(TEXT("IsVisible"), F.Bool(false)),
+                        FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
                     });
                 });
             });
@@ -353,6 +366,13 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                                     F.If(F.CallOn(WM, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen")), [&] {
                                         F.CallOn(WM, UWindowManager::StaticClass(), TEXT("CloseAllWindows"));
                                     });
+                                    // Snapshot pre-seating H-key HUD hidden state AFTER closing any prior windows and BEFORE OpenWindowFromClass
+                                    F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+                                        FK2Val PreHUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                        F.If(PreHUD.IsValidObj(), [&] {
+                                            F.Set(TEXT("bSavedUserChoiceHidden"), !F.CallOn(PreHUD, AFSDHUD::StaticClass(), TEXT("GetHUDVisible")));
+                                        });
+                                    });
                                     FK2Val Opened = F.CallOn(WM, UWindowManager::StaticClass(), TEXT("OpenWindowFromClass"), {
                                         FK2Arg::Named(TEXT("WindowClass"), F.Cls(PHUDClass)),
                                         FK2Arg::Named(TEXT("ZOrder"),      F.Int(5)),
@@ -449,7 +469,6 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                                 });
                             });
                         }, [&] {
-                            F.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
                             FK2Val WOff = F.Var(TEXT("PlayerHUDWidget"));
                             F.If(WOff.IsValidObj(), [&] {
                                 FK2Val IsOpen = F.Select(WM.IsValidObj(), BoolT,
@@ -478,6 +497,7 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                                     });
                                 });
                             });
+                            F.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
                         });
                     });
                 }, [&] { F.Print(F.Str(TEXT("[DGR ERROR] RefreshLocalCombatHUD: BP_DGR_GameManager not found")), false); });

@@ -493,16 +493,16 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
     UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::SelfHitTestInvisible);
 
-    UImage* Img = UI.AddImage(TEXT("ImgDrink"), FVector2D(220.0f, 220.0f));
+    UImage* Img = UI.AddImage(TEXT("ImgDrink"), FVector2D(210.0f, 210.0f));
     Img->SetVisibility(ESlateVisibility::Collapsed);
-    PlaceInCanvas(Root, Img, 160.0f, 6.0f, 220.0f, 220.0f, FVector2D(0.5f, 0.0f));
+    PlaceInCanvas(Root, Img, 160.0f, 2.0f, 210.0f, 210.0f, FVector2D(0.5f, 0.0f));
 
     UTextBlock* AlcTB = UI.AddTextBlock(TEXT("TxtAlcohol"), TEXT("+1"), 86, FLinearColor(1.0f, 0.94f, 0.45f, 1.0f), true);
     AlcTB->SetJustification(ETextJustify::Center);
     AlcTB->SetShadowOffset(FVector2D(3.0f, 3.0f));
     AlcTB->RenderTransformPivot = FVector2D(0.5f, 0.5f);
     AlcTB->SetVisibility(ESlateVisibility::Collapsed);
-    PlaceInCanvas(Root, AlcTB, 160.0f, 214.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
+    PlaceInCanvas(Root, AlcTB, 160.0f, 204.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
 
     UI.MarkAllVariables();
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
