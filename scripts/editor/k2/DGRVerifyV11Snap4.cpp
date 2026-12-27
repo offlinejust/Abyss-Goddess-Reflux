@@ -184,20 +184,33 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 StartDef.Set<float>(TEXT("PukeHoldSec"),      0.0f);
                 StartDef.Set<float>(TEXT("SparkDelaySec"),    -1.0f);
                 StartDef.Exec();
+                // Verify non-looping puke transitions into DA_FamAnim_Idle_A_03 EVEN WHILE bIsSpeaking==true (never freezes last puke frame!)
+                if (FBoolProperty* PLoop = CastField<FBoolProperty>(FemCls->FindPropertyByName(TEXT("bCurrentLooping")))) PLoop->SetPropertyValue_InContainer(FM, false);
+                if (FIntProperty* PTot = CastField<FIntProperty>(FemCls->FindPropertyByName(TEXT("TotalFrames")))) PTot->SetPropertyValue_InContainer(FM, 10);
+                if (FFloatProperty* PFps = CastField<FFloatProperty>(FemCls->FindPropertyByName(TEXT("CurrentFPS")))) PFps->SetPropertyValue_InContainer(FM, 10.0f);
+                if (FFloatProperty* PEl = CastField<FFloatProperty>(FemCls->FindPropertyByName(TEXT("AnimElapsed")))) PEl->SetPropertyValue_InContainer(FM, 2.0f);
                 if (FBoolProperty* PSpk = CastField<FBoolProperty>(FemCls->FindPropertyByName(TEXT("bIsSpeaking")))) {
                     PSpk->SetPropertyValue_InContainer(FM, true);
                 }
                 if (FFloatProperty* PSt = CastField<FFloatProperty>(FemCls->FindPropertyByName(TEXT("VoiceSafetyTimer")))) {
-                    PSt->SetPropertyValue_InContainer(FM, 0.20f);
+                    PSt->SetPropertyValue_InContainer(FM, 0.25f);
                 }
+                DGRK2::FDGRFunctionCall TickSub(FM, TEXT("TickSubUVAnimation"));
+                TickSub.Set<float>(TEXT("DeltaSeconds"), 0.05f);
+                TickSub.Exec();
+                FName CurClipAfterPuke = NAME_None;
+                if (FNameProperty* PC = CastField<FNameProperty>(FemCls->FindPropertyByName(TEXT("CurrentClipRowName")))) {
+                    CurClipAfterPuke = PC->GetPropertyValue_InContainer(FM);
+                }
+                const bool bTransitionedToDripping = (CurClipAfterPuke == FName(TEXT("DA_FamAnim_Idle_A_03"))) && GetBoolS4(FM, TEXT("bDefeatSequenceActive"));
+
                 DGRK2::FDGRFunctionCall TickDef(FM, TEXT("TickDefeatSequence"));
                 if (!TickDef.IsValid()) ++OutMissingFuncCalls;
                 TickDef.Set<float>(TEXT("DeltaSeconds"), 0.50f);
                 TickDef.Set<bool>(TEXT("bCycleEnd"), true);
                 TickDef.Exec();
-                const bool bHeldWhileSpeaking = !TickDef.Get<bool>(TEXT("bTransitioned")) && GetBoolS4(FM, TEXT("bDefeatSequenceActive"));
+                const bool bHeldWhileSpeaking = bTransitionedToDripping && !TickDef.Get<bool>(TEXT("bTransitioned")) && GetBoolS4(FM, TEXT("bDefeatSequenceActive"));
                 // Verify VoiceSafetyTimer auto-clears bIsSpeaking on TickSubUVAnimation even without OnAudioFinished!
-                DGRK2::FDGRFunctionCall TickSub(FM, TEXT("TickSubUVAnimation"));
                 TickSub.Set<float>(TEXT("DeltaSeconds"), 0.30f);
                 TickSub.Exec();
                 const bool bSafetyCleared = !GetBoolS4(FM, TEXT("bIsSpeaking"));
@@ -424,10 +437,13 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 if (BarW) BarW->Initialize();
                 bDevCheatsOk = GetObjS4(HW, TEXT("BtnDevCardsToggle")) != nullptr &&
                                GetObjS4(HW, TEXT("BtnDevCard10")) != nullptr &&
+                               GetObjS4(HW, TEXT("BtnDevCoins999")) != nullptr &&
                                BarW != nullptr && GetObjS4(BarW, TEXT("BtnDevMaxLiver")) != nullptr &&
                                BrCls && BrCls->FindFunctionByName(TEXT("Server_DevGiveCard")) != nullptr &&
+                               BrCls->FindFunctionByName(TEXT("Server_DevSetCoins999")) != nullptr &&
                                BrCls->FindFunctionByName(TEXT("Server_DevMaxLiver")) != nullptr &&
                                GMCls && GMCls->FindFunctionByName(TEXT("Server_HandleDevGiveCard")) != nullptr &&
+                               GMCls && GMCls->FindFunctionByName(TEXT("Server_HandleDevSetCoins999")) != nullptr &&
                                GMCls->FindFunctionByName(TEXT("Server_HandleDevMaxLiver")) != nullptr;
 #else
                 bDevCheatsOk = true;
@@ -507,11 +523,115 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                                SMCls->FindFunctionByName(TEXT("GetPlayerSlottedSoulRows")) != nullptr;
         }
 
-        Check(bPkVideoOk && bPouredBeersOk && bSoul2xOk && bSoulStackOk && bRomanNormOk && bAntiHitchOk && bLimitLabelOk && bKeySoulNoSlotOk && bDevCheatsOk,
-              FString::Printf(TEXT("V11Snap4 Video/Beers/Souls/Stack/Roman/AntiHitch/Limit/KeyNoSlot/Dev (pk=%d beers=%d s2x=%d stack=%d rom=%d hitch=%d lim=%d key=%d dev=%d)"),
+        // Verify Snap5: Card 0008 (Heaven & Hell) opens target glass on CompleteCoinFlip & ShotGlass exposes stable GetCardRestWorldLocation
+        bool bSnap5Ok = false;
+        {
+            UClass* CoreCls5 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+            UClass* DeckCls5 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules_C"));
+            UClass* CoinCls5 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_CoinFlipActor.BP_DGR_CoinFlipActor_C"));
+            UClass* ShotCls5 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Items/ITM_DGR_ShotGlass_Item.ITM_DGR_ShotGlass_Item_C"));
+            bool bCoinOpensGlass = false;
+            if (CoreCls5 && DeckCls5 && CoinCls5) {
+                AActor* Cr5 = World->SpawnActor<AActor>(CoreCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                AActor* Dk5 = World->SpawnActor<AActor>(DeckCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                AActor* Cn5 = World->SpawnActor<AActor>(CoinCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                if (Cr5 && Dk5 && Cn5) {
+                    if (FObjectProperty* P = CastField<FObjectProperty>(CoreCls5->FindPropertyByName(TEXT("DeckAndRules"))))  P->SetObjectPropertyValue_InContainer(Cr5, Dk5);
+                    if (FObjectProperty* P = CastField<FObjectProperty>(CoreCls5->FindPropertyByName(TEXT("CoinFlipActor")))) P->SetObjectPropertyValue_InContainer(Cr5, Cn5);
+                    if (FIntProperty* P = CastField<FIntProperty>(CoreCls5->FindPropertyByName(TEXT("BattlePhase")))) P->SetPropertyValue_InContainer(Cr5, 4);
+                    if (FIntProperty* P = CastField<FIntProperty>(CoreCls5->FindPropertyByName(TEXT("PendingCoinFlipGlassIdx")))) P->SetPropertyValue_InContainer(Cr5, 1);
+                    if (FArrayProperty* PA = CastField<FArrayProperty>(CoreCls5->FindPropertyByName(TEXT("BoardDrinkIDs"))))      *PA->ContainerPtrToValuePtr<TArray<int32>>(Cr5) = { 10, 10, 10 };
+                    if (FArrayProperty* PA = CastField<FArrayProperty>(CoreCls5->FindPropertyByName(TEXT("BoardDrinkAlcohols")))) *PA->ContainerPtrToValuePtr<TArray<int32>>(Cr5) = { 1, 1, 1 };
+                    if (FArrayProperty* PA = CastField<FArrayProperty>(CoreCls5->FindPropertyByName(TEXT("BoardGlassOpened"))))   *PA->ContainerPtrToValuePtr<TArray<bool>>(Cr5)  = { false, false, false };
+                    DGRK2::FDGRFunctionCall StartC(Cn5, TEXT("StartCoinFlip"));
+                    StartC.Set<int32>(TEXT("SkillRank"), 1);
+                    StartC.Exec();
+                    DGRK2::FDGRFunctionCall CompC(Cr5, TEXT("CompleteCoinFlip"));
+                    CompC.Set<int32>(TEXT("ClientStopPhase"), 0);
+                    CompC.Exec();
+                    if (FArrayProperty* PA = CastField<FArrayProperty>(CoreCls5->FindPropertyByName(TEXT("BoardGlassOpened")))) {
+                        const TArray<bool>& Op = *PA->ContainerPtrToValuePtr<TArray<bool>>(Cr5);
+                        bCoinOpensGlass = CompC.Get<bool>(TEXT("bAccepted")) && Op.Num() == 3 && !Op[0] && Op[1] && !Op[2];
+                    }
+                }
+                if (Cr5) Cr5->Destroy();
+                if (Dk5) Dk5->Destroy();
+                if (Cn5) Cn5->Destroy();
+            }
+            // Verify GetCardRestWorldLocation is invariant to CardPopAlpha (zero hover pop-up oscillation feedback loop)
+            bool bRestLocFnOk = false;
+            if (ShotCls5) {
+                if (AActor* Sg5 = World->SpawnActor<AActor>(ShotCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP)) {
+                    if (FIntProperty* P = CastField<FIntProperty>(ShotCls5->FindPropertyByName(TEXT("FanHandCount")))) P->SetPropertyValue_InContainer(Sg5, 6);
+                    if (FFloatProperty* P = CastField<FFloatProperty>(ShotCls5->FindPropertyByName(TEXT("CardFanRevealAlpha")))) P->SetPropertyValue_InContainer(Sg5, 1.0f);
+                    if (FFloatProperty* P = CastField<FFloatProperty>(ShotCls5->FindPropertyByName(TEXT("CardPopAlpha2")))) P->SetPropertyValue_InContainer(Sg5, 0.0f);
+                    DGRK2::FDGRFunctionCall GetR1(Sg5, TEXT("GetCardRestWorldLocation"));
+                    GetR1.Set<int32>(TEXT("CardIdx"), 2);
+                    GetR1.Exec();
+                    const FVector L1 = GetR1.Get<FVector>(TEXT("RestWorldLoc"));
+                    if (FFloatProperty* P = CastField<FFloatProperty>(ShotCls5->FindPropertyByName(TEXT("CardPopAlpha2")))) P->SetPropertyValue_InContainer(Sg5, 1.0f);
+                    DGRK2::FDGRFunctionCall GetR2(Sg5, TEXT("GetCardRestWorldLocation"));
+                    GetR2.Set<int32>(TEXT("CardIdx"), 2);
+                    GetR2.Exec();
+                    const FVector L2 = GetR2.Get<FVector>(TEXT("RestWorldLoc"));
+                    bRestLocFnOk = GetR1.IsValid() && L1.Equals(L2, 0.01f) && !L1.IsNearlyZero();
+                    Sg5->Destroy();
+                }
+            }
+            // Verify rig-wide Silver -> Gold gating at CurrentLevel == 3 (excluded without Silver, included & guaranteed once ANY player owns Silver)
+            bool bRigProgOk = false;
+            UClass* SMCls5 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SoulAndRabbitManager.BP_DGR_SoulAndRabbitManager_C"));
+            if (GMCls && DeckCls5 && CoreCls5 && SMCls5) {
+                AActor* Gm5 = World->SpawnActor<AActor>(GMCls,    FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                AActor* Dk5 = World->SpawnActor<AActor>(DeckCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                AActor* Cr5 = World->SpawnActor<AActor>(CoreCls5, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                AActor* Sm5 = World->SpawnActor<AActor>(SMCls5,   FVector::ZeroVector, FRotator::ZeroRotator, SP);
+                if (Gm5 && Dk5 && Cr5 && Sm5) {
+                    DGRK2::FDGRFunctionCall InitM(Sm5, TEXT("InitManager"));
+                    InitM.Set<AActor*>(TEXT("InGM"), Gm5); InitM.Set<AActor*>(TEXT("InDeck"), Dk5); InitM.Set<AActor*>(TEXT("InCore"), Cr5);
+                    InitM.Exec();
+                    if (FIntProperty* P = CastField<FIntProperty>(GMCls->FindPropertyByName(TEXT("CurrentLevel")))) P->SetPropertyValue_InContainer(Gm5, 3);
+                    if (FMapProperty* MP = CastField<FMapProperty>(GMCls->FindPropertyByName(TEXT("PlayerLiverXPByKey")))) {
+                        FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(Gm5));
+                        FString KA = TEXT("DwarfA"), KB = TEXT("DwarfB"); int32 ZeroXP = 0;
+                        H.AddPair(&KA, &ZeroXP); H.AddPair(&KB, &ZeroXP);
+                    }
+                    DGRK2::FDGRFunctionCall PNoSil(Sm5, TEXT("BuildEligibleIntermissionPool"));
+                    PNoSil.Exec();
+                    const TArray<FName> RNoSil = PNoSil.Get<TArray<FName>>(TEXT("RowNames"));
+                    const bool bNoGoldBeforeSilver = RNoSil.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) && !RNoSil.Contains(FName(TEXT("DA_Soul_Special_Gold01")));
+                    // DwarfA collects Silver01 -> rig-wide unlock allows BOTH Silver01 (for DwarfB) and Gold01 to be guaranteed!
+                    if (FMapProperty* MP = CastField<FMapProperty>(SMCls5->FindPropertyByName(TEXT("ActiveSoulsByKey")))) {
+                        FScriptMapHelper H(MP, MP->ContainerPtrToValuePtr<void>(Sm5));
+                        FString KA = TEXT("DwarfA"), Sil = TEXT("DA_Soul_Special_Silver01");
+                        H.AddPair(&KA, &Sil);
+                    }
+                    DGRK2::FDGRFunctionCall PWithSil(Sm5, TEXT("BuildEligibleIntermissionPool"));
+                    PWithSil.Exec();
+                    const TArray<FName> RWithSil = PWithSil.Get<TArray<FName>>(TEXT("RowNames"));
+                    const bool bGoldUnlockedRigWide = RWithSil.Contains(FName(TEXT("DA_Soul_Special_Gold01")));
+                    DGRK2::FDGRFunctionCall Inter5(Sm5, TEXT("OnIntermissionStarted"));
+                    Inter5.Exec();
+                    bool bGoldGuaranteedSpawned = false;
+                    if (FArrayProperty* PA = CastField<FArrayProperty>(SMCls5->FindPropertyByName(TEXT("SpawnedSoulRows")))) {
+                        const TArray<FName>& SpRows = *PA->ContainerPtrToValuePtr<TArray<FName>>(Sm5);
+                        bGoldGuaranteedSpawned = SpRows.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) && SpRows.Contains(FName(TEXT("DA_Soul_Special_Silver01")));
+                    }
+                    bRigProgOk = bNoGoldBeforeSilver && bGoldUnlockedRigWide && bGoldGuaranteedSpawned;
+                }
+                if (Sm5) Sm5->Destroy();
+                if (Cr5) Cr5->Destroy();
+                if (Dk5) Dk5->Destroy();
+                if (Gm5) Gm5->Destroy();
+            }
+            bSnap5Ok = bCoinOpensGlass && bRestLocFnOk && bRigProgOk;
+        }
+
+        Check(bPkVideoOk && bPouredBeersOk && bSoul2xOk && bSoulStackOk && bRomanNormOk && bAntiHitchOk && bLimitLabelOk && bKeySoulNoSlotOk && bSnap5Ok && bDevCheatsOk,
+              FString::Printf(TEXT("V11Snap4/5 All (pk=%d beers=%d s2x=%d stack=%d rom=%d hitch=%d lim=%d key=%d s5=%d dev=%d)"),
                               bPkVideoOk ? 1 : 0, bPouredBeersOk ? 1 : 0, bSoul2xOk ? 1 : 0,
                               bSoulStackOk ? 1 : 0, bRomanNormOk ? 1 : 0, bAntiHitchOk ? 1 : 0,
-                              bLimitLabelOk ? 1 : 0, bKeySoulNoSlotOk ? 1 : 0, bDevCheatsOk ? 1 : 0));
+                              bLimitLabelOk ? 1 : 0, bKeySoulNoSlotOk ? 1 : 0, bSnap5Ok ? 1 : 0, bDevCheatsOk ? 1 : 0));
     }
 
     return Failures;

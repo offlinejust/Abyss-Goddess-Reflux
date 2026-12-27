@@ -80,7 +80,36 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         F.End();
     }
 
-    // 2. Server_HandleDevMaxLiver(RequesterPS) — raises requester's Liver XP to max level (out-of-round) via SSOT AddPlayerLiverXP
+    // 2. Server_HandleDevSetCoins999(RequesterPS) — sets seated player's HellCoins to 999 during a round
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevSetCoins999"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+        });
+        FK2Val PS = F.Param(TEXT("RequesterPS"));
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+            [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
+        }, [&] {
+            FK2Val Seated = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+            F.If(Seated.IsValidObj(), [&] {
+                FK2Val SeatPS = F.ExtGet(Seated, APawn::StaticClass(), TEXT("PlayerState"));
+                FK2Val RegK;
+                FK2Val HasK = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK);
+                F.IfAnd({ [&] { return SeatPS == PS; }, [&] { return HasK; } }, [&] {
+                    F.SelfCall(TEXT("SetPlayerCoins"), {
+                        FK2Arg::Named(TEXT("PlayerKey"), RegK),
+                        FK2Arg::Named(TEXT("NewCoins"),  F.Int(999)),
+                    });
+                    F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    F.SelfCall(TEXT("SyncDiegeticScreenState"));
+                });
+            });
+        });
+        F.End();
+    }
+
+    // 3. Server_HandleDevMaxLiver(RequesterPS) — raises requester's Liver XP to max level (out-of-round) via SSOT AddPlayerLiverXP
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevMaxLiver"), Diag, {
             FK2ParamSpec::In(TEXT("RequesterPS"), PST),
@@ -114,6 +143,15 @@ void AddDevCheatRPCsOnBridge(UBlueprint* BP, UClass* GMClass, FK2Diag& Diag) {
             Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevGiveCard"), {
                 FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
                 FK2Arg::Named(TEXT("SkillID"),     Ev.Param(TEXT("SkillID"))),
+            });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevSetCoins999"), Diag, {}, kDevServerRel);
+        Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
+            Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevSetCoins999"), {
+                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
             });
         });
         Ev.End();
@@ -177,6 +215,13 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
         }
     }
 
+    UButton* BtnCoins = UI.AddStandardButton(TEXT("BtnDevCoins999"), TEXT("TxtDevCoins999"), TEXT("DEV: 999 монет"), 12, FMargin(8.0f, 4.0f));
+    BtnCoins->IsFocusable = false;
+    if (UVerticalBoxSlot* VS = DevV->AddChildToVerticalBox(BtnCoins)) {
+        VS->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
     if (UVerticalBoxSlot* DS = TopLeftVBox->AddChildToVerticalBox(DevBox)) {
         DS->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
         DS->SetHorizontalAlignment(HAlign_Left);
@@ -203,6 +248,13 @@ void AddDevCheatEventsOnPlayerHUD(UWidgetBlueprint* WBP, UClass* BridgeClass, FK
         });
         Ev.End();
     }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevCoins999"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("Server_DevSetCoins999"));
+        });
+        Ev.End();
+    }
 }
 
 void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
@@ -213,6 +265,7 @@ void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
             UButton::StaticClass(), TEXT("OnClicked"),
             *FString::Printf(TEXT("OnClick_DevCard%d"), SkillId));
     }
+    Ev.BindDelegate(Ev.Var(TEXT("BtnDevCoins999")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevCoins999"));
 }
 
 void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) {

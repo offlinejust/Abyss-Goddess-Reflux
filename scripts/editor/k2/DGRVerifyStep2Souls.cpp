@@ -461,7 +461,7 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 OutCode = P.Get<int32>(TEXT("FailCode"));
             };
 
-            // 1. Pool filtering: story locks lifted (Courage01, Envy01, Silver01, Gold01 present), Lust gated, Ice excluded
+            // 1. Pool filtering: Virtues present, Silver/Gold gated by Level (L1->none, L2->Silver, L3+Silver->Gold), Lust gated, Ice excluded
             {
                 SetBoolP(GM, TEXT("bLustSoulUnlocked"), false);
                 FStep2Call Pool1(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
@@ -469,14 +469,28 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 TArray<FName> Rows1 = Pool1.Get<TArray<FName>>(TEXT("RowNames"));
                 Check(Rows1.Contains(FName(TEXT("DA_Soul_Unique_Courage01"))) &&
                       Rows1.Contains(FName(TEXT("DA_Soul_Unique_Envy01"))) &&
-                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
-                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) &&
                       Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Lust01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Ice01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride02"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Common_Pride05"))),
-                      FString::Printf(TEXT("Task 3: Pool L1R1 (no Overkill) lifted story locks, gated Lust/Ice/RankUp/Boost (size=%d)"), Rows1.Num()));
+                      FString::Printf(TEXT("Task 3: Pool L1R1 (no Overkill) gates Silver/Gold/Lust/Ice/RankUp/Boost (size=%d)"), Rows1.Num()));
+
+                // At CurrentLevel=2 (after finishing L1), ONLY Silver01 unlocks (NEVER Gold01!)
+                if (FIntProperty* PLv = CastField<FIntProperty>(GMCls->FindPropertyByName(TEXT("CurrentLevel")))) {
+                    PLv->SetPropertyValue_InContainer(GM, 2);
+                }
+                FStep2Call PoolL2(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
+                PoolL2.Exec();
+                TArray<FName> RowsL2 = PoolL2.Get<TArray<FName>>(TEXT("RowNames"));
+                Check(RowsL2.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
+                      !RowsL2.Contains(FName(TEXT("DA_Soul_Special_Gold01"))),
+                      TEXT("Task 3: Pool L2 unlocks Silver01 only (Gold01 gated until L3 + Silver owned)"));
+                if (FIntProperty* PLv = CastField<FIntProperty>(GMCls->FindPropertyByName(TEXT("CurrentLevel")))) {
+                    PLv->SetPropertyValue_InContainer(GM, 1);
+                }
 
                 SetBoolP(GM, TEXT("bLustSoulUnlocked"), true);
                 FStep2Call Pool2(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);

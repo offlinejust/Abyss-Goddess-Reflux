@@ -556,6 +556,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 });
                 F.ArrSet(F.Var(TEXT("BoardDrinkIDs")),      F.Var(TEXT("PendingCoinFlipGlassIdx")), ResDID, true);
                 F.ArrSet(F.Var(TEXT("BoardDrinkAlcohols")), F.Var(TEXT("PendingCoinFlipGlassIdx")), Alc,    true);
+                F.ArrSet(F.Var(TEXT("BoardGlassOpened")),   F.Var(TEXT("PendingCoinFlipGlassIdx")), F.Bool(true), true);
                 F.Set(TEXT("BattlePhase"),             3);
                 F.Set(TEXT("PendingCoinFlipGlassIdx"), -1);
                 F.Set(TEXT("bAccepted"),               true);

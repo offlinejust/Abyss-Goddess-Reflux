@@ -469,6 +469,37 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         F.End();
     }
 
+    auto ComputeFanPolarTrig = [](FK2Builder& B, const FK2Val& CardIdxF, FK2Val& OutTheta, FK2Val& OutSinT, FK2Val& OutCosT) {
+        FK2Val SprClp     = K2Ops::ClampFloat(B, (B.Var(TEXT("CardFanRevealAlpha")) - 0.40f) / 0.60f, B.Float(0.0f), B.Float(1.0f));
+        FK2Val SpreadEase = SprClp * (B.Float(2.0f) - SprClp);
+        FK2Val HalfCnt    = K2Ops::IntToFloat(B, B.Var(TEXT("FanHandCount")) - 1) * 0.5f;
+        FK2Val StepDeg    = K2Ops::SelectFloat(B, B.Var(TEXT("FanHandCount")) > 5, B.Float(8.5f), B.Float(13.0f));
+        OutTheta = ((CardIdxF - HalfCnt) * StepDeg) * SpreadEase;
+        OutSinT  = B.Call(UKismetMathLibrary::StaticClass(), TEXT("DegSin"), { OutTheta });
+        OutCosT  = B.Call(UKismetMathLibrary::StaticClass(), TEXT("DegCos"), { OutTheta });
+    };
+
+    // 7b. GetCardRestWorldLocation(CardIdx) -> un-popped stable slot center in world space (prevents hover pop-up oscillation!)
+    {
+        const FEdGraphPinType VecT = FK2Emitter::PinStruct(TBaseStructure<FVector>::Get());
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetCardRestWorldLocation"), Diag, {
+            FK2ParamSpec::In(TEXT("CardIdx"), IntT),
+            FK2ParamSpec::Out(TEXT("RestWorldLoc"), VecT),
+        });
+        FK2Val Theta, SinT, CosT;
+        ComputeFanPolarTrig(F, K2Ops::IntToFloat(F, F.Param(TEXT("CardIdx"))), Theta, SinT, CosT);
+        FK2Val RestLocal = K2Ops::MakeVector(F,
+            F.Float(14.194f) * SinT,
+            F.Float(14.194f) * (F.Float(1.0f) - CosT),
+            K2Ops::IntToFloat(F, F.Param(TEXT("CardIdx"))) * 0.08f);
+        FK2Val RootXf = F.CallOn(F.Var(TEXT("FPCardFanRoot")), USceneComponent::StaticClass(), TEXT("K2_GetComponentToWorld"));
+        F.Set(TEXT("RestWorldLoc"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("TransformLocation"), {
+            FK2Arg::Named(TEXT("T"),        RootXf),
+            FK2Arg::Named(TEXT("Location"), RestLocal),
+        }));
+        F.End();
+    }
+
     // 8. EventGraph: ReceiveBeginPlay & ReceiveTick (in-hand polar \/ card fan animation)
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
@@ -499,14 +530,10 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         // Two-stage staging: LiftAlpha (0..0.45) + SpreadAlpha (0.40..1.00)
         FK2Val LiftClp    = K2Ops::ClampFloat(E, E.Var(TEXT("CardFanRevealAlpha")) / 0.45f, E.Float(0.0f), E.Float(1.0f));
         FK2Val InvLift    = E.Float(1.0f) - (LiftClp * (E.Float(2.0f) - LiftClp));
-        FK2Val SprClp     = K2Ops::ClampFloat(E, (E.Var(TEXT("CardFanRevealAlpha")) - 0.40f) / 0.60f, E.Float(0.0f), E.Float(1.0f));
-        FK2Val SpreadEase = SprClp * (E.Float(2.0f) - SprClp);
         FK2Val YHide      = InvLift * 14.0f;
         FK2Val ZHide      = InvLift * -2.0f;
         FK2Val HideScl    = E.Float(1.0f) - (InvLift * 0.25f);
         FK2Val LaunchAct  = E.Var(TEXT("CardLaunchTimer")) > 0.0f;
-        FK2Val HalfCnt    = K2Ops::IntToFloat(E, E.Var(TEXT("FanHandCount")) - 1) * 0.5f;
-        FK2Val StepDeg    = K2Ops::SelectFloat(E, E.Var(TEXT("FanHandCount")) > 5, E.Float(8.5f), E.Float(13.0f));
 
         for (int32 i = 0; i < 10; ++i) {
             const FName FPN(*FString::Printf(TEXT("FPCard%d"),      i));
@@ -530,9 +557,8 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             }));
 
             FK2Val PopClp  = K2Ops::ClampFloat(E, E.Var(PopN), E.Float(0.0f), E.Float(1.0f));
-            FK2Val Theta   = ((E.Float(static_cast<float>(i)) - HalfCnt) * StepDeg) * SpreadEase;
-            FK2Val SinT    = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegSin"), { Theta });
-            FK2Val CosT    = E.Call(UKismetMathLibrary::StaticClass(), TEXT("DegCos"), { Theta });
+            FK2Val Theta, SinT, CosT;
+            ComputeFanPolarTrig(E, E.Float(static_cast<float>(i)), Theta, SinT, CosT);
             FK2Val Slide   = E.Var(PopN) * 3.0f;
             FK2Val MkLoc   = K2Ops::MakeVector(E,
                 (E.Float(14.194f) + Slide) * SinT,

@@ -402,16 +402,19 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                         }
                     });
 
-                    // B. 3D Left-Hand Card Fan Raycast
+                    // B. 3D Left-Hand Card Fan Raycast (uses stable un-popped rest slot + 0.65cm hysteresis -> zero hover jitter!)
                     F.If(F.BoolAnd(F.Var(TEXT("bCardPickActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.22f), [&] {
                         F.If(!F.Var(TEXT("CachedShotGlass")).IsValidObj(), [&] {
                             F.Set(TEXT("CachedShotGlass"), GetActorOfClass(F, C.Shot));
                         });
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             for (int32 i = 0; i < 10; ++i) {
-                                const FName FPN(*FString::Printf(TEXT("FPCard%d"), i));
                                 F.If(F.Int(i) < F.Var(TEXT("LocalHandLen")), [&] {
-                                    FK2Val CLoc = F.CallOn(F.ExtGet(SG, C.Shot, FPN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
+                                    FK2Val CLoc;
+                                    F.CallOn(SG, C.Shot, TEXT("GetCardRestWorldLocation"), {
+                                        FK2Arg::Named(TEXT("CardIdx"), F.Int(i)),
+                                        FK2Arg::Out(CLoc, TEXT("RestWorldLoc")),
+                                    });
                                     FK2Val Corr = F.Call(UFirstPersonSkeletalMeshComponent::StaticClass(), TEXT("CalcFirstPersonFOVPositionCorrection"), {
                                         FK2Arg::Named(TEXT("PlayerController"), PC),
                                         FK2Arg::Named(TEXT("origPos"), CLoc),
@@ -421,9 +424,12 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                                         FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
                                         FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
                                     });
-                                    F.If(CDist < F.Var(TEXT("L_BestCardDist")), [&] {
-                                        F.Set(TEXT("OutCardIdx"), i);
-                                        F.Set(TEXT("L_BestCardDist"), CDist);
+                                    F.If(CDist < 4.8f, [&] {
+                                        FK2Val EffDist = SelectFloat(F, F.Var(TEXT("LocalHoveredCardIdx")) == i, CDist - 0.65f, CDist);
+                                        F.If(EffDist < F.Var(TEXT("L_BestCardDist")), [&] {
+                                            F.Set(TEXT("OutCardIdx"), i);
+                                            F.Set(TEXT("L_BestCardDist"), EffDist);
+                                        });
                                     });
                                 });
                             }

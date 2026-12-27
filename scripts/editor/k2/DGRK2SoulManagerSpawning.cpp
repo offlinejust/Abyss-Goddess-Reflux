@@ -51,6 +51,15 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.DeclareLocal(TEXT("PlayerKeys"), StrArr);
                 F.Set(TEXT("PlayerKeys"), F.MapKeys(F.ExtGet(GM, Cls.GM, TEXT("PlayerLiverXPByKey"))));
                 FK2Val bLustOk = F.ExtGet(GM, Cls.GM, TEXT("bLustSoulUnlocked"));
+                FK2Val CurLv   = F.ExtGet(GM, Cls.GM, TEXT("CurrentLevel"));
+                F.Local(TEXT("L_RigHasSilver"), F.Bool(false));
+                F.ForEach(F.Var(TEXT("PlayerKeys")), [&](const FK2Val&, const FK2Val& PK) {
+                    FK2Val Owned = F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PK) });
+                    F.If(F.ArrContains(Owned, F.Name(TEXT("DA_Soul_Special_Silver01"))), [&] {
+                        F.Set(TEXT("L_RigHasSilver"), true);
+                        F.Break();
+                    });
+                });
                 FK2Val AllRows = F.Call(Cls.Catalog, TEXT("GetAllCatalogSoulRows"));
 
                 F.ForEach(AllRows, [&](const FK2Val&, const FK2Val& RowN) {
@@ -152,16 +161,26 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                         // Cat 5: CommonNextRound
                         F.If(Cat == 5, [&] { F.Set(TEXT("bAdd"), true); });
 
-                        // Cat 6 & 7: Virtues + Silver/Gold
-                        F.If(F.BoolOr(Cat == 6, Cat == 7), [&] {
+                        auto CheckAnyUnowned = [&](bool bAllowEmptyKeys) {
                             F.IfElse(F.ArrLen(F.Var(TEXT("PlayerKeys"))) == 0, [&] {
-                                F.Set(TEXT("bAdd"), true);
+                                if (bAllowEmptyKeys) { F.Set(TEXT("bAdd"), true); }
                             }, [&] {
                                 F.ForEach(F.Var(TEXT("PlayerKeys")), [&](const FK2Val&, const FK2Val& PK) {
                                     FK2Val Owned = F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PK) });
                                     F.If(!F.ArrContains(Owned, RowN), [&] { F.Set(TEXT("bAdd"), true); F.Break(); });
                                 });
                             });
+                        };
+
+                        // Cat 6: Virtues (always eligible if unowned)
+                        F.If(Cat == 6, [&] { CheckAnyUnowned(true); });
+
+                        // Cat 7: Silver -> Gold strict rig-wide progression (Silver after L1 -> CurLv>=2; Gold after L2 -> CurLv>=3 AND rig has Silver)
+                        F.If(Cat == 7, [&] {
+                            FK2Val IsSilver = RowN == F.Name(TEXT("DA_Soul_Special_Silver01"));
+                            FK2Val IsGold   = RowN == F.Name(TEXT("DA_Soul_Special_Gold01"));
+                            F.If(F.BoolAnd(IsSilver, CurLv >= 2), [&] { CheckAnyUnowned(true); });
+                            F.If(F.BoolAnd(F.BoolAnd(IsGold, CurLv >= 3), F.Var(TEXT("L_RigHasSilver"))), [&] { CheckAnyUnowned(false); });
                         });
                     });
 
@@ -340,7 +359,8 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.DeclareLocal(TEXT("CachedSpArrIdx"),  IntT);
         F.DeclareLocal(TEXT("CachedFreeSpot"),  IntT);
         F.DeclareLocal(TEXT("CachedChosenRow"), NameT);
-        F.ForRange(F.Int(0), F.Int(3), [&](const FK2Val&) {
+        // Honor bGuaranteedWhenAvailable for Silver (after L1) -> Gold (after L2 & Silver owned) in slot 0
+        F.ForRange(F.Int(0), F.Int(3), [&](const FK2Val& Iter) {
             F.IfAnd({
                 [&] { return F.ArrLen(F.Var(TEXT("PoolRows"))) > 0; },
                 [&] { return F.ArrLen(F.Var(TEXT("FreeSpots"))) > 0; },
@@ -350,7 +370,20 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.Set(TEXT("CachedFreeSpot"), F.ArrGet(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx"))));
                 F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx")));
 
-                K2Ops::EmitWeightedPickInt(F, F.Var(TEXT("PoolW")), TEXT("PickIdx"), TEXT("SoulPick"));
+                F.Set(TEXT("PickIdx"), -1);
+                // Reserve up to first 2 slots so both Silver01 (for a co-op teammate) and Gold01 remain guaranteed when eligible
+                F.If(Iter <= 1, [&] {
+                    FK2Val SilIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Silver01")));
+                    F.IfElse(SilIdx >= 0, [&] {
+                        F.Set(TEXT("PickIdx"), SilIdx);
+                    }, [&] {
+                        FK2Val GldIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Gold01")));
+                        F.If(GldIdx >= 0, [&] { F.Set(TEXT("PickIdx"), GldIdx); });
+                    });
+                });
+                F.If(F.Var(TEXT("PickIdx")) < 0, [&] {
+                    K2Ops::EmitWeightedPickInt(F, F.Var(TEXT("PoolW")), TEXT("PickIdx"), TEXT("SoulPick"));
+                });
                 F.If(F.Var(TEXT("PickIdx")) >= 0, [&] {
                     F.Set(TEXT("CachedChosenRow"), F.ArrGet(F.Var(TEXT("PoolRows")), F.Var(TEXT("PickIdx"))));
                     FK2Val Price, bSG;

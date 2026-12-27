@@ -501,9 +501,11 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                 });
             }, [&] {
                 F.IfElse(RawFr >= SafeTot, [&] {
-                    // Hold defeated/puking last frame until BOTH PukeHoldRemaining elapses AND defeat voice finishes
+                    // Only wait on bIsSpeaking on the puke frame when there is NO post-defeat dripping hold clip (overkill).
+                    // Normal defeat / draw transitions right into looping DA_FamAnim_Idle_A_03, which stretches for the voice line!
+                    FK2Val WaitVoiceOnPuke = F.BoolAnd(F.Var(TEXT("DefeatHoldClipRow")) == F.Name(NAME_None), F.Var(TEXT("bIsSpeaking")));
                     F.IfElse(F.BoolAnd(F.Var(TEXT("bDefeatSequenceActive")),
-                                       F.BoolOr(F.Var(TEXT("PukeHoldRemaining")) > 0.0f, F.Var(TEXT("bIsSpeaking")))), [&] {
+                                       F.BoolOr(F.Var(TEXT("PukeHoldRemaining")) > 0.0f, WaitVoiceOnPuke)), [&] {
                         F.Set(TEXT("PukeHoldRemaining"), K2Ops::FMax(F, F.Var(TEXT("PukeHoldRemaining")) - Dt, F.Float(0.0f)));
                         F.Set(TEXT("CurrentFrameIdx"),   SafeTot - 1);
                     }, [&] {
