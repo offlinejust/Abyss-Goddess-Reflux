@@ -416,7 +416,8 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                                     FK2Arg::Named(TEXT("InGM"),     GM),
                                     FK2Arg::Named(TEXT("InCore"),   BC),
                                 });
-                                F.If(F.BoolAnd(IsTop, !F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus"))), [&] {
+                                F.If(F.BoolAnd(F.BoolAnd(IsTop, !F.Var(TEXT("bHelpDrawerOpen"))),
+                                               !F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus"))), [&] {
                                     F.CallOn(WRef, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
                                 });
                             });

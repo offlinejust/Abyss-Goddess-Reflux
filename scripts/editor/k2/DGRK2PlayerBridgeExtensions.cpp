@@ -142,6 +142,9 @@ bool AddPlayerBridgeSpaceRigExtensions(
         F.Local(TEXT("L_BarMenuOpen"), F.Bool(false));
         F.Local(TEXT("L_CombatOpen"),  F.Bool(false));
         F.Local(TEXT("L_DrinkName"),   StrT);
+        F.Local(TEXT("L_WalkPar"),     FK2Emitter::PinObject(UPanelWidget::StaticClass()));
+        F.Local(TEXT("L_AttachVB"),    FK2Emitter::PinObject(UVerticalBox::StaticClass()));
+        F.Local(TEXT("L_AttachCanv"),  FK2Emitter::PinObject(UCanvasPanel::StaticClass()));
 
         F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             F.If(F.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
@@ -155,31 +158,52 @@ bool AddPlayerBridgeSpaceRigExtensions(
                         F.If(Prev.IsValidObj(), [&] {
                             FK2Val Desc = F.ExtGet(Prev, PreviewClass, TEXT("PreviewDescription"));
                             F.If(Desc.IsValidObj(), [&] {
-                                FK2Val Par = F.CallOn(Desc, UWidget::StaticClass(), TEXT("GetParent"));
-                                F.If(Par.IsValidObj(), [&] {
+                                // Walk up ancestors (up to 4 hops) to find a real UVerticalBox or UCanvasPanel before creating a widget
+                                F.Set(TEXT("L_WalkPar"),    F.CallOn(Desc, UWidget::StaticClass(), TEXT("GetParent")));
+                                F.Set(TEXT("L_AttachVB"),   F.NullObj(UVerticalBox::StaticClass()));
+                                F.Set(TEXT("L_AttachCanv"), F.NullObj(UCanvasPanel::StaticClass()));
+                                F.ForRange(F.Int(0), F.Int(3), [&](const FK2Val&) {
+                                    F.If(F.BoolAnd(F.Var(TEXT("L_WalkPar")).IsValidObj(),
+                                                   F.BoolAnd(!F.Var(TEXT("L_AttachVB")).IsValidObj(), !F.Var(TEXT("L_AttachCanv")).IsValidObj())), [&] {
+                                        F.TryCast(F.Var(TEXT("L_WalkPar")), UVerticalBox::StaticClass(), [&](const FK2Val& VB) {
+                                            F.Set(TEXT("L_AttachVB"), VB);
+                                        }, [&] {
+                                            F.TryCast(F.Var(TEXT("L_WalkPar")), UCanvasPanel::StaticClass(), [&](const FK2Val& Cv) {
+                                                F.Set(TEXT("L_AttachCanv"), Cv);
+                                            }, [&] {
+                                                F.Set(TEXT("L_WalkPar"), F.CallOn(F.Var(TEXT("L_WalkPar")), UWidget::StaticClass(), TEXT("GetParent")));
+                                            });
+                                        });
+                                    });
+                                });
+
+                                FK2Val HasVB   = F.Var(TEXT("L_AttachVB")).IsValidObj();
+                                FK2Val HasCanv = F.Var(TEXT("L_AttachCanv")).IsValidObj();
+                                F.If(F.BoolOr(HasVB, HasCanv), [&] {
+                                    FK2Val TargetPar = F.Select(HasVB, FK2Emitter::PinObject(UPanelWidget::StaticClass()),
+                                        [&] { return F.Var(TEXT("L_AttachVB")); },
+                                        [&] { return F.Var(TEXT("L_AttachCanv")); });
                                     FK2Val OldInfo = F.Var(TEXT("InjectedDrinkCardInfo"));
                                     FK2Val SamePar = F.Select(OldInfo.IsValidObj(), BoolT,
-                                        [&] { return F.CallOn(OldInfo, UWidget::StaticClass(), TEXT("GetParent")) == Par; },
+                                        [&] { return F.CallOn(OldInfo, UWidget::StaticClass(), TEXT("GetParent")) == TargetPar; },
                                         [&] { return F.Bool(false); });
                                     F.If(!SamePar, [&] {
                                         F.TryCast(F.CreateWidget(DrinkCardInfoClass, PC), DrinkCardInfoClass, [&](const FK2Val& NewInfo) {
                                             F.Set(TEXT("InjectedDrinkCardInfo"), NewInfo);
-                                            F.TryCast(Par, UVerticalBox::StaticClass(), [&](const FK2Val& VB) {
-                                                F.CallOn(VB, UVerticalBox::StaticClass(), TEXT("AddChildToVerticalBox"), {
+                                            F.IfElse(HasVB, [&] {
+                                                F.CallOn(F.Var(TEXT("L_AttachVB")), UVerticalBox::StaticClass(), TEXT("AddChildToVerticalBox"), {
                                                     FK2Arg::Named(TEXT("Content"), NewInfo),
                                                 });
                                             }, [&] {
-                                                F.TryCast(Par, UCanvasPanel::StaticClass(), [&](const FK2Val& Canvas) {
-                                                    FK2Val Slot = F.CallOn(Canvas, UCanvasPanel::StaticClass(), TEXT("AddChildToCanvas"), {
-                                                        FK2Arg::Named(TEXT("Content"), NewInfo),
-                                                    });
-                                                    FK2Val V11 = K2Ops::MakeVector2D(F, 1.0f, 1.0f);
-                                                    FK2Val Anch = F.MakeStruct(FAnchors::StaticStruct(), { { TEXT("Minimum"), V11 }, { TEXT("Maximum"), V11 } });
-                                                    F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAutoSize"),  { FK2Arg::Named(TEXT("InbAutoSize"), F.Bool(true)) });
-                                                    F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"),   { FK2Arg::Named(TEXT("InAnchors"), Anch) });
-                                                    F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAlignment"), { FK2Arg::Named(TEXT("InAlignment"), V11) });
-                                                    F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"),  { FK2Arg::Named(TEXT("InPosition"), K2Ops::MakeVector2D(F, -24.0f, -68.0f)) });
+                                                FK2Val Slot = F.CallOn(F.Var(TEXT("L_AttachCanv")), UCanvasPanel::StaticClass(), TEXT("AddChildToCanvas"), {
+                                                    FK2Arg::Named(TEXT("Content"), NewInfo),
                                                 });
+                                                FK2Val V11 = K2Ops::MakeVector2D(F, 1.0f, 1.0f);
+                                                FK2Val Anch = F.MakeStruct(FAnchors::StaticStruct(), { { TEXT("Minimum"), V11 }, { TEXT("Maximum"), V11 } });
+                                                F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAutoSize"),  { FK2Arg::Named(TEXT("InbAutoSize"), F.Bool(true)) });
+                                                F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"),   { FK2Arg::Named(TEXT("InAnchors"), Anch) });
+                                                F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAlignment"), { FK2Arg::Named(TEXT("InAlignment"), V11) });
+                                                F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"),  { FK2Arg::Named(TEXT("InPosition"), K2Ops::MakeVector2D(F, -24.0f, -68.0f)) });
                                             });
                                         });
                                     });

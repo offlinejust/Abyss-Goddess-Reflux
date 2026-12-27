@@ -190,6 +190,7 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
     AddV(TEXT("ChairAlpha"),           FltT,  TEXT("0.0"));
     AddV(TEXT("bChainsLocked"),        BoolT, TEXT("false"));
     AddV(TEXT("ChainsAlpha"),          FltT,  TEXT("0.0"));
+    AddV(TEXT("ChainsAnimScrubCount"), FK2Emitter::PinInt(), TEXT("0"));
     AddV(TEXT("bChainsAnimBound"),     BoolT, TEXT("false"));
     AddV(TEXT("bChainFloorSparkDone"), BoolT, TEXT("false"));
     AddV(TEXT("bChainTightSparkDone"), BoolT, TEXT("false"));
@@ -235,7 +236,7 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
         FK2Val ChainsVis = CurChains > 0.005f;
         K2Ops::SetComponentVisibility(F, F.Var(TEXT("FlowerChainsMesh")), ChainsVis);
 
-        F.If(F.BoolOr(ChainsVis, CurChains != PrevChains), [&] {
+        F.If(F.BoolOr(F.BoolAnd(ChainsVis, !F.Var(TEXT("bChainsAnimBound"))), CurChains != PrevChains), [&] {
             FK2Val ChComp = F.Var(TEXT("FlowerChainsMesh"));
             F.If(!F.Var(TEXT("bChainsAnimBound")), [&] {
                 F.Set(TEXT("bChainsAnimBound"), true);
@@ -251,6 +252,7 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
                 FK2Arg::Named(TEXT("bFireNotifies"), F.Bool(false)),
             });
             F.CallOn(ChComp, USkeletalMeshComponent::StaticClass(), TEXT("Stop"));
+            F.Set(TEXT("ChainsAnimScrubCount"), F.Var(TEXT("ChainsAnimScrubCount")) + 1);
         });
 
         // 3. Floor & tightening spark bursts (Codex spark-events timing: floor ~0.20, tighten ~0.78, release floor ~0.85)

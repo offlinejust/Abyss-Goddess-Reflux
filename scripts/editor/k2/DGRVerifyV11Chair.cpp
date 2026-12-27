@@ -42,6 +42,14 @@ float GetFloat(UObject* Obj, FName Name, float Def = 0.0f) {
     return Def;
 }
 
+int32 GetInt(UObject* Obj, FName Name, int32 Def = 0) {
+    if (!Obj) return Def;
+    if (FIntProperty* P = CastField<FIntProperty>(Obj->GetClass()->FindPropertyByName(Name))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return Def;
+}
+
 } // namespace
 
 int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
@@ -155,9 +163,13 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             // Phase 3 seated -> Stand Up blocked -> chains lock and erupt to full bind (alpha=1)
             CallRefresh(3, true);
             TickCC(3.5f);
+            const int32 ScrubAtFull = GetInt(BC, TEXT("ChainsAnimScrubCount"));
+            TickCC(0.016f);
+            TickCC(0.016f);
+            const bool bNoIdleScrub = (GetInt(BC, TEXT("ChainsAnimScrubCount")) == ScrubAtFull);
             const bool bP3Locked = GetBool(BC, TEXT("bChainsLocked")) &&
                                    GetFloat(BC, TEXT("ChainsAlpha")) >= 0.99f &&
-                                   ChainsC->IsVisible();
+                                   ChainsC->IsVisible() && bNoIdleScrub;
 
             // Return to Phase 1 (or unseat) -> chains retract cleanly to 0
             CallRefresh(1, true);
