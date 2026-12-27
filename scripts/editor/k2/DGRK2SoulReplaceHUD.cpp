@@ -580,7 +580,7 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         F.End();
     }
 
-    // 4. HandleSlotClicked(SlotIndex): keeps movement locked during PraySoul (4.15s) with LMB skip catcher
+    // 4. HandleSlotClicked(SlotIndex): keeps movement locked during trimmed PraySoul (2.95s) with LMB skip catcher
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleSlotClicked"), Diag, {
             FK2ParamSpec::In(TEXT("SlotIndex"), FK2Emitter::PinInt()),

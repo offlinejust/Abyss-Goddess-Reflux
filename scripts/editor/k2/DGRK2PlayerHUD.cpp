@@ -300,15 +300,15 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     BuildHandChoiceObi(UI, Root, true);
     BuildHandChoiceObi(UI, Root, false);
 
-    // Round subtitles: vanilla DRG HUD_Subtitles kept full-screen (RetainerBox_Parabolic requires full viewport)
-    // lifted 145px from bottom to match HUD_SpaceRig; top-center native UI_Subtitle for Femme.
+    // Round subtitles: Femme UI_Subtitle bottom-anchored directly below the shot tray (~89.5% Y, grows UPWARD on 2-line wrap);
+    // vanilla DRG HUD_Subtitles (RetainerBox_Parabolic requires full viewport) sits below Femme (18px bottom margin) for zero overlap.
     if (HUDSubtitlesStub && HUDSubtitlesStub->GeneratedClass) {
         if (UUserWidget* VanillaSub = UI.Tree->ConstructWidget<UUserWidget>(
                 TSubclassOf<UWidget>(HUDSubtitlesStub->GeneratedClass.Get()), TEXT("RoundVanillaHUDSubtitles"))) {
             VanillaSub->SetVisibility(ESlateVisibility::HitTestInvisible);
             if (UCanvasPanelSlot* S = Root->AddChildToCanvas(VanillaSub)) {
                 S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-                S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 145.0f));
+                S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 18.0f));
                 S->SetAutoSize(false);
             }
         }
@@ -318,9 +318,9 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
                 TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("FemmeNativeSubtitle"))) {
             FemmeSub->SetVisibility(ESlateVisibility::Collapsed);
             if (UCanvasPanelSlot* S = Root->AddChildToCanvas(FemmeSub)) {
-                S->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
-                S->SetOffsets(FMargin(0.0f, 36.0f, 0.0f, 0.0f));
-                S->SetAlignment(FVector2D(0.5f, 0.0f));
+                S->SetAnchors(FAnchors(0.5f, 0.895f, 0.5f, 0.895f));
+                S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
+                S->SetAlignment(FVector2D(0.5f, 1.0f));
                 S->SetAutoSize(true);
             }
         }
@@ -425,6 +425,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     });
     StubFn(TEXT("UpdateCardTooltip"));
     StubFn(TEXT("UpdateCardHoverCostBadge"));
+    StubFn(TEXT("HandleGlassUnhovered"), { FK2ParamSpec::In(TEXT("GlassIdx"), IntT) });
     StubFn(TEXT("HandleGlassClicked"), { FK2ParamSpec::In(TEXT("GlassIdx"), IntT) });
     StubFn(TEXT("RaycastWorldTargets"), {
         FK2ParamSpec::Out(TEXT("OutGlassIdx"), IntT),
@@ -649,8 +650,10 @@ bool FinalizePlayerHUD(
                         FK2Val P3GlassOk = F.BoolAnd(F.BoolAnd(Ph == 3, F.Var(TEXT("SelectedCardIdx")) >= 0), !F.Var(TEXT("L_InDiscard")));
                         F.Set(TEXT("bGlassPickActive"),  F.BoolOr(Ph == 5, P3GlassOk));
                         F.Set(TEXT("bGlassHoverActive"), F.BoolOr(Ph == 1, F.Var(TEXT("bGlassPickActive"))));
-                        F.If(!F.Var(TEXT("bGlassHoverActive")), [&] {
-                            F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+                        F.If(F.BoolAnd(!F.Var(TEXT("bGlassHoverActive")), F.Var(TEXT("LocalHoveredGlassIdx")) >= 0), [&] {
+                            F.SelfCall(TEXT("HandleGlassUnhovered"), {
+                                FK2Arg::Named(TEXT("GlassIdx"), F.Var(TEXT("LocalHoveredGlassIdx"))),
+                            });
                         });
                         F.Set(TEXT("bCardPickActive"),   F.BoolAnd(Ph == 3, F.Var(TEXT("LocalHandLen")) > 0));
                         F.Set(TEXT("CachedBoardDrinkIDs"),    F.ExtGet(Cr, C.Core, TEXT("BoardDrinkIDs")));
@@ -695,7 +698,9 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("bGlassHoverActive"),    false);
                         F.Set(TEXT("bCardPickActive"),      false);
                         F.Set(TEXT("SelectedCardIdx"),      -1);
-                        F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+                        F.If(F.Var(TEXT("LocalHoveredGlassIdx")) >= 0, [&] {
+                            F.SelfCall(TEXT("HandleGlassUnhovered"), { FK2Arg::Named(TEXT("GlassIdx"), F.Var(TEXT("LocalHoveredGlassIdx"))) });
+                        });
                         F.Set(TEXT("LocalHoveredCardIdx"),  -1);
                         F.Set(TEXT("bDiscardMode"),         false);
                         F.Set(TEXT("DiscardRequiredCount"), 0);

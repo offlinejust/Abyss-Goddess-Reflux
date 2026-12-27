@@ -206,7 +206,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                              !SubSlot->GetAutoSize() &&
                              SubSlot->GetAnchors().Minimum.Equals(FVector2D(0.0f, 0.0f), 0.01f) &&
                              SubSlot->GetAnchors().Maximum.Equals(FVector2D(1.0f, 1.0f), 0.01f) &&
-                             FMath::IsNearlyEqual(SubSlot->GetOffsets().Bottom, 145.0f, 1.0f);
+                             FMath::IsNearlyEqual(SubSlot->GetOffsets().Bottom, 18.0f, 1.0f);
         const bool bApiOk = HudCls->FindFunctionByName(TEXT("RebindDwarfSubtitles")) != nullptr &&
                             HudCls->FindFunctionByName(TEXT("OnClosed")) != nullptr &&
                             BridgeCls->FindFunctionByName(TEXT("RestoreVanillaSpaceRigHUD")) != nullptr &&

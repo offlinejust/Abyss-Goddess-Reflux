@@ -37,22 +37,22 @@ bool BuildBarCounterTick(UBlueprint* BP, UClass* BadgeWCls, FK2Diag& Diag) {
     FK2Val FlipA = E.Var(TEXT("FlipAlpha"));
     K2Ops::SetComponentRelRot(E, E.Var(TEXT("LidPivot")), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(0.0f), FlipA * 180.0f));
 
-    // 2. 2-stage Left/Right screen deployment (lift Z 34->86.7, slide X +-112->+-72, Y 0->-6, Yaw +-90->+-152, Scale 1.0->1.22)
+    // 2. 2-stage Left/Right screen deployment (lift Z 34->86.7, slide X +-112->+-69, Y 0->+12, Yaw +-90->+-148, Scale 1.0->1.08)
     FK2Val LiftA  = Clamp01(FlipA * 2.0f);
     FK2Val SlideA = Clamp01((FlipA - 0.5f) * 2.0f);
     FK2Val ScrZ   = LerpFloat(34.0f, E.Float(86.7f), LiftA);
-    FK2Val ScrY   = LerpFloat(0.0f,  E.Float(-6.0f), SlideA);
+    FK2Val ScrY   = LerpFloat(0.0f,  E.Float(12.0f), SlideA);
 
     E.CallOn(E.Var(TEXT("LeftScreenPivot")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(112.0f, E.Float(72.0f), SlideA), ScrY, ScrZ)),
-        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(90.0f, E.Float(152.0f), SlideA), E.Float(0.0f))),
+        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(112.0f, E.Float(69.0f), SlideA), ScrY, ScrZ)),
+        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(90.0f, E.Float(148.0f), SlideA), E.Float(0.0f))),
     });
     E.CallOn(E.Var(TEXT("RightScreenPivot")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(-112.0f, E.Float(-72.0f), SlideA), ScrY, ScrZ)),
-        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(-90.0f, E.Float(-152.0f), SlideA), E.Float(0.0f))),
+        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(-112.0f, E.Float(-69.0f), SlideA), ScrY, ScrZ)),
+        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(-90.0f, E.Float(-148.0f), SlideA), E.Float(0.0f))),
     });
 
-    FK2Val ScrScaleF = LerpFloat(1.0f, E.Float(1.22f), SlideA);
+    FK2Val ScrScaleF = LerpFloat(1.0f, E.Float(1.08f), SlideA);
     FK2Val ScrScaleV = K2Ops::MakeVector(E, ScrScaleF, ScrScaleF, ScrScaleF);
     K2Ops::SetComponentRelScale(E, E.Var(TEXT("LeftScreenPivot")),  ScrScaleV);
     K2Ops::SetComponentRelScale(E, E.Var(TEXT("RightScreenPivot")), ScrScaleV);

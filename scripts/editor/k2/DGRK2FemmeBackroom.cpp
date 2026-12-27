@@ -585,7 +585,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         E.Set(TEXT("BillboardMID"), K2Ops::CreateDynamicMaterial(E, E.Var(TEXT("BillboardMesh")), SubUVMat));
         K2Ops::SetMIDScalar(E, E.Var(TEXT("BillboardMID")), TEXT("Brightness"),
-            K2Ops::ClampFloat(E, E.Var(TEXT("Brightness")), E.Float(0.0f), E.Float(0.95f)));
+            K2Ops::ClampFloat(E, E.Var(TEXT("Brightness")), E.Float(0.0f), E.Float(1.20f)));
+        K2Ops::SetMIDScalar(E, E.Var(TEXT("BillboardMID")), TEXT("ContrastGamma"), E.Float(1.0f));
 
         E.BindDelegate(E.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("OnAudioSingleEnvelopeValue"), TEXT("HandleVoiceEnvelope"));
         E.BindDelegate(E.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("OnAudioFinished"),            TEXT("HandleVoiceFinished"));
@@ -596,7 +597,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
             FK2Arg::Named(TEXT("bNewAbsoluteScale"),    E.Bool(true)),
         });
         E.CallOn(E.Var(TEXT("VfxWorldPivot")), USceneComponent::StaticClass(), TEXT("K2_SetWorldLocation"), {
-            FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, 2312.6f, -632.0f, -568.0f)),
+            FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, 2312.6f, -670.0f, -574.0f)),
             FK2Arg::Named(TEXT("bSweep"),    E.Bool(false)),
             FK2Arg::Named(TEXT("bTeleport"), E.Bool(true)),
         });

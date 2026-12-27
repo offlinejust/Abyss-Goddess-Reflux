@@ -480,52 +480,6 @@ UAnimSequence* ImportAnimSequenceFbx(
     return Seq;
 }
 
-UAnimMontage* CreateHoldLastFrameMontage(
-    UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
-    const FName& SlotName, float BlendInSec, float BlendOutSec) {
-    if (!Seq || !Seq->GetSkeleton()) return nullptr;
-    USkeleton* Skel = Seq->GetSkeleton();
-    Skel->RegisterSlotNode(SlotName);
-    SaveAssetPkg(Skel);
-
-    const FString FullPkg = DestPkgPath / MontageName;
-    UPackage* Pkg = CreatePackage(*FullPkg);
-    if (!Pkg) return nullptr;
-    Pkg->FullyLoad();
-    UAnimMontage* Montage = NewObject<UAnimMontage>(Pkg, FName(*MontageName), RF_Public | RF_Standalone);
-    Montage->SetSkeleton(Skel);
-
-    FSlotAnimationTrack& SlotTrack = Montage->SlotAnimTracks[0];
-    SlotTrack.SlotName = SlotName;
-
-    FAnimSegment Seg;
-    Seg.AnimReference = Seq;
-    Seg.AnimStartTime = 0.0f;
-    Seg.AnimEndTime = Seq->GetPlayLength();
-    Seg.AnimPlayRate = 1.0f;
-    Seg.LoopingCount = 1;
-    Seg.StartPos = 0.0f;
-    SlotTrack.AnimTrack.AnimSegments.Add(Seg);
-
-    Montage->SequenceLength = Seq->GetPlayLength();
-    Montage->BlendIn.SetBlendTime(BlendInSec);
-    Montage->BlendOut.SetBlendTime(BlendOutSec);
-    Montage->bEnableAutoBlendOut = false;
-
-    FCompositeSection DefaultSec;
-    DefaultSec.SectionName = FName(TEXT("Default"));
-    DefaultSec.NextSectionName = NAME_None;
-    DefaultSec.LinkMontage(Montage, 0.0f);
-    Montage->CompositeSections.Add(DefaultSec);
-
-    Montage->PostEditChange();
-    FAssetRegistryModule::AssetCreated(Montage);
-    SaveAssetPkg(Montage);
-    UE_LOG(LogDGRImportV11, Display, TEXT("Montage %s: slot='%s' len=%.2fs holdLastFrame=1 saved"),
-           *MontageName, *SlotName.ToString(), Montage->SequenceLength);
-    return Montage;
-}
-
 UAnimMontage* CreateTrimmedMontage(
     UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
     const FName& SlotName, float StartTimeSec, float BlendInSec, float BlendOutSec, bool bAutoBlendOut) {
@@ -573,6 +527,12 @@ UAnimMontage* CreateTrimmedMontage(
     UE_LOG(LogDGRImportV11, Display, TEXT("Montage %s: slot='%s' start=%.2fs len=%.2fs autoBlendOut=%d saved"),
            *MontageName, *SlotName.ToString(), SafeStart, Montage->SequenceLength, bAutoBlendOut ? 1 : 0);
     return Montage;
+}
+
+UAnimMontage* CreateHoldLastFrameMontage(
+    UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
+    const FName& SlotName, float BlendInSec, float BlendOutSec) {
+    return CreateTrimmedMontage(Seq, DestPkgPath, MontageName, SlotName, 0.0f, BlendInSec, BlendOutSec, false);
 }
 
 int32 ImportPrayPhase(const FString& RepoRoot, const FString& PraySrc) {

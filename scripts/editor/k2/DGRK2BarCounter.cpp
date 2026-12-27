@@ -198,13 +198,24 @@ UBlueprint* BuildBarCounter(
             WC->SetRelativeScale3D(FVector(1.0f, 0.115f, 0.115f));
         }
     }
-    Infra::ConfigureStaticMesh(CandelabraNode, CandelabraSM, FVector(54.0f, -23.0f, 0.0f), FRotator(0.0f, -32.0f, 0.0f));
+    const FVector CandLoc(45.0f, 24.0f, 0.0f);
+    const FRotator CandRot(0.0f, -47.0f, 0.0f);
+    Infra::ConfigureStaticMesh(CandelabraNode, CandelabraSM, CandLoc, CandRot);
+    const FTransform CandXform(CandRot, CandLoc);
+    // Seated dwarf 1P eye position in Side-B Tray local space (BarCounter local (0, -90.6, 148.0), Tray Z = 86.7 -> Z = 61.3)
+    const FVector DwarfEyeInCand = CandXform.InverseTransformPosition(FVector(0.0f, -90.6f, 61.3f));
     const FVector EyeSocketLocs[3] = { FVector(10.0f, 0.0f, 14.0f), FVector(0.0f, 0.0f, 18.5f), FVector(-10.0f, 0.0f, 14.0f) };
     for (int32 i = 0; i < 3; ++i) {
         if (USceneComponent* ES = Cast<USceneComponent>(EyeSockN[i]->ComponentTemplate)) {
             ES->SetRelativeLocation(EyeSocketLocs[i]);
         }
-        Infra::ConfigureStaticMesh(EyeBallN[i], EyeBallSM);
+        // Aim ONLY the eyeball mesh (pupil faces local -Y) directly at the seated dwarf; keep candelabra & eyelids untouched
+        const FVector LookDir = (DwarfEyeInCand - EyeSocketLocs[i]).GetSafeNormal();
+        const FVector YAxis   = -LookDir;
+        const FVector XAxis   = FVector::CrossProduct(YAxis, FVector::UpVector).GetSafeNormal();
+        const FVector ZAxis   = FVector::CrossProduct(XAxis, YAxis).GetSafeNormal();
+        const FRotator EyeLookRot = FMatrix(XAxis, YAxis, ZAxis, FVector::ZeroVector).Rotator();
+        Infra::ConfigureStaticMesh(EyeBallN[i], EyeBallSM, FVector::ZeroVector, EyeLookRot);
         Infra::ConfigureStaticMesh(EyeUpN[i],   EyeLidUpperSM);
         Infra::ConfigureStaticMesh(EyeLwN[i],   EyeLidLowerSM);
     }
@@ -261,17 +272,17 @@ UBlueprint* BuildBarCounter(
         UC->SetCanUse(false);
     }
 
-    // Seat pivot in BarCounter local space (BarCounter at 2312.6,-693.6,-687.6 Yaw=-180; Dwarf floor at 2312.6,-565.0,-687.6 -> local (0,-128.6,0))
+    // Seat pivot in BarCounter local space (BarCounter at 2312.6,-693.6,-687.6 Yaw=-180; Dwarf floor at 2312.6,-603.0,-687.6 -> local (0,-90.6,0))
     // Orient stool & chains so the stool seat center (~20cm offset) sits in local -Y (World +Y, behind the seated dwarf).
     const float ChairYaw = (StoolSM->GetBounds().Origin.Y > 0.0f) ? 180.0f : 0.0f;
     if (UStaticMeshComponent* StC = Infra::ConfigureStaticMesh(
-            StoolMeshNode, StoolSM, FVector(0.0f, -128.6f, -95.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector::OneVector, true)) {
+            StoolMeshNode, StoolSM, FVector(0.0f, -90.6f, -95.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector::OneVector, true)) {
         StC->SetGenerateOverlapEvents(false);
         StC->SetVisibility(false);
     }
     if (USkeletalMeshComponent* ChC = Cast<USkeletalMeshComponent>(ChainsMeshNode->ComponentTemplate)) {
         ChC->SetSkeletalMesh(ChainsSK);
-        ChC->SetRelativeLocation(FVector(0.0f, -128.6f, 0.0f));
+        ChC->SetRelativeLocation(FVector(0.0f, -90.6f, 0.0f));
         ChC->SetRelativeRotation(FRotator(0.0f, ChairYaw, 0.0f));
         ChC->SetCollisionProfileName(TEXT("NoCollision"));
         ChC->SetCollisionEnabled(ECollisionEnabled::NoCollision);

@@ -485,7 +485,7 @@ bool BuildBarCounterV11IntoxAnim(UBlueprint* BP, UClass* LeftWCls, UClass* Right
                         FK2Val A    = K2Ops::ClampFloat(F, (T - 0.46f) / 0.49f, F.Float(0.0f), F.Float(1.0f));
                         FK2Val Ease = A * A;
                         FK2Val StartP = F.Var(TEXT("WorldCardStartLoc")) + K2Ops::MakeVector(F, 0.0f, 0.0f, 6.0f);
-                        FK2Val EndP   = K2Ops::MakeVector(F, 0.0f, -112.0f, 88.0f); // Seated dwarf chest/hand (avoids 1P camera near-clip)
+                        FK2Val EndP   = K2Ops::MakeVector(F, 0.0f, -74.0f, 88.0f); // Seated dwarf chest/hand (avoids 1P camera near-clip)
                         FK2Val BaseP  = F.Call(UKismetMathLibrary::StaticClass(), TEXT("VLerp"), {
                             FK2Arg::Named(TEXT("A"), StartP), FK2Arg::Named(TEXT("B"), EndP), FK2Arg::Named(TEXT("Alpha"), Ease),
                         });
@@ -643,7 +643,7 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
             FK2Arg::Named(TEXT("Alpha"), F.Var(TEXT("ChairAlpha"))),
         });
         K2Ops::SetComponentRelLoc(F, F.Var(TEXT("RestraintStoolMesh")),
-            K2Ops::MakeVector(F, F.Float(0.0f), F.Float(-128.6f), ChairZ));
+            K2Ops::MakeVector(F, F.Float(0.0f), F.Float(-90.6f), ChairZ));
         K2Ops::SetComponentVisibility(F, F.Var(TEXT("RestraintStoolMesh")), F.Var(TEXT("ChairAlpha")) > 0.02f);
 
         // Toggle UCX collision on transitions only (never per-tick churn)

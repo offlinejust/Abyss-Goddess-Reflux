@@ -6,6 +6,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DataTable.h"
@@ -59,6 +60,17 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     USCS_Node* VfxPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("VfxWorldPivot"), RootNode);
     USCS_Node* VfxNode      = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), VfxPivotNode);
     USCS_Node* AudioNode    = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("VoiceAudio"), RootNode);
+    USCS_Node* LightNode    = DGRBP::AddSCSComponent(BP, UPointLightComponent::StaticClass(), TEXT("FemmeCombatLight"), RootNode);
+
+    if (UPointLightComponent* PL = Cast<UPointLightComponent>(LightNode->ComponentTemplate)) {
+        PL->SetRelativeLocation(FVector(0.0f, 0.0f, 148.0f));
+        PL->SetIntensity(1200.0f);
+        PL->AttenuationRadius = 280.0f;
+        PL->SourceRadius = 28.0f;
+        PL->SetLightColor(FLinearColor(1.0f, 0.86f, 0.94f));
+        PL->SetCastShadows(false);
+        PL->SetVisibility(false);
+    }
 
     const FMatrix OrientMat(FVector(0.f, -1.f, 0.f), FVector(0.f, 0.f, -1.f), FVector(1.f, 0.f, 0.f), FVector::ZeroVector);
     if (UStaticMeshComponent* VfxTpl = Infra::ConfigureStaticMesh(VfxNode, PlaneMesh, FVector::ZeroVector, OrientMat.Rotator(), FVector(0.68f, 0.68f, 1.0f), true, SubUVMat)) {
@@ -115,7 +127,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("ActivePukeSparkComp"),    FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()));
     AddV(TEXT("bGoBackroomAfterDefeat"), BoolT, TEXT("false"), true, false);
     AddV(TEXT("IdleBlinkTimer"),         FltT,  TEXT("0.0"));
-    AddV(TEXT("Brightness"),             FltT,  TEXT("0.92"));
+    AddV(TEXT("Brightness"),             FltT,  TEXT("0.94"));
+    AddV(TEXT("CombatBrightness"),       FltT,  TEXT("1.15"));
+    AddV(TEXT("CombatContrastGamma"),    FltT,  TEXT("1.05"));
 
     AddV(TEXT("CurrentAtlas0"),   TexT);
     AddV(TEXT("CurrentAtlas1"),   TexT);
@@ -333,7 +347,16 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     }
     {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bCombatMode"), Diag);
-        F.IfElse(F.Var(TEXT("bCombatMode")), [&] {
+        FK2Val InCmb = F.Var(TEXT("bCombatMode"));
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("FemmeCombatLight")), InCmb);
+        F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
+            FK2Val MID = F.Var(TEXT("BillboardMID"));
+            K2Ops::SetMIDScalar(F, MID, TEXT("Brightness"),
+                K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatBrightness")), F.Var(TEXT("Brightness"))));
+            K2Ops::SetMIDScalar(F, MID, TEXT("ContrastGamma"),
+                K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatContrastGamma")), F.Float(1.0f)));
+        });
+        F.IfElse(InCmb, [&] {
             F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
         }, [&] {
             F.Set(TEXT("QueuedClipRowName"),    F.Name(NAME_None));

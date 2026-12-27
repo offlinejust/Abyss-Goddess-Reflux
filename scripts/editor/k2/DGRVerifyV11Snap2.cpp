@@ -499,11 +499,16 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 EW->Initialize();
                 UWidget* Frame = Cast<UWidget>(GetObjS2(EW, TEXT("BtnToggleFrame")));
                 UCanvasPanelSlot* FS = Frame ? Cast<UCanvasPanelSlot>(Frame->Slot) : nullptr;
+                UWidget* Drawer = Cast<UWidget>(GetObjS2(EW, TEXT("StatsDrawer")));
+                UCanvasPanelSlot* DS = Drawer ? Cast<UCanvasPanelSlot>(Drawer->Slot) : nullptr;
                 UTextBlock* Lbl = Cast<UTextBlock>(GetObjS2(EW, TEXT("TxtToggleLabel")));
                 const FAnchors Anc = FS ? FS->GetAnchors() : FAnchors();
-                bEscBtnOk = FS && Lbl &&
+                const FAnchors DAnc = DS ? DS->GetAnchors() : FAnchors();
+                bEscBtnOk = FS && DS && Lbl &&
                             FMath::IsNearlyEqual(Anc.Minimum.X, 1.0f, 0.01f) &&
                             FMath::IsNearlyEqual(Anc.Minimum.Y, 1.0f, 0.01f) &&
+                            FMath::IsNearlyEqual(DAnc.Minimum.X, 1.0f, 0.01f) &&
+                            FMath::IsNearlyEqual(DAnc.Minimum.Y, 1.0f, 0.01f) &&
                             Lbl->ShadowOffset.IsNearlyZero() &&
                             Lbl->ColorAndOpacity.GetSpecifiedColor().R > 0.85f;
             }
@@ -540,30 +545,122 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
             if (FIntProperty* PPh = CastField<FIntProperty>(HudCls->FindPropertyByName(TEXT("CachedBattlePhase")))) {
                 PPh->SetPropertyValue_InContainer(HudW3, 3);
             }
-            // Select target card -> glass pick & hover both ON
+            // Select target card -> glass pick & hover both ON; hover glass 1 -> then deselect must unhover glass cleanly
             DGRK2::FDGRFunctionCall ClickC(HudW3, TEXT("HandleCardClicked"));
             ClickC.Set<int32>(TEXT("CardIdx"), 0);
             ClickC.Exec();
+            DGRK2::FDGRFunctionCall HovG(HudW3, TEXT("HandleGlassHovered"));
+            HovG.Set<int32>(TEXT("GlassIdx"), 1);
+            HovG.Exec();
             const bool bOnAfterSelect = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == 0 &&
+                                        GetIntS2(HudW3, TEXT("LocalHoveredGlassIdx")) == 1 &&
                                         GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
                                         GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
-            // Toggle same card off -> glass pick & hover both OFF
+            // Toggle same card off -> glass pick, hover & LocalHoveredGlassIdx all cleared via HandleGlassUnhovered
             ClickC.Exec();
+            UWidget* TipBox3 = Cast<UWidget>(GetObjS2(HudW3, TEXT("GlassTooltipBox")));
             const bool bOffAfterDeselect = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == -1 &&
+                                           GetIntS2(HudW3, TEXT("LocalHoveredGlassIdx")) == -1 &&
                                            !GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
-                                           !GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
-            // Re-select then click target glass -> glass pick & hover cleared cleanly
+                                           !GetBoolS2(HudW3, TEXT("bGlassHoverActive")) &&
+                                           TipBox3 && TipBox3->GetVisibility() == ESlateVisibility::Collapsed;
+            // Re-select, hover glass 1, then click target glass -> all cleared cleanly
             ClickC.Exec();
+            HovG.Exec();
             DGRK2::FDGRFunctionCall ClickG(HudW3, TEXT("HandleGlassClicked"));
             ClickG.Set<int32>(TEXT("GlassIdx"), 1);
             ClickG.Exec();
             const bool bOffAfterGlass = GetIntS2(HudW3, TEXT("SelectedCardIdx")) == -1 &&
+                                        GetIntS2(HudW3, TEXT("LocalHoveredGlassIdx")) == -1 &&
                                         !GetBoolS2(HudW3, TEXT("bGlassPickActive")) &&
                                         !GetBoolS2(HudW3, TEXT("bGlassHoverActive"));
             bP3HoverGateOk = bOnAfterSelect && bOffAfterDeselect && bOffAfterGlass;
             Br3->Destroy();
         }
         Check(bP3HoverGateOk, TEXT("V11Snap3 Phase 3 glass hover enabled ONLY when target card selected & cleared on deselect/use"));
+
+        // 8e. V11Snap3 Framing, Femme combat lighting, candelabra eyes aimed at seated dwarf & below-tray subtitles
+        bool bFramingAndSubOk = false;
+        UClass* SeatCls3 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+        UClass* FemCls3  = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+        if (SeatCls3 && CounterCls && FemCls3 && HudCls) {
+            FActorSpawnParameters SP3;
+            SP3.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* SC3 = World->SpawnActor<AActor>(SeatCls3, FVector::ZeroVector, FRotator::ZeroRotator, SP3);
+            AActor* BC3 = World->SpawnActor<AActor>(CounterCls, FVector::ZeroVector, FRotator::ZeroRotator, SP3);
+            AActor* FM3 = World->SpawnActor<AActor>(FemCls3, FVector::ZeroVector, FRotator::ZeroRotator, SP3);
+            UUserWidget* HW3 = CreateWidget<UUserWidget>(World, HudCls);
+            if (SC3 && BC3 && FM3 && HW3) {
+                HW3->Initialize();
+                FVector SeatLoc = FVector::ZeroVector;
+                FRotator BaseRot = FRotator::ZeroRotator;
+                if (FStructProperty* PLoc = CastField<FStructProperty>(SeatCls3->FindPropertyByName(TEXT("SeatLocation")))) {
+                    SeatLoc = *PLoc->ContainerPtrToValuePtr<FVector>(SC3);
+                }
+                if (FStructProperty* PRot = CastField<FStructProperty>(SeatCls3->FindPropertyByName(TEXT("BaseControlRotation")))) {
+                    BaseRot = *PRot->ContainerPtrToValuePtr<FRotator>(SC3);
+                }
+                const bool bSeatPosOk = SeatLoc.Equals(FVector(2312.6f, -603.0f, -625.0f), 0.5f) &&
+                                        FMath::IsNearlyEqual(BaseRot.Pitch, -15.8f, 0.2f);
+
+                USceneComponent* Stool3 = Cast<USceneComponent>(GetObjS2(BC3, TEXT("RestraintStoolMesh")));
+                USceneComponent* Cand3  = Cast<USceneComponent>(GetObjS2(BC3, TEXT("Candelabra")));
+                bool bAllEyesAimedOk = true;
+                if (Cand3) {
+                    const FTransform CandXf(Cand3->GetRelativeRotation(), Cand3->GetRelativeLocation());
+                    const FVector EyeTargetTray(0.0f, -90.6f, 61.3f);
+                    for (int32 ei = 0; ei < 3; ++ei) {
+                        USceneComponent* ES = Cast<USceneComponent>(GetObjS2(BC3, *FString::Printf(TEXT("EyeSocket%d"), ei)));
+                        USceneComponent* EB = Cast<USceneComponent>(GetObjS2(BC3, *FString::Printf(TEXT("EyeBall%d"), ei)));
+                        USceneComponent* LU = Cast<USceneComponent>(GetObjS2(BC3, *FString::Printf(TEXT("EyeUpperLid%d"), ei)));
+                        USceneComponent* LL = Cast<USceneComponent>(GetObjS2(BC3, *FString::Printf(TEXT("EyeLowerLid%d"), ei)));
+                        if (!ES || !EB || !LU || !LL) { bAllEyesAimedOk = false; break; }
+                        const FVector EyePosTray = CandXf.TransformPosition(ES->GetRelativeLocation());
+                        const FVector WantDir    = (EyeTargetTray - EyePosTray).GetSafeNormal();
+                        const FVector PupilCand  = EB->GetRelativeRotation().RotateVector(FVector(0.0f, -1.0f, 0.0f));
+                        const FVector PupilTray  = CandXf.TransformVectorNoScale(PupilCand).GetSafeNormal();
+                        if (!LU->GetRelativeRotation().IsNearlyZero(0.5f) ||
+                            !LL->GetRelativeRotation().IsNearlyZero(0.5f) ||
+                            FVector::DotProduct(PupilTray, WantDir) < 0.999f) {
+                            bAllEyesAimedOk = false;
+                            break;
+                        }
+                    }
+                } else {
+                    bAllEyesAimedOk = false;
+                }
+                const bool bCandAndEyesOk = Stool3 && Cand3 && bAllEyesAimedOk &&
+                                            FMath::IsNearlyEqual(Stool3->GetRelativeLocation().Y, -90.6f, 0.5f) &&
+                                            Cand3->GetRelativeLocation().Equals(FVector(45.0f, 24.0f, 0.0f), 0.5f);
+
+                USceneComponent* CmbLight = Cast<USceneComponent>(GetObjS2(FM3, TEXT("FemmeCombatLight")));
+                const bool bLightIdleHidden = CmbLight && !CmbLight->IsVisible();
+                DGRK2::FDGRFunctionCall SetCmb(FM3, TEXT("SetCombatMode"));
+                SetCmb.Set<bool>(TEXT("bInCombat"), true);
+                SetCmb.Exec();
+                const bool bLightCombatOn = CmbLight && CmbLight->IsVisible();
+                SetCmb.Set<bool>(TEXT("bInCombat"), false);
+                SetCmb.Exec();
+                const bool bLightOffAgain = CmbLight && !CmbLight->IsVisible();
+
+                UWidget* FSub = Cast<UWidget>(GetObjS2(HW3, TEXT("FemmeNativeSubtitle")));
+                UWidget* DSub = Cast<UWidget>(GetObjS2(HW3, TEXT("RoundVanillaHUDSubtitles")));
+                UCanvasPanelSlot* FSubS = FSub ? Cast<UCanvasPanelSlot>(FSub->Slot) : nullptr;
+                UCanvasPanelSlot* DSubS = DSub ? Cast<UCanvasPanelSlot>(DSub->Slot) : nullptr;
+                const bool bSubLayoutOk = FSubS && DSubS &&
+                                          FSubS->GetAnchors().Minimum.Y >= 0.88f &&
+                                          FMath::IsNearlyEqual(FSubS->GetAlignment().Y, 1.0f, 0.01f) &&
+                                          DSubS->GetOffsets().Bottom <= 20.0f;
+
+                bFramingAndSubOk = bSeatPosOk && bCandAndEyesOk &&
+                                   bLightIdleHidden && bLightCombatOn && bLightOffAgain &&
+                                   bSubLayoutOk;
+            }
+            if (SC3) SC3->Destroy();
+            if (BC3) BC3->Destroy();
+            if (FM3) FM3->Destroy();
+        }
+        Check(bFramingAndSubOk, TEXT("V11Snap3 Closer seat (-38cm, orig Z), Femme combat light, aimed candelabra eyes & below-tray subtitles"));
     }
 
     return Failures;

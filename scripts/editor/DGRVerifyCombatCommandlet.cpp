@@ -2050,12 +2050,12 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
 
-                // Validate Candelabra moved closer to dwarf (Y <= -20.0)
+                // Validate Candelabra positioned near left monitor clear of 1P choice hands (Y >= 20.0 in Side-B tray space)
                 if (BC23) {
                     TArray<UStaticMeshComponent*> SMCs;
                     BC23->GetComponents<UStaticMeshComponent>(SMCs);
                     bool FoundCand = false;
-                    float CandY = 999.0f;
+                    float CandY = -999.0f;
                     for (UStaticMeshComponent* SMC : SMCs) {
                         if (SMC && SMC->GetName() == TEXT("Candelabra")) {
                             FoundCand = true;
@@ -2063,8 +2063,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                             break;
                         }
                     }
-                    Check(FoundCand && CandY <= -20.0f,
-                          FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned close to dwarf (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
+                    Check(FoundCand && CandY >= 20.0f,
+                          FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned near left monitor (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
                 }
 
                 // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges; 3D cards moved to ITM_DGR_ShotGlass_Item)

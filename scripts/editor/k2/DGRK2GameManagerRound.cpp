@@ -314,12 +314,13 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                             F.DeclareLocal(TEXT("ReqChar"), CharT);
                             GMResolveCharFromPS(F, PS, [&](const FK2Val& Ch) {
                                 F.Set(TEXT("ReqChar"), Ch);
-                                F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
-                                    F.CallOn(F.Var(TEXT("BarCounter")), C.Counter, TEXT("SetStoolIgnoredActor"), {
-                                        FK2Arg::Named(TEXT("InActor"), Ch),
-                                    });
-                                });
                                 F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                                    FK2Val CurSeat = F.ExtGet(F.Var(TEXT("SeatController")), C.Seat, TEXT("SeatedCharacter"));
+                                    F.If(F.BoolAnd(F.Var(TEXT("BarCounter")).IsValidObj(), F.BoolOr(!CurSeat.IsValidObj(), CurSeat == Ch)), [&] {
+                                        F.CallOn(F.Var(TEXT("BarCounter")), C.Counter, TEXT("SetStoolIgnoredActor"), {
+                                            FK2Arg::Named(TEXT("InActor"), Ch),
+                                        });
+                                    });
                                     F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
                                 });
                             });

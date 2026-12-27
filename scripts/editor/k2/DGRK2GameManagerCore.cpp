@@ -318,7 +318,8 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     Ev.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                     FK2Val PaidV; FK2Val HasP = Ev.MapTryGet(Ev.Var(TEXT("PlayerHasPaidEntryByKey")), RegK, PaidV);
                     Ev.IfElse(Ev.BoolAnd(HasP, PaidV), [&] {
-                        Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                        FK2Val CurSeat = Ev.ExtGet(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatedCharacter"));
+                        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("BarCounter")).IsValidObj(), Ev.BoolOr(!CurSeat.IsValidObj(), CurSeat == User)), [&] {
                             Ev.CallOn(Ev.Var(TEXT("BarCounter")), C.Counter, TEXT("SetStoolIgnoredActor"), {
                                 FK2Arg::Named(TEXT("InActor"), User),
                             });
@@ -414,7 +415,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         const FVector BaseLoc(2323.0f, -610.0f, -687.0f);
         FK2Val Deck = Ev.SpawnActor(C.Deck,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val VFX  = Ev.SpawnActor(C.VFX,     K2Ops::MakeTransform(Ev, BaseLoc));
-        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -610.0f, -565.0f), FRotator(0.0f, 90.0f, 0.0f)));
+        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -648.0f, -562.0f), FRotator(0.0f, 90.0f, 0.0f)));
         FK2Val Core = Ev.SpawnActor(C.Core,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val SM   = Ev.SpawnActor(C.SoulMgr, K2Ops::MakeTransform(Ev, BaseLoc));
         Ev.Set(TEXT("DeckAndRules"),         Deck);

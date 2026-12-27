@@ -373,12 +373,12 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                     UCanvasPanelSlot* FemSlot = FemmeSub ? Cast<UCanvasPanelSlot>(FemmeSub->Slot) : nullptr;
                     bSubTreeOk = VanillaSub && VanillaSub->IsA(HudSubCls) &&
                                  VanillaSub->GetVisibility() != ESlateVisibility::Collapsed &&
-                                 FemSlot && FMath::IsNearlyZero(FemSlot->GetAnchors().Minimum.Y);
+                                 FemSlot && FemSlot->GetAnchors().Minimum.Y >= 0.85f;
                 }
             }
         }
         Check(bHasVanillaSub && bSubTreeOk,
-              FString::Printf(TEXT("V1Fix #5: W_DGR_PlayerHUD embeds vanilla RoundVanillaHUDSubtitles + top FemmeNativeSubtitle (prop=%d tree=%d)"),
+              FString::Printf(TEXT("V1Fix #5: W_DGR_PlayerHUD embeds vanilla RoundVanillaHUDSubtitles + below-tray FemmeNativeSubtitle (prop=%d tree=%d)"),
                               bHasVanillaSub ? 1 : 0, bSubTreeOk ? 1 : 0));
     }
 

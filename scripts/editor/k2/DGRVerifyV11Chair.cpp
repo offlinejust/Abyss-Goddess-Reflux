@@ -3,12 +3,14 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerState.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -210,15 +212,22 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                             FMath::IsNearlyEqual(StoolC->GetRelativeLocation().Z, -95.0f, 0.5f) &&
                                             GetFloat(BC, TEXT("ChainsAlpha")) <= 0.01f &&
                                             !ChainsC->IsVisible();
+            ACharacter* TestChar = World->SpawnActor<ACharacter>(ACharacter::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
             DGRK2::FDGRFunctionCall SetIgn(BC, TEXT("SetStoolIgnoredActor"));
-            SetIgn.Set<UObject*>(TEXT("InActor"), BC);
+            SetIgn.Set<UObject*>(TEXT("InActor"), TestChar);
             SetIgn.Exec();
-            const bool bIgnSet = (GetObj(BC, TEXT("RepIgnoredSeatActor")) == BC);
+            const bool bIgnSet = TestChar && (GetObj(BC, TEXT("RepIgnoredSeatActor")) == TestChar) &&
+                                 TestChar->GetCapsuleComponent() &&
+                                 TestChar->GetCapsuleComponent()->MoveIgnoreComponents.Contains(StoolC);
             SetIgn.Set<UObject*>(TEXT("InActor"), nullptr);
             SetIgn.Exec();
+            const bool bIgnClr = TestChar && (GetObj(BC, TEXT("RepIgnoredSeatActor")) == nullptr) &&
+                                 TestChar->GetCapsuleComponent() &&
+                                 !TestChar->GetCapsuleComponent()->MoveIgnoreComponents.Contains(StoolC);
+            if (TestChar) TestChar->Destroy();
             DGRK2::FDGRFunctionCall StopSpk(BC, TEXT("StopChainSparks"));
             StopSpk.Exec();
-            const bool bIgnoreApiOk = bIgnSet && (GetObj(BC, TEXT("RepIgnoredSeatActor")) == nullptr) &&
+            const bool bIgnoreApiOk = bIgnSet && bIgnClr &&
                                       (GetObj(BC, TEXT("ActiveChainSparkComp")) == nullptr);
 
             bChairCycleOk  = bChairUp && bChairWaitsForChains && bRoundEndRetracted && bIgnoreApiOk;
