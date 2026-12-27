@@ -6,7 +6,9 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Kismet/KismetInputLibrary.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -47,7 +49,8 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
 
     USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
-    RootSB->SetMaxDesiredWidth(400.0f);
+    RootSB->SetMaxDesiredWidth(460.0f);
+    RootSB->SetVisibility(ESlateVisibility::Collapsed);
     UI.Tree->RootWidget = RootSB;
 
     UBorder* PadWrap = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterPadBorder"));
@@ -68,7 +71,10 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDGRAlcohol"), TEXT("+1"), 16, Theme.Gold, true))) {
+    UTextBlock* AlcTB = UI.AddTextBlock(TEXT("TxtDGRAlcohol"), TEXT("+1"), 14, Theme.Gold, true);
+    AlcTB->SetAutoWrapText(true);
+    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(AlcTB)) {
+        HS->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
         HS->SetHorizontalAlignment(HAlign_Right);
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -118,7 +124,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
         EmitConstructFonts(Ev, {
             { TEXT("TxtDGRHeader"), 14 }, { TEXT("TxtCardName"), 14 }, { TEXT("TxtCardDesc"), 12 },
         });
-        EmitConstructFonts(Ev, { { TEXT("TxtDGRAlcohol"), 16 } }, kDigitFont);
+        EmitConstructFonts(Ev, { { TEXT("TxtDGRAlcohol"), 14 } }, kDigitFont);
         Ev.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
             Ev.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
         });
@@ -239,15 +245,17 @@ UWidgetBlueprint* BuildTopBarHellCoinsWidget(UBlueprint* LocBP, FString& OutErr)
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshCoins"), Diag, {
             FK2ParamSpec::In(TEXT("InCoins"), IntT),
         });
-        F.Set(TEXT("DisplayedCoins"), F.Param(TEXT("InCoins")));
-        SetTextBlockString(F, TEXT("TxtCoinsValue"), IntToString(F, F.Param(TEXT("InCoins"))));
-        FK2Val TipStr;
-        F.Call(LocClass, TEXT("GetV11UIStrings"), {
-            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
-            FK2Arg::Out(TipStr, TEXT("TopBarCoinsTooltip")),
-        });
-        F.CallOn(F.Var(TEXT("TopBarCoinBorder")), UWidget::StaticClass(), TEXT("SetToolTipText"), {
-            FK2Arg::Named(TEXT("InToolTipText"), StringToText(F, TipStr)),
+        F.If(F.Param(TEXT("InCoins")) != F.Var(TEXT("DisplayedCoins")), [&] {
+            F.Set(TEXT("DisplayedCoins"), F.Param(TEXT("InCoins")));
+            SetTextBlockString(F, TEXT("TxtCoinsValue"), IntToString(F, F.Param(TEXT("InCoins"))));
+            FK2Val TipStr;
+            F.Call(LocClass, TEXT("GetV11UIStrings"), {
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(TipStr, TEXT("TopBarCoinsTooltip")),
+            });
+            F.CallOn(F.Var(TEXT("TopBarCoinBorder")), UWidget::StaticClass(), TEXT("SetToolTipText"), {
+                FK2Arg::Named(TEXT("InToolTipText"), StringToText(F, TipStr)),
+            });
         });
         F.End();
     }
@@ -268,11 +276,26 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
 
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
-    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
+    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Collapsed);
 
-    // Dim backdrop button (click outside panel closes drawer)
-    UButton* BgClose = UI.AddInvisibleButton(TEXT("BtnBackdropClose"));
-    BgClose->SetBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.62f));
+    // Dim backdrop button (click outside panel closes drawer; visible 0.62 alpha scrim via brush tint)
+    UButton* BgClose = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnBackdropClose"));
+    BgClose->bIsVariable = true;
+    BgClose->IsFocusable = false;
+    BgClose->SetBackgroundColor(FLinearColor::White);
+    {
+        FButtonStyle ScrimStyle;
+        FSlateBrush ScrimBrush;
+        ScrimBrush.DrawAs = ESlateBrushDrawType::Image;
+        ScrimBrush.TintColor = FSlateColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.62f));
+        ScrimStyle.Normal = ScrimBrush;
+        ScrimStyle.Hovered = ScrimBrush;
+        ScrimStyle.Pressed = ScrimBrush;
+        ScrimStyle.Disabled = ScrimBrush;
+        ScrimStyle.NormalPadding = FMargin(0.0f);
+        ScrimStyle.PressedPadding = FMargin(0.0f);
+        BgClose->SetStyle(ScrimStyle);
+    }
     if (UCanvasPanelSlot* S = Root->AddChildToCanvas(BgClose)) {
         S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
         S->SetOffsets(FMargin(0.0f));
@@ -302,6 +325,7 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
         HS->SetVerticalAlignment(VAlign_Center);
     }
     UButton* CloseBtn = UI.AddStandardButton(TEXT("BtnCloseDrawer"), TEXT("TxtCloseDrawer"), TEXT("Закрыть [ESC]"), 14, FMargin(12.0f, 5.0f));
+    CloseBtn->IsFocusable = false;
     if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(CloseBtn)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -413,6 +437,22 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
         });
         Ev.End();
     }
+    // Override OnKeyDown: ESC closes drawer cleanly (works inside both Bar Menu and Combat HUD) and blocks key leaks
+    {
+        FK2Builder F = FK2Builder::BeginOverrideFunction(WBP, UUserWidget::StaticClass(), TEXT("OnKeyDown"), Diag);
+        F.If(F.Var(TEXT("bDrawerOpen")), [&] {
+            FK2Val KeyVal = F.Call(UKismetInputLibrary::StaticClass(), TEXT("GetKey"), {
+                FK2Arg::Named(TEXT("Input"), F.Param(TEXT("InKeyEvent"))),
+            });
+            FK2Val IsEsc = F.Call(UKismetInputLibrary::StaticClass(), TEXT("EqualEqual_KeyKey"), { KeyVal, F.Key(TEXT("Escape")) });
+            F.If(IsEsc, [&] {
+                F.SelfCall(TEXT("HandleCloseClicked"));
+            });
+            F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Handled")));
+        });
+        F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Unhandled")));
+        F.End();
+    }
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Ev.BindDelegate(Ev.Var(TEXT("BtnCloseDrawer")),   UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleCloseClicked"));
@@ -433,6 +473,10 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
     }
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
+    if (UUserWidget* CDO = Cast<UUserWidget>(WBP->GeneratedClass->GetDefaultObject())) {
+        CDO->bIsFocusable = true;
+    }
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }
 

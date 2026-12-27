@@ -131,7 +131,10 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         St.NormalPadding = FMargin(10.0f, 5.0f);
         BtnCash->SetStyle(St);
     }
-    BtnCash->SetContent(UI.AddTextBlock(TEXT("CashOutText"), TEXT("Обналичить монеты ада"), 14, FLinearColor(0.92f, 0.88f, 0.82f, 1.0f)));
+    UTextBlock* CashTxt = UI.AddTextBlock(TEXT("CashOutText"), TEXT("Обналичить монеты ада"), 13, FLinearColor(0.92f, 0.88f, 0.82f, 1.0f));
+    CashTxt->SetAutoWrapText(true);
+    CashTxt->SetJustification(ETextJustify::Center);
+    BtnCash->SetContent(CashTxt);
     if (UHorizontalBoxSlot* HS = ButtonsRow->AddChildToHorizontalBox(BtnCash)) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetHorizontalAlignment(HAlign_Fill);
@@ -362,7 +365,7 @@ bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlu
         Ev.BindDelegate(Ev.Var(TEXT("BtnHelpInfo")),      UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleHelpInfoClicked"));
         EmitConstructFonts(Ev, {
             { TEXT("TitleText"), 17 }, { TEXT("StartContinueText"), 15 }, { TEXT("HardModeLabel"), 14 },
-            { TEXT("CashOutText"), 14 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
+            { TEXT("CashOutText"), 13 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
             { TEXT("TxtMetaStatsLine1"), 12 }, { TEXT("TxtMetaStatsLine2"), 12 },
             { TEXT("StatusNoticeText"), 12 }, { TEXT("TxtSpaceRigResetWarn"), 11 },
         });

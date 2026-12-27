@@ -56,6 +56,16 @@ bool AddPlayerBridgeSpaceRigExtensions(
                     F.CallOn(DW, InfoDrawerClass, TEXT("SetDrawerOpen"), {
                         FK2Arg::Named(TEXT("bOpen"), F.Var(TEXT("bHelpDrawerOpen"))),
                     });
+                    F.IfElse(F.Var(TEXT("bHelpDrawerOpen")), [&] {
+                        F.CallOn(DW, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+                    }, [&] {
+                        FK2Val PW = F.Var(TEXT("PlayerHUDWidget"));
+                        F.If(PW.IsValidObj(), [&] {
+                            F.If(F.ExtGet(PW, PHUDClass, TEXT("bLastVisible")), [&] {
+                                F.CallOn(PW, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+                            });
+                        });
+                    });
                 });
             });
         });
@@ -72,6 +82,57 @@ bool AddPlayerBridgeSpaceRigExtensions(
                 FK2Arg::Named(TEXT("bOpen"), F.Bool(false)),
             });
         });
+        FK2Val PW = F.Var(TEXT("PlayerHUDWidget"));
+        F.If(PW.IsValidObj(), [&] {
+            F.If(F.ExtGet(PW, PHUDClass, TEXT("bLastVisible")), [&] {
+                F.CallOn(PW, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+            });
+        });
+        F.End();
+    }
+
+    // 2b. RefreshTopBarHellCoinsInPanel(ParentBox, PC) — deduplicated per-ParentBox injection & coin refresh
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshTopBarHellCoinsInPanel"), Diag, {
+            FK2ParamSpec::In(TEXT("ParentBox"), FK2Emitter::PinObject(UHorizontalBox::StaticClass())),
+            FK2ParamSpec::In(TEXT("PC"),        FK2Emitter::PinObject(APlayerController::StaticClass())),
+        });
+        F.Local(TEXT("L_HasCoinW"), F.Bool(false));
+        FK2Val PBox = F.Param(TEXT("ParentBox"));
+        F.If(PBox.IsValidObj(), [&] {
+            FK2Val Kids = F.CallOn(PBox, UPanelWidget::StaticClass(), TEXT("GetAllChildren"));
+            F.ForEach(Kids, [&](const FK2Val&, const FK2Val& Kid) {
+                F.TryCast(Kid, TopBarCoinsClass, [&](const FK2Val& ExistingCoin) {
+                    F.Set(TEXT("L_HasCoinW"), true);
+                    F.CallOn(ExistingCoin, TopBarCoinsClass, TEXT("RefreshCoins"), {
+                        FK2Arg::Named(TEXT("InCoins"), F.Var(TEXT("HellCoins"))),
+                    });
+                });
+            });
+            F.If(!F.Var(TEXT("L_HasCoinW")), [&] {
+                F.TryCast(F.CreateWidget(TopBarCoinsClass, F.Param(TEXT("PC"))), TopBarCoinsClass, [&](const FK2Val& NewCoin) {
+                    FK2Val HSlot = F.CallOn(PBox, UHorizontalBox::StaticClass(), TEXT("AddChildToHorizontalBox"), {
+                        FK2Arg::Named(TEXT("Content"), NewCoin),
+                    });
+                    F.If(HSlot.IsValidObj(), [&] {
+                        FK2Val Pad = F.MakeStruct(TBaseStructure<FMargin>::Get(), {
+                            { TEXT("Left"),   F.Float(10.0f) }, { TEXT("Top"),    F.Float(0.0f) },
+                            { TEXT("Right"),  F.Float(0.0f)  }, { TEXT("Bottom"), F.Float(0.0f) },
+                        });
+                        F.CallOn(HSlot, UHorizontalBoxSlot::StaticClass(), TEXT("SetPadding"), {
+                            FK2Arg::Named(TEXT("InPadding"), Pad),
+                        });
+                        F.CallOn(HSlot, UHorizontalBoxSlot::StaticClass(), TEXT("SetVerticalAlignment"), {
+                            FK2Arg::Named(TEXT("InVerticalAlignment"), F.Enum(StaticEnum<EVerticalAlignment>(), static_cast<int64>(VAlign_Center))),
+                        });
+                    });
+                    F.Set(TEXT("TopBarCoinsInjectionCount"), F.Var(TEXT("TopBarCoinsInjectionCount")) + 1);
+                    F.CallOn(NewCoin, TopBarCoinsClass, TEXT("RefreshCoins"), {
+                        FK2Arg::Named(TEXT("InCoins"), F.Var(TEXT("HellCoins"))),
+                    });
+                });
+            });
+        });
         F.End();
     }
 
@@ -81,7 +142,6 @@ bool AddPlayerBridgeSpaceRigExtensions(
         F.Local(TEXT("L_BarMenuOpen"), F.Bool(false));
         F.Local(TEXT("L_CombatOpen"),  F.Bool(false));
         F.Local(TEXT("L_DrinkName"),   StrT);
-        F.Local(TEXT("L_HasCoinW"),    F.Bool(false));
 
         F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
             F.If(F.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
@@ -155,40 +215,9 @@ bool AddPlayerBridgeSpaceRigExtensions(
                 F.ForEach(FoundTopBars, [&](const FK2Val&, const FK2Val& TopW) {
                     F.TryCast(TopW, TopBarResClass, [&](const FK2Val& TopBar) {
                         FK2Val PBox = F.ExtGet(TopBar, TopBarResClass, TEXT("ParentBox"));
-                        F.If(PBox.IsValidObj(), [&] {
-                            F.Set(TEXT("L_HasCoinW"), false);
-                            FK2Val Kids = F.CallOn(PBox, UPanelWidget::StaticClass(), TEXT("GetAllChildren"));
-                            F.ForEach(Kids, [&](const FK2Val&, const FK2Val& Kid) {
-                                F.TryCast(Kid, TopBarCoinsClass, [&](const FK2Val& ExistingCoin) {
-                                    F.Set(TEXT("L_HasCoinW"), true);
-                                    F.CallOn(ExistingCoin, TopBarCoinsClass, TEXT("RefreshCoins"), {
-                                        FK2Arg::Named(TEXT("InCoins"), F.Var(TEXT("HellCoins"))),
-                                    });
-                                });
-                            });
-                            F.If(!F.Var(TEXT("L_HasCoinW")), [&] {
-                                F.TryCast(F.CreateWidget(TopBarCoinsClass, PC), TopBarCoinsClass, [&](const FK2Val& NewCoin) {
-                                    FK2Val HSlot = F.CallOn(PBox, UHorizontalBox::StaticClass(), TEXT("AddChildToHorizontalBox"), {
-                                        FK2Arg::Named(TEXT("Content"), NewCoin),
-                                    });
-                                    F.If(HSlot.IsValidObj(), [&] {
-                                        FK2Val Pad = F.MakeStruct(TBaseStructure<FMargin>::Get(), {
-                                            { TEXT("Left"),   F.Float(10.0f) }, { TEXT("Top"),    F.Float(0.0f) },
-                                            { TEXT("Right"),  F.Float(0.0f)  }, { TEXT("Bottom"), F.Float(0.0f) },
-                                        });
-                                        F.CallOn(HSlot, UHorizontalBoxSlot::StaticClass(), TEXT("SetPadding"), {
-                                            FK2Arg::Named(TEXT("InPadding"), Pad),
-                                        });
-                                        F.CallOn(HSlot, UHorizontalBoxSlot::StaticClass(), TEXT("SetVerticalAlignment"), {
-                                            FK2Arg::Named(TEXT("InVerticalAlignment"), F.Enum(StaticEnum<EVerticalAlignment>(), static_cast<int64>(VAlign_Center))),
-                                        });
-                                    });
-                                    F.Set(TEXT("TopBarCoinsInjectionCount"), F.Var(TEXT("TopBarCoinsInjectionCount")) + 1);
-                                    F.CallOn(NewCoin, TopBarCoinsClass, TEXT("RefreshCoins"), {
-                                        FK2Arg::Named(TEXT("InCoins"), F.Var(TEXT("HellCoins"))),
-                                    });
-                                });
-                            });
+                        F.SelfCall(TEXT("RefreshTopBarHellCoinsInPanel"), {
+                            FK2Arg::Named(TEXT("ParentBox"), PBox),
+                            FK2Arg::Named(TEXT("PC"),        PC),
                         });
                     });
                 });

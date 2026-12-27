@@ -12,6 +12,33 @@
 
 namespace DGRK2 {
 
+namespace {
+
+struct FBeerMappingRow {
+    int32 Id;
+    const TCHAR* Icon;
+    const TCHAR* Asset;
+    const TCHAR* MatchSubStr;
+    int32 SpecialSkillID;
+};
+
+static const FBeerMappingRow kDGRBeers[12] = {
+    { 10,  TEXT("Icons_OilyOafBrew_Label"),      TEXT("Drink_1st_OilyOafBrew"),       TEXT("OilyOaf"),        0  },
+    { 20,  TEXT("Icons_GlyphidSlammer_Label"),   TEXT("Drink_1st_GlyphidSlammer"),    TEXT("GlyphidSlammer"), 0  },
+    { 30,  TEXT("Icons_LeafLoverSpecial_Label"), TEXT("Drink_1st_LeafloversSpecial"), TEXT("Leaflover"),      0  },
+    { 40,  TEXT("Icons_Blackout_Stout_Label"),   TEXT("Drink_2nd_BlackoutStout"),     TEXT("BlackoutStout"),  0  },
+    { 50,  TEXT("Icons_WormholeSpecial_Label"),  TEXT("Drink_2nd_WormholeSpecial"),   TEXT("Wormhole"),       8  },
+    { 60,  TEXT("Icons_BlackreachBlonde_Label"), TEXT("Drink_2nd_BlackreachBlonde"),  TEXT("Blackreach"),     5  },
+    { 70,  TEXT("Icons_MacteraBrew_Label"),      TEXT("Drink_2nd_MacteraBrew"),       TEXT("Mactera"),        9  },
+    { 80,  TEXT("Icons_FlintlockeDelight_Label"),TEXT("Drink_2nd_FlintlockesDelight"),TEXT("Flintlocke"),     6  },
+    { 90,  TEXT("Icons_BurningLove_Label"),      TEXT("Drink_2nd_BurningLove"),       TEXT("BurningLove"),    4  },
+    { 100, TEXT("Icons_RandoWeisser_Label"),     TEXT("Drink_2nd_RandoWeisser"),      TEXT("RandoWeisser"),   10 },
+    { 110, TEXT("Icons_Malt_Rockbearer_Label"),  TEXT("Drink_2nd_MaltRockbearer"),    TEXT("MaltRockbearer"), 7  },
+    { 120, TEXT("Icons_BlacklockLager_Label"),   TEXT("Drink_2nd_BlacklockLager"),    TEXT("BlacklockLager"), 0  },
+};
+
+} // namespace
+
 UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
     UDataTable* LocBarFemmeDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Femme.DT_DGR_Loc_Bar_Femme"), OutErr);
     UDataTable* LocBattleDT   = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Battle.DT_DGR_Loc_Battle"), OutErr);
@@ -207,23 +234,8 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                 F.Set(TEXT("Name"),    Row.Field(TEXT("DRGBeerName")));
                 F.Set(TEXT("Alcohol"), Row.Field(TEXT("Alcohol")));
 
-                struct FBeerAssetMap { int32 Id; const TCHAR* Icon; const TCHAR* Asset; };
-                static const FBeerAssetMap Beers[12] = {
-                    { 10,  TEXT("Icons_OilyOafBrew_Label"),      TEXT("Drink_1st_OilyOafBrew") },
-                    { 20,  TEXT("Icons_GlyphidSlammer_Label"),   TEXT("Drink_1st_GlyphidSlammer") },
-                    { 30,  TEXT("Icons_LeafLoverSpecial_Label"), TEXT("Drink_1st_LeafloversSpecial") },
-                    { 40,  TEXT("Icons_Blackout_Stout_Label"),   TEXT("Drink_2nd_BlackoutStout") },
-                    { 50,  TEXT("Icons_WormholeSpecial_Label"),  TEXT("Drink_2nd_WormholeSpecial") },
-                    { 60,  TEXT("Icons_BlackreachBlonde_Label"), TEXT("Drink_2nd_BlackreachBlonde") },
-                    { 70,  TEXT("Icons_MacteraBrew_Label"),      TEXT("Drink_2nd_MacteraBrew") },
-                    { 80,  TEXT("Icons_FlintlockeDelight_Label"),TEXT("Drink_2nd_FlintlockesDelight") },
-                    { 90,  TEXT("Icons_BurningLove_Label"),      TEXT("Drink_2nd_BurningLove") },
-                    { 100, TEXT("Icons_RandoWeisser_Label"),     TEXT("Drink_2nd_RandoWeisser") },
-                    { 110, TEXT("Icons_Malt_Rockbearer_Label"),  TEXT("Drink_2nd_MaltRockbearer") },
-                    { 120, TEXT("Icons_BlacklockLager_Label"),   TEXT("Drink_2nd_BlacklockLager") },
-                };
                 F.Local(TEXT("DrPath"), F.Str(TEXT("")));
-                for (const FBeerAssetMap& B : Beers) {
+                for (const FBeerMappingRow& B : kDGRBeers) {
                     F.If(F.Param(TEXT("DrinkID")) == B.Id, [&] {
                         F.Set(TEXT("IconPath"), F.Str(FString::Printf(TEXT("/Game/GameElements/Bar/Assets/%s.%s"), B.Icon, B.Icon)));
                         F.Set(TEXT("DrPath"),   F.Str(FString::Printf(TEXT("/Game/GameElements/Bar/Drinkables/%s.%s"), B.Asset, B.Asset)));
@@ -425,7 +437,7 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         { TEXT("TopBarCoinsTooltip"),    TEXT("Монеты ада DGR (сбрасываются при пересоздании Space Rig)"),           TEXT("DGR Hell Coins (reset on Space Rig reload)") },
         { TEXT("DrinkCardHeader"),       TEXT("В РУЛЕТКЕ DGR"),                                                      TEXT("IN DGR ROULETTE") },
         { TEXT("DrinkCardAlcPrefix"),    TEXT("Опьянение: "),                                                        TEXT("Intoxication: ") },
-        { TEXT("DrinkCardFollowFemme"),  TEXT("= опьянению Фамм"),                                                   TEXT("= Femme's alcohol") },
+        { TEXT("DrinkCardFollowFemme"),  TEXT("как у Фамм"),                                                         TEXT("matches Femme") },
         { TEXT("BasePoolCardsTitle"),    TEXT("Базовые карты трюков"),                                               TEXT("Core Trick Cards") },
         { TEXT("BasePoolCardsDesc"),     TEXT("70% Проверка (открыть стопку) · 20% В две руки (2 стопки) · 10% Охлаждение (-2)"), TEXT("70% Check (reveal shot) · 20% Two Hands (2 shots) · 10% Cool Off (-2)") },
         { TEXT("SpecialCardPrefix"),     TEXT("Особая карта: "),                                                     TEXT("Special Card: ") },
@@ -459,26 +471,11 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
 
         FK2Val InName = F.Param(TEXT("DrinkAssetName"));
         F.If(K2Ops::StringLength(F, InName) > 0, [&] {
-            struct FBarDrinkSpec { const TCHAR* SubStr; int32 DrinkID; int32 SpecialSkillID; };
-            static const FBarDrinkSpec Specs[12] = {
-                { TEXT("OilyOaf"),        10,  0  },
-                { TEXT("GlyphidSlammer"), 20,  0  },
-                { TEXT("Leaflover"),      30,  0  },
-                { TEXT("BlackoutStout"),  40,  0  },
-                { TEXT("Wormhole"),       50,  8  },
-                { TEXT("Blackreach"),     60,  5  },
-                { TEXT("Mactera"),        70,  9  },
-                { TEXT("Flintlocke"),     80,  6  },
-                { TEXT("BurningLove"),    90,  4  },
-                { TEXT("RandoWeisser"),   100, 10 },
-                { TEXT("MaltRockbearer"), 110, 7  },
-                { TEXT("BlacklockLager"), 120, 0  },
-            };
             F.Local(TEXT("L_DID"), F.Int(0));
             F.Local(TEXT("L_SID"), F.Int(0));
-            for (const FBarDrinkSpec& S : Specs) {
-                F.If(K2Ops::StringContains(F, InName, F.Str(S.SubStr)), [&] {
-                    F.Set(TEXT("L_DID"), S.DrinkID);
+            for (const FBeerMappingRow& S : kDGRBeers) {
+                F.If(K2Ops::StringContains(F, InName, F.Str(S.MatchSubStr)), [&] {
+                    F.Set(TEXT("L_DID"), S.Id);
                     F.Set(TEXT("L_SID"), S.SpecialSkillID);
                 });
             }

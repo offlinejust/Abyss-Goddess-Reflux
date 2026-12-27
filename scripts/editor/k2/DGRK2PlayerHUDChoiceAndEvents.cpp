@@ -71,6 +71,16 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             EmitDeferredStandUpCheck(F, C.Bridge);
             RetHandled();
         });
+        // Block SpaceBar & 1..4 shortcuts while Help Drawer or Stop Confirm modal is open
+        F.Local(TEXT("L_ModalBlock"), F.Var(TEXT("bConfirmStopOpen")));
+        F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            F.If(F.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")), [&] {
+                F.Set(TEXT("L_ModalBlock"), true);
+            });
+        });
+        F.If(F.Var(TEXT("L_ModalBlock")), [&] {
+            RetHandled();
+        });
         F.If(F.BoolAnd(F.Var(TEXT("CachedBattlePhase")) == 4, IsKey(TEXT("SpaceBar"))), [&] {
             F.SelfCall(TEXT("HandleStopCoinClicked"));
             RetHandled();
