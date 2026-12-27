@@ -1,6 +1,7 @@
 #include "DGRVerifyV1Fixes.h"
 #include "DGRVerifyV1Snap2.h"
 #include "DGRVerifyV11.h"
+#include "DGRVerifyV11Chair.h"
 #include "DGRTestHarness.h"
 
 #include "Blueprint/UserWidget.h"
@@ -731,6 +732,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
 
     Failures += DGRVerifyV1Snap2::RunAll(World, OutMissingFuncCalls);
     Failures += DGRVerifyV11::RunAll(World, OutMissingFuncCalls);
+    Failures += DGRVerifyV11Chair::RunAll(World, OutMissingFuncCalls);
 
     return Failures;
 }

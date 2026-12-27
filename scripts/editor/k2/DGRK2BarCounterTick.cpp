@@ -153,6 +153,9 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
     // 6. Animate 3D screen intoxication gain (smooth fill + drunk drink emblems)
     E.SelfCall(TEXT("TickIntoxGainAnim"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
 
+    // 7. Animate Restraint Stool (active round only) & Flower Chains (locked while seated)
+    E.SelfCall(TEXT("TickChairAndChains"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+
     E.End();
     return !Diag.HasErrors();
 }

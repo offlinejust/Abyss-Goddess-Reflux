@@ -5,11 +5,14 @@
 #include "infra/DGRAssetInfra.h"
 #include "infra/DGRMaterialBuilder.h"
 
+#include "Animation/AnimSequence.h"
 #include "Components/BoxComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "GameFramework/Actor.h"
@@ -88,11 +91,14 @@ UBlueprint* BuildBarCounter(
     UStaticMesh* EyeLidUpperSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_LidUpper.SM_DGR_Eye_LidUpper"), OutErr);
     UStaticMesh* EyeLidLowerSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_LidLower.SM_DGR_Eye_LidLower"), OutErr);
     UStaticMesh* CandelabraSM  = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Candelabra.SM_DGR_Candelabra"), OutErr);
+    UStaticMesh* StoolSM       = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_RestraintStool.SM_DGR_RestraintStool"), OutErr);
+    USkeletalMesh* ChainsSK    = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_FlowerChains.SK_DGR_FlowerChains"), OutErr);
+    UAnimSequence* ChainsAnim  = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Bind.A_DGR_FlowerChains_Bind"), OutErr);
     UMaterialInterface* ShotLiquidMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ShotGlass_Liquid.M_DGR_ShotGlass_Liquid"), OutErr);
 
     if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !CylinderSM || !ShotLiquidMat ||
-        !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM) {
-        OutErr = TEXT("Missing required BarCounter StaticMesh/Material assets");
+        !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM || !StoolSM || !ChainsSK || !ChainsAnim) {
+        OutErr = TEXT("Missing required BarCounter StaticMesh/SkeletalMesh/Anim assets");
         return nullptr;
     }
 
@@ -135,6 +141,8 @@ UBlueprint* BuildBarCounter(
     USCS_Node* RightWidgetNode      = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), TEXT("RightScreenWidget"), RightScreenNode);
     USCS_Node* UsableBoxNode        = DGRBP::AddSCSComponent(BP, UBoxComponent::StaticClass(), TEXT("CounterUsableCollider"), RootNode);
     USCS_Node* UsableNode           = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("CounterUsable"));
+    USCS_Node* StoolMeshNode        = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RestraintStoolMesh"), RootNode);
+    USCS_Node* ChainsMeshNode       = DGRBP::AddSCSComponent(BP, USkeletalMeshComponent::StaticClass(), TEXT("FlowerChainsMesh"), RootNode);
 
     if (UStaticMeshComponent* BC = Infra::ConfigureStaticMesh(BaseNode, BaseSM, FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, false)) {
         BC->SetCollisionProfileName(TEXT("BlockAll"));
@@ -227,6 +235,31 @@ UBlueprint* BuildBarCounter(
         UC->SetCanUse(false);
     }
 
+    // Seat pivot in BarCounter local space (BarCounter at 2312.6,-693.6,-687.6 Yaw=-180; Dwarf floor at 2312.6,-565.0,-687.6 -> local (0,-128.6,0))
+    // Orient stool & chains so the stool seat center (~20cm offset) sits in local -Y (World +Y, behind the seated dwarf).
+    const float ChairYaw = (StoolSM->GetBounds().Origin.Y > 0.0f) ? 180.0f : 0.0f;
+    if (UStaticMeshComponent* StC = Infra::ConfigureStaticMesh(
+            StoolMeshNode, StoolSM, FVector(0.0f, -128.6f, -95.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector::OneVector, true)) {
+        StC->SetGenerateOverlapEvents(false);
+        StC->SetVisibility(false);
+    }
+    if (USkeletalMeshComponent* ChC = Cast<USkeletalMeshComponent>(ChainsMeshNode->ComponentTemplate)) {
+        ChC->SetSkeletalMesh(ChainsSK);
+        ChC->SetRelativeLocation(FVector(0.0f, -128.6f, 0.0f));
+        ChC->SetRelativeRotation(FRotator(0.0f, ChairYaw, 0.0f));
+        ChC->SetCollisionProfileName(TEXT("NoCollision"));
+        ChC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        ChC->SetGenerateOverlapEvents(false);
+        ChC->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+        ChC->AnimationData.AnimToPlay = ChainsAnim;
+        ChC->AnimationData.bSavedLooping = false;
+        ChC->AnimationData.bSavedPlaying = false;
+        ChC->AnimationData.SavedPosition = 0.0f;
+        ChC->bUseAttachParentBound = false;
+        ChC->SetBoundsScale(2.0f);
+        ChC->SetVisibility(false);
+    }
+
     UClass* TapsClass      = BeerTapsBP->GeneratedClass;
     UClass* DrinksBoxClass = DrinksBoxStub->GeneratedClass;
     UClass* LeftWCls       = ScreenLeftWBP->GeneratedClass;
@@ -268,7 +301,8 @@ UBlueprint* BuildBarCounter(
         AddV(*FString::Printf(TEXT("bWantBadgeVis%d"),   i), BoolT, TEXT("false"));
     }
 
-    if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, Diag)) {
+    if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, Diag) ||
+        !BuildBarCounterV11ChairAndChains(BP, ChainsAnim, Diag)) {
         OutErr = Diag.FormatSummary();
         return nullptr;
     }
@@ -375,6 +409,7 @@ UBlueprint* BuildBarCounter(
             F.CallOn(F.Var(TEXT("RightScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         }, [&] {
             F.SelfCall(TEXT("StopIntoxGainAnim"));
+            F.Set(TEXT("bChainsLocked"), false);
             for (int32 i = 0; i < 3; ++i) {
                 F.Set(*FString::Printf(TEXT("bWantBadgeVis%d"), i), false);
                 K2Ops::SetComponentVisibility(F, F.Var(*FString::Printf(TEXT("ShotRing%d"),   i)), F.Bool(false));
@@ -447,6 +482,7 @@ UBlueprint* BuildBarCounter(
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ClearTray"), Diag);
         F.SelfCall(TEXT("StopIntoxGainAnim"));
+        F.Set(TEXT("bChainsLocked"),      false);
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
         for (int32 i = 0; i < 3; ++i) {
@@ -474,6 +510,9 @@ UBlueprint* BuildBarCounter(
         });
         F.Set(TEXT("DiegeticScreenRefreshCount"), F.Var(TEXT("DiegeticScreenRefreshCount")) + 1);
         F.Set(TEXT("RepFamRuleGauge"), F.Param(TEXT("FamRuleGauge")));
+        F.Set(TEXT("bChainsLocked"), F.BoolAnd(
+            F.BoolAnd(F.Var(TEXT("bIsSideB")), F.Param(TEXT("bHasSeatedPlayer"))),
+            F.Param(TEXT("BattlePhase")) != 1));
 
         F.If(!F.Param(TEXT("bHasSeatedPlayer")), [&] {
             F.SelfCall(TEXT("StopIntoxGainAnim"));
@@ -585,6 +624,7 @@ UBlueprint* BuildBarCounter(
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("FlipToSideA"), Diag);
         F.SelfCall(TEXT("StopIntoxGainAnim"));
+        F.Set(TEXT("bChainsLocked"),      false);
         F.Set(TEXT("RepHoveredGlassIdx"), -1);
         F.Set(TEXT("RepSelectedGlass0"),  -1);
         F.Set(TEXT("ShuffleTimer"),       0.0f);

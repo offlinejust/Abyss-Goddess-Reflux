@@ -132,6 +132,14 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2ParamSpec::In(TEXT("DestroyedActor"), FK2Emitter::PinObject(AActor::StaticClass())),
         });
         Ev.TryCast(Ev.Param(TEXT("DestroyedActor")), APlayerState::StaticClass(), [&](const FK2Val& PS) {
+            FK2Val SC = Ev.Var(TEXT("SeatController"));
+            Ev.If(SC.IsValidObj(), [&] {
+                Ev.If(Ev.ExtGet(SC, C.Seat, TEXT("SeatedPlayerState")) == PS, [&] {
+                    Ev.CallOn(SC, C.Seat, TEXT("UnseatCurrentPlayer"));
+                    Ev.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    Ev.SelfCall(TEXT("SyncDiegeticScreenState"));
+                });
+            });
             FK2Val Key;
             Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerKeysByState")), PS, Key), [&] {
                 Ev.MapAdd(Ev.Var(TEXT("DisconnectTimestamps")), Key, K2Ops::GetGameTimeSeconds(Ev));

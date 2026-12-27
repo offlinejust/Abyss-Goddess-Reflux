@@ -2,14 +2,20 @@
 
 #include "k2/infra/DGRMaterialBuilder.h"
 
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "AssetImportTask.h"
 #include "AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Factories/FbxAnimSequenceImportData.h"
 #include "Factories/FbxImportUI.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Factories/TextureFactory.h"
 #include "Fonts/CompositeFont.h"
@@ -347,10 +353,233 @@ int32 ImportPlatinumPhase(const FString& RepoRoot) {
     return Errors;
 }
 
+USkeletalMesh* ImportSkeletalMeshFbx(
+    const FString& FbxPath, const FString& DestPkgPath, const FString& AssetName) {
+    if (!FPaths::FileExists(FbxPath)) {
+        UE_LOG(LogDGRImportV11, Error, TEXT("Skeletal FBX not found: %s"), *FbxPath);
+        return nullptr;
+    }
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = FBXIT_SkeletalMesh;
+    UI->bImportAsSkeletal = true;
+    UI->bImportMesh = true;
+    UI->bImportAnimations = false;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->bCreatePhysicsAsset = false;
+    UI->SkeletalMeshImportData->bImportMorphTargets = false;
+    UI->SkeletalMeshImportData->bUpdateSkeletonReferencePose = false;
+    UI->SkeletalMeshImportData->bConvertScene = true;
+    UI->SkeletalMeshImportData->bConvertSceneUnit = true;
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = DestPkgPath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    FAssetToolsModule& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+    AssetTools.Get().ImportAssetTasks({ Task });
+
+    USkeletalMesh* SK = nullptr;
+    for (const FString& ObjPath : Task->ImportedObjectPaths) {
+        if (USkeletalMesh* Loaded = Cast<USkeletalMesh>(StaticLoadObject(USkeletalMesh::StaticClass(), nullptr, *ObjPath))) {
+            SK = Loaded;
+            break;
+        }
+    }
+    if (!SK) {
+        const FString FallbackPath = FString::Printf(TEXT("%s/%s.%s"), *DestPkgPath, *AssetName, *AssetName);
+        SK = Cast<USkeletalMesh>(StaticLoadObject(USkeletalMesh::StaticClass(), nullptr, *FallbackPath));
+    }
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
+    return SK;
+}
+
+UAnimSequence* ImportAnimSequenceFbx(
+    const FString& FbxPath, const FString& DestPkgPath, const FString& AssetName,
+    USkeleton* TargetSkeleton, int32 CustomSampleRate) {
+    if (!FPaths::FileExists(FbxPath) || !TargetSkeleton) {
+        UE_LOG(LogDGRImportV11, Error, TEXT("Anim FBX or TargetSkeleton missing: %s"), *FbxPath);
+        return nullptr;
+    }
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = FBXIT_Animation;
+    UI->bImportAsSkeletal = false;
+    UI->bImportMesh = false;
+    UI->bImportAnimations = true;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->Skeleton = TargetSkeleton;
+    UI->AnimSequenceImportData->bConvertScene = true;
+    UI->AnimSequenceImportData->bConvertSceneUnit = true;
+    UI->AnimSequenceImportData->bImportBoneTracks = true;
+    UI->AnimSequenceImportData->AnimationLength = FBXALIT_ExportedTime;
+    UI->AnimSequenceImportData->bDoNotImportCurveWithZero = false;
+    if (CustomSampleRate > 0) {
+        UI->AnimSequenceImportData->bUseDefaultSampleRate = false;
+        UI->AnimSequenceImportData->CustomSampleRate = CustomSampleRate;
+    }
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = DestPkgPath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    FAssetToolsModule& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+    AssetTools.Get().ImportAssetTasks({ Task });
+
+    UAnimSequence* Seq = nullptr;
+    for (const FString& ObjPath : Task->ImportedObjectPaths) {
+        if (UAnimSequence* Loaded = Cast<UAnimSequence>(StaticLoadObject(UAnimSequence::StaticClass(), nullptr, *ObjPath))) {
+            Seq = Loaded;
+            break;
+        }
+    }
+    if (!Seq) {
+        const FString FallbackPath = FString::Printf(TEXT("%s/%s.%s"), *DestPkgPath, *AssetName, *AssetName);
+        Seq = Cast<UAnimSequence>(StaticLoadObject(UAnimSequence::StaticClass(), nullptr, *FallbackPath));
+    }
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
+    if (Seq) {
+        Seq->PostEditChange();
+        SaveAssetPkg(Seq);
+        UE_LOG(LogDGRImportV11, Display, TEXT("AnimSeq %s: frames=%d len=%.2fs saved"),
+               *Seq->GetName(), Seq->GetNumberOfFrames(), Seq->GetPlayLength());
+    }
+    return Seq;
+}
+
+UAnimMontage* CreateHoldLastFrameMontage(
+    UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
+    const FName& SlotName, float BlendInSec, float BlendOutSec) {
+    if (!Seq || !Seq->GetSkeleton()) return nullptr;
+    USkeleton* Skel = Seq->GetSkeleton();
+    Skel->RegisterSlotNode(SlotName);
+    SaveAssetPkg(Skel);
+
+    const FString FullPkg = DestPkgPath / MontageName;
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) return nullptr;
+    Pkg->FullyLoad();
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Pkg, FName(*MontageName), RF_Public | RF_Standalone);
+    Montage->SetSkeleton(Skel);
+
+    FSlotAnimationTrack& SlotTrack = Montage->SlotAnimTracks[0];
+    SlotTrack.SlotName = SlotName;
+
+    FAnimSegment Seg;
+    Seg.AnimReference = Seq;
+    Seg.AnimStartTime = 0.0f;
+    Seg.AnimEndTime = Seq->GetPlayLength();
+    Seg.AnimPlayRate = 1.0f;
+    Seg.LoopingCount = 1;
+    Seg.StartPos = 0.0f;
+    SlotTrack.AnimTrack.AnimSegments.Add(Seg);
+
+    Montage->SequenceLength = Seq->GetPlayLength();
+    Montage->BlendIn.SetBlendTime(BlendInSec);
+    Montage->BlendOut.SetBlendTime(BlendOutSec);
+    Montage->bEnableAutoBlendOut = false;
+
+    FCompositeSection DefaultSec;
+    DefaultSec.SectionName = FName(TEXT("Default"));
+    DefaultSec.NextSectionName = NAME_None;
+    DefaultSec.LinkMontage(Montage, 0.0f);
+    Montage->CompositeSections.Add(DefaultSec);
+
+    Montage->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Montage);
+    SaveAssetPkg(Montage);
+    UE_LOG(LogDGRImportV11, Display, TEXT("Montage %s: slot='%s' len=%.2fs holdLastFrame=1 saved"),
+           *MontageName, *SlotName.ToString(), Montage->SequenceLength);
+    return Montage;
+}
+
 int32 ImportChairPhase(const FString& RepoRoot) {
-    (void)RepoRoot;
-    UE_LOG(LogDGRImportV11, Display, TEXT("Chair phase pending Codex chair/chains/sitting asset delivery (Task 4)."));
-    return 0;
+    int32 Errors = 0;
+    const FString MatFolder  = TEXT("/Game/DGR_Mod/Art/Materials");
+    const FString MeshFolder = TEXT("/Game/DGR_Mod/Art/Meshes");
+    const FString FbxDir     = FPaths::Combine(RepoRoot, TEXT("assets_src/fbx/chair_v11"));
+
+    UMaterialInterface* MatIron     = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_Candelabra_Iron.M_DGR_Candelabra_Iron"));
+    UMaterialInterface* MatPlatinum = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_Candelabra_Platinum.M_DGR_Candelabra_Platinum"));
+    UMaterialInterface* MatAmethyst = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_Candelabra_Amethyst.M_DGR_Candelabra_Amethyst"));
+    UMaterialInterface* MatLeather  = CreatePbrMaterial(MatFolder, TEXT("M_DGR_Stool_Leather"),   FLinearColor(0.025f, 0.018f, 0.035f), 0.05f, 0.69f);
+    UMaterialInterface* MatChains   = CreatePbrMaterial(MatFolder, TEXT("M_DGR_Chains_Platinum"), FLinearColor(0.40f,  0.43f,  0.49f),  1.00f, 0.29f);
+    if (!MatIron || !MatPlatinum || !MatAmethyst || !MatLeather || !MatChains) {
+        UE_LOG(LogDGRImportV11, Error, TEXT("Chair phase missing required PBR materials"));
+        return 1;
+    }
+
+    // 1. Restraint Stool StaticMesh (match by ImportedMaterialSlotName)
+    TMap<FName, UMaterialInterface*> StoolMap;
+    StoolMap.Add(TEXT("M_DGR_Stool_BlackIron"), MatIron);
+    StoolMap.Add(TEXT("M_DGR_Stool_Platinum"),  MatPlatinum);
+    StoolMap.Add(TEXT("M_DGR_Stool_Leather"),   MatLeather);
+    StoolMap.Add(TEXT("M_DGR_Stool_Amethyst"),  MatAmethyst);
+    if (UStaticMesh* StoolSM = ImportStaticMeshFbx(FPaths::Combine(FbxDir, TEXT("SM_DGR_RestraintStool.fbx")), MeshFolder, TEXT("SM_DGR_RestraintStool"), false)) {
+        if (!AssignMaterialsBySlotName(StoolSM, StoolMap, { MatIron, MatPlatinum, MatLeather, MatAmethyst })) ++Errors;
+        const FBoxSphereBounds B = StoolSM->GetBounds();
+        UE_LOG(LogDGRImportV11, Display, TEXT("SM_DGR_RestraintStool bounds origin=(%.2f,%.2f,%.2f) extent=(%.2f,%.2f,%.2f)"),
+               B.Origin.X, B.Origin.Y, B.Origin.Z, B.BoxExtent.X, B.BoxExtent.Y, B.BoxExtent.Z);
+    } else { ++Errors; }
+
+    // 2. Flower Chains SkeletalMesh (own skeleton, NoPhysicsAsset, fixed bounds) + 60fps Bind AnimSequence
+    if (USkeletalMesh* ChainsSK = ImportSkeletalMeshFbx(FPaths::Combine(FbxDir, TEXT("SK_DGR_FlowerChains_Bind.fbx")), MeshFolder, TEXT("SK_DGR_FlowerChains"))) {
+        for (int32 i = 0; i < ChainsSK->Materials.Num(); ++i) {
+            ChainsSK->Materials[i].MaterialInterface = MatChains;
+        }
+        // Codex manifest chain_bounds_cm: min=(-100,-80,-730), max=(100,110,160) -> conservative symmetric box so frustum culling never clips
+        ChainsSK->SetImportedBounds(FBoxSphereBounds(FBox(FVector(-120.0f, -120.0f, -750.0f), FVector(120.0f, 120.0f, 180.0f))));
+        ChainsSK->SetPositiveBoundsExtension(FVector(25.0f, 25.0f, 25.0f));
+        ChainsSK->SetNegativeBoundsExtension(FVector(25.0f, 25.0f, 25.0f));
+        ChainsSK->PostEditChange();
+        if (ChainsSK->Skeleton) SaveAssetPkg(ChainsSK->Skeleton);
+        if (!SaveAssetPkg(ChainsSK)) ++Errors;
+        UE_LOG(LogDGRImportV11, Display, TEXT("SK_DGR_FlowerChains: bones=%d mats=%d boundsZ=[%.1f..%.1f]"),
+               ChainsSK->RefSkeleton.GetNum(), ChainsSK->Materials.Num(),
+               ChainsSK->GetBounds().Origin.Z - ChainsSK->GetBounds().BoxExtent.Z,
+               ChainsSK->GetBounds().Origin.Z + ChainsSK->GetBounds().BoxExtent.Z);
+
+        if (!ImportAnimSequenceFbx(FPaths::Combine(FbxDir, TEXT("SK_DGR_FlowerChains_Bind.fbx")),
+                                   TEXT("/Game/DGR_Mod/Animations/Props"), TEXT("A_DGR_FlowerChains_Bind"),
+                                   ChainsSK->Skeleton, 60)) {
+            ++Errors;
+        }
+    } else { ++Errors; }
+
+    // 3. 3P Dwarf Sit AnimSequence (30fps on vanilla 3P_Dwarf_Rig_Skeleton) + DefaultSlot hold-last-frame Montage
+    USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
+    if (!Skel3P) {
+        UE_LOG(LogDGRImportV11, Error, TEXT("Missing vanilla 3P_Dwarf_Rig_Skeleton"));
+        return Errors + 1;
+    }
+    if (UAnimSequence* SitSeq = ImportAnimSequenceFbx(FPaths::Combine(FbxDir, TEXT("3P_DGR_Sit.fbx")),
+                                                      TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit"),
+                                                      Skel3P, 30)) {
+        if (!CreateHoldLastFrameMontage(SitSeq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit_Montage"),
+                                        FName(TEXT("DefaultSlot")), 0.15f, 0.22f)) {
+            ++Errors;
+        }
+    } else { ++Errors; }
+
+    return Errors;
 }
 
 } // namespace

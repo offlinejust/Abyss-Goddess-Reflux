@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+class UAnimSequence;
 class UBlueprint;
 class UWidgetBlueprint;
 struct FK2Diag;
@@ -17,5 +18,6 @@ UBlueprint* BuildBarCounter(
 
 bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag);
 bool BuildBarCounterV11IntoxAnim(UBlueprint* BP, UClass* LeftWCls, UClass* RightWCls, FK2Diag& Diag);
+bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim, FK2Diag& Diag);
 
 } // namespace DGRK2

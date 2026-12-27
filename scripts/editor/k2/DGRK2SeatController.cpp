@@ -31,19 +31,29 @@
 namespace DGRK2 {
 namespace {
 
-void StopCharMontages(FK2Builder& B, const FK2Val& CharVal, float BlendOut) {
-    FK2Val Meshes[2] = {
-        B.CallOn(CharVal, APlayerCharacter::StaticClass(), TEXT("GetFPMesh")),
-        B.ExtGet(CharVal, ACharacter::StaticClass(), TEXT("Mesh")),
-    };
-    for (const FK2Val& Mesh : Meshes) {
-        B.If(Mesh.IsValidObj(), [&] {
-            FK2Val Anim = B.CallOn(Mesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
-            B.If(Anim.IsValidObj(), [&] {
-                B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), { B.Float(BlendOut) });
-            });
+void StopCharMontages(FK2Builder& B, const FK2Val& CharVal, float BlendOut, bool bPreserveSeatPose = false) {
+    FK2Val FPMesh = B.CallOn(CharVal, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"));
+    B.If(FPMesh.IsValidObj(), [&] {
+        FK2Val Anim = B.CallOn(FPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
+        B.If(Anim.IsValidObj(), [&] {
+            B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), { B.Float(BlendOut) });
         });
-    }
+    });
+    FK2Val TPMesh = B.ExtGet(CharVal, ACharacter::StaticClass(), TEXT("Mesh"));
+    B.If(TPMesh.IsValidObj(), [&] {
+        FK2Val Anim = B.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
+        B.If(Anim.IsValidObj(), [&] {
+            if (bPreserveSeatPose) {
+                // Stop only 3P upper-body gestures so DefaultSlot 3P_DGR_Sit_Montage keeps the dwarf seated
+                B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_StopGroupByName"), {
+                    FK2Arg::Named(TEXT("InBlendOutTime"), B.Float(BlendOut)),
+                    FK2Arg::Named(TEXT("GroupName"),      B.Name(TEXT("UpperBodyGroup"))),
+                });
+            } else {
+                B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), { B.Float(BlendOut) });
+            }
+        });
+    });
 }
 
 void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVar,
@@ -122,6 +132,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         FK2Emitter::AddVariable(BP, N, T, S, Diag);
     };
     AddV(TEXT("SeatedCharacter"),           CharT,   TEXT(""),                     true, true);
+    AddV(TEXT("LastSeatedCharacter"),       CharT,   TEXT(""),                     false, false);
     AddV(TEXT("SeatedPlayerState"),         PST,     TEXT(""),                     true, false);
     AddV(TEXT("ShotGlassItem"),             ShotT,   TEXT(""),                     true, false);
     AddV(TEXT("bIsSeated"),                 BoolT,   TEXT("false"),                true, false);
@@ -140,6 +151,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     AddV(TEXT("GesturePlayCount"),          IntT,    TEXT("0"));
     AddV(TEXT("LastFPMontageLength"),       FloatT,  TEXT("0.0"));
     AddV(TEXT("LastTPMontageLength"),       FloatT,  TEXT("0.0"));
+    AddV(TEXT("SitMontagePath"),            StrT,    TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit_Montage.3P_DGR_Sit_Montage"));
+    AddV(TEXT("SitPoseApplyCount"),         IntT,    TEXT("0"));
     AddV(TEXT("DrinkingPlayRate"),          FloatT,  TEXT("1.0"));
     AddV(TEXT("CheersPlayRate"),            FloatT,  TEXT("1.0"));
     AddV(TEXT("bLastCheerWasBoth"),         BoolT,   TEXT("false"));
@@ -151,12 +164,60 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         return nullptr;
     }
 
+    // 0. Play3PSitPoseLocal(TargetChar, bSitDown) — plays Codex 3P_DGR_Sit_Montage on DefaultSlot (holds last frame)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("Play3PSitPoseLocal"), Diag, {
+            FK2ParamSpec::In(TEXT("TargetChar"), CharT),
+            FK2ParamSpec::In(TEXT("bSitDown"),   BoolT),
+        });
+        FK2Val Ch = F.Param(TEXT("TargetChar"));
+        F.If(Ch.IsValidObj(), [&] {
+            FK2Val TPMesh = F.ExtGet(Ch, ACharacter::StaticClass(), TEXT("Mesh"));
+            F.If(TPMesh.IsValidObj(), [&] {
+                FK2Val Anim = F.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
+                FK2Val SitM = F.LoadAsset(F.Var(TEXT("SitMontagePath")), UAnimMontage::StaticClass());
+                F.IfAnd({ [&] { return Anim.IsValidObj(); }, [&] { return SitM.IsValidObj(); } }, [&] {
+                    F.IfElse(F.Param(TEXT("bSitDown")), [&] {
+                        FK2Val Already = F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { SitM });
+                        F.If(!Already, [&] {
+                            F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
+                                FK2Arg::Named(TEXT("MontageToPlay"), SitM),
+                                FK2Arg::Named(TEXT("InPlayRate"),    F.Float(1.0f)),
+                            });
+                            F.Set(TEXT("SitPoseApplyCount"), F.Var(TEXT("SitPoseApplyCount")) + 1);
+                        });
+                    }, [&] {
+                        F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), {
+                            FK2Arg::Named(TEXT("InBlendOutTime"), F.Float(0.22f)),
+                            FK2Arg::Named(TEXT("Montage"),        SitM),
+                        });
+                    });
+                });
+            });
+        });
+        F.End();
+    }
+
     // 1. OnRep_SeatedCharacter
     {
         FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("SeatedCharacter"), Diag);
+        FK2Val Ch     = R.Var(TEXT("SeatedCharacter"));
+        FK2Val PrevCh = R.Var(TEXT("LastSeatedCharacter"));
+        R.If(R.BoolAnd(PrevCh.IsValidObj(), PrevCh != Ch), [&] {
+            R.SelfCall(TEXT("Play3PSitPoseLocal"), {
+                FK2Arg::Named(TEXT("TargetChar"), PrevCh),
+                FK2Arg::Named(TEXT("bSitDown"),   R.Bool(false)),
+            });
+        });
+        R.Set(TEXT("LastSeatedCharacter"), Ch);
+        R.If(Ch.IsValidObj(), [&] {
+            R.SelfCall(TEXT("Play3PSitPoseLocal"), {
+                FK2Arg::Named(TEXT("TargetChar"), Ch),
+                FK2Arg::Named(TEXT("bSitDown"),   R.Bool(true)),
+            });
+        });
         FK2Val PC = R.Call(UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), { R.Int(0) });
         R.If(PC.IsValidObj(), [&] {
-            FK2Val Ch = R.Var(TEXT("SeatedCharacter"));
             FK2Val IsLocal = R.BoolAnd(Ch.IsValidObj(), R.CallOn(PC, AController::StaticClass(), TEXT("K2_GetPawn")) == Ch);
             R.IfElse(IsLocal, [&] {
                 R.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("SetCameraMode"), {
@@ -235,7 +296,11 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         FK2Val Ch = F.Param(TEXT("TargetChar"));
         F.If(Ch.IsValidObj(), [&] {
             F.IfElse(F.Param(TEXT("GestureId")) == F.Name(NAME_None), [&] {
-                StopCharMontages(F, Ch, 0.20f);
+                F.IfElse(F.BoolAnd(F.Var(TEXT("bIsSeated")), Ch == F.Var(TEXT("SeatedCharacter"))), [&] {
+                    StopCharMontages(F, Ch, 0.20f, true);
+                }, [&] {
+                    StopCharMontages(F, Ch, 0.20f, false);
+                });
             }, [&] {
                 PlayPairedMontagesOnChar(F, Ch, F.Param(TEXT("GestureId")), F.Float(1.0f), false);
             });
@@ -322,6 +387,10 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.Set(TEXT("SeatedPlayerState"), F.ExtGet(Ch, APawn::StaticClass(), TEXT("PlayerState")));
         F.Set(TEXT("bIsSeated"),         true);
         F.Set(TEXT("SeatCount"),         F.Var(TEXT("SeatCount")) + 1);
+        F.SelfCall(TEXT("Play3PSitPoseLocal"), {
+            FK2Arg::Named(TEXT("TargetChar"), Ch),
+            FK2Arg::Named(TEXT("bSitDown"),   F.Bool(true)),
+        });
 
         F.If(F.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("AttachToCharacter"), {
@@ -363,11 +432,11 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), IntoxClass, [&](const FK2Val& IC) {
                 F.CallOn(IC, IntoxClass, TEXT("SetDGRCounterMode"), { FK2Arg::Named(TEXT("bInAtCounter"), F.Bool(false)) });
             });
-            F.Set(TEXT("SeatedCharacter"),   F.NullObj(APlayerCharacter::StaticClass()));
-            F.Set(TEXT("SeatedPlayerState"), F.NullObj(APlayerState::StaticClass()));
-            F.Set(TEXT("bIsSeated"),         false);
-            F.Set(TEXT("bShotGlassHeld"),    false);
         });
+        F.Set(TEXT("SeatedCharacter"),   F.NullObj(APlayerCharacter::StaticClass()));
+        F.Set(TEXT("SeatedPlayerState"), F.NullObj(APlayerState::StaticClass()));
+        F.Set(TEXT("bIsSeated"),         false);
+        F.Set(TEXT("bShotGlassHeld"),    false);
         F.End();
     }
 
@@ -515,7 +584,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 });
             });
             E.IfElse(E.Param(TEXT("ChoiceGestureId")) == E.Name(NAME_None), [&] {
-                StopCharMontages(E, Ch, 0.20f);
+                StopCharMontages(E, Ch, 0.20f, true);
             }, [&] {
                 E.SelfCall(TEXT("PlayGestureMontagesLocal"), {
                     FK2Arg::Named(TEXT("GestureId"), E.Param(TEXT("ChoiceGestureId"))),

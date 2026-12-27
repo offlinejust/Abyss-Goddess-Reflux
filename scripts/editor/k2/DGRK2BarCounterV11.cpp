@@ -2,8 +2,14 @@
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimationAsset.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Particles/ParticleSystem.h"
 
 namespace DGRK2 {
 
@@ -163,6 +169,119 @@ bool BuildBarCounterV11IntoxAnim(UBlueprint* BP, UClass* LeftWCls, UClass* Right
                 ApplyBothScreens(F, F.Bool(true), FamF, PlF);
             }, [&] {
                 F.SelfCall(TEXT("StopIntoxGainAnim"));
+            });
+        });
+        F.End();
+    }
+
+    return !Diag.HasErrors();
+}
+
+bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim, FK2Diag& Diag) {
+    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
+    const FEdGraphPinType FltT  = FK2Emitter::PinFloat();
+
+    auto AddV = [&](FName N, const FEdGraphPinType& Ty, const TCHAR* Def = TEXT("")) {
+        FK2VarSpec Sp;
+        Sp.DefaultValue = Def;
+        FK2Emitter::AddVariable(BP, N, Ty, Sp, Diag);
+    };
+
+    AddV(TEXT("ChairAlpha"),           FltT,  TEXT("0.0"));
+    AddV(TEXT("bChainsLocked"),        BoolT, TEXT("false"));
+    AddV(TEXT("ChainsAlpha"),          FltT,  TEXT("0.0"));
+    AddV(TEXT("bChainsAnimBound"),     BoolT, TEXT("false"));
+    AddV(TEXT("bChainFloorSparkDone"), BoolT, TEXT("false"));
+    AddV(TEXT("bChainTightSparkDone"), BoolT, TEXT("false"));
+    AddV(TEXT("bChainFreeSparkDone"),  BoolT, TEXT("false"));
+
+    // TickChairAndChains(DeltaSeconds)
+    // - Chair rises strictly while round is active (bIsSideB == true) and retracts under floor when round ends.
+    // - Chains erupt when seated & locked (bChainsLocked = bIsSideB && bHasSeatedPlayer && BattlePhase != 1)
+    //   and retract in reverse when Stand Up becomes available or unseated.
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TickChairAndChains"), Diag, {
+            FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT),
+        });
+        FK2Val Dt = F.Param(TEXT("DeltaSeconds"));
+
+        // 1. Restraint stool lift (Z: -95 -> 0 when bIsSideB == true, back to -95 when round ends)
+        FK2Val TargetChair = K2Ops::SelectFloat(F, F.Var(TEXT("bIsSideB")), F.Float(1.0f), F.Float(0.0f));
+        F.Set(TEXT("ChairAlpha"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo_Constant"), {
+            FK2Arg::Named(TEXT("Current"),     F.Var(TEXT("ChairAlpha"))),
+            FK2Arg::Named(TEXT("Target"),      TargetChair),
+            FK2Arg::Named(TEXT("DeltaTime"),   Dt),
+            FK2Arg::Named(TEXT("InterpSpeed"), F.Float(1.8f)),
+        }));
+        FK2Val ChairZ = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Lerp"), {
+            FK2Arg::Named(TEXT("A"),     F.Float(-95.0f)),
+            FK2Arg::Named(TEXT("B"),     F.Float(0.0f)),
+            FK2Arg::Named(TEXT("Alpha"), F.Var(TEXT("ChairAlpha"))),
+        });
+        K2Ops::SetComponentRelLoc(F, F.Var(TEXT("RestraintStoolMesh")),
+            K2Ops::MakeVector(F, F.Float(0.0f), F.Float(-128.6f), ChairZ));
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("RestraintStoolMesh")), F.Var(TEXT("ChairAlpha")) > 0.02f);
+
+        // 2. Flower chains bind/release animation (0..3.0s scrubbed deterministically from ChainsAlpha)
+        FK2Val PrevChains   = F.Local(TEXT("L_PrevChains"), F.Var(TEXT("ChainsAlpha")));
+        FK2Val TargetChains = K2Ops::SelectFloat(F, F.Var(TEXT("bChainsLocked")), F.Float(1.0f), F.Float(0.0f));
+        F.Set(TEXT("ChainsAlpha"), F.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo_Constant"), {
+            FK2Arg::Named(TEXT("Current"),     F.Var(TEXT("ChainsAlpha"))),
+            FK2Arg::Named(TEXT("Target"),      TargetChains),
+            FK2Arg::Named(TEXT("DeltaTime"),   Dt),
+            FK2Arg::Named(TEXT("InterpSpeed"), F.Float(0.333333f)),
+        }));
+        FK2Val CurChains = F.Var(TEXT("ChainsAlpha"));
+        FK2Val ChainsVis = CurChains > 0.005f;
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("FlowerChainsMesh")), ChainsVis);
+
+        F.If(F.BoolOr(ChainsVis, CurChains != PrevChains), [&] {
+            FK2Val ChComp = F.Var(TEXT("FlowerChainsMesh"));
+            F.If(!F.Var(TEXT("bChainsAnimBound")), [&] {
+                F.Set(TEXT("bChainsAnimBound"), true);
+                F.CallOn(ChComp, USkeletalMeshComponent::StaticClass(), TEXT("SetAnimationMode"), {
+                    FK2Arg::Named(TEXT("InAnimationMode"), F.Enum(StaticEnum<EAnimationMode::Type>(), static_cast<int64>(EAnimationMode::AnimationSingleNode))),
+                });
+                F.CallOn(ChComp, USkeletalMeshComponent::StaticClass(), TEXT("SetAnimation"), {
+                    FK2Arg::Named(TEXT("NewAnimToPlay"), F.Obj(ChainsAnim, UAnimationAsset::StaticClass())),
+                });
+            });
+            F.CallOn(ChComp, USkeletalMeshComponent::StaticClass(), TEXT("SetPosition"), {
+                FK2Arg::Named(TEXT("InPos"),         CurChains * 3.0f),
+                FK2Arg::Named(TEXT("bFireNotifies"), F.Bool(false)),
+            });
+            F.CallOn(ChComp, USkeletalMeshComponent::StaticClass(), TEXT("Stop"));
+        });
+
+        // 3. Floor & tightening spark bursts (Codex spark-events timing: floor ~0.20, tighten ~0.78, release floor ~0.85)
+        auto SpawnChainSpark = [&](float ZOffset) {
+            FK2Val PS = F.LoadAsset(F.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_DiscoStarDust.P_DiscoStarDust")), UParticleSystem::StaticClass());
+            F.If(PS.IsValidObj(), [&] {
+                FK2Val BaseLoc = F.CallOn(F.Var(TEXT("FlowerChainsMesh")), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
+                F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), {
+                    FK2Arg::Named(TEXT("EmitterTemplate"), PS),
+                    FK2Arg::Named(TEXT("Location"),        BaseLoc + K2Ops::MakeVector(F, 0.0f, 0.0f, ZOffset)),
+                    FK2Arg::Named(TEXT("Scale"),           K2Ops::MakeVector(F, 0.35f, 0.35f, 0.35f)),
+                    FK2Arg::Named(TEXT("bAutoDestroy"),    F.Bool(true)),
+                });
+            });
+        };
+        F.IfElse(F.Var(TEXT("bChainsLocked")), [&] {
+            F.Set(TEXT("bChainFreeSparkDone"), false);
+            F.If(F.BoolAnd(!F.Var(TEXT("bChainFloorSparkDone")), CurChains >= 0.20f), [&] {
+                F.Set(TEXT("bChainFloorSparkDone"), true);
+                SpawnChainSpark(8.0f);
+            });
+            F.If(F.BoolAnd(!F.Var(TEXT("bChainTightSparkDone")), CurChains >= 0.78f), [&] {
+                F.Set(TEXT("bChainTightSparkDone"), true);
+                SpawnChainSpark(52.0f);
+            });
+        }, [&] {
+            F.Set(TEXT("bChainFloorSparkDone"), false);
+            F.Set(TEXT("bChainTightSparkDone"), false);
+            F.If(F.BoolAnd(!F.Var(TEXT("bChainFreeSparkDone")), F.BoolAnd(PrevChains > 0.10f, CurChains < PrevChains)), [&] {
+                F.Set(TEXT("bChainFreeSparkDone"), true);
+                SpawnChainSpark(8.0f);
             });
         });
         F.End();
