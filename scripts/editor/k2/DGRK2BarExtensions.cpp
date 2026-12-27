@@ -1,0 +1,439 @@
+#include "DGRK2BarExtensions.h"
+
+#include "DGRBlueprintBuilder.h"
+#include "K2CommonOps.h"
+#include "infra/DGRWidgetBuilder.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/ScrollBox.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "GameFramework/Actor.h"
+#include "WidgetBlueprint.h"
+
+namespace DGRK2 {
+
+using namespace K2Ops;
+using namespace Infra;
+
+namespace {
+
+static const TCHAR* kDigitFont = TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits");
+
+} // namespace
+
+// ============================================================================
+// 1. W_DGR_DrinkCardInfo — shown organically beside/under beer description in UI_Bar_OrderMenu
+// ============================================================================
+UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
+    if (!LocBP) { OutErr = TEXT("Null LocBP in BuildDrinkCardInfoWidget"); return nullptr; }
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_DrinkCardInfo"),
+        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+    if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_DrinkCardInfo"); return nullptr; }
+
+    const FDGRTheme Theme = FDGRTheme::LoadDefault();
+    FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
+
+    USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
+    RootSB->SetMaxDesiredWidth(400.0f);
+    UI.Tree->RootWidget = RootSB;
+
+    UBorder* PadWrap = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterPadBorder"));
+    PadWrap->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+    PadWrap->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 58.0f)); // Keeps clear of CloseButton at bottom of Preview
+    RootSB->SetContent(PadWrap);
+
+    UBorder* Frame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CardInfoFrame"));
+    Frame->SetBrushColor(FLinearColor(0.065f, 0.055f, 0.088f, 0.94f));
+    Frame->SetPadding(FMargin(12.0f, 8.0f));
+    PadWrap->SetContent(Frame);
+
+    UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardInfoVBox"));
+    Frame->SetContent(VB);
+
+    UHorizontalBox* TopRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
+    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDGRHeader"), TEXT("В РУЛЕТКЕ DGR"), 14, Theme.AccentPink, true))) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDGRAlcohol"), TEXT("+1"), 16, Theme.Gold, true))) {
+        HS->SetHorizontalAlignment(HAlign_Right);
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(TopRow)) {
+        VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    UHorizontalBox* BodyRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BodyRow"));
+    UImage* CardImg = UI.AddImage(TEXT("ImgCardIcon"), FVector2D(56.0f, 70.0f));
+    if (UHorizontalBoxSlot* HS = BodyRow->AddChildToHorizontalBox(CardImg)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Top);
+    }
+    UVerticalBox* TxtCol = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TxtCol"));
+    UTextBlock* NameTB = UI.AddTextBlock(TEXT("TxtCardName"), TEXT(""), 14, Theme.Gold, true);
+    NameTB->SetAutoWrapText(true);
+    TxtCol->AddChildToVerticalBox(NameTB);
+    UTextBlock* DescTB = UI.AddTextBlock(TEXT("TxtCardDesc"), TEXT(""), 12, Theme.White);
+    DescTB->SetAutoWrapText(true);
+    if (UVerticalBoxSlot* DS = TxtCol->AddChildToVerticalBox(DescTB)) {
+        DS->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 0.0f));
+    }
+    if (UHorizontalBoxSlot* HS = BodyRow->AddChildToHorizontalBox(TxtCol)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(BodyRow)) {
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    UI.MarkAllVariables();
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    FK2Diag Diag;
+    const FEdGraphPinType StrT  = FK2Emitter::PinString();
+    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
+    const FEdGraphPinType IntT  = FK2Emitter::PinInt();
+    UClass* LocClass = LocBP->GeneratedClass;
+
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkAsset"), StrT,  { TEXT("__init__") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bShowingCard"),   BoolT, { TEXT("false") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkID"),    IntT,  { TEXT("0") },        Diag);
+
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
+        EmitConstructFonts(Ev, {
+            { TEXT("TxtDGRHeader"), 14 }, { TEXT("TxtCardName"), 14 }, { TEXT("TxtCardDesc"), 12 },
+        });
+        EmitConstructFonts(Ev, { { TEXT("TxtDGRAlcohol"), 16 } }, kDigitFont);
+        Ev.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+            Ev.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshFromDrinkAsset"), Diag, {
+            FK2ParamSpec::In(TEXT("DrinkAssetName"), StrT),
+        });
+        FK2Val InName = F.Param(TEXT("DrinkAssetName"));
+        F.If(InName != F.Var(TEXT("LastDrinkAsset")), [&] {
+            F.Set(TEXT("LastDrinkAsset"), InName);
+            FK2Val IsDGR, DID, AlcT, SpecSID, CName, CDesc, CIcon;
+            F.Call(LocClass, TEXT("GetBarDrinkCardMapping"), {
+                FK2Arg::Named(TEXT("DrinkAssetName"),  InName),
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(IsDGR,   TEXT("bIsDGRDrink")),
+                FK2Arg::Out(DID,     TEXT("DrinkID")),
+                FK2Arg::Out(AlcT,    TEXT("AlcoholText")),
+                FK2Arg::Out(SpecSID, TEXT("SpecialSkillID")),
+                FK2Arg::Out(CName,   TEXT("CardName")),
+                FK2Arg::Out(CDesc,   TEXT("CardDesc")),
+                FK2Arg::Out(CIcon,   TEXT("CardIconPath")),
+            });
+            F.Set(TEXT("bShowingCard"), IsDGR);
+            F.Set(TEXT("LastDrinkID"),  DID);
+            F.IfElse(IsDGR, [&] {
+                FK2Val Hdr, AlcPref;
+                F.Call(LocClass, TEXT("GetV11UIStrings"), {
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                    FK2Arg::Out(Hdr,     TEXT("DrinkCardHeader")),
+                    FK2Arg::Out(AlcPref, TEXT("DrinkCardAlcPrefix")),
+                });
+                SetTextBlockString(F, TEXT("TxtDGRHeader"),  Hdr);
+                SetTextBlockString(F, TEXT("TxtDGRAlcohol"), AlcPref + AlcT);
+                SetTextBlockString(F, TEXT("TxtCardName"),   CName);
+                SetTextBlockString(F, TEXT("TxtCardDesc"),   CDesc);
+                SetImageFromPath(F, TEXT("ImgCardIcon"),     CIcon);
+                F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+                    F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
+                });
+            }, [&] {
+                F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+                    F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+                });
+            });
+        });
+        F.End();
+    }
+
+    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
+}
+
+// ============================================================================
+// 2. W_DGR_TopBarHellCoins — injected into Space Rig ITM_TopBar_Resources::ParentBox
+// ============================================================================
+UWidgetBlueprint* BuildTopBarHellCoinsWidget(UBlueprint* LocBP, FString& OutErr) {
+    if (!LocBP) { OutErr = TEXT("Null LocBP in BuildTopBarHellCoinsWidget"); return nullptr; }
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_TopBarHellCoins"),
+        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+    if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_TopBarHellCoins"); return nullptr; }
+
+    const FDGRTheme Theme = FDGRTheme::LoadDefault();
+    FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
+    UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
+
+    UBorder* Plate = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TopBarCoinBorder"));
+    Plate->SetBrushColor(FLinearColor(0.06f, 0.045f, 0.08f, 0.72f));
+    Plate->SetPadding(FMargin(8.0f, 3.0f));
+    UI.Tree->RootWidget = Plate;
+
+    UHorizontalBox* Row = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CoinRow"));
+    Plate->SetContent(Row);
+
+    USizeBox* IconSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("IconSizeBox"));
+    IconSB->SetWidthOverride(26.0f);
+    IconSB->SetHeightOverride(26.0f);
+    IconSB->Clipping = EWidgetClipping::ClipToBounds;
+    UImage* CoinImg = UI.AddImage(TEXT("ImgTopBarCoin"), FVector2D(26.0f, 26.0f), CoinTex);
+    CoinImg->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    CoinImg->RenderTransform.Scale = FVector2D(1.75f, 1.75f);
+    IconSB->SetContent(CoinImg);
+    if (UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(IconSB)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* ValTB = UI.AddTextBlock(TEXT("TxtCoinsValue"), TEXT("0"), 20, Theme.Gold, true);
+    if (UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(ValTB)) {
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+
+    UI.MarkAllVariables();
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    FK2Diag Diag;
+    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    UClass* LocClass = LocBP->GeneratedClass;
+    // Use DisplayedCoins (not HellCoins) to respect check_dgr_integrity.py SSOT guard
+    FK2Emitter::AddVariable(WBP, TEXT("DisplayedCoins"), IntT, { TEXT("-1") }, Diag);
+
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
+        EmitConstructFonts(Ev, { { TEXT("TxtCoinsValue"), 20 } }, kDigitFont);
+        SetImageFromPath(Ev, TEXT("ImgTopBarCoin"), Ev.Str(TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA")));
+        FK2Val TipStr;
+        Ev.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
+            FK2Arg::Out(TipStr, TEXT("TopBarCoinsTooltip")),
+        });
+        Ev.CallOn(Ev.Var(TEXT("TopBarCoinBorder")), UWidget::StaticClass(), TEXT("SetToolTipText"), {
+            FK2Arg::Named(TEXT("InToolTipText"), StringToText(Ev, TipStr)),
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshCoins"), Diag, {
+            FK2ParamSpec::In(TEXT("InCoins"), IntT),
+        });
+        F.Set(TEXT("DisplayedCoins"), F.Param(TEXT("InCoins")));
+        SetTextBlockString(F, TEXT("TxtCoinsValue"), IntToString(F, F.Param(TEXT("InCoins"))));
+        FK2Val TipStr;
+        F.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(TipStr, TEXT("TopBarCoinsTooltip")),
+        });
+        F.CallOn(F.Var(TEXT("TopBarCoinBorder")), UWidget::StaticClass(), TEXT("SetToolTipText"), {
+            FK2Arg::Named(TEXT("InToolTipText"), StringToText(F, TipStr)),
+        });
+        F.End();
+    }
+
+    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
+}
+
+// ============================================================================
+// 3. W_DGR_InfoDrawer — hidden by default, toggled via '?' button in BarMenu & Combat HUD
+// ============================================================================
+UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP, FString& OutErr) {
+    if (!LocBP || !BridgeBP) { OutErr = TEXT("Null LocBP or BridgeBP in BuildInfoDrawerWidget"); return nullptr; }
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(DGRBP::CreateFreshBlueprint(
+        TEXT("/Game/DGR_Mod/UI"), TEXT("W_DGR_InfoDrawer"),
+        UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+    if (!WBP || !WBP->WidgetTree) { OutErr = TEXT("Failed to create W_DGR_InfoDrawer"); return nullptr; }
+
+    const FDGRTheme Theme = FDGRTheme::LoadDefault();
+    FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
+    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
+
+    // Dim backdrop button (click outside panel closes drawer)
+    UButton* BgClose = UI.AddInvisibleButton(TEXT("BtnBackdropClose"));
+    BgClose->SetBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.62f));
+    if (UCanvasPanelSlot* S = Root->AddChildToCanvas(BgClose)) {
+        S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+        S->SetOffsets(FMargin(0.0f));
+    }
+
+    UBorder* Panel = UI.AddCanvasBorder(Root, TEXT("DrawerPanel"),
+        FAnchors(0.5f, 0.5f, 0.5f, 0.5f), FMargin(0.0f), FVector2D(0.5f, 0.5f),
+        FLinearColor(0.055f, 0.048f, 0.075f, 0.97f), true, FMargin(22.0f, 16.0f), true);
+
+    USizeBox* PanelSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DrawerSizeBox"));
+    PanelSB->SetWidthOverride(740.0f);
+    PanelSB->SetMaxDesiredHeight(700.0f);
+    Panel->SetContent(PanelSB);
+
+    UVerticalBox* MainV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerMainVBox"));
+    PanelSB->SetContent(MainV);
+
+    UHorizontalBox* Header = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DrawerHeaderRow"));
+    UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
+    UImage* HelpImg = UI.AddImage(TEXT("ImgHelpIcon"), FVector2D(28.0f, 28.0f), HelpTex);
+    if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(HelpImg)) {
+        HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDrawerTitle"), TEXT("СПРАВКА И ПРАВИЛА DGR"), 20, Theme.Gold, true))) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UButton* CloseBtn = UI.AddStandardButton(TEXT("BtnCloseDrawer"), TEXT("TxtCloseDrawer"), TEXT("Закрыть [ESC]"), 14, FMargin(12.0f, 5.0f));
+    if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(CloseBtn)) {
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* VS = MainV->AddChildToVerticalBox(Header)) {
+        VS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    UScrollBox* Scroll = UI.Tree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("HelpScrollBox"));
+    if (UVerticalBoxSlot* VS = MainV->AddChildToVerticalBox(Scroll)) {
+        VS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    // 6 adapted DGR Help topics (HELP_000/010/020/030/040/060 — intentionally excludes non-existent HELP_050) + Space Rig Reset topic
+    static const int32 kTopicCount = 7;
+    for (int32 i = 0; i < kTopicCount; ++i) {
+        UBorder* Card = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("HelpSection%d"), i));
+        Card->SetBrushColor(i == 6 ? FLinearColor(0.14f, 0.08f, 0.05f, 0.90f) : FLinearColor(0.085f, 0.075f, 0.11f, 0.88f));
+        Card->SetPadding(FMargin(12.0f, 8.0f));
+        UVerticalBox* SecV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *FString::Printf(TEXT("HelpSecV%d"), i));
+        UTextBlock* TTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtHelpTitle%d"), i), TEXT(""), 15, i == 6 ? Theme.Gold : Theme.AccentPink, true);
+        TTB->SetAutoWrapText(true);
+        SecV->AddChildToVerticalBox(TTB);
+        UTextBlock* BTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtHelpBody%d"), i), TEXT(""), 13, Theme.White);
+        BTB->SetAutoWrapText(true);
+        if (UVerticalBoxSlot* BS = SecV->AddChildToVerticalBox(BTB)) {
+            BS->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+        }
+        Card->SetContent(SecV);
+        Scroll->AddChild(Card);
+    }
+
+    UI.MarkAllVariables();
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    FK2Diag Diag;
+    UClass* LocClass    = LocBP->GeneratedClass;
+    UClass* BridgeClass = BridgeBP->GeneratedClass;
+    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
+    FK2Emitter::AddVariable(WBP, TEXT("OwningBridge"), FK2Emitter::PinObject(AActor::StaticClass()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bDrawerOpen"),  BoolT, { TEXT("false") }, Diag);
+
+    // RefreshHelpContent()
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshHelpContent"), Diag);
+        FK2Val DTitle, DClose, RTitle, RBody;
+        F.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(DTitle, TEXT("HelpDrawerTitle")),
+            FK2Arg::Out(DClose, TEXT("HelpCloseLabel")),
+            FK2Arg::Out(RTitle, TEXT("HelpResetSectionTitle")),
+            FK2Arg::Out(RBody,  TEXT("HelpResetSectionBody")),
+        });
+        SetTextBlockString(F, TEXT("TxtDrawerTitle"), DTitle);
+        SetTextBlockString(F, TEXT("TxtCloseDrawer"), DClose);
+
+        static const TCHAR* HelpIds[6] = {
+            TEXT("HELP_000"), TEXT("HELP_010"), TEXT("HELP_020"),
+            TEXT("HELP_030"), TEXT("HELP_040"), TEXT("HELP_060"),
+        };
+        for (int32 i = 0; i < 6; ++i) {
+            FK2Val TTxt, BTxt;
+            F.Call(LocClass, TEXT("GetLocalizedRowFromTable"), {
+                FK2Arg::Named(TEXT("TableCode"),       F.Name(TEXT("Help"))),
+                FK2Arg::Named(TEXT("RowName"),         F.Name(*FString::Printf(TEXT("%s_TITLE"), HelpIds[i]))),
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(TTxt, TEXT("LocalizedText")),
+            });
+            F.Call(LocClass, TEXT("GetLocalizedRowFromTable"), {
+                FK2Arg::Named(TEXT("TableCode"),       F.Name(TEXT("Help"))),
+                FK2Arg::Named(TEXT("RowName"),         F.Name(*FString::Printf(TEXT("%s_TEXT"), HelpIds[i]))),
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(BTxt, TEXT("LocalizedText")),
+            });
+            SetTextBlockString(F, *FString::Printf(TEXT("TxtHelpTitle%d"), i), TTxt);
+            SetTextBlockString(F, *FString::Printf(TEXT("TxtHelpBody%d"),  i), BTxt);
+        }
+        SetTextBlockString(F, TEXT("TxtHelpTitle6"), RTitle);
+        SetTextBlockString(F, TEXT("TxtHelpBody6"),  RBody);
+        F.End();
+    }
+
+    // SetDrawerOpen(bOpen)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SetDrawerOpen"), Diag, {
+            FK2ParamSpec::In(TEXT("bOpen"), BoolT),
+        });
+        F.Set(TEXT("bDrawerOpen"), F.Param(TEXT("bOpen")));
+        F.IfElse(F.Param(TEXT("bOpen")), [&] {
+            F.SelfCall(TEXT("RefreshHelpContent"));
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+                F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Visible)),
+            });
+        }, [&] {
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+                F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+            });
+        });
+        F.End();
+    }
+
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandleCloseClicked"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("CloseHelpDrawer"));
+        }, [&] {
+            Ev.SelfCall(TEXT("SetDrawerOpen"), { FK2Arg::Named(TEXT("bOpen"), Ev.Bool(false)) });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
+        Ev.BindDelegate(Ev.Var(TEXT("BtnCloseDrawer")),   UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleCloseClicked"));
+        Ev.BindDelegate(Ev.Var(TEXT("BtnBackdropClose")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleCloseClicked"));
+        TArray<FWidgetFontSpec> Fonts = { { TEXT("TxtDrawerTitle"), 20 }, { TEXT("TxtCloseDrawer"), 14 } };
+        static const TCHAR* TNames[7] = { TEXT("TxtHelpTitle0"), TEXT("TxtHelpTitle1"), TEXT("TxtHelpTitle2"), TEXT("TxtHelpTitle3"), TEXT("TxtHelpTitle4"), TEXT("TxtHelpTitle5"), TEXT("TxtHelpTitle6") };
+        static const TCHAR* BNames[7] = { TEXT("TxtHelpBody0"),  TEXT("TxtHelpBody1"),  TEXT("TxtHelpBody2"),  TEXT("TxtHelpBody3"),  TEXT("TxtHelpBody4"),  TEXT("TxtHelpBody5"),  TEXT("TxtHelpBody6")  };
+        for (int32 i = 0; i < 7; ++i) {
+            Fonts.Add({ TNames[i], 15 });
+            Fonts.Add({ BNames[i], 13 });
+        }
+        EmitConstructFonts(Ev, Fonts);
+        SetImageFromPath(Ev, TEXT("ImgHelpIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
+        Ev.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+            Ev.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+        });
+        Ev.End();
+    }
+
+    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
+}
+
+} // namespace DGRK2

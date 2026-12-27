@@ -345,7 +345,7 @@ def check_pak_contents(pak_path: Path, stage: int, errors: list[str]) -> None:
             errors.append("[PAK] FSD/AssetRegistry.bin does not contain InitSpacerig_C registration")
 
     # Forbid leaked vanilla editor stubs or transient K2Tests assets
-    for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "BP_JukeBox", "BP_PlayerController_SpaceRig", "HUD_Subtitles", "UI_Subtitle"):
+    for stub in ("BP_DrinksBox", "BP_SpaceRig_Bartender", "UI_Bar_OrderMenu", "UI_Bar_OrderMenu_Preview", "ITM_TopBar_Resources", "BP_JukeBox", "BP_PlayerController_SpaceRig", "HUD_Subtitles", "UI_Subtitle"):
         leaked = [e for e in entries if e.endswith(f"/{stub}.uasset") and "DGR_Mod" not in e]
         if leaked:
             errors.append(f"[PAK] Leaked vanilla stub in pak: {leaked[0]}")

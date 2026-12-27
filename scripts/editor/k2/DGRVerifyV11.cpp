@@ -5,6 +5,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/ScaleBox.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
@@ -355,6 +357,144 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         Check(bPreHoldCleared && bBreakthroughNoCardGain,
               FString::Printf(TEXT("V11 BattleCore pre-drink hold release & Breakthrough CardGain suppression (preHoldClear=%d noCardGain=%d)"),
                               bPreHoldCleared ? 1 : 0, bBreakthroughNoCardGain ? 1 : 0));
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. Task 2: Bar Menu Drink<->Card mapping (12 DGR beers + Supporter + non-DGR),
+    //    narrow W_DGR_BarMenuPanel + reset warning, W_DGR_TopBarHellCoins, W_DGR_InfoDrawer
+    // ------------------------------------------------------------------------
+    {
+        UClass* LocCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/Core/BPFL_DGR_Localization.BPFL_DGR_Localization_C"));
+        UObject* LocCDO = LocCls ? LocCls->GetDefaultObject() : nullptr;
+        bool bMappingOk = false;
+        int32 MappedCount = 0;
+        if (LocCDO) {
+            struct FDrinkExpect { const TCHAR* Asset; bool bDGR; int32 DrinkID; int32 SpecSkill; };
+            static const FDrinkExpect Cases[] = {
+                { TEXT("DA_Drink_OilyOafBrew"),                true,  10,  0 },
+                { TEXT("DA_Drink_OilyOafBrew_SpecialEdition"), true,  10,  0 },
+                { TEXT("DA_Drink_GlyphidSlammer"),             true,  20,  0 },
+                { TEXT("DA_Drink_LeafloversSpecial"),          true,  30,  0 },
+                { TEXT("DA_Drink_BlackoutStout"),              true,  40,  0 },
+                { TEXT("DA_Drink_WormholeSpecial"),            true,  50,  8 },
+                { TEXT("DA_Drink_BlackreachBlonde"),           true,  60,  5 },
+                { TEXT("DA_Drink_MacteraBrew"),                true,  70,  9 },
+                { TEXT("DA_Drink_FlintlockesDelight"),         true,  80,  6 },
+                { TEXT("DA_Drink_BurningLove"),                true,  90,  4 },
+                { TEXT("DA_Drink_RandoWeisser"),               true,  100, 10 },
+                { TEXT("DA_Drink_MaltRockbearer"),             true,  110, 7 },
+                { TEXT("DA_Drink_BlacklockLager"),             true,  120, 0 },
+                { TEXT("DA_Drink_SeasonalUnknownEvent"),       false, 0,   0 },
+                { TEXT(""),                                    false, 0,   0 },
+            };
+            bMappingOk = true;
+            for (const FDrinkExpect& C : Cases) {
+                DGRK2::FDGRFunctionCall Fn(LocCDO, TEXT("GetBarDrinkCardMapping"));
+                if (!Fn.IsValid()) { ++OutMissingFuncCalls; bMappingOk = false; break; }
+                Fn.Set<FString>(TEXT("DrinkAssetName"), C.Asset);
+                Fn.Set<FString>(TEXT("CultureOverride"), TEXT("ru"));
+                Fn.Exec();
+                const bool bGotDGR   = Fn.Get<bool>(TEXT("bIsDGRDrink"));
+                const int32 GotDID   = Fn.Get<int32>(TEXT("DrinkID"));
+                const int32 GotSkill = Fn.Get<int32>(TEXT("SpecialSkillID"));
+                const FString GotNm  = Fn.Get<FString>(TEXT("CardName"));
+                const FString GotAlc = Fn.Get<FString>(TEXT("AlcoholText"));
+                const bool bRowOk = (bGotDGR == C.bDGR) && (GotDID == C.DrinkID) && (GotSkill == C.SpecSkill) &&
+                                    (!C.bDGR || (!GotNm.IsEmpty() && !GotAlc.IsEmpty()));
+                if (!bRowOk) bMappingOk = false;
+                else ++MappedCount;
+            }
+        }
+        Check(bMappingOk, FString::Printf(TEXT("V11 GetBarDrinkCardMapping (12 DGR beers + Supporter + non-DGR, passed=%d/15)"), MappedCount));
+
+        UClass* BarMenuCls   = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_BarMenuPanel.W_DGR_BarMenuPanel_C"));
+        UClass* DrinkCardCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_DrinkCardInfo.W_DGR_DrinkCardInfo_C"));
+        UClass* TopCoinsCls  = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_TopBarHellCoins.W_DGR_TopBarHellCoins_C"));
+        UClass* InfoDrwCls   = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_InfoDrawer.W_DGR_InfoDrawer_C"));
+
+        bool bBarPanelOk = false;
+        if (BarMenuCls) {
+            UUserWidget* PanelW = CreateWidget<UUserWidget>(World, BarMenuCls);
+            if (PanelW) {
+                PanelW->Initialize();
+                USizeBox* RootSB = Cast<USizeBox>(GetObj(PanelW, TEXT("RootSizeBox")));
+                UWidget* HelpBtn = Cast<UWidget>(GetObj(PanelW, TEXT("BtnHelpInfo")));
+                UTextBlock* WarnTB = Cast<UTextBlock>(GetObj(PanelW, TEXT("TxtSpaceRigResetWarn")));
+                bBarPanelOk = RootSB != nullptr && RootSB->MaxDesiredWidth <= 620.0f &&
+                              HelpBtn != nullptr && WarnTB != nullptr && !WarnTB->GetText().IsEmpty();
+            }
+        }
+        Check(bBarPanelOk, TEXT("V11 W_DGR_BarMenuPanel narrowed (<=620px) + '?' button + Space Rig reset warning"));
+
+        bool bDrinkWidgetOk = false;
+        if (DrinkCardCls) {
+            UUserWidget* DCW = CreateWidget<UUserWidget>(World, DrinkCardCls);
+            if (DCW) {
+                DCW->Initialize();
+                DGRK2::FDGRFunctionCall Ref1(DCW, TEXT("RefreshFromDrinkAsset"));
+                if (!Ref1.IsValid()) ++OutMissingFuncCalls;
+                Ref1.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_WormholeSpecial"));
+                Ref1.Exec();
+                const bool bShown = GetBool(DCW, TEXT("bShowingCard")) && GetInt(DCW, TEXT("LastDrinkID")) == 50;
+
+                DGRK2::FDGRFunctionCall Ref2(DCW, TEXT("RefreshFromDrinkAsset"));
+                Ref2.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_UnknownEvent"));
+                Ref2.Exec();
+                const bool bHidden = !GetBool(DCW, TEXT("bShowingCard")) && DCW->GetVisibility() == ESlateVisibility::Collapsed;
+                bDrinkWidgetOk = bShown && bHidden;
+            }
+        }
+        Check(bDrinkWidgetOk, TEXT("V11 W_DGR_DrinkCardInfo shows for DGR beer & collapses for non-DGR beer"));
+
+        bool bTopCoinsOk = false;
+        if (TopCoinsCls) {
+            UUserWidget* TCW = CreateWidget<UUserWidget>(World, TopCoinsCls);
+            if (TCW) {
+                TCW->Initialize();
+                DGRK2::FDGRFunctionCall RefC(TCW, TEXT("RefreshCoins"));
+                if (!RefC.IsValid()) ++OutMissingFuncCalls;
+                RefC.Set<int32>(TEXT("InCoins"), 245);
+                RefC.Exec();
+                UTextBlock* ValTB = Cast<UTextBlock>(GetObj(TCW, TEXT("TxtCoinsValue")));
+                bTopCoinsOk = GetInt(TCW, TEXT("DisplayedCoins")) == 245 &&
+                              ValTB != nullptr && ValTB->GetText().ToString() == TEXT("245");
+            }
+        }
+        Check(bTopCoinsOk, TEXT("V11 W_DGR_TopBarHellCoins RefreshCoins updates value cleanly"));
+
+        bool bDrawerOk = false;
+        if (InfoDrwCls) {
+            UUserWidget* DW = CreateWidget<UUserWidget>(World, InfoDrwCls);
+            if (DW) {
+                DW->Initialize();
+                const bool bInitClosed = !GetBool(DW, TEXT("bDrawerOpen"));
+                DGRK2::FDGRFunctionCall OpenFn(DW, TEXT("SetDrawerOpen"));
+                if (!OpenFn.IsValid()) ++OutMissingFuncCalls;
+                OpenFn.Set<bool>(TEXT("bOpen"), true);
+                OpenFn.Exec();
+                UTextBlock* T0 = Cast<UTextBlock>(GetObj(DW, TEXT("TxtHelpTitle0")));
+                UTextBlock* T5 = Cast<UTextBlock>(GetObj(DW, TEXT("TxtHelpTitle5")));
+                UTextBlock* T6 = Cast<UTextBlock>(GetObj(DW, TEXT("TxtHelpTitle6")));
+                const bool bOpenedOk = GetBool(DW, TEXT("bDrawerOpen")) &&
+                                       DW->GetVisibility() == ESlateVisibility::Visible &&
+                                       T0 && !T0->GetText().IsEmpty() &&
+                                       T5 && !T5->GetText().IsEmpty() &&
+                                       T6 && !T6->GetText().IsEmpty();
+                DGRK2::FDGRFunctionCall CloseFn(DW, TEXT("SetDrawerOpen"));
+                CloseFn.Set<bool>(TEXT("bOpen"), false);
+                CloseFn.Exec();
+                const bool bClosedOk = !GetBool(DW, TEXT("bDrawerOpen")) &&
+                                       DW->GetVisibility() == ESlateVisibility::Collapsed;
+                bDrawerOk = bInitClosed && bOpenedOk && bClosedOk;
+            }
+        }
+        const bool bBridgeExtApi = BridgeCls->FindFunctionByName(TEXT("ToggleHelpDrawer")) != nullptr &&
+                                   BridgeCls->FindFunctionByName(TEXT("CloseHelpDrawer")) != nullptr &&
+                                   BridgeCls->FindFunctionByName(TEXT("TryInjectSpaceRigExtensions")) != nullptr &&
+                                   BridgeCls->FindPropertyByName(TEXT("bHelpDrawerOpen")) != nullptr;
+        Check(bDrawerOk && bBridgeExtApi,
+              FString::Printf(TEXT("V11 W_DGR_InfoDrawer starts collapsed, toggles & populates 7 sections + Bridge API (drawer=%d api=%d)"),
+                              bDrawerOk ? 1 : 0, bBridgeExtApi ? 1 : 0));
     }
 
     return Failures;

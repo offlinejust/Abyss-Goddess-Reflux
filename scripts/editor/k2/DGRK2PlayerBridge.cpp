@@ -100,6 +100,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepHandCanUse"),           BoolArrT, TEXT(""),      true, false);
     AddV(TEXT("RepPlayerHandLimit"),      IntT,     TEXT("4"),     true, false);
     AddV(TEXT("RepCombatHudRevision"),    IntT,     TEXT("0"),     true, true);
+    AddV(TEXT("bHelpDrawerOpen"),         BoolT,    TEXT("false"), false, false);
 
     // Pre-declare Client RPCs & helper events
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_ShowBarMenuNotice"), Diag, { FK2ParamSpec::In(TEXT("Notice"), StrT) }, kNetClientRel).End();
@@ -129,6 +130,9 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
         FK2ParamSpec::In(TEXT("Rank"),    IntT),
     }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("ToggleHelpDrawer"),                Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("CloseHelpDrawer"),                 Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("TryInjectSpaceRigExtensions"),     Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"),       Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalSession7HUDs"), Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalCombatHUD"),    Diag).End();
@@ -157,24 +161,35 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     UWidgetBlueprint* EscapeStatsWBP = Ctx.EscapeStatsWBP;
     UBlueprint* SoulCatalogBP        = Ctx.SoulCatalogBP;
     UBlueprint* BarOrderMenuStub     = Ctx.BarOrderMenuStub;
+    UWidgetBlueprint* PreviewStub    = Ctx.BarOrderMenuPreviewStub;
+    UWidgetBlueprint* TopBarResStub  = Ctx.TopBarResourcesStub;
+    UWidgetBlueprint* DrinkCardWBP   = Ctx.DrinkCardInfoWBP;
+    UWidgetBlueprint* TopBarCoinsWBP = Ctx.TopBarHellCoinsWBP;
+    UWidgetBlueprint* InfoDrawerWBP  = Ctx.InfoDrawerWBP;
     if (!BP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD ||
         !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !EscapeStatsWBP ||
-        !SoulCatalogBP || !BarOrderMenuStub) {
+        !SoulCatalogBP || !BarOrderMenuStub || !PreviewStub || !TopBarResStub ||
+        !DrinkCardWBP || !TopBarCoinsWBP || !InfoDrawerWBP) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
 
-    UClass* GMClass          = GMBP->GeneratedClass;
-    UClass* SaveClass        = SaveBP->GeneratedClass;
-    UClass* PanelClass       = BarMenuPanelWBP->GeneratedClass;
-    UClass* OrderMenuClass   = BarOrderMenuStub->GeneratedClass;
-    UClass* IWClass          = IronWillHUD->GeneratedClass;
-    UClass* SurClass         = SurrenderHUD->GeneratedClass;
-    UClass* PHUDClass        = PlayerHUDWBP->GeneratedClass;
-    UClass* ToastClass       = LevelUpToastWBP->GeneratedClass;
-    UClass* SoulRepClass     = SoulReplaceWBP->GeneratedClass;
-    UClass* EscapeStatsClass = EscapeStatsWBP->GeneratedClass;
-    UClass* SoulCatalogClass = SoulCatalogBP->GeneratedClass;
+    UClass* GMClass            = GMBP->GeneratedClass;
+    UClass* SaveClass          = SaveBP->GeneratedClass;
+    UClass* PanelClass         = BarMenuPanelWBP->GeneratedClass;
+    UClass* OrderMenuClass     = BarOrderMenuStub->GeneratedClass;
+    UClass* PreviewClass       = PreviewStub->GeneratedClass;
+    UClass* TopBarResClass     = TopBarResStub->GeneratedClass;
+    UClass* DrinkCardInfoClass = DrinkCardWBP->GeneratedClass;
+    UClass* TopBarCoinsClass   = TopBarCoinsWBP->GeneratedClass;
+    UClass* InfoDrawerClass    = InfoDrawerWBP->GeneratedClass;
+    UClass* IWClass            = IronWillHUD->GeneratedClass;
+    UClass* SurClass           = SurrenderHUD->GeneratedClass;
+    UClass* PHUDClass          = PlayerHUDWBP->GeneratedClass;
+    UClass* ToastClass         = LevelUpToastWBP->GeneratedClass;
+    UClass* SoulRepClass       = SoulReplaceWBP->GeneratedClass;
+    UClass* EscapeStatsClass   = EscapeStatsWBP->GeneratedClass;
+    UClass* SoulCatalogClass   = SoulCatalogBP->GeneratedClass;
 
     FK2Diag Diag;
     FK2VarSpec Plain;
@@ -183,17 +198,20 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
     const FEdGraphPinType StrT  = FK2Emitter::PinString();
     UEnum* VisEnum = StaticEnum<ESlateVisibility>();
 
-    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),           FK2Emitter::PinObject(IWClass),          Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),          FK2Emitter::PinObject(SurClass),         Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),             FK2Emitter::PinObject(PHUDClass),        Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),          FK2Emitter::PinObject(ToastClass),       Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),        FK2Emitter::PinObject(SoulRepClass),     Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),           FK2Emitter::PinObject(IWClass),            Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),          FK2Emitter::PinObject(SurClass),           Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),             FK2Emitter::PinObject(PHUDClass),          Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),          FK2Emitter::PinObject(ToastClass),         Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),        FK2Emitter::PinObject(SoulRepClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass),   Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),         Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedDrinkCardInfo"),       FK2Emitter::PinObject(DrinkCardInfoClass), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InfoDrawerWidget"),            FK2Emitter::PinObject(InfoDrawerClass),    Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWasSession7HudCursorActive"), BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bVanillaSpaceRigHUDHidden"),   BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("SavedVanillaHUDVis"),          FK2Emitter::PinByte(VisEnum), { TEXT("SelfHitTestInvisible") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),       IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("TopBarCoinsInjectionCount"),   IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
 
@@ -530,11 +548,13 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                 });
             });
         });
+        Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         Ev.End();
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"), Diag);
         Ev.SelfCall(TEXT("TryInjectOrRefreshEscapeStats"));
+        Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
         Ev.If(WM.IsValidObj(), [&] {
             FK2Val Win = Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("GetCurrentWindow"));
@@ -643,10 +663,14 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        Ev.SelfCall(TEXT("CloseHelpDrawer"));
         Ev.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
         Ev.End();
     }
 
+    AddPlayerBridgeSpaceRigExtensions(
+        BP, OrderMenuClass, PreviewClass, TopBarResClass,
+        DrinkCardInfoClass, TopBarCoinsClass, InfoDrawerClass, PHUDClass, Diag);
     AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, PHUDClass, Diag);
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {

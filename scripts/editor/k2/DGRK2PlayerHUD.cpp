@@ -194,6 +194,16 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
             HS->SetPadding(FMargin(6.0f, 0.0f));
         }
     }
+    {
+        UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
+        UButton* BtnHelp = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnHelpInfo"));
+        UI.ApplyStandardButtonStyle(BtnHelp, FMargin(6.0f, 4.0f));
+        BtnHelp->AddChild(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(22.0f, 22.0f), HelpTex));
+        if (UHorizontalBoxSlot* HS = RowA->AddChildToHorizontalBox(BtnHelp)) {
+            HS->SetPadding(FMargin(6.0f, 0.0f));
+            HS->SetVerticalAlignment(VAlign_Center);
+        }
+    }
 
     // Stop Game Confirmation Modal (Yes/No choices live on 3D hands Obi)
     UBorder* BoxConfirm = UI.AddCanvasBorder(Root, TEXT("BoxConfirmStop"),
@@ -667,6 +677,7 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("DiscardMarkedMask"),    0);
                         F.ArrClear(F.Var(TEXT("SelectedDiscardIndices")));
                         F.SelfCall(TEXT("ResetCardGainAnim"));
+                        F.CallOn(Br, C.Bridge, TEXT("CloseHelpDrawer"));
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                             F.CallOn(SG, C.Shot, TEXT("SetCardDiscardMask"),    { FK2Arg::Named(TEXT("Mask"), F.Int(0)) });

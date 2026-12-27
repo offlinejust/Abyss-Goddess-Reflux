@@ -20,6 +20,11 @@ struct FPlayerBridgeBuildContext {
     UWidgetBlueprint* EscapeStatsWBP = nullptr;
     UBlueprint* SoulCatalogBP = nullptr;
     UBlueprint* BarOrderMenuStub = nullptr;
+    UWidgetBlueprint* BarOrderMenuPreviewStub = nullptr;
+    UWidgetBlueprint* TopBarResourcesStub = nullptr;
+    UWidgetBlueprint* DrinkCardInfoWBP = nullptr;
+    UWidgetBlueprint* TopBarHellCoinsWBP = nullptr;
+    UWidgetBlueprint* InfoDrawerWBP = nullptr;
 };
 
 UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr);

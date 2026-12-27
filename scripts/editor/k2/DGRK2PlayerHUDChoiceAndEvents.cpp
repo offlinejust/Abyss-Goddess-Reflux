@@ -24,13 +24,22 @@ FK2Val ComputeRestoredChoiceGesture(FK2Builder& F) {
 }
 
 void EmitDeferredStandUpCheck(FK2Builder& F, UClass* BridgeClass) {
-    F.IfElse(F.Var(TEXT("bConfirmStopOpen")), [&] {
-        F.SelfCall(TEXT("HandleConfirmStopNoClicked"));
-    }, [&] {
-        F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
-            F.If(F.BoolAnd(!F.Var(TEXT("bEscStandUpPending")), F.ExtGet(Br, BridgeClass, TEXT("RepCanStandUp"))), [&] {
-                F.Set(TEXT("bEscStandUpPending"), true);
-                SetSelfTimer(F, TEXT("ExecuteDeferredStandUp"), F.Float(0.12f));
+    F.Local(TEXT("L_HandledEsc"), F.Bool(false));
+    F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+        F.If(F.ExtGet(Br, BridgeClass, TEXT("bHelpDrawerOpen")), [&] {
+            F.CallOn(Br, BridgeClass, TEXT("CloseHelpDrawer"));
+            F.Set(TEXT("L_HandledEsc"), true);
+        });
+    });
+    F.If(!F.Var(TEXT("L_HandledEsc")), [&] {
+        F.IfElse(F.Var(TEXT("bConfirmStopOpen")), [&] {
+            F.SelfCall(TEXT("HandleConfirmStopNoClicked"));
+        }, [&] {
+            F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+                F.If(F.BoolAnd(!F.Var(TEXT("bEscStandUpPending")), F.ExtGet(Br, BridgeClass, TEXT("RepCanStandUp"))), [&] {
+                    F.Set(TEXT("bEscStandUpPending"), true);
+                    SetSelfTimer(F, TEXT("ExecuteDeferredStandUp"), F.Float(0.12f));
+                });
             });
         });
     });
@@ -375,6 +384,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
     const FBtnBind Binds[] = {
         { TEXT("BtnStandUp"),          TEXT("OnClicked"),   TEXT("OnClick_StandUp"),     TEXT("HandleStandUpClicked") },
         { TEXT("BtnStopGame"),         TEXT("OnClicked"),   TEXT("OnClick_StopGame"),    TEXT("HandleStopGameClicked") },
+        { TEXT("BtnHelpInfo"),         TEXT("OnClicked"),   TEXT("OnClick_HelpInfo"),    TEXT("HandleHelpInfoClicked") },
         { TEXT("BtnStopCoin"),         TEXT("OnClicked"),   TEXT("OnClick_StopCoin"),    TEXT("HandleStopCoinClicked") },
         { TEXT("BtnWorldPickCatcher"), TEXT("OnClicked"),   TEXT("OnClick_WorldPick"),   TEXT("HandleWorldPickClicked") },
         { TEXT("BtnHandLeft"),         TEXT("OnHovered"),   TEXT("OnHover_HandLeft"),    TEXT("HandleHandLeftHovered") },
@@ -438,8 +448,9 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
         });
-        SetImageFromPath(Ev, TEXT("ImgCoinLeft"),  Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
-        SetImageFromPath(Ev, TEXT("ImgCoinRight"), Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        SetImageFromPath(Ev, TEXT("ImgCoinLeft"),    Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        SetImageFromPath(Ev, TEXT("ImgCoinRight"),   Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
         Ev.End();
     }
 
@@ -463,7 +474,12 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             HoverLift(TEXT("bHandLeftHovered"),  TEXT("HandLeftHoverAlpha"),  TEXT("VisualHandLeft"));
             HoverLift(TEXT("bHandRightHovered"), TEXT("HandRightHoverAlpha"), TEXT("VisualHandRight"));
 
-            Ev.If(!Ev.Var(TEXT("bConfirmStopOpen")), [&] {
+            FK2Val HelpOpen = Ev.Bool(false);
+            Ev.Local(TEXT("L_HelpOpen"), HelpOpen);
+            Ev.TryCast(Ev.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+                Ev.Set(TEXT("L_HelpOpen"), Ev.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")));
+            });
+            Ev.If(Ev.BoolAnd(!Ev.Var(TEXT("bConfirmStopOpen")), !Ev.Var(TEXT("L_HelpOpen"))), [&] {
                 FK2Val OutG, OutC;
                 Ev.SelfCall(TEXT("RaycastWorldTargets"), {
                     FK2Arg::Out(OutG, TEXT("OutGlassIdx")),

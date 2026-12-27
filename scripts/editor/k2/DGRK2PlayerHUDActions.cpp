@@ -31,6 +31,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
     AddSimpleRpc(TEXT("HandleRerollRuleClicked"),        TEXT("Server_RerollSuggestedRule"));
     AddSimpleRpc(TEXT("HandleDrawRestartClicked"),       TEXT("Server_DrawRestartRound"));
     AddSimpleRpc(TEXT("HandleDrawContinueLaterClicked"), TEXT("Server_DrawContinueLater"));
+    AddSimpleRpc(TEXT("HandleHelpInfoClicked"),          TEXT("ToggleHelpDrawer"));
 
     // Stop Game modal handlers
     {
@@ -408,7 +409,11 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
     // HandleWorldPickClicked()
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleWorldPickClicked"), Diag);
-        F.If(!F.Var(TEXT("bConfirmStopOpen")), [&] {
+        F.Local(TEXT("L_HelpOpen"), F.Bool(false));
+        F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            F.Set(TEXT("L_HelpOpen"), F.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")));
+        });
+        F.If(F.BoolAnd(!F.Var(TEXT("bConfirmStopOpen")), !F.Var(TEXT("L_HelpOpen"))), [&] {
             FK2Val OutG, OutC;
             F.SelfCall(TEXT("RaycastWorldTargets"), {
                 FK2Arg::Out(OutG, TEXT("OutGlassIdx")),

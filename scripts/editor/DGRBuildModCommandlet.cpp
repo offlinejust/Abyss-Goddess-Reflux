@@ -5,6 +5,7 @@
 #include "infra/DGRVanillaStubs.h"
 
 #include "DGRK2BarCounter.h"
+#include "DGRK2BarExtensions.h"
 #include "DGRK2BarMenuPanel.h"
 #include "DGRK2BattleCore.h"
 #include "DGRK2BattleMath.h"
@@ -44,7 +45,9 @@ struct FModBuildContext {
     // Vanilla editor stubs (never packaged into .pak)
     UBlueprint* DrinksBoxStub = nullptr;
     UBlueprint* BartenderStub = nullptr;
+    UWidgetBlueprint* BarOrderMenuPreviewStub = nullptr;
     UWidgetBlueprint* BarOrderMenuStub = nullptr;
+    UWidgetBlueprint* TopBarResourcesStub = nullptr;
     UBlueprint* JukeboxStub = nullptr;
     UBlueprint* PCStubBP = nullptr;
     UWidgetBlueprint* UISubtitleStub = nullptr;
@@ -75,6 +78,9 @@ struct FModBuildContext {
     UBlueprint* SoulMgrBP = nullptr;
     UBlueprint* BridgeBP = nullptr;
     UWidgetBlueprint* BarMenuWBP = nullptr;
+    UWidgetBlueprint* DrinkCardInfoWBP = nullptr;
+    UWidgetBlueprint* TopBarHellCoinsWBP = nullptr;
+    UWidgetBlueprint* InfoDrawerWBP = nullptr;
     UWidgetBlueprint* IronWillWBP = nullptr;
     UWidgetBlueprint* SurrenderWBP = nullptr;
     UWidgetBlueprint* PlayerHUDWBP = nullptr;
@@ -189,10 +195,12 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     };
 
     // 1. Ensure vanilla Blueprint/DataAsset stubs exist in editor (NEVER packaged into .pak)
-    if (!AssignOrFail(Ctx.DrinksBoxStub,    DGRStubs::GetOrCreateDrinksBoxStub(Err), TEXT("GetOrCreateDrinksBoxStub"))) return 1;
-    if (!AssignOrFail(Ctx.BartenderStub,    DGRStubs::GetOrCreateBartenderStub(Err), TEXT("GetOrCreateBartenderStub"))) return 1;
-    if (!AssignOrFail(Ctx.BarOrderMenuStub, DGRStubs::GetOrCreateBarOrderMenuStub(Err), TEXT("GetOrCreateBarOrderMenuStub"))) return 1;
-    if (!AssignOrFail(Ctx.JukeboxStub,      DGRStubs::GetOrCreateJukeboxStub(Err), TEXT("GetOrCreateJukeboxStub"))) return 1;
+    if (!AssignOrFail(Ctx.DrinksBoxStub,           DGRStubs::GetOrCreateDrinksBoxStub(Err), TEXT("GetOrCreateDrinksBoxStub"))) return 1;
+    if (!AssignOrFail(Ctx.BartenderStub,           DGRStubs::GetOrCreateBartenderStub(Err), TEXT("GetOrCreateBartenderStub"))) return 1;
+    if (!AssignOrFail(Ctx.BarOrderMenuPreviewStub, DGRStubs::GetOrCreateBarOrderMenuPreviewStub(Err), TEXT("GetOrCreateBarOrderMenuPreviewStub"))) return 1;
+    if (!AssignOrFail(Ctx.BarOrderMenuStub,        DGRStubs::GetOrCreateBarOrderMenuStub(Ctx.BarOrderMenuPreviewStub, Err), TEXT("GetOrCreateBarOrderMenuStub"))) return 1;
+    if (!AssignOrFail(Ctx.TopBarResourcesStub,     DGRStubs::GetOrCreateTopBarResourcesStub(Err), TEXT("GetOrCreateTopBarResourcesStub"))) return 1;
+    if (!AssignOrFail(Ctx.JukeboxStub,             DGRStubs::GetOrCreateJukeboxStub(Err), TEXT("GetOrCreateJukeboxStub"))) return 1;
     if (!AssignOrFail(Ctx.PCStubBP,         DGRStubs::GetOrCreatePlayerControllerSpaceRigStub(Err), TEXT("GetOrCreatePlayerControllerSpaceRigStub"))) return 1;
     if (!AssignOrFail(Ctx.UISubtitleStub,   DGRStubs::GetOrCreateUISubtitleStub(Err), TEXT("GetOrCreateUISubtitleStub"))) return 1;
     if (!AssignOrFail(Ctx.HUDSubtitlesStub, DGRStubs::GetOrCreateHUDSubtitlesStub(Ctx.UISubtitleStub, Err), TEXT("GetOrCreateHUDSubtitlesStub"))) return 1;
@@ -212,8 +220,10 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.RabbitActorBP,   DGRK2::BuildRabbitActorBlueprint(Ctx.SoulCatalogBP, Err), TEXT("BuildRabbitActorBlueprint"))) return 1;
     if (!AssignOrFail(Ctx.SoulReplaceWBP,  DGRK2::BuildSoulReplaceHUDSkeleton(Ctx.SoulCatalogBP, Ctx.BattleMathBP, Err), TEXT("BuildSoulReplaceHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.EscapeStatsWBP,  DGRK2::BuildEscapeStatsPanel(Ctx.BattleMathBP, Ctx.SoulCatalogBP, Ctx.LocBP, Err), TEXT("BuildEscapeStatsPanel"))) return 1;
-    if (!AssignOrFail(Ctx.LevelUpToastWBP, DGRK2::BuildLevelUpToastWidget(Ctx.LocBP, Err), TEXT("BuildLevelUpToastWidget"))) return 1;
-    if (!AssignOrFail(Ctx.ScreenLeftWBP,   DGRK2::BuildScreenLeftWidget(Ctx.LocBP, Err), TEXT("BuildScreenLeftWidget"))) return 1;
+    if (!AssignOrFail(Ctx.LevelUpToastWBP,    DGRK2::BuildLevelUpToastWidget(Ctx.LocBP, Err), TEXT("BuildLevelUpToastWidget"))) return 1;
+    if (!AssignOrFail(Ctx.DrinkCardInfoWBP,   DGRK2::BuildDrinkCardInfoWidget(Ctx.LocBP, Err), TEXT("BuildDrinkCardInfoWidget"))) return 1;
+    if (!AssignOrFail(Ctx.TopBarHellCoinsWBP, DGRK2::BuildTopBarHellCoinsWidget(Ctx.LocBP, Err), TEXT("BuildTopBarHellCoinsWidget"))) return 1;
+    if (!AssignOrFail(Ctx.ScreenLeftWBP,      DGRK2::BuildScreenLeftWidget(Ctx.LocBP, Err), TEXT("BuildScreenLeftWidget"))) return 1;
     if (!AssignOrFail(Ctx.ScreenRightWBP,  DGRK2::BuildScreenRightWidget(Ctx.LocBP, Err), TEXT("BuildScreenRightWidget"))) return 1;
     if (!AssignOrFail(Ctx.GlassBadgeWBP,   DGRK2::BuildGlassBadgeWidget(Ctx.LocBP, Err), TEXT("BuildGlassBadgeWidget"))) return 1;
     if (!AssignOrFail(Ctx.BarCounterBP,    DGRK2::BuildBarCounter(Ctx.BeerTapsBP, Ctx.DrinksBoxStub, Ctx.BartenderStub, Ctx.ScreenLeftWBP, Ctx.ScreenRightWBP, Ctx.GlassBadgeWBP, Ctx.LocBP, Err), TEXT("BuildBarCounter"))) return 1;
@@ -225,6 +235,7 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     // 3. Create skeletons for cyclic Blueprints (SoulMgr before PlayerBridge to prevent stale recompile)
     if (!AssignOrFail(Ctx.SoulMgrBP,     DGRK2::CreateSoulAndRabbitManagerSkeleton(Err), TEXT("CreateSoulAndRabbitManagerSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.BridgeBP,      DGRK2::CreatePlayerBridgeSkeleton(Err), TEXT("CreatePlayerBridgeSkeleton"))) return 1;
+    if (!AssignOrFail(Ctx.InfoDrawerWBP, DGRK2::BuildInfoDrawerWidget(Ctx.LocBP, Ctx.BridgeBP, Err), TEXT("BuildInfoDrawerWidget"))) return 1;
     if (!AssignOrFail(Ctx.BarMenuWBP,    DGRK2::BuildBarMenuPanelSkeleton(Ctx.LocBP, Ctx.BattleMathBP, Err), TEXT("BuildBarMenuPanelSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.IronWillWBP,   DGRK2::BuildIronWillHUDSkeleton(Err), TEXT("BuildIronWillHUDSkeleton"))) return 1;
     if (!AssignOrFail(Ctx.SurrenderWBP,  DGRK2::BuildSurrenderHUDSkeleton(Err), TEXT("BuildSurrenderHUDSkeleton"))) return 1;
@@ -284,8 +295,13 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     BrCtx.LevelUpToastWBP  = Ctx.LevelUpToastWBP;
     BrCtx.SoulReplaceWBP   = Ctx.SoulReplaceWBP;
     BrCtx.EscapeStatsWBP   = Ctx.EscapeStatsWBP;
-    BrCtx.SoulCatalogBP    = Ctx.SoulCatalogBP;
-    BrCtx.BarOrderMenuStub = Ctx.BarOrderMenuStub;
+    BrCtx.SoulCatalogBP           = Ctx.SoulCatalogBP;
+    BrCtx.BarOrderMenuStub        = Ctx.BarOrderMenuStub;
+    BrCtx.BarOrderMenuPreviewStub = Ctx.BarOrderMenuPreviewStub;
+    BrCtx.TopBarResourcesStub     = Ctx.TopBarResourcesStub;
+    BrCtx.DrinkCardInfoWBP        = Ctx.DrinkCardInfoWBP;
+    BrCtx.TopBarHellCoinsWBP      = Ctx.TopBarHellCoinsWBP;
+    BrCtx.InfoDrawerWBP           = Ctx.InfoDrawerWBP;
     if (!DGRK2::FinalizePlayerBridge(BrCtx, Err)) {
         return FailStep(TEXT("FinalizePlayerBridge"), Err), 1;
     }

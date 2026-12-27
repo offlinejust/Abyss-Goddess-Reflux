@@ -234,12 +234,13 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
         F.End();
     }
 
-    // 7. OnClosed override (UWindowWidget) — always clear bLastVisible, reset card flight, and restore native Space Rig HUD
+    // 7. OnClosed override (UWindowWidget) — always clear bLastVisible, reset card flight, close help drawer, and restore native Space Rig HUD
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UWindowWidget::StaticClass(), TEXT("OnClosed"), Diag);
         Ev.Set(TEXT("bLastVisible"), false);
         Ev.SelfCall(TEXT("ResetCardGainAnim"));
         Ev.TryCast(Ev.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, C.Bridge, TEXT("CloseHelpDrawer"));
             Ev.CallOn(Br, C.Bridge, TEXT("RestoreVanillaSpaceRigHUD"));
         });
         Ev.End();

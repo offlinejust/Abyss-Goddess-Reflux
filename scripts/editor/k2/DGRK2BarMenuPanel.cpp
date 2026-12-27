@@ -45,8 +45,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
 
     USizeBox* RootSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
-    RootSizeBox->SetMinDesiredWidth(660.0f);
-    RootSizeBox->SetMaxDesiredWidth(720.0f);
+    RootSizeBox->SetMinDesiredWidth(560.0f);
+    RootSizeBox->SetMaxDesiredWidth(608.0f);
     UI.Tree->RootWidget = RootSizeBox;
 
     UBorder* RootBorder = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RootBorder"));
@@ -82,7 +82,17 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         HS->SetVerticalAlignment(VAlign_Center);
     }
     if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(HardRow)) {
-        HS->SetPadding(FMargin(14.0f, 0.0f, 0.0f, 0.0f));
+        HS->SetPadding(FMargin(10.0f, 0.0f, 0.0f, 0.0f));
+        HS->SetHorizontalAlignment(HAlign_Right);
+        HS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTexture2D* HelpTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon"));
+    UButton* BtnHelp = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnHelpInfo"));
+    BtnHelp->IsFocusable = false;
+    UI.ApplyStandardButtonStyle(BtnHelp, FMargin(5.0f, 3.0f));
+    BtnHelp->SetContent(UI.AddImage(TEXT("ImgHelpBtnIcon"), FVector2D(20.0f, 20.0f), HelpTex));
+    if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(BtnHelp)) {
+        HS->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
         HS->SetHorizontalAlignment(HAlign_Right);
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -181,10 +191,19 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         S->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    // 4. Status notice text
+    // 4. Status notice text & Space Rig reset warning
     UTextBlock* NoticeTxt = UI.AddTextBlock(TEXT("StatusNoticeText"), TEXT(""), 12, FLinearColor(1.0f, 0.45f, 0.25f, 1.0f));
     NoticeTxt->SetAutoWrapText(true);
     if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(NoticeTxt)) {
+        S->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
+        S->SetHorizontalAlignment(HAlign_Center);
+    }
+    UTextBlock* ResetWarn = UI.AddTextBlock(TEXT("TxtSpaceRigResetWarn"),
+        TEXT("Внимание: пересоздание Space Rig сбрасывает прогресс и монеты мода"),
+        11, FLinearColor(0.95f, 0.72f, 0.36f, 0.92f));
+    ResetWarn->SetAutoWrapText(true);
+    ResetWarn->SetJustification(ETextJustify::Center);
+    if (UVerticalBoxSlot* S = MainVBox->AddChildToVerticalBox(ResetWarn)) {
         S->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
         S->SetHorizontalAlignment(HAlign_Center);
     }
@@ -289,6 +308,13 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
             IWPref + IntToString(F, F.Param(TEXT("CurrentLP"))) + TEXT(" / ") + IntToString(F, MaxLP)
             + TEXT("  |  ") + CoinsPref + IntToString(F, F.Param(TEXT("HellCoins")))
             + TEXT("  |  ") + SoulsPref + IntToString(F, F.Param(TEXT("CurrentSouls"))) + TEXT("/") + IntToString(F, SoulCap) + PendSuf);
+
+        FK2Val ResetWarnS;
+        F.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+            FK2Arg::Out(ResetWarnS, TEXT("SpaceRigResetWarning")),
+        });
+        SetTextBlockString(F, TEXT("TxtSpaceRigResetWarn"), ResetWarnS);
         F.End();
     }
 
@@ -323,24 +349,39 @@ bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlu
         Ev.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(PanelWBP, TEXT("HandleHelpInfoClicked"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("ToggleHelpDrawer"));
+        });
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginEvent(PanelWBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Ev.BindDelegate(Ev.Var(TEXT("BtnStartContinue")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleStartContinueClicked"));
         Ev.BindDelegate(Ev.Var(TEXT("BtnCashOut")),       UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleCashOutClicked"));
+        Ev.BindDelegate(Ev.Var(TEXT("BtnHelpInfo")),      UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleHelpInfoClicked"));
         EmitConstructFonts(Ev, {
             { TEXT("TitleText"), 17 }, { TEXT("StartContinueText"), 15 }, { TEXT("HardModeLabel"), 14 },
             { TEXT("CashOutText"), 14 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
-            { TEXT("TxtMetaStatsLine1"), 12 }, { TEXT("TxtMetaStatsLine2"), 12 }, { TEXT("StatusNoticeText"), 12 },
+            { TEXT("TxtMetaStatsLine1"), 12 }, { TEXT("TxtMetaStatsLine2"), 12 },
+            { TEXT("StatusNoticeText"), 12 }, { TEXT("TxtSpaceRigResetWarn"), 11 },
         });
-        FK2Val StartLbl, HardLbl, CashIdle;
+        SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
+        FK2Val StartLbl, HardLbl, CashIdle, ResetWarnS;
         Ev.Call(LocClass, TEXT("GetBarMenuStrings"), {
             FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
             FK2Arg::Out(StartLbl, TEXT("StartGameLabel")),
             FK2Arg::Out(HardLbl,  TEXT("HardModeLabel")),
             FK2Arg::Out(CashIdle, TEXT("CashOutIdleLabel")),
         });
-        SetTextBlockString(Ev, TEXT("StartContinueText"), StartLbl);
-        SetTextBlockString(Ev, TEXT("HardModeLabel"),     HardLbl);
-        SetTextBlockString(Ev, TEXT("CashOutText"),       CashIdle);
+        Ev.Call(LocClass, TEXT("GetV11UIStrings"), {
+            FK2Arg::Named(TEXT("CultureOverride"), Ev.Str(TEXT(""))),
+            FK2Arg::Out(ResetWarnS, TEXT("SpaceRigResetWarning")),
+        });
+        SetTextBlockString(Ev, TEXT("StartContinueText"),    StartLbl);
+        SetTextBlockString(Ev, TEXT("HardModeLabel"),        HardLbl);
+        SetTextBlockString(Ev, TEXT("CashOutText"),          CashIdle);
+        SetTextBlockString(Ev, TEXT("TxtSpaceRigResetWarn"), ResetWarnS);
         Ev.End();
     }
 
