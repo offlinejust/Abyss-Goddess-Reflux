@@ -17,6 +17,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "GameFramework/Actor.h"
 #include "InstantUsable.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
@@ -544,6 +545,8 @@ UBlueprint* BuildBarCounter(
             FK2ParamSpec::In(TEXT("BoardDrinkIDs"), FK2Emitter::PinArray(IntT)),
             FK2ParamSpec::In(TEXT("BoardGlassOpened"), FK2Emitter::PinArray(BoolT)),
             FK2ParamSpec::In(TEXT("BoardGlassBroken"), FK2Emitter::PinArray(BoolT)),
+            FK2ParamSpec::In(TEXT("BoardGlassMultipliers"), FK2Emitter::PinArray(FltT)),
+            FK2ParamSpec::In(TEXT("AllowedTrickID"), IntT),
         });
         F.Set(TEXT("DiegeticScreenRefreshCount"), F.Var(TEXT("DiegeticScreenRefreshCount")) + 1);
         F.Set(TEXT("RepFamRuleGauge"), F.Param(TEXT("FamRuleGauge")));
@@ -571,6 +574,7 @@ UBlueprint* BuildBarCounter(
                 FK2Arg::Named(TEXT("CoinPhase"),            F.Param(TEXT("CoinPhase"))),
                 FK2Arg::Named(TEXT("bCoinActive"),          F.Param(TEXT("bCoinActive"))),
                 FK2Arg::Named(TEXT("bPreserveAlcoholAnim"), AnimBusy),
+                FK2Arg::Named(TEXT("AllowedTrickID"),       F.Param(TEXT("AllowedTrickID"))),
             });
             F.CallOn(F.Var(TEXT("LeftScreenWidget")), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
         });
@@ -615,12 +619,18 @@ UBlueprint* BuildBarCounter(
                                         F.BoolAnd(F.BoolOr(GOp, IsP1), NotGone));
                 F.Set(WName, Want);
                 K2Ops::SetComponentVisibility(F, F.Var(BName), F.BoolAnd(F.Var(WName), AnimOk));
+                FK2Val GMultF = F.Select(F.ArrLen(F.Param(TEXT("BoardGlassMultipliers"))) > i, FltT,
+                    [&] { return F.ArrGet(F.Param(TEXT("BoardGlassMultipliers")), i); },
+                    [&] { return F.Float(1.0f); });
+                FK2Val EffMult = K2Ops::MaxInt(F, F.Call(UKismetMathLibrary::StaticClass(), TEXT("Round"), {
+                    K2Ops::IntToFloat(F, Mult3) * K2Ops::FMax(F, GMultF, F.Float(1.0f)),
+                }), F.Int(1));
                 FK2Val BUO = F.CallOn(F.Var(BName), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
                 F.TryCast(BUO, BadgeWCls, [&](const FK2Val& BW) {
                     F.CallOn(BW, BadgeWCls, TEXT("RefreshGlassBadge"), {
                         FK2Arg::Named(TEXT("bVisible"),        F.Var(WName)),
                         FK2Arg::Named(TEXT("DrinkID"),         GID),
-                        FK2Arg::Named(TEXT("RuleAlcoholMult"), Mult3),
+                        FK2Arg::Named(TEXT("RuleAlcoholMult"), EffMult),
                     });
                     F.CallOn(F.Var(BName), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
                 });

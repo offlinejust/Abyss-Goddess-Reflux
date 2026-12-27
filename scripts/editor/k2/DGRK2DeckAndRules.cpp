@@ -457,7 +457,9 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
                     FK2Arg::Named(TEXT("FamAlcoholMax"),     F.Param(TEXT("FamAlcoholMax"))),
                     FK2Arg::Out(Elig, TEXT("bEligible")),
                 });
-                FK2Val Keep = F.BoolAnd(F.BoolAnd(SW > 0.0f, Elig), !F.BoolAnd(ExSingle, F.Param(TEXT("ExcludeA")) == SID));
+                FK2Val Keep = F.BoolAnd(
+                    F.BoolAnd(F.BoolAnd(SW > 0.0f, Elig), !F.ArrContains(F.Var(TEXT("SIds")), SID)),
+                    !F.BoolAnd(ExSingle, F.Param(TEXT("ExcludeA")) == SID));
                 F.If(Keep, [&] {
                     F.ArrAdd(F.Var(TEXT("SIds")),   SID);
                     F.ArrAdd(F.Var(TEXT("SWs")),    SW);
@@ -497,7 +499,7 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
                         FK2Val SameEx = F.BoolOr(
                             F.BoolAnd(F.Param(TEXT("ExcludeA")) == CA, F.Param(TEXT("ExcludeB")) == CB),
                             F.BoolAnd(F.Param(TEXT("ExcludeA")) == CB, F.Param(TEXT("ExcludeB")) == CA));
-                        F.Set(TEXT("COk"), F.BoolAnd(F.BoolAnd(EA, EB), !SameEx));
+                        F.Set(TEXT("COk"), F.BoolAnd(F.BoolAnd(F.BoolAnd(EA, EB), !SameEx), CA != CB));
                     });
                     F.If(F.Var(TEXT("COk")), [&] {
                         F.ArrAdd(F.Var(TEXT("CAs")), CA);
@@ -514,19 +516,20 @@ UBlueprint* BuildDeckAndRulesBlueprint(UBlueprint* BattleMathBP, FString& OutErr
                         FK2Val PickA   = F.ArrGet(F.Var(TEXT("CAs")), PickIdx);
                         F.IfElse(PickA == 0, [&] {
                             FK2Val SL = F.ArrLen(F.Var(TEXT("SIds")));
-                            FK2Val I1 = K2Ops::RandomIntInRange(F, F.Int(0), SL - 1);
-                            FK2Val I2 = (I1 + K2Ops::RandomIntInRange(F, F.Int(1), SL - 1)) % SL;
-                            F.Set(TEXT("OutTrickA"), F.ArrGet(F.Var(TEXT("SIds")), I1));
-                            F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), I2));
+                            // Cache random indices in Blueprint locals so pure RandomIntInRange is never re-evaluated across pins
+                            F.Local(TEXT("L_I1"), K2Ops::RandomIntInRange(F, F.Int(0), SL - 1));
+                            F.Local(TEXT("L_I2"), (F.Var(TEXT("L_I1")) + K2Ops::RandomIntInRange(F, F.Int(1), SL - 1)) % SL);
+                            F.Set(TEXT("OutTrickA"), F.ArrGet(F.Var(TEXT("SIds")), F.Var(TEXT("L_I1"))));
+                            F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), F.Var(TEXT("L_I2"))));
                             FK2Val MatchEx = F.BoolAnd(
                                 F.BoolOr(
                                     F.BoolAnd(F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeA")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeB"))),
                                     F.BoolAnd(F.Var(TEXT("OutTrickA")) == F.Param(TEXT("ExcludeB")), F.Var(TEXT("OutTrickB")) == F.Param(TEXT("ExcludeA")))),
                                 SL >= 3);
                             F.If(MatchEx, [&] {
-                                FK2Val N1 = (I2 + 1) % SL;
-                                FK2Val N2 = (I2 + 2) % SL;
-                                F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), K2Ops::SelectInt(F, N1 == I1, N2, N1)));
+                                FK2Val N1 = (F.Var(TEXT("L_I2")) + 1) % SL;
+                                FK2Val N2 = (F.Var(TEXT("L_I2")) + 2) % SL;
+                                F.Set(TEXT("OutTrickB"), F.ArrGet(F.Var(TEXT("SIds")), K2Ops::SelectInt(F, N1 == F.Var(TEXT("L_I1")), N2, N1)));
                             });
                             FK2Val CostA, CostB;
                             F.SelfCall(TEXT("GetFamTrickBaseChangeCost"), { FK2Arg::Named(TEXT("TrickID"), F.Var(TEXT("OutTrickA"))), FK2Arg::Out(CostA, TEXT("BaseCost")) });

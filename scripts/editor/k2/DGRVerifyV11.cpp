@@ -463,14 +463,14 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 UTextBlock* HdrTB  = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtReplaceHeader")));
                 UTextBlock* Slot0TB = Cast<UTextBlock>(GetObj(SRW, TEXT("TxtSlot0")));
                 USizeBox* RepSB    = Cast<USizeBox>(GetObj(SRW, TEXT("ReplaceSlotsSizeBox")));
-                UWidget* RepPan    = Cast<UWidget>(GetObj(SRW, TEXT("ReplaceSlotsPanel")));
-                UCanvasPanelSlot* RepSlot = RepPan ? Cast<UCanvasPanelSlot>(RepPan->Slot) : nullptr;
+                UWidget* StackPan  = Cast<UWidget>(GetObj(SRW, TEXT("RightInfoStack")));
+                UCanvasPanelSlot* RepSlot = StackPan ? Cast<UCanvasPanelSlot>(StackPan->Slot) : nullptr;
                 FBoolProperty* WrapP = FindFProperty<FBoolProperty>(UTextLayoutWidget::StaticClass(), TEXT("AutoWrapText"));
                 const bool bWrapOn = HdrTB && Slot0TB && WrapP &&
                                      WrapP->GetPropertyValue_InContainer(HdrTB) &&
                                      WrapP->GetPropertyValue_InContainer(Slot0TB);
                 bSoulWrapOk = bWrapOn && RepSlot != nullptr && RepSlot->GetAutoSize() &&
-                              RepSB != nullptr && FMath::IsNearlyEqual(RepSB->WidthOverride, 460.0f, 1.0f);
+                              RepSB != nullptr && FMath::IsNearlyEqual(RepSB->WidthOverride, 436.0f, 1.0f);
             }
         }
         bool bSpaceRigRestoreOk = false;
@@ -644,6 +644,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     }
 
     Failures += RunSnap2Checks(World, OutMissingFuncCalls);
+    Failures += RunSnap4Checks(World, OutMissingFuncCalls);
     return Failures;
 }
 

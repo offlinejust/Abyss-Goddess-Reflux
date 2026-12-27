@@ -140,7 +140,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     AddV(TEXT("bLocalInputLocked"),         BoolT,   TEXT("false"));
     AddV(TEXT("LastPlayedGestureName"),     StrT,    TEXT(""),                     true, false);
     AddV(TEXT("SeatLocation"),              VecT,    TEXT("2312.6,-603.0,-625.0"));
-    AddV(TEXT("BystanderDisplaceLocation"), VecT,    TEXT("2312.6,-515.0,-625.0"));
+    AddV(TEXT("BystanderDisplaceLocation"), VecT,    TEXT("2312.6,-485.0,-625.0"));
     AddV(TEXT("SeatRotation"),              RotT,    TEXT("0.0,-90.0,0.0"));
     AddV(TEXT("BaseControlRotation"),       RotT,    TEXT("-15.8,-90.0,0.0"));
     AddV(TEXT("CameraReturnInterpSpeed"),   FloatT,  TEXT("4.0"));
@@ -426,9 +426,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 });
             });
             StopCharMontages(F, Ch, 0.15f);
-            // Step dwarf clear of raised RestraintStoolMesh UCX collision before restoring Walking state
+            // Step dwarf fully clear behind stool back (-556 + 35cm capsule = -521 -> -492) before restoring Walking state
             F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
-                FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 2312.6f, -540.0f, -625.0f)),
+                FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 2312.6f, -492.0f, -625.0f)),
                 FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
                 FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
             });

@@ -1,4 +1,5 @@
 #include "DGRK2PlayerHUD.h"
+#include "DGRK2DevCheats.h"
 #include "DGRK2PlayerHUDInternal.h"
 #include "DGRBlueprintBuilder.h"
 
@@ -13,6 +14,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -265,10 +267,13 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     if (UVerticalBoxSlot* VS = GlassTipV->AddChildToVerticalBox(GTCardDesc)) {
         VS->SetHorizontalAlignment(HAlign_Fill);
     }
+    FK2Diag Diag;
     if (UVerticalBoxSlot* GTS = TopLeftV->AddChildToVerticalBox(GlassTipB)) {
         GTS->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
         GTS->SetHorizontalAlignment(HAlign_Left);
     }
+    AddPouredBeersWidgetsOnPlayerHUD(UI, RowA, TopLeftV, WBP, Diag);
+    AddDevCheatWidgetsOnPlayerHUD(UI, RowA, TopLeftV, WBP, Diag);
 
     // Stop Game Confirmation Modal (Yes/No choices live on 3D hands Obi)
     UBorder* BoxConfirm = UI.AddCanvasBorder(Root, TEXT("BoxConfirmStop"),
@@ -326,6 +331,36 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         }
     }
 
+    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (above all HUD layers, NEVER captures mouse/keyboard focus)
+    {
+        UScaleBox* PkScale = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("PukeyKissOverlay"));
+        PkScale->SetStretch(EStretch::Fill);
+        PkScale->SetVisibility(ESlateVisibility::Collapsed);
+        if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkScale)) {
+            PS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+            PS->SetOffsets(FMargin(0.0f));
+            PS->SetZOrder(500);
+        }
+        USizeBox* PkClip = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PukeyKissClipBox"));
+        PkClip->SetWidthOverride(512.0f);
+        PkClip->SetHeightOverride(288.0f);
+        PkClip->SetClipping(EWidgetClipping::ClipToBounds);
+        PkClip->SetVisibility(ESlateVisibility::HitTestInvisible);
+        PkScale->SetContent(PkClip);
+
+        UCanvasPanel* PkCanv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissCanvas"));
+        PkCanv->SetVisibility(ESlateVisibility::HitTestInvisible);
+        PkClip->SetContent(PkCanv);
+
+        UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(4096.0f, 2304.0f));
+        PkImg->SetVisibility(ESlateVisibility::HitTestInvisible);
+        if (UCanvasPanelSlot* IS = PkCanv->AddChildToCanvas(PkImg)) {
+            IS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
+            IS->SetAlignment(FVector2D(0.0f, 0.0f));
+            IS->SetOffsets(FMargin(0.0f, 0.0f, 4096.0f, 2304.0f));
+        }
+    }
+
     TArray<UWidget*> AllWidgets;
     UI.Tree->GetAllWidgets(AllWidgets);
     for (UWidget* W : AllWidgets) {
@@ -335,7 +370,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     }
 
     // Member variables
-    FK2Diag Diag;
     auto AddV = [&](FName N, const FEdGraphPinType& Ty, const TCHAR* Def = TEXT("")) {
         FK2VarSpec Sp;
         Sp.DefaultValue = Def;
@@ -407,9 +441,14 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("bCachedCanAffordRuleRR"), BoolT, TEXT("true"));
     AddV(TEXT("bCachedCanConfirmDiscard"), BoolT, TEXT("false"));
 
-    // Dwarf subtitle rebinding state
+    // Dwarf subtitle rebinding & 1P Pukey Kiss video state
     AddV(TEXT("BoundDwarfCommComp"),     FK2Emitter::PinObject(UCommunicationComponent::StaticClass()));
     AddV(TEXT("DwarfSubRebindCount"),    IntT,  TEXT("0"));
+    AddV(TEXT("bPukeyKissVideoPlaying"), BoolT, TEXT("false"));
+    AddV(TEXT("PukeyKissElapsed"),       FltT,  TEXT("0.0"));
+    AddV(TEXT("PukeyKissCurPage"),       IntT,  TEXT("-1"));
+    AddV(TEXT("CachedPukeyTex0"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
+    AddV(TEXT("CachedPukeyTex1"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {
@@ -417,6 +456,10 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         F.End();
     };
     StubFn(TEXT("RebindDwarfSubtitles"));
+    StubFn(TEXT("PlayPukeyKissVideo"));
+    StubFn(TEXT("StopPukeyKissVideo"));
+    StubFn(TEXT("TickPukeyKissVideo"), { FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT) });
+    StubFn(TEXT("RefreshPouredBeersPanel"));
     StubFn(TEXT("UpdateGlassTooltip"));
     StubFn(TEXT("RefreshFromBattleState"), {
         FK2ParamSpec::In(TEXT("InBridge"), ActT),
@@ -621,9 +664,9 @@ bool FinalizePlayerHUD(
                         SetTextBlockString(F, TEXT("TxtSuggestedRuleDesc"),
                             SelectString(F, HasA, SelectString(F, HasBoth, DsA + TEXT("\n") + DsB, DsA), F.Str(TEXT(""))));
 
-                        // Overlay & live action button visibility
-                        SetWidgetVisibilityIf(F, TEXT("BoxCoinFlip"),    Ph == 4,  ESlateVisibility::Visible);
-                        SetWidgetVisibilityIf(F, TEXT("BoxSuggestRule"), Ph == 10, ESlateVisibility::Visible);
+                        // Overlay & live action button visibility (hide BoxSuggestRule immediately when SugA clears on Accept!)
+                        SetWidgetVisibilityIf(F, TEXT("BoxCoinFlip"),    Ph == 4,                     ESlateVisibility::Visible);
+                        SetWidgetVisibilityIf(F, TEXT("BoxSuggestRule"), F.BoolAnd(Ph == 10, HasA),   ESlateVisibility::Visible);
                         SetWidgetVisibilityIf(F, TEXT("BtnStandUp"),     F.ExtGet(Br, C.Bridge, TEXT("RepCanStandUp")), ESlateVisibility::Visible);
                         SetWidgetVisibilityIf(F, TEXT("BtnStopGame"),    F.BoolAnd(RoundAct, Ph != 13), ESlateVisibility::Visible);
 
@@ -692,6 +735,7 @@ bool FinalizePlayerHUD(
                         F.SelfCall(TEXT("UpdateCardTooltip"));
                         F.SelfCall(TEXT("UpdateCardHoverCostBadge"));
                         F.SelfCall(TEXT("UpdateGlassTooltip"));
+                        F.SelfCall(TEXT("RefreshPouredBeersPanel"));
                     }, [&] {
                         F.Set(TEXT("bConfirmStopOpen"),     false);
                         F.Set(TEXT("bGlassPickActive"),     false);
@@ -711,6 +755,14 @@ bool FinalizePlayerHUD(
                             F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                             F.CallOn(SG, C.Shot, TEXT("SetCardDiscardMask"),    { FK2Arg::Named(TEXT("Mask"), F.Int(0)) });
                         });
+                        F.SelfCall(TEXT("StopPukeyKissVideo"));
+                        F.Set(TEXT("bPouredBeersOpen"), false);
+                        SetWidgetVisibility(F, TEXT("BtnPouredBeers"), ESlateVisibility::Collapsed);
+                        SetWidgetVisibility(F, TEXT("BoxPouredBeers"), ESlateVisibility::Collapsed);
+#if DGR_ENABLE_DEV_CHEATS
+                        F.Set(TEXT("bDevCardsOpen"), false);
+                        SetWidgetVisibility(F, TEXT("BoxDevCards"), ESlateVisibility::Collapsed);
+#endif
                         SetWidgetVisibility(F, TEXT("BoxConfirmStop"),   ESlateVisibility::Collapsed);
                         SetWidgetVisibility(F, TEXT("BoxCardHoverCost"), ESlateVisibility::Collapsed);
                         SetWidgetVisibility(F, TEXT("GlassTooltipBox"),  ESlateVisibility::Collapsed);

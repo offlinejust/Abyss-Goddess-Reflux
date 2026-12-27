@@ -5,6 +5,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -107,6 +108,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
     {
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("HandleVoiceFinished"), Diag);
         E.Set(TEXT("bIsSpeaking"),       false);
+        E.Set(TEXT("VoiceSafetyTimer"),  0.0f);
         E.Set(TEXT("CurrentMouthState"), 0);
         E.Set(TEXT("LastEnvelopeValue"), 0.0f);
         E.If(!E.Var(TEXT("bCombatMode")), [&] { E.SelfCall(TEXT("RefreshNonCombatVisualState")); });
@@ -422,15 +424,16 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         F.Local(TEXT("L_Trans"), F.Bool(false));
         FK2Val Dt = F.Param(TEXT("DeltaSeconds"));
         F.IfElse(F.Var(TEXT("PukeHoldRemaining")) > 0.0f, [&] {
-            F.Set(TEXT("PukeHoldRemaining"), F.Var(TEXT("PukeHoldRemaining")) - Dt);
-            F.If(F.Var(TEXT("PukeHoldRemaining")) <= 0.0f, [&] {
+            F.Set(TEXT("PukeHoldRemaining"), K2Ops::FMax(F, F.Var(TEXT("PukeHoldRemaining")) - Dt, F.Float(0.0f)));
+            F.If(F.BoolAnd(F.Var(TEXT("PukeHoldRemaining")) <= 0.0f, !F.Var(TEXT("bIsSpeaking"))), [&] {
                 F.SelfCall(TEXT("AdvanceCombatClipQueue"));
                 F.Set(TEXT("L_Trans"), true);
             });
         }, [&] {
             F.If(!F.Var(TEXT("bDefeatHoldIndefinite")), [&] {
-                F.Set(TEXT("DefeatHoldRemaining"), F.Var(TEXT("DefeatHoldRemaining")) - Dt);
-                F.If(F.BoolAnd(F.Var(TEXT("DefeatHoldRemaining")) <= 0.0f, F.Param(TEXT("bCycleEnd"))), [&] {
+                F.Set(TEXT("DefeatHoldRemaining"), K2Ops::FMax(F, F.Var(TEXT("DefeatHoldRemaining")) - Dt, F.Float(0.0f)));
+                F.If(F.BoolAnd(F.BoolAnd(F.Var(TEXT("DefeatHoldRemaining")) <= 0.0f, F.Param(TEXT("bCycleEnd"))),
+                               !F.Var(TEXT("bIsSpeaking"))), [&] {
                     F.SelfCall(TEXT("FinishDefeatSequence"));
                     F.Set(TEXT("L_Trans"), true);
                 });
@@ -444,6 +447,15 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
             FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT),
         });
         FK2Val Dt = F.Param(TEXT("DeltaSeconds"));
+        // Safety timeout so missing OnAudioFinished (e.g. -nosound / dropped device) NEVER deadlocks defeat/puke hold
+        F.If(F.BoolAnd(F.Var(TEXT("bIsSpeaking")), F.Var(TEXT("VoiceSafetyTimer")) > 0.0f), [&] {
+            F.Set(TEXT("VoiceSafetyTimer"), F.Var(TEXT("VoiceSafetyTimer")) - Dt);
+            F.If(F.Var(TEXT("VoiceSafetyTimer")) <= 0.0f, [&] {
+                F.Set(TEXT("bIsSpeaking"),       false);
+                F.Set(TEXT("VoiceSafetyTimer"),  0.0f);
+                F.Set(TEXT("CurrentMouthState"), 0);
+            });
+        });
         F.If(F.Var(TEXT("TotalFrames")) > 1, [&] {
             F.Set(TEXT("AnimElapsed"), F.Var(TEXT("AnimElapsed")) + Dt);
             FK2Val DoSpark = F.BoolAnd(
@@ -489,8 +501,10 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                 });
             }, [&] {
                 F.IfElse(RawFr >= SafeTot, [&] {
-                    F.IfElse(F.BoolAnd(F.Var(TEXT("bDefeatSequenceActive")), F.Var(TEXT("PukeHoldRemaining")) > 0.0f), [&] {
-                        F.Set(TEXT("PukeHoldRemaining"), F.Var(TEXT("PukeHoldRemaining")) - Dt);
+                    // Hold defeated/puking last frame until BOTH PukeHoldRemaining elapses AND defeat voice finishes
+                    F.IfElse(F.BoolAnd(F.Var(TEXT("bDefeatSequenceActive")),
+                                       F.BoolOr(F.Var(TEXT("PukeHoldRemaining")) > 0.0f, F.Var(TEXT("bIsSpeaking")))), [&] {
+                        F.Set(TEXT("PukeHoldRemaining"), K2Ops::FMax(F, F.Var(TEXT("PukeHoldRemaining")) - Dt, F.Float(0.0f)));
                         F.Set(TEXT("CurrentFrameIdx"),   SafeTot - 1);
                     }, [&] {
                         F.IfElse(IsHeldFinalClip(F), [&] {
@@ -580,7 +594,29 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         F.End();
     }
 
-    // --- 4. ReceiveBeginPlay & ReceiveTick ---
+    // --- 4. Background Async Preload for Heavy Transition Atlases + ReceiveBeginPlay & ReceiveTick ---
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleFemmeAtlasPreloaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        FK2Val Idx = Ev.Var(TEXT("PreloadQueueIdx"));
+        Ev.If(Idx < Ev.ArrLen(Ev.Var(TEXT("PreloadQueuePaths"))), [&] {
+            Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
+                Ev.MapAdd(Ev.Var(TEXT("AtlasTexCache")), Ev.ArrGet(Ev.Var(TEXT("PreloadQueuePaths")), Idx), Tex);
+            });
+            Ev.Set(TEXT("PreloadQueueIdx"), Idx + 1);
+            K2Ops::SetSelfTimer(Ev, TEXT("PreloadNextFemmeAtlas"), Ev.Float(0.15f), false);
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("PreloadNextFemmeAtlas"), Diag);
+        FK2Val Idx = Ev.Var(TEXT("PreloadQueueIdx"));
+        Ev.If(Idx < Ev.ArrLen(Ev.Var(TEXT("PreloadQueuePaths"))), [&] {
+            Ev.AsyncLoadAsset(Ev.ArrGet(Ev.Var(TEXT("PreloadQueuePaths")), Idx), TEXT("HandleFemmeAtlasPreloaded"));
+        });
+        Ev.End();
+    }
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         E.Set(TEXT("BillboardMID"), K2Ops::CreateDynamicMaterial(E, E.Var(TEXT("BillboardMesh")), SubUVMat));
@@ -597,7 +633,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
             FK2Arg::Named(TEXT("bNewAbsoluteScale"),    E.Bool(true)),
         });
         E.CallOn(E.Var(TEXT("VfxWorldPivot")), USceneComponent::StaticClass(), TEXT("K2_SetWorldLocation"), {
-            FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, 2312.6f, -670.0f, -574.0f)),
+            FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, 2312.6f, -670.0f, -560.5f)),
             FK2Arg::Named(TEXT("bSweep"),    E.Bool(false)),
             FK2Arg::Named(TEXT("bTeleport"), E.Bool(true)),
         });
@@ -607,6 +643,20 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         K2Ops::SetMIDScalar(E, E.Var(TEXT("VfxOverlayMID")), TEXT("MouthEnable"), E.Float(0.0f));
 
         E.SelfCall(TEXT("OnRep_bCombatMode"));
+        // Stream heavy backroom/idle SubUV atlases asynchronously on IO thread to eliminate 1s transition hitches
+        E.ArrClear(E.Var(TEXT("PreloadQueuePaths")));
+        for (const TCHAR* P : {
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_01.T_DGR_SubUV_T_FAM_STANDBY_A_TYPEA_01"),
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_STANDBY_A_TYPEB.T_DGR_SubUV_T_FAM_STANDBY_A_TYPEB"),
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_PUKE_A_04_P0.T_DGR_SubUV_T_FAM_PUKE_A_04_P0"),
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_PUKE_A_04_P1.T_DGR_SubUV_T_FAM_PUKE_A_04_P1"),
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_PUKE_A_06_P0.T_DGR_SubUV_T_FAM_PUKE_A_06_P0"),
+            TEXT("/Game/DGR_Mod/Media/SubUV/FamMP4/T_DGR_SubUV_T_FAM_PUKE_A_06_P1.T_DGR_SubUV_T_FAM_PUKE_A_06_P1"),
+        }) {
+            E.ArrAdd(E.Var(TEXT("PreloadQueuePaths")), E.Str(P));
+        }
+        E.Set(TEXT("PreloadQueueIdx"), 0);
+        K2Ops::SetSelfTimer(E, TEXT("PreloadNextFemmeAtlas"), E.Float(0.5f), false);
         E.Print(E.Str(TEXT("[DGR_MOD] BP_DGR_FemmeBillboard initialized")), false);
         E.End();
     }

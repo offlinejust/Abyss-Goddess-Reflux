@@ -178,6 +178,19 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                 F.Set(TEXT("LocalizedText"), Txt);
             });
         }
+        // Normalize CJK/Unicode Roman numeral glyphs (U+2160..U+2164) unsupported by Amarante/Oswald fonts to ASCII
+        F.If(F.Var(TEXT("bFound")), [&] {
+            struct FRomanFix { const TCHAR* Uni; const TCHAR* Ascii; };
+            static const FRomanFix Fixes[] = {
+                { TEXT("\u2160"), TEXT("I") }, { TEXT("\u2161"), TEXT("II") }, { TEXT("\u2162"), TEXT("III") },
+                { TEXT("\u2163"), TEXT("IV") }, { TEXT("\u2164"), TEXT("V") },
+            };
+            for (const FRomanFix& RF : Fixes) {
+                F.Set(TEXT("LocalizedText"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Replace"), {
+                    F.Var(TEXT("LocalizedText")), F.Str(RF.Uni), F.Str(RF.Ascii),
+                }));
+            }
+        });
         F.End();
     }
 

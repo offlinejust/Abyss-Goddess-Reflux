@@ -5,10 +5,12 @@
 #include "K2CommonOps.h"
 #include "infra/DGRAssetInfra.h"
 
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "PlayerCharacter.h"
 #include "Sound/SoundBase.h"
 
@@ -62,6 +64,7 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("LastIntermissionSpawnCount"),      IntT,   { TEXT("0") },  Diag);
     FK2Emitter::AddVariable(BP, TEXT("SpawnedRabbitActor"),              ActorT, Plain,          Diag);
     FK2Emitter::AddVariable(BP, TEXT("bRabbitCollectedThisIntermission"), BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("CachedSpotActors"), FK2Emitter::PinMap(IntT, FK2Emitter::PinObject(AStaticMeshActor::StaticClass())), Plain, Diag);
 
     auto AddStub = [&](FName Fn, const TArray<FK2ParamSpec>& Params, const FEdGraphPinType* Ret = nullptr) {
         FK2Builder F = FK2Builder::BeginFunction(BP, Fn, Diag, Params, Ret);
@@ -178,7 +181,7 @@ bool FinalizeSoulAndRabbitManager(
         F.End();
     }
 
-    // 2. InitManager
+    // 2. InitManager (also caches the 8 Abyss Bar StaticMeshActor soul hosts once at Space Rig startup)
     {
         RemoveExistingFunctionGraph(BP, TEXT("InitManager"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("InitManager"), Diag, {
@@ -189,6 +192,19 @@ bool FinalizeSoulAndRabbitManager(
         F.Set(TEXT("OwnerGameManager"), F.Param(TEXT("InGM")));
         F.Set(TEXT("DeckAndRules"),     F.Param(TEXT("InDeck")));
         F.Set(TEXT("BattleCore"),       F.Param(TEXT("InCore")));
+        F.MapClear(F.Var(TEXT("CachedSpotActors")));
+        FK2Val AllSMAs = K2Ops::GetAllActorsOfClass(F, AStaticMeshActor::StaticClass());
+        F.ForEach(AllSMAs, [&](const FK2Val&, const FK2Val& A) {
+            F.TryCast(A, AStaticMeshActor::StaticClass(), [&](const FK2Val& SMA) {
+                FK2Val ObjName = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { SMA });
+                for (int32 Sp = 0; Sp < 8; ++Sp) {
+                    FK2Val Tgt = F.Call(Cls.Catalog, TEXT("GetSoulSpotActorName"), { FK2Arg::Named(TEXT("SpotIndex"), F.Int(Sp)) });
+                    F.If(ObjName == Tgt, [&] {
+                        F.MapAdd(F.Var(TEXT("CachedSpotActors")), F.Int(Sp), SMA);
+                    });
+                }
+            });
+        });
         F.End();
     }
 
@@ -198,6 +214,28 @@ bool FinalizeSoulAndRabbitManager(
             { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) }, &NameArr);
         FK2Val Csv = F.MapGetOrDefault(F.Var(TEXT("ActiveSoulsByKey")), F.Param(TEXT("PlayerKey")), F.Str(TEXT("")));
         F.Return(F.SelfCall(TEXT("ParseNameList"), { FK2Arg::Named(TEXT("Csv"), Csv) }));
+        F.End();
+    }
+
+    // 3b. GetPlayerSlottedSoulRows (excludes Silver/Gold key souls which never occupy a soul slot)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetPlayerSlottedSoulRows"), Diag, {
+            FK2ParamSpec::In(TEXT("PlayerKey"),           StrT),
+            FK2ParamSpec::Out(TEXT("SlottedRows"),        NameArr),
+            FK2ParamSpec::Out(TEXT("SlottedOrigIndices"), FK2Emitter::PinArray(IntT)),
+        });
+        FK2Val AllRows = F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), F.Param(TEXT("PlayerKey"))) });
+        F.ForEach(AllRows, [&](const FK2Val& Idx, const FK2Val& RowN) {
+            FK2Val bSG;
+            F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
+                FK2Arg::Named(TEXT("SoulRowName"), RowN),
+                FK2Arg::Out(bSG, TEXT("bIsSilverOrGold")),
+            });
+            F.If(!bSG, [&] {
+                F.ArrAdd(F.Var(TEXT("SlottedRows")),        RowN);
+                F.ArrAdd(F.Var(TEXT("SlottedOrigIndices")), Idx);
+            });
+        });
         F.End();
     }
 
@@ -217,11 +255,8 @@ bool FinalizeSoulAndRabbitManager(
         F.Set(TEXT("CoinMult"), 1.0f);
 
         auto AccumulateList = [&](const FK2Val& NameList, bool bCountPassive) {
-            if (bCountPassive) {
-                F.Set(TEXT("ActivePassiveCount"), F.ArrLen(NameList));
-            }
             F.ForEach(NameList, [&](const FK2Val&, const FK2Val& RowN) {
-                FK2Val bF, Alc, Hnd, Free, Off, Mult, Drw;
+                FK2Val bF, Alc, Hnd, Free, Off, Mult, Drw, bSG;
                 F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
                     FK2Arg::Named(TEXT("SoulRowName"), RowN),
                     FK2Arg::Out(bF,   TEXT("bFound")),
@@ -231,8 +266,14 @@ bool FinalizeSoulAndRabbitManager(
                     FK2Arg::Out(Off,  TEXT("ReqAlcoholOffset")),
                     FK2Arg::Out(Mult, TEXT("CoinMult")),
                     FK2Arg::Out(Drw,  TEXT("BlessedDrawBonus")),
+                    FK2Arg::Out(bSG,  TEXT("bIsSilverOrGold")),
                 });
                 F.If(bF, [&] {
+                    if (bCountPassive) {
+                        F.If(!bSG, [&] {
+                            F.Set(TEXT("ActivePassiveCount"), F.Var(TEXT("ActivePassiveCount")) + 1);
+                        });
+                    }
                     F.Set(TEXT("AlcoholMaxBonus"),  F.Var(TEXT("AlcoholMaxBonus"))  + Alc);
                     F.Set(TEXT("HandLimitBonus"),   F.Var(TEXT("HandLimitBonus"))   + Hnd);
                     F.Set(TEXT("FreeChangeBonus"),  F.Var(TEXT("FreeChangeBonus"))  + Free);
@@ -531,57 +572,70 @@ bool FinalizeSoulAndRabbitManager(
                                     F.Set(TEXT("bApplyOk"), true);
                                 });
 
-                                // Cat 6, 7, 8: Passive souls
+                                // Cat 6, 7, 8: Passive souls (Cat 7 Silver/Gold NEVER occupy a soul slot and NEVER require replacement!)
                                 F.If(Cat >= 6, [&] {
                                     F.DeclareLocal(TEXT("ActArr"), NameArr);
                                     F.Set(TEXT("ActArr"), F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PKey) }));
                                     F.IfElse(F.ArrContains(F.Var(TEXT("ActArr")), F.Var(TEXT("EffRow"))), [&] {
                                         F.Set(TEXT("FailCode"), 4);
                                     }, [&] {
-                                        FK2Val XP, Cap;
-                                        F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
-                                            FK2Arg::Named(TEXT("PlayerKey"), PKey),
-                                            FK2Arg::Out(XP, TEXT("TotalXP")),
-                                        });
-                                        F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
-                                            FK2Arg::Named(TEXT("TotalXP"), XP),
-                                            FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
-                                            FK2Arg::Out(Cap, TEXT("SoulCapacity")),
-                                        });
-                                        F.IfElse(F.ArrLen(F.Var(TEXT("ActArr"))) >= Cap, [&] {
-                                            F.IfAnd({
-                                                [&] { return F.Param(TEXT("ReplaceSlotIndex")) >= 0; },
-                                                [&] { return F.Param(TEXT("ReplaceSlotIndex")) < F.ArrLen(F.Var(TEXT("ActArr"))); },
-                                            }, [&] {
-                                                F.ArrSet(F.Var(TEXT("ActArr")), F.Param(TEXT("ReplaceSlotIndex")), F.Var(TEXT("EffRow")));
-                                                F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
-                                                         F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
-                                                F.Set(TEXT("bApplyOk"), true);
-                                            }, [&] {
-                                                F.Set(TEXT("FailCode"), 10);
-                                                F.If(F.Param(TEXT("RequesterPS")).IsValidObj(), [&] {
-                                                    FK2Val BrRaw;
-                                                    F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrRaw), [&] {
-                                                        F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
-                                                            if (Cls.Bridge->FindFunctionByName(TEXT("Client_OpenSoulReplaceModal"))) {
-                                                                F.CallOn(Br, Cls.Bridge, TEXT("Client_OpenSoulReplaceModal"), {
-                                                                    FK2Arg::Named(TEXT("SpotIndex"),       F.Param(TEXT("SpotIndex"))),
-                                                                    FK2Arg::Named(TEXT("IncomingSoulRow"), F.Var(TEXT("EffRow"))),
-                                                                    FK2Arg::Named(TEXT("IncomingPrice"),   Price),
-                                                                    FK2Arg::Named(TEXT("PlayerCoins"),     CurCoins),
-                                                                    FK2Arg::Named(TEXT("bNeedsReplace"),   F.Bool(true)),
-                                                                    FK2Arg::Named(TEXT("CurrentSoulRows"), F.Var(TEXT("ActArr"))),
-                                                                });
-                                                            }
-                                                        });
-                                                    });
-                                                });
-                                            });
-                                        }, [&] {
+                                        F.IfElse(Cat == 7, [&] {
                                             F.ArrAdd(F.Var(TEXT("ActArr")), F.Var(TEXT("EffRow")));
                                             F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
                                                      F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
                                             F.Set(TEXT("bApplyOk"), true);
+                                        }, [&] {
+                                            FK2Val XP, Cap, SlotRows, SlotOrigIdx;
+                                            F.CallOn(GM, Cls.GM, TEXT("GetPlayerLiverXP"), {
+                                                FK2Arg::Named(TEXT("PlayerKey"), PKey),
+                                                FK2Arg::Out(XP, TEXT("TotalXP")),
+                                            });
+                                            F.Call(Cls.Math, TEXT("CalcLiverLevelFromXP"), {
+                                                FK2Arg::Named(TEXT("TotalXP"), XP),
+                                                FK2Arg::Named(TEXT("bHardMode"), F.ExtGet(GM, Cls.GM, TEXT("bHardMode"))),
+                                                FK2Arg::Out(Cap, TEXT("SoulCapacity")),
+                                            });
+                                            F.SelfCall(TEXT("GetPlayerSlottedSoulRows"), {
+                                                FK2Arg::Named(TEXT("PlayerKey"), PKey),
+                                                FK2Arg::Out(SlotRows,    TEXT("SlottedRows")),
+                                                FK2Arg::Out(SlotOrigIdx, TEXT("SlottedOrigIndices")),
+                                            });
+                                            F.IfElse(F.ArrLen(SlotRows) >= Cap, [&] {
+                                                F.IfAnd({
+                                                    [&] { return F.Param(TEXT("ReplaceSlotIndex")) >= 0; },
+                                                    [&] { return F.Param(TEXT("ReplaceSlotIndex")) < F.ArrLen(SlotOrigIdx); },
+                                                }, [&] {
+                                                    FK2Val OrigIdx = F.ArrGet(SlotOrigIdx, F.Param(TEXT("ReplaceSlotIndex")));
+                                                    F.ArrSet(F.Var(TEXT("ActArr")), OrigIdx, F.Var(TEXT("EffRow")));
+                                                    F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
+                                                             F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
+                                                    F.Set(TEXT("bApplyOk"), true);
+                                                }, [&] {
+                                                    F.Set(TEXT("FailCode"), 10);
+                                                    F.If(F.Param(TEXT("RequesterPS")).IsValidObj(), [&] {
+                                                        FK2Val BrRaw;
+                                                        F.If(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges")), F.Param(TEXT("RequesterPS")), BrRaw), [&] {
+                                                            F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                                                                if (Cls.Bridge->FindFunctionByName(TEXT("Client_OpenSoulReplaceModal"))) {
+                                                                    F.CallOn(Br, Cls.Bridge, TEXT("Client_OpenSoulReplaceModal"), {
+                                                                        FK2Arg::Named(TEXT("SpotIndex"),       F.Param(TEXT("SpotIndex"))),
+                                                                        FK2Arg::Named(TEXT("IncomingSoulRow"), F.Var(TEXT("EffRow"))),
+                                                                        FK2Arg::Named(TEXT("IncomingPrice"),   Price),
+                                                                        FK2Arg::Named(TEXT("PlayerCoins"),     CurCoins),
+                                                                        FK2Arg::Named(TEXT("bNeedsReplace"),   F.Bool(true)),
+                                                                        FK2Arg::Named(TEXT("CurrentSoulRows"), SlotRows),
+                                                                    });
+                                                                }
+                                                            });
+                                                        });
+                                                    });
+                                                });
+                                            }, [&] {
+                                                F.ArrAdd(F.Var(TEXT("ActArr")), F.Var(TEXT("EffRow")));
+                                                F.MapAdd(F.Var(TEXT("ActiveSoulsByKey")), PKey,
+                                                         F.SelfCall(TEXT("JoinNameList"), { FK2Arg::Named(TEXT("Arr"), F.Var(TEXT("ActArr"))) }));
+                                                F.Set(TEXT("bApplyOk"), true);
+                                            });
                                         });
                                     });
                                 });

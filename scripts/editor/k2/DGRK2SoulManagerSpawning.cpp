@@ -191,6 +191,10 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                                  (int64)ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
         });
         F.If(Spawned.IsValidObj(), [&] {
+            FK2Val CachedHost;
+            F.If(F.MapTryGet(F.Var(TEXT("CachedSpotActors")), F.Param(TEXT("SpotIndex")), CachedHost), [&] {
+                F.ExtSet(Spawned, Cls.SoulActor, TEXT("HostMeshActor"), CachedHost);
+            });
             F.CallOn(Spawned, Cls.SoulActor, TEXT("InitSoulActor"), {
                 FK2Arg::Named(TEXT("InRowName"),       F.Param(TEXT("RowName"))),
                 FK2Arg::Named(TEXT("InPrice"),         F.Param(TEXT("Price"))),
@@ -537,11 +541,16 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                                 FK2Arg::Out(Cap, TEXT("SoulCapacity")),
                             });
                             FK2Val ActArr = F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PKey) });
+                            FK2Val SlotRows;
+                            F.SelfCall(TEXT("GetPlayerSlottedSoulRows"), {
+                                FK2Arg::Named(TEXT("PlayerKey"), PKey),
+                                FK2Arg::Out(SlotRows, TEXT("SlottedRows")),
+                            });
                             F.Local(TEXT("bNeedRep"), F.Bool(false));
                             F.IfAnd({
-                                [&] { return Cat >= 6; },
+                                [&] { return F.BoolOr(Cat == 6, Cat == 8); },
                                 [&] { return !F.ArrContains(ActArr, F.Var(TEXT("EffRow"))); },
-                                [&] { return F.ArrLen(ActArr) >= Cap; },
+                                [&] { return F.ArrLen(SlotRows) >= Cap; },
                             }, [&] {
                                 F.Set(TEXT("bNeedRep"), true);
                             });
@@ -555,7 +564,7 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                                             FK2Arg::Named(TEXT("IncomingPrice"),   Price),
                                             FK2Arg::Named(TEXT("PlayerCoins"),     CurCoins),
                                             FK2Arg::Named(TEXT("bNeedsReplace"),   F.Var(TEXT("bNeedRep"))),
-                                            FK2Arg::Named(TEXT("CurrentSoulRows"), ActArr),
+                                            FK2Arg::Named(TEXT("CurrentSoulRows"), SlotRows),
                                         });
                                     }
                                 });

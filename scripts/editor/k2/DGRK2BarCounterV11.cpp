@@ -646,8 +646,8 @@ bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim,
             K2Ops::MakeVector(F, F.Float(0.0f), F.Float(-90.6f), ChairZ));
         K2Ops::SetComponentVisibility(F, F.Var(TEXT("RestraintStoolMesh")), F.Var(TEXT("ChairAlpha")) > 0.02f);
 
-        // Toggle UCX collision on transitions only (never per-tick churn)
-        FK2Val WantStoolCol = F.Var(TEXT("ChairAlpha")) > 0.05f;
+        // Toggle UCX collision on transitions only; drop collision immediately when round leaves Side B so retracting stool never bumps unseated dwarf
+        FK2Val WantStoolCol = F.BoolAnd(F.Var(TEXT("bIsSideB")), F.Var(TEXT("ChairAlpha")) > 0.05f);
         F.If(WantStoolCol != F.Var(TEXT("bStoolCollisionActive")), [&] {
             F.Set(TEXT("bStoolCollisionActive"), WantStoolCol);
             F.IfElse(WantStoolCol, [&] {

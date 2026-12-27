@@ -16,6 +16,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
@@ -55,7 +56,8 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     const FEdGraphPinType BoolT  = FK2Emitter::PinBool();
 
     FK2Emitter::AddVariable(BP, TEXT("ScaledCharacter"),     CharT,  RepN, Diag);
-    { FK2VarSpec S = RepN; S.DefaultValue = TEXT("1.0"); FK2Emitter::AddVariable(BP, TEXT("ReplicatedScaleValue"), FloatT, S, Diag); }
+    { FK2VarSpec S = RepN;  S.DefaultValue = TEXT("1.0"); FK2Emitter::AddVariable(BP, TEXT("ReplicatedScaleValue"), FloatT, S, Diag); }
+    { FK2VarSpec S = Plain; S.DefaultValue = TEXT("1.0"); FK2Emitter::AddVariable(BP, TEXT("CurrentScaleValue"),    FloatT, S, Diag); }
     FK2Emitter::AddVariable(BP, TEXT("PrevScaledCharacter"), CharT,  Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("ActiveParticleComp"),  FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()), Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("ActiveNiagaraComp"),   FK2Emitter::PinObject(UNiagaraComponent::StaticClass()), Plain, Diag);
@@ -66,24 +68,69 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     FK2Emitter::AddVariable(BP, TEXT("LastVFXAssetLoaded"),  BoolT,  { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("LastSFXAssetLoaded"),  BoolT,  { TEXT("false") }, Diag);
 
-    // SyncReplicatedScale()
+    // SyncReplicatedScale() — tracks active character & resets prior target; ReceiveTick smoothly interpolates scale
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncReplicatedScale"), Diag);
         FK2Val Prev = F.Var(TEXT("PrevScaledCharacter"));
         FK2Val Cur  = F.Var(TEXT("ScaledCharacter"));
         F.IfAnd({ [&] { return Prev.IsValidObj(); }, [&] { return Prev != Cur; } }, [&] {
-            F.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
-                FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f)),
+            F.If(Cur.IsValidObj(), [&] {
+                F.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
+                    FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f)),
+                });
+                F.If(F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                    FK2Val PrevCtrl = F.CallOn(Prev, APawn::StaticClass(), TEXT("GetController"));
+                    F.TryCast(PrevCtrl, PCStubClass, [&](const FK2Val& PC) {
+                        F.CallOn(PC, PCStubClass, TEXT("Reset Player Scale On Clients"));
+                    });
+                });
+                F.Set(TEXT("CurrentScaleValue"), 1.0f);
+                F.Set(TEXT("PrevScaledCharacter"), Cur);
             });
         });
-        F.Set(TEXT("PrevScaledCharacter"), Cur);
-        F.If(Cur.IsValidObj(), [&] {
-            FK2Val S = F.Var(TEXT("ReplicatedScaleValue"));
-            F.CallOn(Cur, AActor::StaticClass(), TEXT("SetActorScale3D"), {
-                FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, S, S, S)),
-            });
+        F.If(F.BoolAnd(Cur.IsValidObj(), !Prev.IsValidObj()), [&] {
+            F.Set(TEXT("PrevScaledCharacter"), Cur);
+            F.Set(TEXT("CurrentScaleValue"), 1.0f);
         });
         F.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
+        FK2Val Prev = Ev.Var(TEXT("PrevScaledCharacter"));
+        Ev.If(Prev.IsValidObj(), [&] {
+            FK2Val TargetS = Ev.Var(TEXT("ReplicatedScaleValue"));
+            FK2Val CurS    = Ev.Var(TEXT("CurrentScaleValue"));
+            FK2Val Diff    = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("Abs"), { TargetS - CurS });
+            Ev.IfElse(Diff > 0.002f, [&] {
+                FK2Val NextS = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
+                    FK2Arg::Named(TEXT("Current"),     CurS),
+                    FK2Arg::Named(TEXT("Target"),      TargetS),
+                    FK2Arg::Named(TEXT("DeltaTime"),   Ev.Param(TEXT("DeltaSeconds"))),
+                    FK2Arg::Named(TEXT("InterpSpeed"), Ev.Float(7.5f)),
+                });
+                Ev.Set(TEXT("CurrentScaleValue"), NextS);
+                Ev.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
+                    FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(Ev, NextS, NextS, NextS)),
+                });
+            }, [&] {
+                Ev.If(CurS != TargetS, [&] {
+                    Ev.Set(TEXT("CurrentScaleValue"), TargetS);
+                    Ev.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
+                        FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(Ev, TargetS, TargetS, TargetS)),
+                    });
+                });
+                Ev.If(Ev.BoolAnd(TargetS <= 1.001f, !Ev.Var(TEXT("ScaledCharacter")).IsValidObj()), [&] {
+                    Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                        FK2Val Ctrl = Ev.CallOn(Prev, APawn::StaticClass(), TEXT("GetController"));
+                        Ev.TryCast(Ctrl, PCStubClass, [&](const FK2Val& PC) {
+                            Ev.CallOn(PC, PCStubClass, TEXT("Reset Player Scale On Clients"));
+                        });
+                    });
+                    Ev.Set(TEXT("PrevScaledCharacter"), Ev.NullObj(APlayerCharacter::StaticClass()));
+                });
+            });
+        });
+        Ev.End();
     }
     for (const TCHAR* RepVar : { TEXT("ScaledCharacter"), TEXT("ReplicatedScaleValue") }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, RepVar, Diag);
@@ -136,6 +183,15 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
             FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
         FK2Val T = Ev.Param(TEXT("TargetChar"));
         Ev.If(T.IsValidObj(), [&] {
+            FK2Val PS = Ev.LoadAsset(Ev.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_BeerEffectPuff_Generic.P_BeerEffectPuff_Generic")), UParticleSystem::StaticClass());
+            Ev.If(PS.IsValidObj(), [&] {
+                FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
+                Ev.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAttached"), {
+                    FK2Arg::Named(TEXT("EmitterTemplate"),   PS),
+                    FK2Arg::Named(TEXT("AttachToComponent"), Root),
+                    FK2Arg::Named(TEXT("bAutoDestroy"),      Ev.Bool(true)),
+                });
+            });
             FK2Val S = Ev.LoadAsset(Ev.Str(TEXT("/Game/Audio/SFX/BeerEffects/BeerEffectShrink_Cue.BeerEffectShrink_Cue")), USoundBase::StaticClass());
             Ev.If(S.IsValidObj(), [&] {
                 FK2Val Loc = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetActorLocation"));
@@ -152,11 +208,6 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         FK2Val C = Ev.Var(TEXT("ScaledCharacter"));
         Ev.If(C.IsValidObj(), [&] {
             Ev.Set(TEXT("ReplicatedScaleValue"), 1.0f);
-            Ev.SelfCall(TEXT("SyncReplicatedScale"));
-            FK2Val Ctrl = Ev.CallOn(C, APawn::StaticClass(), TEXT("GetController"));
-            Ev.TryCast(Ctrl, PCStubClass, [&](const FK2Val& PC) {
-                Ev.CallOn(PC, PCStubClass, TEXT("Reset Player Scale On Clients"));
-            });
             Ev.SelfCall(TEXT("Multicast_PlayShrinkSFX"), { FK2Arg::Named(TEXT("TargetChar"), C) });
             Ev.Set(TEXT("ScaledCharacter"), Ev.NullObj(APlayerCharacter::StaticClass()));
         });
@@ -193,6 +244,7 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                 { 70, TEXT("/Game/GameElements/Bar/DrinkEffects/P_MacteraDrunkInsectSwarm.P_MacteraDrunkInsectSwarm") },
                 { 80, TEXT("/Game/GameElements/Bar/DrinkEffects/P_BeerEffect_Flintlocks_Trail.P_BeerEffect_Flintlocks_Trail") },
                 { 90, TEXT("/Game/GameElements/Bar/DrinkEffects/P_BeerEffect_BurningLove_AfterburnTrail.P_BeerEffect_BurningLove_AfterburnTrail") },
+                { 110, TEXT("/Game/GameElements/Bar/DrinkEffects/P_BeerEffectPuff_Generic.P_BeerEffectPuff_Generic") },
             });
             FK2Val SfxPath = PickStr({
                 {  40, TEXT("/Game/Audio/SFX/BeerEffects/BeerEffect_Blackout_heartbeat_Cue.BeerEffect_Blackout_heartbeat_Cue") },
@@ -285,9 +337,9 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
         F.If(C.IsValidObj(), [&] {
             F.If(D == 110, [&] {
                 F.Set(TEXT("ScaledCharacter"), C);
-                F.Set(TEXT("ReplicatedScaleValue"), 1.25f);
+                F.Set(TEXT("ReplicatedScaleValue"), 1.15f);
                 F.SelfCall(TEXT("SyncReplicatedScale"));
-                K2Ops::SetSelfTimer(F, TEXT("ResetMaltRockbearerScale"), F.Float(10.0f), false);
+                K2Ops::SetSelfTimer(F, TEXT("ResetMaltRockbearerScale"), F.Float(3.0f), false);
             });
             F.SelfCall(TEXT("Multicast_PlayDrinkVFX"), {
                 FK2Arg::Named(TEXT("TargetChar"), C), FK2Arg::Named(TEXT("DrinkID"), D),
@@ -299,6 +351,9 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
     Infra::FActorCDOOptions Opts;
     Opts.bReplicates = true;
     Opts.bAlwaysRelevant = true;
+    Opts.bOverrideTick = true;
+    Opts.bCanEverTick = true;
+    Opts.bStartWithTickEnabled = true;
     return Infra::CompileAndFinalizeActor(BP, Diag, OutErr, Opts) ? BP : nullptr;
 }
 

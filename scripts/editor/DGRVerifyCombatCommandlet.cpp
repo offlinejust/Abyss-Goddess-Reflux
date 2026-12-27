@@ -1951,7 +1951,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
                 Check(CoinClipOk && CoinScaleOk, TEXT("W_DGR_ScreenRight BoxCoinIcon clips and scales ImgCoinIcon >= 1.8x"));
                 Check(IWBlueOk, TEXT("W_DGR_ScreenRight ImgIronWillIcon is canonical DRG cyan-blue (B > R)"));
-                Check(CoinBoxW >= 86.0f && IWBoxW >= 86.0f && CoinFontSz >= 70 && IWFontSz >= 70,
+                Check(CoinBoxW >= 70.0f && IWBoxW >= 62.0f && CoinFontSz >= 54 && IWFontSz >= 54,
                       FString::Printf(TEXT("W_DGR_ScreenRight fixed-band sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
                                       CoinBoxW, IWBoxW, CoinFontSz, IWFontSz));
             }

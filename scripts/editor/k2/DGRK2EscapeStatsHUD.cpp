@@ -13,6 +13,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -45,16 +46,18 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
     UCanvasPanel* Root = UI.MakeRootCanvas();
 
-    auto MakeWrapTxt = [&](FName Name, const TCHAR* DefText, int32 Size, const FLinearColor& Col) {
+    FFloatProperty* WrapAtProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"));
+    auto MakeWrapTxt = [&](FName Name, const TCHAR* DefText, int32 Size, const FLinearColor& Col, float WrapPx = 340.0f) {
         UTextBlock* TB = UI.AddTextBlock(Name, DefText, Size, Col, true);
         TB->SetAutoWrapText(true);
+        if (WrapAtProp && WrapPx > 0.0f) WrapAtProp->SetPropertyValue_InContainer(TB, WrapPx);
         return TB;
     };
 
-    // Toggle button styled like DRG ESC menu "QUIT" button (crisp thin steel frame, dark slate fill, clean shadowless white text) in bottom-right corner
+    // Toggle button styled 1:1 like vanilla DRG ESC "ВЫЙТИ" button (crisp 1px white-steel outline, pure dark fill, shadowless white uppercase)
     UBorder* BtnFrame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BtnToggleFrame"));
-    BtnFrame->SetBrushColor(FLinearColor(0.76f, 0.78f, 0.82f, 0.90f));
-    BtnFrame->SetPadding(FMargin(2.0f));
+    BtnFrame->SetBrushColor(FLinearColor(0.84f, 0.86f, 0.90f, 0.92f));
+    BtnFrame->SetPadding(FMargin(1.0f));
     UButton* BtnToggle = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnToggleDGRStats"));
     BtnToggle->SetBackgroundColor(FLinearColor::White);
     {
@@ -64,15 +67,15 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
             B.DrawAs = ESlateBrushDrawType::Box;
             B.TintColor = FSlateColor(Col);
         };
-        SetFlat(St.Normal,   FLinearColor(0.045f, 0.052f, 0.068f, 0.92f));
-        SetFlat(St.Hovered,  FLinearColor(0.16f,  0.19f,  0.24f,  0.96f));
-        SetFlat(St.Pressed,  FLinearColor(0.24f,  0.28f,  0.34f,  0.98f));
-        SetFlat(St.Disabled, FLinearColor(0.04f,  0.045f, 0.055f, 0.65f));
-        St.NormalPadding  = FMargin(14.0f, 6.0f);
-        St.PressedPadding = FMargin(14.0f, 7.0f, 14.0f, 5.0f);
+        SetFlat(St.Normal,   FLinearColor(0.015f, 0.018f, 0.022f, 0.86f));
+        SetFlat(St.Hovered,  FLinearColor(0.14f,  0.16f,  0.20f,  0.94f));
+        SetFlat(St.Pressed,  FLinearColor(0.24f,  0.27f,  0.32f,  0.98f));
+        SetFlat(St.Disabled, FLinearColor(0.02f,  0.025f, 0.03f,  0.60f));
+        St.NormalPadding  = FMargin(10.0f, 4.0f);
+        St.PressedPadding = FMargin(10.0f, 5.0f, 10.0f, 3.0f);
         BtnToggle->WidgetStyle = St;
     }
-    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 15, FLinearColor(0.96f, 0.97f, 0.99f, 1.0f), false);
+    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 14, FLinearColor(0.96f, 0.97f, 0.99f, 1.0f), false);
     ToggleLbl->SetJustification(ETextJustify::Center);
     ToggleLbl->SetShadowOffset(FVector2D::ZeroVector);
     ToggleLbl->SetShadowColorAndOpacity(FLinearColor::Transparent);
@@ -81,22 +84,26 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnFrame)) {
         BS->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f));
         BS->SetAlignment(FVector2D(1.0f, 1.0f));
-        BS->SetOffsets(FMargin(-32.0f, -28.0f, 184.0f, 42.0f));
+        BS->SetOffsets(FMargin(-32.0f, -26.0f, 160.0f, 32.0f));
     }
 
-    // Collapsible stats drawer anchored directly above bottom-right toggle button
+    // Auto-sized collapsible stats drawer anchored above bottom-right toggle button (never clips long card/soul lists)
     UBorder* Drawer = UI.AddCanvasBorder(Root, TEXT("StatsDrawer"),
-        FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-32.0f, -82.0f, 760.0f, 470.0f),
-        FVector2D(1.0f, 1.0f), FLinearColor(0.04f, 0.04f, 0.06f, 0.92f), false, FMargin(22.0f, 16.0f), false);
+        FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-32.0f, -68.0f, 0.0f, 0.0f),
+        FVector2D(1.0f, 1.0f), FLinearColor(0.035f, 0.038f, 0.055f, 0.94f), false, FMargin(22.0f, 16.0f), true);
     Drawer->SetVisibility(ESlateVisibility::Collapsed);
 
-    UVerticalBox* MainVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerVBox"));
-    Drawer->SetContent(MainVBox);
+    USizeBox* DrawerSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DrawerSizeBox"));
+    DrawerSizeBox->SetWidthOverride(760.0f);
+    Drawer->SetContent(DrawerSizeBox);
 
-    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("DRUNKEN GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f)))) {
+    UVerticalBox* MainVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerVBox"));
+    DrawerSizeBox->SetContent(MainVBox);
+
+    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("DRUNKEN GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f), 700.0f))) {
         VS->SetPadding(FMargin(0, 0, 0, 8));
     }
-    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtRunLine"), TEXT(""), 15, FLinearColor(0.95f, 0.92f, 0.85f, 1.0f)))) {
+    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtRunLine"), TEXT(""), 15, FLinearColor(0.95f, 0.92f, 0.85f, 1.0f), 700.0f))) {
         VS->SetPadding(FMargin(0, 0, 0, 10));
     }
 

@@ -7,6 +7,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Overlay.h"
 #include "Components/SceneComponent.h"
 #include "Components/SizeBox.h"
 #include "Components/StaticMeshComponent.h"
@@ -167,8 +168,8 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 UCanvasPanelSlot* S0 = C0 ? Cast<UCanvasPanelSlot>(C0->Slot) : nullptr;
                 UCanvasPanelSlot* S4 = C4 ? Cast<UCanvasPanelSlot>(C4->Slot) : nullptr;
                 const bool bSingleRowOverlap = S0 && S4 &&
-                    FMath::IsNearlyEqual(S0->GetPosition().Y, 34.0f, 1.0f) &&
-                    FMath::IsNearlyEqual(S4->GetPosition().Y, 34.0f, 1.0f) &&
+                    FMath::IsNearlyEqual(S0->GetPosition().Y, 26.0f, 1.0f) &&
+                    FMath::IsNearlyEqual(S4->GetPosition().Y, 26.0f, 1.0f) &&
                     S4->GetPosition().X > S0->GetPosition().X &&
                     (S4->GetPosition().X - S0->GetPosition().X) < (4.0f * 124.0f);
                 DGRK2::FDGRFunctionCall FocOn(BW, TEXT("SetBadgeFocus"));
@@ -474,21 +475,25 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 UWidget* LB = Cast<UWidget>(GetObjS2(LW, TEXT("FamAlcGaugeBox")));
                 UCanvasPanelSlot* LAS = LA ? Cast<UCanvasPanelSlot>(LA->Slot) : nullptr;
                 UCanvasPanelSlot* LBS = LB ? Cast<UCanvasPanelSlot>(LB->Slot) : nullptr;
-                const bool bLeftClean = GetObjS2(LW, TEXT("ImgHeaderBannerBg")) == nullptr &&
-                                        Cast<UBorder>(GetObjS2(LW, TEXT("HeaderBanner"))) != nullptr &&
-                                        LAS && LBS && (LBS->GetPosition().Y - LAS->GetPosition().Y) >= 120.0f;
+                const bool bLeftClean = GetObjS2(LW, TEXT("ImgHeaderBannerBg")) != nullptr &&
+                                        Cast<UOverlay>(GetObjS2(LW, TEXT("HeaderBanner"))) != nullptr &&
+                                        LAS && LBS &&
+                                        FMath::IsNearlyEqual(LAS->GetAlignment().Y, 0.5f, 0.01f) &&
+                                        (LBS->GetPosition().Y - LAS->GetPosition().Y) >= 55.0f;
 
                 UWidget* RA = Cast<UWidget>(GetObjS2(RW, TEXT("TxtPlayerAlcohol")));
                 UWidget* RB = Cast<UWidget>(GetObjS2(RW, TEXT("PlAlcGaugeBox")));
                 UCanvasPanelSlot* RAS = RA ? Cast<UCanvasPanelSlot>(RA->Slot) : nullptr;
                 UCanvasPanelSlot* RBS = RB ? Cast<UCanvasPanelSlot>(RB->Slot) : nullptr;
-                const bool bRightClean = GetObjS2(RW, TEXT("ImgHeaderBannerBg")) == nullptr &&
-                                         Cast<UBorder>(GetObjS2(RW, TEXT("HeaderBanner"))) != nullptr &&
-                                         RAS && RBS && (RBS->GetPosition().Y - RAS->GetPosition().Y) >= 114.0f;
+                const bool bRightClean = GetObjS2(RW, TEXT("ImgHeaderBannerBg")) != nullptr &&
+                                         Cast<UOverlay>(GetObjS2(RW, TEXT("HeaderBanner"))) != nullptr &&
+                                         RAS && RBS &&
+                                         FMath::IsNearlyEqual(RAS->GetAlignment().Y, 0.5f, 0.01f) &&
+                                         (RBS->GetPosition().Y - RAS->GetPosition().Y) >= 50.0f;
                 bBadgeAndScreensOk = bBadgeNoClip && bLeftClean && bRightClean;
             }
         }
-        Check(bBadgeAndScreensOk, TEXT("V11Snap3 GlassBadge no bottom clip, clean UBorder monitor headers & intox-bar separation"));
+        Check(bBadgeAndScreensOk, TEXT("V11Snap4 GlassBadge no bottom clip, cropped T_DGR_HeadingFrame UOverlay headers & centered intox-bar gap"));
 
         // 8b. ESC DGR STATUS button: bottom-right corner, dark Quit style, crisp shadowless white text
         bool bEscBtnOk = false;

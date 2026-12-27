@@ -86,9 +86,11 @@ bool FinalizeDiegeticSyncOnGM(
                 FK2Arg::Named(TEXT("ActiveSoulsCount"), R.Var(TEXT("RepActivePlayerSoulsCount"))),
                 FK2Arg::Named(TEXT("HandCards"),        R.Var(TEXT("RepActiveHandCards"))),
                 FK2Arg::Named(TEXT("HandRanks"),        R.Var(TEXT("RepActiveHandRanks"))),
-                FK2Arg::Named(TEXT("BoardDrinkIDs"),    R.ExtGet(Cr, CoreClass, TEXT("BoardDrinkIDs"))),
-                FK2Arg::Named(TEXT("BoardGlassOpened"), R.ExtGet(Cr, CoreClass, TEXT("BoardGlassOpened"))),
-                FK2Arg::Named(TEXT("BoardGlassBroken"), R.ExtGet(Cr, CoreClass, TEXT("BoardGlassBroken"))),
+                FK2Arg::Named(TEXT("BoardDrinkIDs"),         R.ExtGet(Cr, CoreClass, TEXT("BoardDrinkIDs"))),
+                FK2Arg::Named(TEXT("BoardGlassOpened"),      R.ExtGet(Cr, CoreClass, TEXT("BoardGlassOpened"))),
+                FK2Arg::Named(TEXT("BoardGlassBroken"),      R.ExtGet(Cr, CoreClass, TEXT("BoardGlassBroken"))),
+                FK2Arg::Named(TEXT("BoardGlassMultipliers"), R.ExtGet(Cr, CoreClass, TEXT("BoardGlassMultipliers"))),
+                FK2Arg::Named(TEXT("AllowedTrickID"),        R.ExtGet(Cr, CoreClass, TEXT("AllowedTrickID"))),
             });
             FK2Val Seat = R.Var(TEXT("SeatController"));
             R.If(Seat.IsValidObj(), [&] {

@@ -1,8 +1,10 @@
 #include "DGRK2PlayerHUDInternal.h"
+#include "DGRK2DevCheats.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "CommunicationComponent.h"
 #include "Components/Button.h"
+#include "Engine/Texture2D.h"
 #include "Kismet/KismetInputLibrary.h"
 #include "WindowWidget.h"
 
@@ -446,12 +448,35 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         Ev.End();
     }
 
+    // Async preload Pukey Kiss 4K SubUV pages on HUD Construct so playback never hitches mid-cutscene
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage1Loaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
+            Ev.Set(TEXT("CachedPukeyTex1"), Tex);
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage0Loaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
+            Ev.Set(TEXT("CachedPukeyTex0"), Tex);
+        });
+        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page1.T_DGR_PukeyKiss_Page1")), TEXT("HandlePukeyPage1Loaded"));
+        Ev.End();
+    }
+
     // 13. Event Construct (bind live buttons + native Cyrillic font + coin icons + dwarf subtitle hook)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         for (const FBtnBind& B : Binds) {
             Ev.BindDelegate(Ev.Var(B.Btn), UButton::StaticClass(), B.Del, B.Ev);
         }
+        Ev.BindDelegate(Ev.Var(TEXT("BtnPouredBeers")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_PouredBeersToggle"));
+        BindDevCheatEventsInHUDConstruct(Ev);
         EmitConstructFonts(Ev, {
             { TEXT("TxtPhaseHint"), 15 }, { TEXT("TxtStandUp"), 15 }, { TEXT("TxtStopGame"), 15 },
             { TEXT("TxtConfirmStop"), 24 }, { TEXT("TxtStopCoin"), 18 },
@@ -460,19 +485,26 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             { TEXT("TxtCardHoverCost"), 20 },
             { TEXT("TxtGlassTipBeerName"), 16 }, { TEXT("TxtGlassTipBeerAlc"), 16 },
             { TEXT("TxtGlassTipBeerDesc"), 13 }, { TEXT("TxtGlassTipCardName"), 14 }, { TEXT("TxtGlassTipCardDesc"), 12 },
+            { TEXT("TxtPouredBeersBtn"), 14 }, { TEXT("TxtPouredBeersTitle"), 14 }, { TEXT("TxtPouredBeersNote"), 12 },
+            { TEXT("TxtPouredBeerName0"), 13 }, { TEXT("TxtPouredBeerName1"), 13 }, { TEXT("TxtPouredBeerName2"), 13 },
+            { TEXT("TxtPouredBeerAlc0"), 14 }, { TEXT("TxtPouredBeerAlc1"), 14 }, { TEXT("TxtPouredBeerAlc2"), 14 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
         }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         SetImageFromPath(Ev, TEXT("ImgCoinLeft"),    Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgCoinRight"),   Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
+        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), TEXT("HandlePukeyPage0Loaded"));
         Ev.End();
     }
 
-    // 14. Event Tick (hand hover lift + 3D raycast hover sync + Trick Tax badge projection)
+    // 14. Event Tick (hand hover lift + Pukey Kiss 1P video + 3D raycast hover sync + Trick Tax badge projection)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Tick"), Diag);
         Ev.If(Ev.Var(TEXT("bLastVisible")), [&] {
+            Ev.SelfCall(TEXT("TickPukeyKissVideo"), {
+                FK2Arg::Named(TEXT("DeltaSeconds"), Ev.Param(TEXT("InDeltaTime"))),
+            });
             auto HoverLift = [&](FName HovV, FName AlphaV, FName VisV) {
                 FK2Val Tgt = SelectFloat(Ev, Ev.Var(HovV), Ev.Float(1.0f), Ev.Float(0.0f));
                 FK2Val Interp = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo_Constant"), {

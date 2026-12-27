@@ -49,18 +49,19 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
 
     USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
-    RootSB->SetMaxDesiredWidth(460.0f);
+    RootSB->SetWidthOverride(390.0f);
+    RootSB->SetMaxDesiredWidth(390.0f);
     RootSB->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     UI.Tree->RootWidget = RootSB;
 
     UBorder* PadWrap = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterPadBorder"));
     PadWrap->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
-    PadWrap->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 58.0f)); // Keeps clear of CloseButton at bottom of Preview
+    PadWrap->SetPadding(FMargin(0.0f));
     RootSB->SetContent(PadWrap);
 
     UBorder* Frame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CardInfoFrame"));
-    Frame->SetBrushColor(FLinearColor(0.065f, 0.055f, 0.088f, 0.94f));
-    Frame->SetPadding(FMargin(12.0f, 8.0f));
+    Frame->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
+    Frame->SetPadding(FMargin(12.0f, 10.0f));
     PadWrap->SetContent(Frame);
 
     UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardInfoVBox"));
@@ -72,7 +73,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
     UTextBlock* AlcTB = UI.AddTextBlock(TEXT("TxtDGRAlcohol"), TEXT("+1"), 14, Theme.Gold, true);
-    AlcTB->SetAutoWrapText(true);
+    AlcTB->SetAutoWrapText(false);
     if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(AlcTB)) {
         HS->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
         HS->SetHorizontalAlignment(HAlign_Right);
@@ -90,11 +91,14 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
         HS->SetVerticalAlignment(VAlign_Top);
     }
     UVerticalBox* TxtCol = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TxtCol"));
+    FFloatProperty* WrapAtProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"));
     UTextBlock* NameTB = UI.AddTextBlock(TEXT("TxtCardName"), TEXT(""), 14, Theme.Gold, true);
     NameTB->SetAutoWrapText(true);
+    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(NameTB, 290.0f);
     TxtCol->AddChildToVerticalBox(NameTB);
     UTextBlock* DescTB = UI.AddTextBlock(TEXT("TxtCardDesc"), TEXT(""), 12, Theme.White);
     DescTB->SetAutoWrapText(true);
+    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(DescTB, 290.0f);
     if (UVerticalBoxSlot* DS = TxtCol->AddChildToVerticalBox(DescTB)) {
         DS->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 0.0f));
     }

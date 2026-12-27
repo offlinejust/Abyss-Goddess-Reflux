@@ -28,7 +28,14 @@ namespace {
 
 void FemmeLoadTexToVar(FK2Builder& F, const FK2Val& PathStr, FName DestVar) {
     F.IfElse(K2Ops::StringLength(F, PathStr) > 0, [&] {
-        F.Set(DestVar, F.LoadAsset(PathStr, UTexture2D::StaticClass()));
+        FK2Val Cached;
+        F.IfElse(F.MapTryGet(F.Var(TEXT("AtlasTexCache")), PathStr, Cached), [&] {
+            F.Set(DestVar, Cached);
+        }, [&] {
+            FK2Val Loaded = F.LoadAsset(PathStr, UTexture2D::StaticClass());
+            F.If(Loaded.IsValidObj(), [&] { F.MapAdd(F.Var(TEXT("AtlasTexCache")), PathStr, Loaded); });
+            F.Set(DestVar, Loaded);
+        });
     }, [&] {
         F.Set(DestVar, F.NullObj(UTexture2D::StaticClass()));
     });
@@ -167,6 +174,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("CurrentMouthState"),     IntT,  TEXT("0"));
     AddV(TEXT("bIsSpeaking"),           BoolT, TEXT("false"));
     AddV(TEXT("LastVoiceDuration"),     FltT,  TEXT("0.0"));
+    AddV(TEXT("VoiceSafetyTimer"),      FltT,  TEXT("0.0"));
 
     AddV(TEXT("VfxOverlayMID"),      MidT);
     AddV(TEXT("VfxCols"),            IntT,  TEXT("1"));
@@ -188,6 +196,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("bPendingCombatAfterReturn"), BoolT, TEXT("false"), true, false);
     AddV(TEXT("BackroomMoveSegment"),       IntT,  TEXT("0"));
     AddV(TEXT("BackroomTransitionCount"),   IntT,  TEXT("0"));
+    AddV(TEXT("AtlasTexCache"),             FK2Emitter::PinMap(StrT, TexT));
+    AddV(TEXT("PreloadQueuePaths"),         FK2Emitter::PinArray(StrT));
+    AddV(TEXT("PreloadQueueIdx"),           IntT,  TEXT("0"));
 
     // Forward-declare cross-file functions
     {
@@ -587,11 +598,13 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         });
         F.IfElse(F.Param(TEXT("InSound")).IsValidObj(), [&] {
             F.Set(TEXT("LastVoiceDuration"), F.ExtGet(F.Param(TEXT("InSound")), USoundBase::StaticClass(), TEXT("Duration")));
+            F.Set(TEXT("VoiceSafetyTimer"),  K2Ops::FMax(F, F.Var(TEXT("LastVoiceDuration")), F.Float(0.5f)) + 0.75f);
             F.CallOn(F.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), F.Param(TEXT("InSound"))) });
             F.Set(TEXT("bIsSpeaking"), true);
             F.CallOn(F.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("Play"), { F.Float(0.0f) });
         }, [&] {
             F.Set(TEXT("LastVoiceDuration"), 0.0f);
+            F.Set(TEXT("VoiceSafetyTimer"),  0.0f);
         });
         F.End();
     }
@@ -686,7 +699,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
                     FK2Val Asp = K2Ops::IntToFloat(F, OW) / K2Ops::IntToFloat(F, K2Ops::MaxInt(F, OH, F.Int(1)));
                     FK2Val AspClp = K2Ops::ClampFloat(F, Asp, F.Float(0.5f), F.Float(2.5f));
-                    K2Ops::SetComponentRelScale(F, F.Var(TEXT("VfxOverlayPlane")), K2Ops::MakeVector(F, AspClp * 0.68f, F.Float(0.68f), F.Float(1.0f)));
+                    K2Ops::SetComponentRelScale(F, F.Var(TEXT("VfxOverlayPlane")), K2Ops::MakeVector(F, AspClp * 0.95f, F.Float(0.95f), F.Float(1.0f)));
                     K2Ops::SetComponentVisibility(F, F.Var(TEXT("VfxOverlayPlane")), F.Bool(true));
                 });
             }, [&] {

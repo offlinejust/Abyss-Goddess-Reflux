@@ -12,6 +12,8 @@
 #include "FSDGameUserSettings.h"
 #include "GameFramework/Actor.h"
 #include "InstantUsable.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundClass.h"
@@ -75,6 +77,9 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("bLastPushedJukeboxDance"), BoolT, { TEXT("false") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"),     IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("SyncCallCount"),      IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("BgmCache"),           FK2Emitter::PinMap(StrT, FK2Emitter::PinObject(USoundBase::StaticClass())), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PendingBgmPath"),     StrT,  { TEXT("") },      Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PendingBgmStartT"),   FltT,  { TEXT("0.0") },   Diag);
 
     // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure]
     {
@@ -156,7 +161,62 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         return R;
     };
 
-    // 4. SyncMusicPlayback() + OnRep_MusicStateCode
+    // 4. PlayLoadedBgmTrack + Async BGM Load Events + SyncMusicPlayback() + OnRep_MusicStateCode
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("PlayLoadedBgmTrack"), Diag, {
+            FK2ParamSpec::In(TEXT("InSound"),  FK2Emitter::PinObject(USoundBase::StaticClass())),
+            FK2ParamSpec::In(TEXT("InPath"),   StrT),
+            FK2ParamSpec::In(TEXT("InStartT"), FltT),
+        });
+        F.If(F.Param(TEXT("InSound")).IsValidObj(), [&] {
+            F.Set(TEXT("CurrentTrackPath"), F.Param(TEXT("InPath")));
+            F.Set(TEXT("bUseChannelB"), !F.Var(TEXT("bUseChannelB")));
+            auto Crossfade = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
+                F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
+                    FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)),
+                    FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
+                });
+                F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), F.Param(TEXT("InSound"))) });
+                F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
+                    FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
+                    FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
+                    FK2Arg::Named(TEXT("StartTime"),       F.Param(TEXT("InStartT"))),
+                });
+            };
+            F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
+                                                  [&] { Crossfade(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
+        });
+        F.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleBgmAsyncLoaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), USoundBase::StaticClass(), [&](const FK2Val& Snd) {
+            FK2Val ActualPath = Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetPathName"), { Snd });
+            Ev.If(K2Ops::StringLength(Ev, ActualPath) > 0, [&] {
+                Ev.MapAdd(Ev.Var(TEXT("BgmCache")), ActualPath, Snd);
+                FK2Val IsTarget = K2Ops::StringEqualsIgnoreCase(Ev, ActualPath, Ev.Var(TEXT("PendingBgmPath")));
+                Ev.If(Ev.BoolAnd(Ev.BoolAnd(Ev.Var(TEXT("MusicStateCode")) > 0, IsTarget),
+                                 Ev.Var(TEXT("CurrentTrackPath")) != ActualPath), [&] {
+                    Ev.SelfCall(TEXT("PlayLoadedBgmTrack"), {
+                        FK2Arg::Named(TEXT("InSound"),  Snd),
+                        FK2Arg::Named(TEXT("InPath"),   ActualPath),
+                        FK2Arg::Named(TEXT("InStartT"), Ev.Var(TEXT("PendingBgmStartT"))),
+                    });
+                });
+            });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("RequestAsyncLoadBgm"), Diag, {
+            FK2ParamSpec::In(TEXT("InPath"), StrT),
+        });
+        Ev.AsyncLoadAsset(Ev.Param(TEXT("InPath")), TEXT("HandleBgmAsyncLoaded"));
+        Ev.End();
+    }
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncMusicPlayback"), Diag);
         F.Set(TEXT("SyncCallCount"), F.Var(TEXT("SyncCallCount")) + 1);
@@ -203,24 +263,17 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                         FK2Arg::Named(TEXT("Offset"),   Off),
                     });
                 });
-                FK2Val Snd = F.LoadAsset(Path, USoundBase::StaticClass());
-                F.If(Snd.IsValidObj(), [&] {
-                    F.Set(TEXT("CurrentTrackPath"), Path);
-                    F.Set(TEXT("bUseChannelB"), !F.Var(TEXT("bUseChannelB")));
-                    auto Crossfade = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
-                        F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
-                            FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)),
-                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
-                        });
-                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), Snd) });
-                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
-                            FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
-                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
-                            FK2Arg::Named(TEXT("StartTime"),       F.Var(TEXT("L_StartT"))),
-                        });
-                    };
-                    F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
-                                                          [&] { Crossfade(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
+                FK2Val CachedSnd;
+                F.IfElse(F.MapTryGet(F.Var(TEXT("BgmCache")), Path, CachedSnd), [&] {
+                    F.SelfCall(TEXT("PlayLoadedBgmTrack"), {
+                        FK2Arg::Named(TEXT("InSound"),  CachedSnd),
+                        FK2Arg::Named(TEXT("InPath"),   Path),
+                        FK2Arg::Named(TEXT("InStartT"), F.Var(TEXT("L_StartT"))),
+                    });
+                }, [&] {
+                    F.Set(TEXT("PendingBgmPath"),   Path);
+                    F.Set(TEXT("PendingBgmStartT"), F.Var(TEXT("L_StartT")));
+                    F.SelfCall(TEXT("RequestAsyncLoadBgm"), { FK2Arg::Named(TEXT("InPath"), Path) });
                 });
             });
         }, [&] {

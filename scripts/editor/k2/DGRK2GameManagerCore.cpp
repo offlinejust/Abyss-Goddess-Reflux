@@ -238,6 +238,11 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_020")),
             F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_050")),
             F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_060")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_000")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_010")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_070")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_080")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_090")),
             F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_010")),
             F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_020")),
             F.Name(TEXT("BATTLE_B-CONFIRM_PHASE020_020")),
@@ -246,10 +251,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         });
         F.Local(TEXT("PickIdx"), F.Int(0));
         FK2Val LastIdx = F.Var(TEXT("LastTipVoiceIdx"));
-        F.IfElse(F.BoolAnd(LastIdx >= 0, LastIdx < 10), [&] {
-            F.Set(TEXT("PickIdx"), (LastIdx + K2Ops::RandomIntInRange(F, F.Int(1), F.Int(9))) % 10);
+        F.IfElse(F.BoolAnd(LastIdx >= 0, LastIdx < 15), [&] {
+            F.Set(TEXT("PickIdx"), (LastIdx + K2Ops::RandomIntInRange(F, F.Int(1), F.Int(14))) % 15);
         }, [&] {
-            F.Set(TEXT("PickIdx"), K2Ops::RandomIntInRange(F, F.Int(0), F.Int(9)));
+            F.Set(TEXT("PickIdx"), K2Ops::RandomIntInRange(F, F.Int(0), F.Int(14)));
         });
         F.Set(TEXT("LastTipVoiceIdx"), F.Var(TEXT("PickIdx")));
         F.Set(TEXT("VoiceRow"), F.ArrGet(Pool, F.Var(TEXT("PickIdx"))));

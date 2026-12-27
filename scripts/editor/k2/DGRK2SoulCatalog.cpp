@@ -365,7 +365,7 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
             FK2Arg::Out(Mult, TEXT("CoinMult")),
             FK2Arg::Out(Drw,  TEXT("BlessedDrawBonus")),
         });
-        F.Set(TEXT("bIsPassiveSlot"), Cat >= 6);
+        F.Set(TEXT("bIsPassiveSlot"), F.BoolOr(Cat == 6, Cat == 8));
         F.If(bF, [&] {
             F.If(Cat == 1, [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("Открыть особый напиток и карту"), TEXT("Unlock special drink & card"))); });
             F.If(Cat == 2, [&] { F.Set(TEXT("ShortEffect"), Sel(TEXT("Ранг особой карты +1"), TEXT("Special card rank +1"))); });

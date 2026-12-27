@@ -160,6 +160,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
         K2Ops::ClearSelfTimer(F, TEXT("TriggerIntoxGainAnimation"));
+        K2Ops::ClearSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));

@@ -648,6 +648,17 @@ FK2Val FK2Builder::LoadAsset(const FK2Val& PathStrVal, UClass* TargetClass) {
     return CastVal(Loaded, TargetClass);
 }
 
+void FK2Builder::AsyncLoadAsset(const FK2Val& PathStrVal, FName OnLoadedEventName) {
+    if (!CurrentExec) return;
+    if (!Em.bIsEventGraph) { Em.Diag.Error(TEXT("AsyncLoadAsset"), TEXT("EventGraph only")); return; }
+    FK2Val SoftRef = Call(UKismetSystemLibrary::StaticClass(), TEXT("Conv_SoftObjPathToSoftObjRef"),
+        { Call(UKismetSystemLibrary::StaticClass(), TEXT("MakeSoftObjectPath"), { PathStrVal }) });
+    UK2Node_CreateDelegate* CD = Em.SpawnNode<UK2Node_CreateDelegate>([OnLoadedEventName](UK2Node_CreateDelegate* N) { N->SetFunction(OnLoadedEventName); }, true);
+    if (!CD) return;
+    UEdGraphPin* DP = CD->GetDelegateOutPin();
+    Call(UKismetSystemLibrary::StaticClass(), TEXT("LoadAsset"), { FK2Arg::Named(TEXT("Asset"), SoftRef), FK2Arg::Named(TEXT("OnLoaded"), MakeVal(DP, DP->PinType)) });
+}
+
 FK2Val FK2Builder::CreateWidget(UClass* WidgetClass, const FK2Val& OwningPlayerVal) {
     FK2Val Created = Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Create"), {
         FK2Arg::Named(TEXT("WidgetType"), Cls(WidgetClass)),

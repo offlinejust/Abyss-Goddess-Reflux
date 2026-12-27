@@ -151,17 +151,17 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                  ClipBox->GetVisibility() == ESlateVisibility::HitTestInvisible;
             const bool bGhostOk = bClipOk && GhostImg && BrushTex &&
                                   BrushTex->GetName().Contains(TEXT("T_DGR_SubUV_PF_GHOST_A")) &&
-                                  FMath::IsNearlyEqual(SlotSz.X, 1800.0f) &&
-                                  FMath::IsNearlyEqual(SlotSz.Y, 1800.0f) &&
+                                  FMath::IsNearlyEqual(SlotSz.X, 3600.0f) &&
+                                  FMath::IsNearlyEqual(SlotSz.Y, 3600.0f) &&
                                   GhostImg->Brush.DrawAs == ESlateBrushDrawType::Image &&
                                   GhostImg->GetVisibility() == ESlateVisibility::HitTestInvisible;
             Check(bGhostOk,
                   FString::Printf(TEXT("V1Snap2 #1b: ImgSoulGhost renders native UTexture2D SubUV inside ClipToBounds (clip=%d tex=%s sz=%.0fx%.0f)"),
                                   bClipOk ? 1 : 0, BrushTex ? *BrushTex->GetName() : TEXT("NULL"), SlotSz.X, SlotSz.Y));
 
-            // #1c: QuickEffectCard & DialogueBox AutoSize=true and TxtCoinsInfo AutoWrapText=true
-            UBorder* QuickCard = Cast<UBorder>(GetObj(Hud, TEXT("QuickEffectCard")));
-            UCanvasPanelSlot* QuickSlot = QuickCard ? Cast<UCanvasPanelSlot>(QuickCard->Slot) : nullptr;
+            // #1c: RightInfoStack (wrapping QuickEffectCard + ReplaceSlotsPanel) & DialogueBox AutoSize=true and TxtCoinsInfo AutoWrapText=true
+            UWidget* RightStack = Cast<UWidget>(GetObj(Hud, TEXT("RightInfoStack")));
+            UCanvasPanelSlot* QuickSlot = RightStack ? Cast<UCanvasPanelSlot>(RightStack->Slot) : nullptr;
             UBorder* DiagBox = Cast<UBorder>(GetObj(Hud, TEXT("DialogueBox")));
             UCanvasPanelSlot* DiagSlot = DiagBox ? Cast<UCanvasPanelSlot>(DiagBox->Slot) : nullptr;
             UTextBlock* CoinsTxt = Cast<UTextBlock>(GetObj(Hud, TEXT("TxtCoinsInfo")));

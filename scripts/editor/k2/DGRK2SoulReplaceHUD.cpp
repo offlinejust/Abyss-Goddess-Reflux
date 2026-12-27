@@ -25,7 +25,9 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFunctionLibrary.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetInputLibrary.h"
+#include "Sound/SoundBase.h"
 #include "WidgetBlueprint.h"
 #include "WindowManager.h"
 #include "WindowWidget.h"
@@ -79,21 +81,21 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         S->SetOffsets(FMargin(0.0f));
     }
 
-    // 1. Floating animated Soul Ghost sprite: native UTexture2D SubUV atlas clipped to 360x360 (avoids DRG MD_UI incompatibility)
+    // 1. Floating animated Soul Ghost sprite: native UTexture2D SubUV atlas clipped to 720x720 (2x larger original DGR sprite)
     UCanvasPanel* GhostClipBox = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("GhostClipBox"));
     GhostClipBox->SetVisibility(ESlateVisibility::HitTestInvisible);
     GhostClipBox->SetClipping(EWidgetClipping::ClipToBounds);
     if (UCanvasPanelSlot* CS = ModalOverlay->AddChildToCanvas(GhostClipBox)) {
         CS->SetAnchors(FAnchors(0.5f, 0.42f, 0.5f, 0.42f));
         CS->SetAlignment(FVector2D(0.5f, 0.5f));
-        CS->SetOffsets(FMargin(0.0f, 0.0f, 360.0f, 360.0f));
+        CS->SetOffsets(FMargin(0.0f, 0.0f, 720.0f, 720.0f));
     }
-    UImage* ImgSoulGhost = UI.AddImage(TEXT("ImgSoulGhost"), FVector2D(1800.0f, 1800.0f), DefGhostTex);
+    UImage* ImgSoulGhost = UI.AddImage(TEXT("ImgSoulGhost"), FVector2D(3600.0f, 3600.0f), DefGhostTex);
     ImgSoulGhost->SetVisibility(ESlateVisibility::HitTestInvisible);
     if (UCanvasPanelSlot* GS = GhostClipBox->AddChildToCanvas(ImgSoulGhost)) {
         GS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
         GS->SetAlignment(FVector2D(0.0f, 0.0f));
-        GS->SetOffsets(FMargin(0.0f, 0.0f, 1800.0f, 1800.0f));
+        GS->SetOffsets(FMargin(0.0f, 0.0f, 3600.0f, 3600.0f));
     }
 
     // 2. Bottom-center DGR Dialogue Box (AutoSize with fixed width so long RU/EN lines never overflow)
@@ -116,13 +118,60 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         VS->SetHorizontalAlignment(HAlign_Fill);
     }
 
-    // 3. Compact Quick-Effect Info Card (AutoSize + USizeBox width + wrapped coins line so text always fits inside border)
-    UBorder* QuickCard = UI.AddCanvasBorder(ModalOverlay, TEXT("QuickEffectCard"),
-        FAnchors(0.5f, 1.0f, 0.5f, 1.0f), FMargin(396.0f, -190.0f, 0.0f, 0.0f),
-        FVector2D(0.0f, 1.0f), FLinearColor(0.05f, 0.04f, 0.09f, 0.88f), false, FMargin(18.0f, 14.0f), true);
+    // 3. Right-side vertical stack: ReplaceSlotsPanel (top, auto-collapsed) ABOVE QuickEffectCard (bottom),
+    //    bottom-aligned with DialogueBox at -190 so 4+ wrapped soul slots grow UPWARD and NEVER overlap QuickEffectCard.
+    UVerticalBox* RightStack = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("RightInfoStack"));
+    if (UCanvasPanelSlot* RS = ModalOverlay->AddChildToCanvas(RightStack)) {
+        RS->SetAnchors(FAnchors(0.5f, 1.0f, 0.5f, 1.0f));
+        RS->SetOffsets(FMargin(396.0f, -190.0f, 0.0f, 0.0f));
+        RS->SetAlignment(FVector2D(0.0f, 1.0f));
+        RS->SetAutoSize(true);
+    }
+
+    // 3a. SoulCap Replacement Slot Panel (placed above QuickEffectCard inside RightInfoStack)
+    UBorder* RepPanel = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ReplaceSlotsPanel"));
+    RepPanel->SetBrushColor(FLinearColor(0.05f, 0.04f, 0.09f, 0.90f));
+    RepPanel->SetPadding(FMargin(14.0f, 10.0f));
+    RepPanel->SetVisibility(ESlateVisibility::Collapsed);
+    if (UVerticalBoxSlot* RPS = RightStack->AddChildToVerticalBox(RepPanel)) {
+        RPS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+        RPS->SetHorizontalAlignment(HAlign_Fill);
+    }
+    USizeBox* RepSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ReplaceSlotsSizeBox"));
+    RepSizeBox->SetWidthOverride(436.0f);
+    RepPanel->SetContent(RepSizeBox);
+    UVerticalBox* RepVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ReplaceVBox"));
+    RepSizeBox->SetContent(RepVBox);
+    UTextBlock* RepHdr = UI.AddTextBlock(TEXT("TxtReplaceHeader"), TEXT("SELECT SLOT TO REPLACE"), 15, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), true);
+    RepHdr->SetAutoWrapText(true);
+    RepHdr->SetJustification(ETextJustify::Center);
+    if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(RepHdr)) {
+        VS->SetPadding(FMargin(0, 0, 0, 6));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+    for (int32 i = 0; i < 7; ++i) {
+        UButton* Btn = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), *FString::Printf(TEXT("BtnSlot%d"), i));
+        Btn->SetBackgroundColor(FLinearColor(0.14f, 0.11f, 0.20f, 0.95f));
+        Btn->SetVisibility(ESlateVisibility::Collapsed);
+        UTextBlock* SlotTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtSlot%d"), i), TEXT("Slot"), 15, FLinearColor(0.95f, 0.96f, 1.0f, 1.0f), true);
+        SlotTB->SetAutoWrapText(true);
+        Btn->SetContent(SlotTB);
+        if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(Btn)) {
+            VS->SetPadding(FMargin(0, 0, 0, 4));
+            VS->SetHorizontalAlignment(HAlign_Fill);
+        }
+    }
+
+    // 3b. Compact Quick-Effect Info Card (AutoSize + matching width inside RightInfoStack)
+    UBorder* QuickCard = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("QuickEffectCard"));
+    QuickCard->SetBrushColor(FLinearColor(0.05f, 0.04f, 0.09f, 0.88f));
+    QuickCard->SetPadding(FMargin(18.0f, 14.0f));
+    if (UVerticalBoxSlot* QCS = RightStack->AddChildToVerticalBox(QuickCard)) {
+        QCS->SetHorizontalAlignment(HAlign_Fill);
+    }
     USizeBox* QuickSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("QuickSizeBox"));
-    QuickSizeBox->SetWidthOverride(344.0f);
-    QuickSizeBox->SetMinDesiredHeight(120.0f);
+    QuickSizeBox->SetWidthOverride(428.0f);
+    QuickSizeBox->SetMinDesiredHeight(116.0f);
     UVerticalBox* QuickVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("QuickVBox"));
     QuickSizeBox->SetContent(QuickVBox);
     QuickCard->SetContent(QuickSizeBox);
@@ -187,36 +236,6 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     };
     MakeHandObi(true,  TEXT("BoxHandLeft"),  TEXT("ImgObiLeft"),  TEXT("TxtCancel"),        TEXT("BtnCancel"),        ObiNormL);
     MakeHandObi(false, TEXT("BoxHandRight"), TEXT("ImgObiRight"), TEXT("TxtConfirmAbsorb"), TEXT("BtnConfirmAbsorb"), ObiNormR);
-
-    // 5. SoulCap Replacement Slot Panel (AutoSize + USizeBox + wrapped header/slots so Russian text never overflows)
-    UBorder* RepPanel = UI.AddCanvasBorder(ModalOverlay, TEXT("ReplaceSlotsPanel"),
-        FAnchors(1.0f, 0.5f, 1.0f, 0.5f), FMargin(-42.0f, -40.0f, 0.0f, 0.0f),
-        FVector2D(1.0f, 0.5f), FLinearColor(0.05f, 0.04f, 0.09f, 0.90f), false, FMargin(16.0f, 12.0f), true);
-    RepPanel->SetVisibility(ESlateVisibility::Collapsed);
-    USizeBox* RepSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ReplaceSlotsSizeBox"));
-    RepSizeBox->SetWidthOverride(460.0f);
-    RepPanel->SetContent(RepSizeBox);
-    UVerticalBox* RepVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ReplaceVBox"));
-    RepSizeBox->SetContent(RepVBox);
-    UTextBlock* RepHdr = UI.AddTextBlock(TEXT("TxtReplaceHeader"), TEXT("SELECT SLOT TO REPLACE"), 16, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), true);
-    RepHdr->SetAutoWrapText(true);
-    RepHdr->SetJustification(ETextJustify::Center);
-    if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(RepHdr)) {
-        VS->SetPadding(FMargin(0, 0, 0, 8));
-        VS->SetHorizontalAlignment(HAlign_Fill);
-    }
-    for (int32 i = 0; i < 7; ++i) {
-        UButton* Btn = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), *FString::Printf(TEXT("BtnSlot%d"), i));
-        Btn->SetBackgroundColor(FLinearColor(0.14f, 0.11f, 0.20f, 0.95f));
-        Btn->SetVisibility(ESlateVisibility::Collapsed);
-        UTextBlock* SlotTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtSlot%d"), i), TEXT("Slot"), 16, FLinearColor(0.95f, 0.96f, 1.0f, 1.0f), true);
-        SlotTB->SetAutoWrapText(true);
-        Btn->SetContent(SlotTB);
-        if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(Btn)) {
-            VS->SetPadding(FMargin(0, 0, 0, 6));
-            VS->SetHorizontalAlignment(HAlign_Fill);
-        }
-    }
 
     UI.MarkAllVariables();
     TArray<UWidget*> AllWidgets;
@@ -298,8 +317,8 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
                 F.If(Slot.IsValidObj(), [&] {
                     F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetSize"), {
                         FK2Arg::Named(TEXT("InSize"), MakeVector2D(F,
-                            IntToFloat(F, F.Var(TEXT("GhostCols"))) * 360.0f,
-                            IntToFloat(F, F.Var(TEXT("GhostRows"))) * 360.0f)),
+                            IntToFloat(F, F.Var(TEXT("GhostCols"))) * 720.0f,
+                            IntToFloat(F, F.Var(TEXT("GhostRows"))) * 720.0f)),
                     });
                 });
             });
@@ -383,6 +402,23 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
         });
         SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::SelfHitTestInvisible);
+        // Original DGR soul inspect & subtle dialogue type SE
+        {
+            FK2Val SInt = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Interact.SW_DGR_Soul_Interact")), USoundBase::StaticClass());
+            F.If(SInt.IsValidObj(), [&] {
+                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
+                    FK2Arg::Named(TEXT("Sound"), SInt),
+                    FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(0.95f)),
+                });
+            });
+            FK2Val STyp = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_TextType_SOUL.SW_DGR_TextType_SOUL")), USoundBase::StaticClass());
+            F.If(STyp.IsValidObj(), [&] {
+                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
+                    FK2Arg::Named(TEXT("Sound"), STyp),
+                    FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(0.55f)),
+                });
+            });
+        }
         FK2Val PC = F.Call(UUserWidget::StaticClass(), TEXT("GetOwningPlayer"));
         F.If(PC.IsValidObj(), [&] {
             F.CallOn(PC, AController::StaticClass(), TEXT("SetIgnoreMoveInput"), { FK2Arg::Named(TEXT("bNewMoveInput"), F.Bool(true)) });
@@ -424,8 +460,8 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
             FK2Val Row      = Fr / SafeCols;
             Tk.CallOn(Tk.Var(TEXT("ImgSoulGhost")), UWidget::StaticClass(), TEXT("SetRenderTranslation"), {
                 FK2Arg::Named(TEXT("Translation"), MakeVector2D(Tk,
-                    IntToFloat(Tk, Col) * -360.0f,
-                    IntToFloat(Tk, Row) * -360.0f)),
+                    IntToFloat(Tk, Col) * -720.0f,
+                    IntToFloat(Tk, Row) * -720.0f)),
             });
         });
         Tk.End();
@@ -592,6 +628,13 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         F.Set(TEXT("bModalVisible"),    false);
         SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Collapsed);
         F.IfElse(F.Var(TEXT("Spot")) >= 0, [&] {
+            FK2Val SConf = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Confess.SW_DGR_Soul_Confess")), USoundBase::StaticClass());
+            F.If(SConf.IsValidObj(), [&] {
+                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
+                    FK2Arg::Named(TEXT("Sound"), SConf),
+                    FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(1.0f)),
+                });
+            });
             F.Set(TEXT("bAbsorbAnimPlaying"), true);
             SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Visible);
             SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(2.95f), false);

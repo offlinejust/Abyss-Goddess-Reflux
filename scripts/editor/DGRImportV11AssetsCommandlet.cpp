@@ -296,6 +296,18 @@ bool ImportInlineDigitFont(const FString& PrimaryTtfPath, const FString& Fallbac
     return bOk;
 }
 
+int32 ImportV11UiTextures(const FString& RepoRoot) {
+    int32 Errors = 0;
+    const FString UiSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/v11"));
+    const FString UiDst = TEXT("/Game/DGR_Mod/UI/Common");
+    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("HELP_ICON.png")),             UiDst, TEXT("T_DGR_HelpIcon")))        ++Errors;
+    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("line_alcohol.png")),          UiDst, TEXT("T_DGR_LineAlcohol")))     ++Errors;
+    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("FRAME_HEADING_NORMAL.png")),  UiDst, TEXT("T_DGR_HeadingFrame")))    ++Errors;
+    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("T_DGR_PukeyKiss_Page0.png")), UiDst, TEXT("T_DGR_PukeyKiss_Page0"))) ++Errors;
+    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("T_DGR_PukeyKiss_Page1.png")), UiDst, TEXT("T_DGR_PukeyKiss_Page1"))) ++Errors;
+    return Errors;
+}
+
 int32 ImportPlatinumPhase(const FString& RepoRoot) {
     int32 Errors = 0;
     const FString MatFolder  = TEXT("/Game/DGR_Mod/Art/Materials");
@@ -359,11 +371,7 @@ int32 ImportPlatinumPhase(const FString& RepoRoot) {
         ++Errors;
     }
 
-    const FString UiSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/v11"));
-    const FString UiDst = TEXT("/Game/DGR_Mod/UI/Common");
-    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("HELP_ICON.png")),            UiDst, TEXT("T_DGR_HelpIcon")))     ++Errors;
-    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("line_alcohol.png")),         UiDst, TEXT("T_DGR_LineAlcohol")))  ++Errors;
-    if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("FRAME_HEADING_NORMAL.png")), UiDst, TEXT("T_DGR_HeadingFrame"))) ++Errors;
+    Errors += ImportV11UiTextures(RepoRoot);
 
     return Errors;
 }
@@ -661,6 +669,9 @@ int32 UDGRImportV11AssetsCommandlet::Main(const FString& Params) {
         if (!ImportUITexturePNG(FPaths::Combine(UiSrc, TEXT("HELP_ICON.png")), TEXT("/Game/DGR_Mod/UI/Common"), TEXT("T_DGR_HelpIcon"))) {
             ++Errors;
         }
+    }
+    if (Phase == TEXT("ui")) {
+        Errors += ImportV11UiTextures(RepoRoot);
     }
     if (Phase == TEXT("platinum") || Phase == TEXT("all")) {
         Errors += ImportPlatinumPhase(RepoRoot);

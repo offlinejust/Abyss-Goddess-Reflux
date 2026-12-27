@@ -1,4 +1,5 @@
 #include "DGRK2BarMenuPanel.h"
+#include "DGRK2DevCheats.h"
 
 #include "DGRBlueprintBuilder.h"
 #include "K2CommonOps.h"
@@ -194,6 +195,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         S->SetHorizontalAlignment(HAlign_Fill);
     }
 
+    AddDevCheatWidgetOnBarMenu(UI, MainVBox);
+
     // 4. Status notice text & Space Rig reset warning
     UTextBlock* NoticeTxt = UI.AddTextBlock(TEXT("StatusNoticeText"), TEXT(""), 12, FLinearColor(1.0f, 0.45f, 0.25f, 1.0f));
     NoticeTxt->SetAutoWrapText(true);
@@ -364,11 +367,13 @@ bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlu
         });
         Ev.End();
     }
+    AddDevCheatEventsOnBarMenu(PanelWBP, BridgeClass, Diag);
     {
         FK2Builder Ev = FK2Builder::BeginEvent(PanelWBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Ev.BindDelegate(Ev.Var(TEXT("BtnStartContinue")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleStartContinueClicked"));
         Ev.BindDelegate(Ev.Var(TEXT("BtnCashOut")),       UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleCashOutClicked"));
         Ev.BindDelegate(Ev.Var(TEXT("BtnHelpInfo")),      UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleHelpInfoClicked"));
+        BindDevCheatInBarMenuConstruct(Ev);
         EmitConstructFonts(Ev, {
             { TEXT("TitleText"), 17 }, { TEXT("StartContinueText"), 15 }, { TEXT("HardModeLabel"), 14 },
             { TEXT("CashOutText"), 13 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
