@@ -19,9 +19,12 @@
 #include "FirstPersonStaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "PlayerCharacter.h"
 
 namespace DGRK2 {
@@ -99,6 +102,36 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     InitProp(TEXT("FPPropMesh"), UFirstPersonStaticMeshComponent::StaticClass(), true);
     InitProp(TEXT("TPPropMesh"), UStaticMeshComponent::StaticClass(),            false);
 
+    auto InitSkelProp = [&](const TCHAR* Name, UClass* CompCls, bool bFP) {
+        USCS_Node* N = DGRBP::AddSCSComponent(BP, CompCls, Name, RootNode);
+        if (USkeletalMeshComponent* C = Cast<USkeletalMeshComponent>(N->ComponentTemplate)) {
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetGenerateOverlapEvents(false);
+            C->SetSimulatePhysics(false);
+            if (bFP) { C->SetCastShadow(false); C->bCastDynamicShadow = false; }
+            C->SetOnlyOwnerSee(bFP);
+            C->SetOwnerNoSee(!bFP);
+            C->SetVisibility(false, true);
+        }
+    };
+    InitSkelProp(TEXT("FPSkelPropMesh"), UFirstPersonSkeletalMeshComponent::StaticClass(), true);
+    InitSkelProp(TEXT("TPSkelPropMesh"), USkeletalMeshComponent::StaticClass(),            false);
+    UStaticMesh* CylSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    auto InitCable = [&](const TCHAR* Name, UClass* CompCls, bool bFP) {
+        USCS_Node* N = DGRBP::AddSCSComponent(BP, CompCls, Name, RootNode);
+        if (UStaticMeshComponent* C = Cast<UStaticMeshComponent>(N->ComponentTemplate)) {
+            if (CylSM) C->SetStaticMesh(CylSM);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetGenerateOverlapEvents(false);
+            C->SetCastShadow(false);
+            C->SetOnlyOwnerSee(bFP);
+            C->SetOwnerNoSee(!bFP);
+            C->SetVisibility(false, true);
+        }
+    };
+    InitCable(TEXT("FPSkelCable"), UFirstPersonStaticMeshComponent::StaticClass(), true);
+    InitCable(TEXT("TPSkelCable"), UStaticMeshComponent::StaticClass(),            false);
+
     USCS_Node* FPRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("FPCardFanRoot"), RootNode);
     USCS_Node* TPRootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("TPCardFanRoot"), RootNode);
     auto InitCardMesh = [&](USCS_Node* Node, bool bFP) {
@@ -143,6 +176,8 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     AddV(TEXT("SocketNameL"),          NameT,    TEXT("Dwarf_HandL_AttachSocket"));
     AddV(TEXT("CardBoneNameL"),        NameT,    TEXT("Dwarf_ArmLHand"));
     AddV(TEXT("FanHandCount"),         IntT,     TEXT("0"));
+    AddV(TEXT("ActiveFPClassPSC"),     FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()));
+    AddV(TEXT("ActiveTPClassPSC"),     FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()));
     AddV(TEXT("FanBattlePhase"),       IntT,     TEXT("0"));
     AddV(TEXT("FanHasSeated"),         BoolT,    TEXT("false"));
     AddV(TEXT("LocalHoveredCardIdx"),  IntT,     TEXT("-1"));
@@ -195,10 +230,12 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             AttachComp(TEXT("TPShotMesh"),    TPMesh, SockR);
             AttachComp(TEXT("FPShotMeshL"),   FPMesh, SockL);
             AttachComp(TEXT("TPShotMeshL"),   TPMesh, SockL);
-            AttachComp(TEXT("FPPropMesh"),    FPMesh, SockR);
-            AttachComp(TEXT("TPPropMesh"),    TPMesh, SockR);
-            AttachComp(TEXT("FPCardFanRoot"), FPMesh, BoneL);
-            AttachComp(TEXT("TPCardFanRoot"), TPMesh, BoneL);
+            AttachComp(TEXT("FPPropMesh"),     FPMesh, SockR);
+            AttachComp(TEXT("TPPropMesh"),     TPMesh, SockR);
+            AttachComp(TEXT("FPSkelPropMesh"), FPMesh, SockR);
+            AttachComp(TEXT("TPSkelPropMesh"), TPMesh, SockR);
+            AttachComp(TEXT("FPCardFanRoot"),  FPMesh, BoneL);
+            AttachComp(TEXT("TPCardFanRoot"),  TPMesh, BoneL);
 
             for (const TCHAR* ShotV : { TEXT("FPShotMesh"), TEXT("TPShotMesh"), TEXT("FPShotMeshL"), TEXT("TPShotMeshL") }) {
                 F.CallOn(F.Var(ShotV), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
@@ -226,7 +263,8 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             FK2Val Root = F.Var(TEXT("Root"));
             FK2Val None = F.Name(NAME_None);
             for (const TCHAR* CompV : { TEXT("FPShotMesh"), TEXT("TPShotMesh"), TEXT("FPShotMeshL"), TEXT("TPShotMeshL"),
-                                        TEXT("FPPropMesh"), TEXT("TPPropMesh"), TEXT("FPCardFanRoot"), TEXT("TPCardFanRoot") }) {
+                                        TEXT("FPPropMesh"), TEXT("TPPropMesh"), TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"),
+                                        TEXT("FPCardFanRoot"), TEXT("TPCardFanRoot") }) {
                 AttachComp(CompV, Root, None);
                 K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false), true);
             }
@@ -351,6 +389,138 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             for (const TCHAR* CompV : { TEXT("FPPropMesh"), TEXT("TPPropMesh") }) {
                 K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false));
             }
+        });
+
+        struct FSkelPropSpec { const TCHAR* Key; const TCHAR* MeshPath; bool bLeftHand; };
+        static const FSkelPropSpec SkelProps[4] = {
+            { TEXT("Class_Driller"),  TEXT("/Game/WeaponsNTools/FlameThrower/SK_Flamethrower_A.SK_Flamethrower_A"),             false },
+            { TEXT("Class_Engineer"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false },
+            { TEXT("Class_Scout"),    TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), true  },
+            { TEXT("Class_Gunner"),   TEXT("/Game/WeaponsNTools/Revolver/SK_Revolver_A.SK_Revolver_A"),                         false },
+        };
+        F.Local(TEXT("L_SkelMatched"), F.Bool(false));
+        FK2Val SnapRule2 = F.Enum(StaticEnum<EAttachmentRule>(), static_cast<int64>(EAttachmentRule::SnapToTarget));
+        for (const FSkelPropSpec& SP : SkelProps) {
+            F.If(F.Param(TEXT("PropId")) == F.Name(SP.Key), [&] {
+                F.Set(TEXT("L_SkelMatched"), true);
+                FK2Val SK = F.LoadAsset(F.Str(SP.MeshPath), USkeletalMesh::StaticClass());
+                FK2Val Ch = F.Var(TEXT("AttachedCharacter"));
+                F.IfAnd({ [&] { return SK.IsValidObj(); }, [&] { return Ch.IsValidObj(); } }, [&] {
+                    FK2Val FPMesh = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"));
+                    FK2Val TPMesh = F.ExtGet(Ch, ACharacter::StaticClass(), TEXT("Mesh"));
+                    FK2Val Sock   = F.Var(SP.bLeftHand ? TEXT("SocketNameL") : TEXT("SocketName"));
+                    auto BindSkel = [&](const TCHAR* CompV, const FK2Val& Parent) {
+                        FK2Val C = F.Var(CompV);
+                        F.CallOn(C, USkeletalMeshComponent::StaticClass(), TEXT("SetSkeletalMesh"), {
+                            FK2Arg::Named(TEXT("NewMesh"), SK),
+                            FK2Arg::Named(TEXT("bReinitPose"), F.Bool(true)),
+                        });
+                        F.If(Parent.IsValidObj(), [&] {
+                            F.CallOn(C, USceneComponent::StaticClass(), TEXT("K2_AttachToComponent"), {
+                                FK2Arg::Named(TEXT("Parent"),               Parent),
+                                FK2Arg::Named(TEXT("SocketName"),           Sock),
+                                FK2Arg::Named(TEXT("LocationRule"),         SnapRule2),
+                                FK2Arg::Named(TEXT("RotationRule"),         SnapRule2),
+                                FK2Arg::Named(TEXT("ScaleRule"),            SnapRule2),
+                                FK2Arg::Named(TEXT("bWeldSimulatedBodies"), F.Bool(false)),
+                            });
+                        });
+                        K2Ops::SetComponentRelScale(F, C, K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f));
+                        K2Ops::SetComponentVisibility(F, C, F.Bool(true));
+                    };
+                    BindSkel(TEXT("FPSkelPropMesh"), FPMesh);
+                    BindSkel(TEXT("TPSkelPropMesh"), TPMesh);
+                });
+            });
+        }
+        F.If(!F.Var(TEXT("L_SkelMatched")), [&] {
+            for (const TCHAR* CompV : { TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("FPSkelCable"), TEXT("TPSkelCable") }) {
+                K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false));
+            }
+        });
+        F.End();
+    }
+
+    // 4b. TriggerClassTrickVFX(PropId, bActive) — native DRG Blowtorch flame, Revolver muzzleflash, GrapplingGun cable
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TriggerClassTrickVFX"), Diag, {
+            FK2ParamSpec::In(TEXT("PropId"),  NameT),
+            FK2ParamSpec::In(TEXT("bActive"), BoolT),
+        });
+        auto ClearPSCs = [&] {
+            for (const TCHAR* PV : { TEXT("ActiveFPClassPSC"), TEXT("ActiveTPClassPSC") }) {
+                F.If(F.Var(PV).IsValidObj(), [&] {
+                    F.CallOn(F.Var(PV), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), { FK2Arg::Named(TEXT("Object"), F.Self()) });
+                    F.Set(PV, F.NullObj(UParticleSystemComponent::StaticClass()));
+                });
+            }
+        };
+        auto SpawnPairedPS = [&](const TCHAR* FPPath, const TCHAR* TPPath) {
+            FK2Val FPPS = F.LoadAsset(F.Str(FPPath), UParticleSystem::StaticClass());
+            FK2Val TPPS = F.LoadAsset(F.Str(TPPath), UParticleSystem::StaticClass());
+            F.If(FPPS.IsValidObj(), [&] {
+                FK2Val C = F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAttached"), {
+                    FK2Arg::Named(TEXT("EmitterTemplate"),   FPPS),
+                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(TEXT("FPSkelPropMesh"))),
+                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(TEXT("Muzzle"))),
+                    FK2Arg::Named(TEXT("bAutoDestroy"),      F.Bool(true)),
+                });
+                F.If(C.IsValidObj(), [&] {
+                    F.CallOn(C, UPrimitiveComponent::StaticClass(), TEXT("SetOnlyOwnerSee"), { F.Bool(true) });
+                    F.Set(TEXT("ActiveFPClassPSC"), C);
+                });
+            });
+            F.If(TPPS.IsValidObj(), [&] {
+                FK2Val C = F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAttached"), {
+                    FK2Arg::Named(TEXT("EmitterTemplate"),   TPPS),
+                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(TEXT("TPSkelPropMesh"))),
+                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(TEXT("Muzzle"))),
+                    FK2Arg::Named(TEXT("bAutoDestroy"),      F.Bool(true)),
+                });
+                F.If(C.IsValidObj(), [&] {
+                    F.CallOn(C, UPrimitiveComponent::StaticClass(), TEXT("SetOwnerNoSee"), { F.Bool(true) });
+                    F.Set(TEXT("ActiveTPClassPSC"), C);
+                });
+            });
+        };
+        F.IfElse(F.Param(TEXT("bActive")), [&] {
+            ClearPSCs();
+            FK2Val PID = F.Param(TEXT("PropId"));
+            F.If(PID == F.Name(TEXT("Class_Driller")), [&] {
+                SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_FP.P_WPN_Blowtorch_FP"),
+                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"));
+            });
+            F.If(PID == F.Name(TEXT("Class_Gunner")), [&] {
+                SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),
+                              TEXT("/Game/WeaponsNTools/Revolver/P_TP_Pistol_B_Muzzleflash.P_TP_Pistol_B_Muzzleflash"));
+            });
+            F.If(PID == F.Name(TEXT("Class_Scout")), [&] {
+                FK2Val CabMat = F.LoadAsset(F.Str(TEXT("/Game/WeaponsNTools/GrapplingGun/Materials/M_Grapplinggun_Cable.M_Grapplinggun_Cable")), UMaterialInterface::StaticClass());
+                FK2Val SnapR = F.Enum(StaticEnum<EAttachmentRule>(), static_cast<int64>(EAttachmentRule::SnapToTarget));
+                for (int32 k = 0; k < 2; ++k) {
+                    FK2Val Cab = F.Var(k == 0 ? TEXT("FPSkelCable") : TEXT("TPSkelCable"));
+                    FK2Val Par = F.Var(k == 0 ? TEXT("FPSkelPropMesh") : TEXT("TPSkelPropMesh"));
+                    F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_AttachToComponent"), {
+                        FK2Arg::Named(TEXT("Parent"), Par), FK2Arg::Named(TEXT("SocketName"), F.Name(NAME_None)),
+                        FK2Arg::Named(TEXT("LocationRule"), SnapR), FK2Arg::Named(TEXT("RotationRule"), SnapR),
+                        FK2Arg::Named(TEXT("ScaleRule"), SnapR), FK2Arg::Named(TEXT("bWeldSimulatedBodies"), F.Bool(false)),
+                    });
+                    F.If(CabMat.IsValidObj(), [&] {
+                        F.CallOn(Cab, UPrimitiveComponent::StaticClass(), TEXT("SetMaterial"), { F.Int(0), CabMat });
+                    });
+                    F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
+                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, -65.0f, 13.0f)),
+                        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, 0.0f, 0.0f, 90.0f)),
+                        FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
+                    });
+                    K2Ops::SetComponentRelScale(F, Cab, K2Ops::MakeVector(F, 0.025f, 0.025f, 1.10f));
+                    K2Ops::SetComponentVisibility(F, Cab, F.Bool(true));
+                }
+            });
+        }, [&] {
+            ClearPSCs();
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPSkelCable")), F.Bool(false));
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPSkelCable")), F.Bool(false));
         });
         F.End();
     }

@@ -494,6 +494,9 @@ UAnimMontage* CreateTrimmedMontage(
     if (!Seq || !Seq->GetSkeleton()) return nullptr;
     USkeleton* Skel = Seq->GetSkeleton();
     Skel->RegisterSlotNode(SlotName);
+    if (SlotName == FName(TEXT("UpperBody_WithAim"))) {
+        Skel->SetSlotGroupName(SlotName, FName(TEXT("UpperBodyGroup")));
+    }
     SaveAssetPkg(Skel);
 
     const float SafeStart = FMath::Clamp(StartTimeSec, 0.0f, FMath::Max(0.0f, Seq->GetPlayLength() - 0.1f));

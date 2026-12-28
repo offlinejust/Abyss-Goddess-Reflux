@@ -1,6 +1,7 @@
 #include "DGRVerifyCombatCommandlet.h"
 #include "DGRVerifyStep2Souls.h"
 #include "DGRVerifyV1Fixes.h"
+#include "DGRVerifyV12.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -2331,10 +2332,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                       !GetObjProp<bool>(FmT, TEXT("bCurrentLooping")) &&
                       GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")) &&
-                      GetObjProp<FName>(FmT, TEXT("DefeatHoldClipRow")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
+                      GetObjProp<FName>(FmT, TEXT("DefeatHoldClipRow")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")) &&
                       GetObjProp<float>(FmT, TEXT("PukeHoldRemaining"), 0.0f) >= 2.4f &&
                       GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining"), 0.0f) >= 4.4f,
-                      TEXT("v0.24 snap8: StartNormalDefeatPuke activates non-looping Puke_00 + 2.5s down-hold + 4.5s Idle_A_03 hold"));
+                      TEXT("v1.2: StartNormalDefeatPuke activates non-looping Puke_00 + 2.5s down-hold + 4.5s STANDBY_A_TYPEA_04 hold"));
 
                 auto TickFemme = [&](float Delta) {
                     FBPFuncCall Tick(FmT, TEXT("ReceiveTick"));
@@ -2359,9 +2360,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           TEXT("Defeat puke holds final down-behind-counter frame while sparks play"));
                     TickFemme(2.6f);
                     TickFemme(0.05f);
-                    Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
+                    Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")) &&
                           GetObjProp<bool>(FmT, TEXT("bCurrentLooping")),
-                          TEXT("Full defeat clip + down hold transitions into exhausted Idle_A_03"));
+                          TEXT("Full defeat clip + down hold transitions into exhausted STANDBY_A_TYPEA_04"));
                     TickFemme(3.5f);
                     Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                           FMath::IsNearlyEqual(GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining")), 1.0f, 0.05f),
@@ -2950,8 +2951,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           TEXT("v24s8: Puke_02 spawns sparks at 0.96s and holds last frame after 1.0s clip end"));
                     Tick.SetParam<float>(TEXT("DeltaSeconds"), 2.60f); Tick.Execute();
                     Tick.SetParam<float>(TEXT("DeltaSeconds"), 0.10f); Tick.Execute();
-                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")),
-                          TEXT("v24s8: Puke_02 transitions to exhausted Idle_A_03 after 2.5s hold"));
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")),
+                          TEXT("v1.2: Puke_02 transitions to exhausted STANDBY_A_TYPEA_04 after 2.5s hold"));
                 }
             }
 
@@ -3434,6 +3435,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // Phase 2 (v1.0.0): All 14 bugfixes (#1-#14) + canonical RU "Фамм"
     Failures += DGRVerifyV1Fixes::RunAll(World, GMissingFuncCalls);
+
+    // v1.2.0: Boris mask, Class Tricks, 3P SlotGroups, PukeyKiss SubUV, Discard counter, Breakthrough/Bell/Lust
+    Failures += DGRVerifyV12::RunAll(World, GMissingFuncCalls);
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));

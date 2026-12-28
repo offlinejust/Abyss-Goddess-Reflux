@@ -1,5 +1,6 @@
 #include "DGRK2PlayerHUDInternal.h"
 #include "DGRK2DevCheats.h"
+#include "infra/DGRMaterialBuilder.h"
 
 #include "CommunicationComponent.h"
 #include "Components/Border.h"
@@ -14,6 +15,8 @@
 #include "Components/Widget.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "PlayerCharacter.h"
 #include "WindowWidget.h"
 
@@ -208,24 +211,54 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
         F.End();
     }
 
-    // 4. Fullscreen 1P Pukey Kiss Video (HitTestInvisible 2-page 8x8 SubUV @ 11.25fps = 11.38s; never blocks input!)
+    // 4. Fullscreen 1P Pukey Kiss Video (MD_UI SubUV material on 8x8 2-page atlas @ 11.25fps = 11.38s; never blocks input!)
+    UMaterialInterface* UISubUVMat = nullptr;
+    {
+        FString MatErr;
+        Infra::FMaterialGraphBuilder MB;
+        if (MB.Begin(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_UI_SubUV"), MatErr, false)) {
+            MB.Mat->MaterialDomain = MD_UI;
+            MB.Mat->BlendMode = BLEND_Translucent;
+            Infra::FSubUVSamplerResult SubUV = MB.BuildSubUVSampler(TEXT("SubUVTex"), 0.002f);
+            MB.Mat->EmissiveColor.Connect(0, SubUV.TextureSample);
+            MB.Mat->Opacity.Connect(4, SubUV.TextureSample);
+            UISubUVMat = MB.FinalizeAndSave(MatErr);
+        }
+        if (!UISubUVMat) {
+            Diag.Error(TEXT("PlayerHUDAnimations"), FString::Printf(TEXT("Failed to build M_DGR_UI_SubUV: %s"), *MatErr));
+            return false;
+        }
+    }
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("PlayPukeyKissVideo"), Diag);
         F.If(F.Var(TEXT("bLastVisible")), [&] {
             F.Set(TEXT("bPukeyKissVideoPlaying"), true);
             F.Set(TEXT("PukeyKissElapsed"),       0.0f);
             F.Set(TEXT("PukeyKissCurPage"),       0);
+            F.If(!F.Var(TEXT("PukeyKissMID")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromMaterial"), {
+                    FK2Arg::Named(TEXT("Material"), F.Obj(UISubUVMat, UMaterialInterface::StaticClass())),
+                });
+                F.Set(TEXT("PukeyKissMID"), F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("GetDynamicMaterial")));
+            });
             F.If(!F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
                 F.Set(TEXT("CachedPukeyTex0"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), UTexture2D::StaticClass()));
             });
-            F.If(F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                    FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex0"))),
-                    FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
+            F.If(F.Var(TEXT("PukeyKissMID")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), {
+                    FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("Cols"))), FK2Arg::Named(TEXT("Value"), F.Float(8.0f)),
                 });
-            });
-            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UWidget::StaticClass(), TEXT("SetRenderTranslation"), {
-                FK2Arg::Named(TEXT("Translation"), MakeVector2D(F, 0.0f, 0.0f)),
+                F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), {
+                    FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("Rows"))), FK2Arg::Named(TEXT("Value"), F.Float(8.0f)),
+                });
+                F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), {
+                    FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("FrameIndex"))), FK2Arg::Named(TEXT("Value"), F.Float(0.0f)),
+                });
+                F.If(F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), {
+                        FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("SubUVTex"))), FK2Arg::Named(TEXT("Value"), F.Var(TEXT("CachedPukeyTex0"))),
+                    });
+                });
             });
             SetWidgetVisibility(F, TEXT("PukeyKissOverlay"), ESlateVisibility::HitTestInvisible);
         });
@@ -256,31 +289,27 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
                         F.If(!F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
                             F.Set(TEXT("CachedPukeyTex0"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), UTexture2D::StaticClass()));
                         });
-                        F.If(F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                                FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex0"))),
-                                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
+                        F.IfAnd({ [&] { return F.Var(TEXT("PukeyKissMID")).IsValidObj(); }, [&] { return F.Var(TEXT("CachedPukeyTex0")).IsValidObj(); } }, [&] {
+                            F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), {
+                                FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("SubUVTex"))), FK2Arg::Named(TEXT("Value"), F.Var(TEXT("CachedPukeyTex0"))),
                             });
                         });
                     }, [&] {
                         F.If(!F.Var(TEXT("CachedPukeyTex1")).IsValidObj(), [&] {
                             F.Set(TEXT("CachedPukeyTex1"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page1.T_DGR_PukeyKiss_Page1")), UTexture2D::StaticClass()));
                         });
-                        F.If(F.Var(TEXT("CachedPukeyTex1")).IsValidObj(), [&] {
-                            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                                FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex1"))),
-                                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
+                        F.IfAnd({ [&] { return F.Var(TEXT("PukeyKissMID")).IsValidObj(); }, [&] { return F.Var(TEXT("CachedPukeyTex1")).IsValidObj(); } }, [&] {
+                            F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), {
+                                FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("SubUVTex"))), FK2Arg::Named(TEXT("Value"), F.Var(TEXT("CachedPukeyTex1"))),
                             });
                         });
                     });
                 });
-                FK2Val LocalF = F.Var(TEXT("L_Frame")) % 64;
-                FK2Val Col    = LocalF % 8;
-                FK2Val Row    = LocalF / 8;
-                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UWidget::StaticClass(), TEXT("SetRenderTranslation"), {
-                    FK2Arg::Named(TEXT("Translation"), MakeVector2D(F,
-                        IntToFloat(F, Col) * -512.0f,
-                        IntToFloat(F, Row) * -288.0f)),
+                F.If(F.Var(TEXT("PukeyKissMID")).IsValidObj(), [&] {
+                    FK2Val LocalF = F.Var(TEXT("L_Frame")) % 64;
+                    F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetScalarParameterValue"), {
+                        FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("FrameIndex"))), FK2Arg::Named(TEXT("Value"), IntToFloat(F, LocalF)),
+                    });
                 });
             });
         });

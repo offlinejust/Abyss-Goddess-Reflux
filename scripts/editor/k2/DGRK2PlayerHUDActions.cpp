@@ -175,9 +175,10 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     F.If(F.Var(TEXT("L_Toggled")), [&] {
                         FK2Val NewLen = F.ArrLen(F.Var(TEXT("SelectedDiscardIndices")));
                         F.Set(TEXT("bCachedCanConfirmDiscard"), NewLen == F.Var(TEXT("DiscardRequiredCount")));
+                        FK2Val DiscSuffix = F.Str(TEXT(" (")) + IntToString(F, NewLen) + TEXT("/") + IntToString(F, F.Var(TEXT("DiscardRequiredCount"))) + TEXT(")");
+                        F.Set(TEXT("CachedDiscardLabel"), F.Var(TEXT("CachedDiscardBaseLabel")) + DiscSuffix);
                         F.SelfCall(TEXT("SyncChoiceModeUI"));
-                        FK2Val Hint = F.Var(TEXT("CachedHandLimitExceededText")) + TEXT(" (")
-                            + IntToString(F, NewLen) + TEXT("/") + IntToString(F, F.Var(TEXT("DiscardRequiredCount"))) + TEXT(")");
+                        FK2Val Hint = F.Var(TEXT("CachedHandLimitExceededText")) + DiscSuffix;
                         SetTextBlockString(F, TEXT("TxtPhaseHint"), Hint);
                         F.SelfCall(TEXT("SyncShotGlassCardHighlights"));
                     });

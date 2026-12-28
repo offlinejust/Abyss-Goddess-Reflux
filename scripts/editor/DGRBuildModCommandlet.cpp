@@ -29,12 +29,22 @@
 #include "DGRK2VFXAndCoin.h"
 
 #include "AssetRegistryModule.h"
+#include "CharacterSettings.h"
+#include "EVanitySlot.h"
 #include "FindInBlueprintManager.h"
+#include "GameData.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
+#include "GameFunctionLibrary.h"
+#include "Kismet/BlueprintSetLibrary.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 #include "UObject/SavePackage.h"
+#include "VanityItem.h"
+#include "VanitySettings.h"
+#include "VanitySlotCharacter.h"
+#include "VanitySlotStore.h"
 #include "WidgetBlueprint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRBuildMod, Log, All);
@@ -123,6 +133,54 @@ UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
+        // Register Boris permanent headwear mask into DRG VanitySettings on EVERY client so Wardrobe & SaveGame resolve it
+        FK2Val Boris = Ev.LoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/Data/Vanity/VAN_DGR_Headwear_Boris.VAN_DGR_Headwear_Boris")), UVanityItem::StaticClass());
+        FK2Val GD    = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetFSDGameData"));
+        Ev.IfAnd({ [&] { return Boris.IsValidObj(); }, [&] { return GD.IsValidObj(); } }, [&] {
+            // Apply EN localization for Boris headwear on non-RU DRG clients (RU Variant B is baked in asset)
+            FK2Val Cult = Ev.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentCulture"));
+            Ev.If(!DGRK2::K2Ops::StringContains(Ev, Cult, Ev.Str(TEXT("ru"))), [&] {
+                Ev.ExtSet(Boris, UVanityItem::StaticClass(), TEXT("ItemName"), DGRK2::K2Ops::StringToText(Ev, Ev.Str(TEXT("Boris"))));
+                Ev.ExtSet(Boris, UVanityItem::StaticClass(), TEXT("ItemDescription"), DGRK2::K2Ops::StringToText(Ev, Ev.Str(TEXT(
+                    "R&D has no idea how this presidential-caliber mask ended up in the catalog, "
+                    "though its namesake's liver forced Medbay to rewrite every intoxication chart. "
+                    "Warning: terrifies bartenders and may trigger sudden urges to conduct the jukebox."))));
+            });
+            FK2Val VS = Ev.ExtGet(GD, UGameData::StaticClass(), TEXT("VanitySettings"));
+            FK2Val CS = Ev.ExtGet(GD, UGameData::StaticClass(), TEXT("CharacterSettings"));
+            Ev.IfAnd({ [&] { return VS.IsValidObj(); }, [&] { return CS.IsValidObj(); } }, [&] {
+                FK2Val Guid = Ev.ExtGet(Boris, USavablePrimaryDataAsset::StaticClass(), TEXT("SavegameID"));
+                Ev.Call(UBlueprintSetLibrary::StaticClass(), TEXT("Set_Add"), {
+                    FK2Arg::Ref(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("ValidIDs")), TEXT("TargetSet")),
+                    FK2Arg::Named(TEXT("NewItem"), Guid),
+                });
+                Ev.MapAdd(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("ItemMap")), Guid, Boris);
+                FK2Val HeadSlot = Ev.Enum(StaticEnum<EVanitySlot>(), static_cast<int64>(EVanitySlot::Head));
+                FK2Val SlotChar;
+                Ev.If(Ev.MapTryGet(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("GlobalItems")), HeadSlot, SlotChar), [&] {
+                    Ev.Local(TEXT("L_CharMap"), SlotChar.Field(TEXT("Characters")));
+                    FK2Val IDs = Ev.ExtGet(CS, UCharacterSettings::StaticClass(), TEXT("PlayerCharacterIDs"));
+                    Ev.ForEach(IDs, [&](const FK2Val&, const FK2Val& CID) {
+                        FK2Val Store;
+                        Ev.If(Ev.MapTryGet(Ev.Var(TEXT("L_CharMap")), CID, Store), [&] {
+                            Ev.Local(TEXT("L_Items"), Store.Field(TEXT("VanityItems")));
+                            Ev.If(!Ev.ArrContains(Ev.Var(TEXT("L_Items")), Boris), [&] {
+                                Ev.ArrAdd(Ev.Var(TEXT("L_Items")), Boris);
+                                FK2Val UpdatedStore = Ev.MakeStruct(FVanitySlotStore::StaticStruct(), {
+                                    { TEXT("VanityItems"), Ev.Var(TEXT("L_Items")) },
+                                });
+                                Ev.MapAdd(Ev.Var(TEXT("L_CharMap")), CID, UpdatedStore);
+                            });
+                        });
+                    });
+                    FK2Val UpdatedSlot = Ev.MakeStruct(FVanitySlotCharacter::StaticStruct(), {
+                        { TEXT("Characters"), Ev.Var(TEXT("L_CharMap")) },
+                    });
+                    Ev.MapAdd(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("GlobalItems")), HeadSlot, UpdatedSlot);
+                });
+            });
+        });
+
         FK2Val HasAuth = Ev.Call(AActor::StaticClass(), TEXT("HasAuthority"));
         Ev.IfElse(HasAuth, [&] {
             FK2Val ExistingGM = DGRK2::K2Ops::GetActorOfClass(Ev, GMClass);

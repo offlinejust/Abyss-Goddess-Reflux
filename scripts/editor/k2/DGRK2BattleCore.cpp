@@ -164,6 +164,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));
+        K2Ops::ClearSelfTimer(F, TEXT("RunBartenderSelectAndCheer"));
         F.If(F.Var(TEXT("DrinkVFXController")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("ResetMaltRockbearerScale"));
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("Multicast_ClearShotVFX"));

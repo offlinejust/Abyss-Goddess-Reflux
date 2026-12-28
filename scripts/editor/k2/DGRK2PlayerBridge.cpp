@@ -124,7 +124,9 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulAbsorbed"),    Diag, { FK2ParamSpec::In(TEXT("SoulRowName"), NameT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"),    Diag, { FK2ParamSpec::In(TEXT("SoulCount"), IntT) }, kNetClientRel).End();
-    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"),    Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"),     Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_GrantBorisMaskReward"),   Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("OpenDeferredBorisRewardPopup"),  Diag).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("ToggleHelpDrawer"),                Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("CloseHelpDrawer"),                 Diag).End();

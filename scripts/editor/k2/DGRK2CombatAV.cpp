@@ -119,8 +119,17 @@ void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_SyncTrayGlasses"), Diag, {
         FK2ParamSpec::In(TEXT("bBroken0"), BoolT), FK2ParamSpec::In(TEXT("bBroken1"), BoolT), FK2ParamSpec::In(TEXT("bBroken2"), BoolT),
     }, kNetMulticastRel).End();
-    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"),  Diag).End();
-    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedTrickCutIn"), Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"),    Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedTrickCutIn"),   Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBreakthroughShatter"), Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBellSecondGlassTake"), Diag).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, {
+        FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT),
+    }).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("ExecuteCheerAVBody"), Diag, {
+        FK2ParamSpec::In(TEXT("FamAlc"), IntT),
+        FK2ParamSpec::In(TEXT("FamMax"), IntT),
+    }).End();
     FK2Builder::BeginFunction(GMBP, TEXT("NotifyBattlePhaseAV"), Diag, {
         FK2ParamSpec::In(TEXT("EventCode"), NameT), FK2ParamSpec::In(TEXT("ParamA"), IntT), FK2ParamSpec::In(TEXT("ParamB"), IntT),
     }).End();
@@ -270,6 +279,8 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         });
         Ev.End();
     }
+
+    if (!AddCombatAVV12HelpersOnGameManager(Ctx, OutErr)) return false;
 
     // 2. NotifyBattlePhaseAV(EventCode, ParamA, ParamB)
     {
@@ -432,7 +443,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                 { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),             0.0f,  TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
                 { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"), 0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
                 { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                   0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 6,  TEXT("Breakthrough"), TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer"),               0.0f,  TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 6,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("None"),                     TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
                 { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),               0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
                 { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                       0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
                 { 9,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_"),     TEXT("None") },
@@ -446,7 +457,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                         PlayFemmeSeqEx(F, FemmeClass, F.Name(C.React), F.Name(TEXT("None")), F.Name(TEXT("None")),
                                        ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
                     }
-                    PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
+                    if (FCString::Strcmp(C.Vfx, TEXT("None")) != 0) PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
                     if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false, C.StartSec);
                     if (C.ID == 9) {
                         FK2Val Row; F.SelfCall(TEXT("PickPukeyKissCardLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
@@ -469,6 +480,16 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                 F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Water.SW_DGR_Trick_HeavenHell_Water"))), false);
         });
 
+        // BreakthroughStrike (hammer or Gunner revolver plays ONLY AFTER glass selection; shatter synced at impact)
+        F.If(EvC == F.Name(TEXT("BreakthroughStrike")), [&] {
+            PlaySeatGesture(F, SeatClass, TEXT("Breakthrough"), false);
+            PlayFemmeVfx(F, FemmeClass, F.Name(TEXT("PF_TRICKEFFECT_HAMMER_A")));
+            PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Hammer.SW_DGR_Trick_Hammer")), false);
+            FK2Val SD;
+            F.SelfCall(TEXT("GetSeatedBreakthroughDelay"), { FK2Arg::Out(SD, TEXT("DelaySeconds")) });
+            K2Ops::SetSelfTimer(F, TEXT("TriggerBreakthroughShatter"), SD);
+        });
+
         // SelectGlass
         F.If(EvC == F.Name(TEXT("SelectGlass")), [&] {
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
@@ -484,57 +505,38 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             });
         });
 
-        // Cheer
+        // Cheer (Bell staggers glass 0 -> 1.0s -> glass 1 before Cheer; Breakthrough skips dwarf Cheers/Drink)
         F.If(EvC == F.Name(TEXT("Cheer")), [&] {
             FK2Val BC = F.Var(TEXT("BattleCore"));
-            F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
-                FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
-                FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")),    FP1 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
-                auto Taken = [&](int32 Idx) {
-                    return F.BoolOr(F.BoolOr(PP0 == Idx, PP1 == Idx), F.BoolOr(FP0 == Idx, FP1 == Idx));
-                };
-                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
-                    FK2Arg::Named(TEXT("bTaken0"), Taken(0)), FK2Arg::Named(TEXT("bTaken1"), Taken(1)), FK2Arg::Named(TEXT("bTaken2"), Taken(2)),
-                });
-            });
-            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")); } }, [&] {
-                PlaySeatGesture(F, SeatClass, TEXT("Cheers_Both"), true);
-            }, [&] {
-                PlaySeatGesture(F, SeatClass, TEXT("Cheers"), true);
-            });
-            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("bPukeyKissActive")); } }, [&] {
-                K2Ops::SetSelfTimer(F, TEXT("TriggerDelayedPukeyKiss"), F.Float(2.45f));
-            });
-            FK2Val Lvl, Rnd, AlcIgn, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, AlcIgn, MaxA);
-            FK2Val Strong = F.Select(BC.IsValidObj(), BoolT,
-                                     [&] { return F.ExtGet(BC, CoreClass, TEXT("bLastFamDrinkStrong")); },
-                                     [&] { return F.Bool(false); });
-            FK2Val DrinkCat = K2Ops::StringToName(F, K2Ops::SelectString(F, Strong, F.Str(TEXT("DrinkStrong")),  F.Str(TEXT("DrinkWeak"))));
-            FK2Val ResCat   = K2Ops::StringToName(F, K2Ops::SelectString(F, Strong, F.Str(TEXT("ResultStrong")), F.Str(TEXT("ResultWeak"))));
-            PlayFemmeSeqEx(F, FemmeClass,
-                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Cheers")), Lvl, PA, Rnd),
-                           ResolveFemmeClip(F, FemmeClass, DrinkCat, Lvl, PA, Rnd),
-                           ResolveFemmeClip(F, FemmeClass, ResCat,   Lvl, PA, Rnd),
-                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, PA, Rnd), false);
-            PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction")), false);
-            FK2Val UseHardCheer = F.BoolAnd(F.BoolOr(Lvl >= 4, F.Var(TEXT("bHardMode"))),
-                                            F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")) < 0.25f);
-            F.IfElse(UseHardCheer, [&] {
-                FemmeSpeak(F, F.Name(TEXT("BATTLE_CHEERS_PHASE999_000")), 3.0f);
-            }, [&] {
-                FK2Val Row; F.SelfCall(TEXT("PickBattlePhaseLine"), {
-                    FK2Arg::Named(TEXT("CategoryPrefix"), F.Str(TEXT("BATTLE_CHEERS"))), FK2Arg::Named(TEXT("Phase"), ComputePhase(F, MathClass, Lvl, Rnd, PA)),
-                    FK2Arg::Named(TEXT("CountP01"), F.Int(5)), FK2Arg::Named(TEXT("CountP23"), F.Int(6)),
-                    FK2Arg::Named(TEXT("CountP4"), F.Int(6)), FK2Arg::Named(TEXT("bUsePhase020"), F.Bool(true)),
-                    FK2Arg::Out(Row, TEXT("LocRowName")),
-                });
-                FemmeSpeak(F, Row, 3.0f);
-            });
+            F.Local(TEXT("L_IsBell2"), F.Bool(false));
             F.If(BC.IsValidObj(), [&] {
-                FK2Val EndDur; F.CallOn(BC, CoreClass, TEXT("GetFullDrinkSequenceDuration"), { FK2Arg::Out(EndDur, TEXT("DrinkEndDuration")) });
-                K2Ops::SetSelfTimer(F, TEXT("PlayDrinkReactionSpeech"), EndDur);
+                F.Set(TEXT("L_IsBell2"),
+                    F.BoolAnd(F.ExtGet(BC, CoreClass, TEXT("LastFamDrinkCount")) == 2,
+                        F.BoolAnd(F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")) >= 0,
+                            F.BoolAnd(F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1")) >= 0,
+                                      F.ExtGet(BC, CoreClass, TEXT("CheerHoldSeconds")) > 0.0f))));
             });
-            GMUpdateJukeboxAlcoholPhase(F, JBClass, PA, PB);
+            F.IfElse(F.Var(TEXT("L_IsBell2")), [&] {
+                F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                    FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+                    FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0"));
+                    auto Taken1 = [&](int32 Idx) { return F.BoolOr(F.BoolOr(PP0 == Idx, PP1 == Idx), FP0 == Idx); };
+                    F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
+                        FK2Arg::Named(TEXT("bTaken0"), Taken1(0)), FK2Arg::Named(TEXT("bTaken1"), Taken1(1)), FK2Arg::Named(TEXT("bTaken2"), Taken1(2)),
+                    });
+                });
+                K2Ops::SetSelfTimer(F, TEXT("TriggerBellSecondGlassTake"), F.Float(1.0f));
+            }, [&] {
+                F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                    FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+                    FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")),    FP1 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
+                    auto Taken = [&](int32 Idx) { return F.BoolOr(F.BoolOr(PP0 == Idx, PP1 == Idx), F.BoolOr(FP0 == Idx, FP1 == Idx)); };
+                    F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
+                        FK2Arg::Named(TEXT("bTaken0"), Taken(0)), FK2Arg::Named(TEXT("bTaken1"), Taken(1)), FK2Arg::Named(TEXT("bTaken2"), Taken(2)),
+                    });
+                });
+                F.SelfCall(TEXT("ExecuteCheerAVBody"), { FK2Arg::Named(TEXT("FamAlc"), PA), FK2Arg::Named(TEXT("FamMax"), PB) });
+            });
         });
 
         // SuggestRule

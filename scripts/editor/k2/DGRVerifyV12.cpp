@@ -1,0 +1,224 @@
+#include "DGRVerifyV12.h"
+#include "DGRTestHarness.h"
+
+#include "Animation/AnimMontage.h"
+#include "Animation/Skeleton.h"
+#include "Blueprint/UserWidget.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HeadVanityItem.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Reward.h"
+#include "UObject/UnrealType.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDGRVerifyV12, Log, All);
+
+namespace DGRVerifyV12 {
+namespace {
+
+bool GetBoolProp(UObject* Obj, FName Name, bool Def = false) {
+    if (!Obj) return Def;
+    if (FBoolProperty* P = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(Name))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return Def;
+}
+
+int32 GetIntProp(UObject* Obj, FName Name, int32 Def = 0) {
+    if (!Obj) return Def;
+    if (FIntProperty* P = CastField<FIntProperty>(Obj->GetClass()->FindPropertyByName(Name))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return Def;
+}
+
+FString GetStrProp(UObject* Obj, FName Name) {
+    if (!Obj) return FString();
+    if (FStrProperty* P = CastField<FStrProperty>(Obj->GetClass()->FindPropertyByName(Name))) {
+        return P->GetPropertyValue_InContainer(Obj);
+    }
+    return FString();
+}
+
+} // namespace
+
+int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
+    int32 Failures = 0;
+    auto Check = [&](bool bCond, const FString& Msg) {
+        if (bCond) {
+            UE_LOG(LogDGRVerifyV12, Display, TEXT("[PASS] %s"), *Msg);
+        } else {
+            UE_LOG(LogDGRVerifyV12, Error, TEXT("[FAIL] %s"), *Msg);
+            ++Failures;
+        }
+    };
+
+    // 1. Boris permanent headwear asset & deterministic SavegameID
+    {
+        USkeletalMesh* BorisMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Vanity/SK_DGR_Headwear_Boris.SK_DGR_Headwear_Boris"));
+        UHeadVanityItem* BorisItem = LoadObject<UHeadVanityItem>(nullptr, TEXT("/Game/DGR_Mod/Data/Vanity/VAN_DGR_Headwear_Boris.VAN_DGR_Headwear_Boris"));
+        UReward* BorisReward = LoadObject<UReward>(nullptr, TEXT("/Game/DGR_Mod/Data/Vanity/REW_DGR_Headwear_Boris.REW_DGR_Headwear_Boris"));
+        Check(BorisMesh != nullptr && BorisMesh->Materials.Num() >= 2, TEXT("v1.2 Boris: SK_DGR_Headwear_Boris loaded with face+hair materials"));
+        Check(BorisItem != nullptr, TEXT("v1.2 Boris: VAN_DGR_Headwear_Boris UHeadVanityItem loaded"));
+        Check(BorisReward != nullptr, TEXT("v1.2 Boris: REW_DGR_Headwear_Boris UVanityReward loaded for ClaimableRewards popup"));
+        if (BorisItem) {
+            FGuid SavedId;
+            if (FProperty* P = BorisItem->GetClass()->FindPropertyByName(TEXT("SavegameID"))) {
+                SavedId = *P->ContainerPtrToValuePtr<FGuid>(BorisItem);
+            }
+            Check(SavedId == FGuid(0xD68B0815, 0x19910710, 0xB0815001, 0x00001200), TEXT("v1.2 Boris: deterministic non-zero SavegameID"));
+            Check(GetBoolProp(BorisItem, TEXT("HideHead")) && GetBoolProp(BorisItem, TEXT("HideBeard")) && GetBoolProp(BorisItem, TEXT("HideAll")),
+                  TEXT("v1.2 Boris: HideHead/HideBeard/HideAll match Mission Control mask"));
+            FText Desc;
+            if (FProperty* DP = BorisItem->GetClass()->FindPropertyByName(TEXT("ItemDescription"))) {
+                Desc = *DP->ContainerPtrToValuePtr<FText>(BorisItem);
+            }
+            Check(Desc.ToString().Contains(UTF8_TO_TCHAR(u8"президентского калибра")) && Desc.ToString().Contains(UTF8_TO_TCHAR(u8"дирижировать музыкальным автоматом")),
+                  FString::Printf(TEXT("v1.2 Boris: exact Variant B description applied (got '%s')"), *Desc.ToString()));
+        }
+    }
+
+    // 2. 4 Class Trick montages + 3P SlotGroup separation (UpperBodyGroup vs DefaultGroup)
+    {
+        UAnimMontage* SitM = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit_Montage.3P_DGR_Sit_Montage"));
+        Check(SitM != nullptr && SitM->SlotAnimTracks.Num() > 0 && SitM->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot")),
+              TEXT("v1.2 3P: 3P_DGR_Sit_Montage uses DefaultSlot"));
+        if (SitM && SitM->GetSkeleton()) {
+            const FName UpperGrp = SitM->GetSkeleton()->GetSlotGroupName(FName(TEXT("UpperBody_WithAim")));
+            Check(UpperGrp == FName(TEXT("UpperBodyGroup")),
+                  FString::Printf(TEXT("v1.2 3P: UpperBody_WithAim registered in UpperBodyGroup (got '%s')"), *UpperGrp.ToString()));
+        }
+
+        for (const TCHAR* Cls : { TEXT("Driller"), TEXT("Engineer"), TEXT("Gunner"), TEXT("Scout") }) {
+            const FString P1 = FString::Printf(TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_Class_%s_Montage.1P_DGR_Class_%s_Montage"), Cls, Cls);
+            const FString P3 = FString::Printf(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Class_%s_Montage.3P_DGR_Class_%s_Montage"), Cls, Cls);
+            UAnimMontage* M1 = LoadObject<UAnimMontage>(nullptr, *P1);
+            UAnimMontage* M3 = LoadObject<UAnimMontage>(nullptr, *P3);
+            Check(M1 != nullptr && M3 != nullptr, FString::Printf(TEXT("v1.2 ClassTricks: 1P & 3P montages loaded for %s"), Cls));
+        }
+    }
+
+    // 3. 6 updated Props & fixed Doping montage
+    {
+        for (const TCHAR* Prop : { TEXT("Bell"), TEXT("Hammer"), TEXT("Icepick"), TEXT("Lighter"), TEXT("Pistol"), TEXT("Syringe") }) {
+            const FString Path = FString::Printf(TEXT("/Game/DGR_Mod/Art/Meshes/Props/SM_DGR_Prop_%s.SM_DGR_Prop_%s"), Prop, Prop);
+            Check(LoadObject<UStaticMesh>(nullptr, *Path) != nullptr, FString::Printf(TEXT("v1.2 Props: SM_DGR_Prop_%s loaded"), Prop));
+        }
+        Check(LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_Trick_Doping_Montage.1P_DGR_Trick_Doping_Montage")) != nullptr,
+              TEXT("v1.2 Doping: 1P_DGR_Trick_Doping_Montage loaded"));
+    }
+
+    // 4. Pukey Kiss MD_UI SubUV material & PlayerHUD Discard counter properties
+    {
+        UMaterial* SubUV = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_UI_SubUV.M_DGR_UI_SubUV"));
+        Check(SubUV != nullptr && SubUV->MaterialDomain == MD_UI, TEXT("v1.2 PukeyKiss: M_DGR_UI_SubUV exists with MaterialDomain=MD_UI"));
+
+        UClass* HUDCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
+        Check(HUDCls != nullptr, TEXT("v1.2 HUD: W_DGR_PlayerHUD class loaded"));
+        if (HUDCls) {
+            Check(HUDCls->FindPropertyByName(TEXT("PukeyKissMID")) != nullptr, TEXT("v1.2 PukeyKiss: W_DGR_PlayerHUD has PukeyKissMID"));
+            Check(HUDCls->FindPropertyByName(TEXT("CachedDiscardBaseLabel")) != nullptr, TEXT("v1.2 Discard: W_DGR_PlayerHUD has CachedDiscardBaseLabel"));
+        }
+    }
+
+    // 5. SeatController, ShotGlass, Bridge & GameManager v1.2 functions
+    {
+        UClass* SeatCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"));
+        UClass* ShotCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Items/ITM_DGR_ShotGlass_Item.ITM_DGR_ShotGlass_Item_C"));
+        UClass* BrCls   = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+        UClass* GMCls   = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+
+        Check(SeatCls && SeatCls->FindFunctionByName(TEXT("ResolveClassGesture")) != nullptr, TEXT("v1.2 Seat: ResolveClassGesture exists"));
+        Check(SeatCls && SeatCls->FindFunctionByName(TEXT("GetBreakthroughStrikeDelay")) != nullptr, TEXT("v1.2 Seat: GetBreakthroughStrikeDelay exists"));
+        Check(ShotCls && ShotCls->FindPropertyByName(TEXT("FPSkelPropMesh")) != nullptr && ShotCls->FindPropertyByName(TEXT("TPSkelPropMesh")) != nullptr && ShotCls->FindFunctionByName(TEXT("TriggerClassTrickVFX")) != nullptr,
+              TEXT("v1.2 ShotGlass: FPSkelPropMesh, TPSkelPropMesh & TriggerClassTrickVFX exist"));
+        Check(BrCls && BrCls->FindFunctionByName(TEXT("Client_GrantBorisMaskReward")) != nullptr, TEXT("v1.2 Bridge: Client_GrantBorisMaskReward exists"));
+        Check(GMCls && GMCls->FindFunctionByName(TEXT("TriggerBreakthroughShatter")) != nullptr && GMCls->FindFunctionByName(TEXT("TriggerBellSecondGlassTake")) != nullptr,
+              TEXT("v1.2 GM: Breakthrough shatter & Bell stagger events exist"));
+    }
+
+    // 6. Runtime Breakthrough no-drink & Bell stagger check on BP_DGR_BattleCore
+    if (World) {
+        UClass* CoreCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+        UClass* DeckCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_DeckAndRules.BP_DGR_DeckAndRules_C"));
+        if (CoreCls) {
+            FActorSpawnParameters SP;
+            SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AActor* Core = World->SpawnActor<AActor>(CoreCls, FVector::ZeroVector, FRotator::ZeroRotator, SP);
+            AActor* Deck = DeckCls ? World->SpawnActor<AActor>(DeckCls, FVector::ZeroVector, FRotator::ZeroRotator, SP) : nullptr;
+            if (Core) {
+                if (Deck) {
+                    if (FObjectProperty* DP = CastField<FObjectProperty>(CoreCls->FindPropertyByName(TEXT("DeckAndRules")))) {
+                        DP->SetObjectPropertyValue_InContainer(Core, Deck);
+                    }
+                }
+                auto SetBoolArr3 = [&](const TCHAR* Name, bool Val) {
+                    if (FArrayProperty* AP = CastField<FArrayProperty>(CoreCls->FindPropertyByName(Name))) {
+                        FScriptArrayHelper H(AP, AP->ContainerPtrToValuePtr<void>(Core));
+                        H.Resize(3);
+                        if (FBoolProperty* IP = CastField<FBoolProperty>(AP->Inner)) {
+                            for (int32 i = 0; i < 3; ++i) IP->SetPropertyValue(H.GetRawPtr(i), Val);
+                        }
+                    }
+                };
+                auto SetIntArr3 = [&](const TCHAR* Name, int32 Val) {
+                    if (FArrayProperty* AP = CastField<FArrayProperty>(CoreCls->FindPropertyByName(Name))) {
+                        FScriptArrayHelper H(AP, AP->ContainerPtrToValuePtr<void>(Core));
+                        H.Resize(3);
+                        if (FIntProperty* IP = CastField<FIntProperty>(AP->Inner)) {
+                            for (int32 i = 0; i < 3; ++i) IP->SetPropertyValue(H.GetRawPtr(i), Val);
+                        }
+                    }
+                };
+                auto SetFloatArr3 = [&](const TCHAR* Name, float Val) {
+                    if (FArrayProperty* AP = CastField<FArrayProperty>(CoreCls->FindPropertyByName(Name))) {
+                        FScriptArrayHelper H(AP, AP->ContainerPtrToValuePtr<void>(Core));
+                        H.Resize(3);
+                        if (FFloatProperty* IP = CastField<FFloatProperty>(AP->Inner)) {
+                            for (int32 i = 0; i < 3; ++i) IP->SetPropertyValue(H.GetRawPtr(i), Val);
+                        }
+                    }
+                };
+                SetBoolArr3(TEXT("BoardGlassBroken"), false);
+                SetBoolArr3(TEXT("BoardGlassOpened"), false);
+                SetIntArr3(TEXT("BoardDrinkIDs"), 1);
+                SetIntArr3(TEXT("BoardDrinkAlcohols"), 3);
+                SetFloatArr3(TEXT("BoardGlassMultipliers"), 1.0f);
+                if (FIntProperty* LP = CastField<FIntProperty>(CoreCls->FindPropertyByName(TEXT("LastPlayerDrinkCount")))) {
+                    LP->SetPropertyValue_InContainer(Core, 1);
+                }
+                if (FFloatProperty* HP = CastField<FFloatProperty>(CoreCls->FindPropertyByName(TEXT("CheerHoldSeconds")))) {
+                    HP->SetPropertyValue_InContainer(Core, 0.0f);
+                }
+                if (FIntProperty* PP = CastField<FIntProperty>(CoreCls->FindPropertyByName(TEXT("BattlePhase")))) {
+                    PP->SetPropertyValue_InContainer(Core, 5);
+                }
+                if (FBoolProperty* BP = CastField<FBoolProperty>(CoreCls->FindPropertyByName(TEXT("bBreakthroughActive")))) {
+                    BP->SetPropertyValue_InContainer(Core, true);
+                }
+                DGRK2::FDGRFunctionCall Sub(Core, TEXT("SubmitPlayerGlassChoice"));
+                if (!Sub.IsValid()) {
+                    ++OutMissingFuncCalls;
+                } else {
+                    Sub.Set<int32>(TEXT("GlassIdx0"), 1);
+                    Sub.Set<int32>(TEXT("GlassIdx1"), -1);
+                    Sub.Exec();
+                }
+                const bool bSubOk = Sub.Get<bool>(TEXT("bSuccess"), false);
+                Check(bSubOk, TEXT("v1.2 Breakthrough: SubmitPlayerGlassChoice returned bSuccess=true"));
+                Check(GetIntProp(Core, TEXT("LastPlayerDrinkCount"), -1) == 0,
+                      FString::Printf(TEXT("v1.2 Breakthrough: LastPlayerDrinkCount == 0 (got %d)"), GetIntProp(Core, TEXT("LastPlayerDrinkCount"), -1)));
+                Core->Destroy();
+            }
+            if (Deck) { Deck->Destroy(); }
+        }
+    }
+
+    return Failures;
+}
+
+} // namespace DGRVerifyV12

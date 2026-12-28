@@ -227,7 +227,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         });
         F.SelfCall(TEXT("Multicast_StartDefeatSequence"), {
             FK2Arg::Named(TEXT("PukeRow"),          PukeClip),
-            FK2Arg::Named(TEXT("DrunkHoldRow"),     F.Name(TEXT("DA_FamAnim_Idle_A_03"))),
+            FK2Arg::Named(TEXT("DrunkHoldRow"),     F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04"))),
             FK2Arg::Named(TEXT("HoldSeconds"),      F.Float(4.5f)),
             FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
             FK2Arg::Named(TEXT("PukeHoldSec"),      F.Float(2.5f)),

@@ -1,0 +1,355 @@
+#include "DGRImportV12AssetsCommandlet.h"
+
+#include "k2/infra/DGRMaterialBuilder.h"
+#include "EHeadVanityType.h"
+#include "HeadVanityItem.h"
+#include "VanityReward.h"
+
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "AssetImportTask.h"
+#include "AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Engine/SkeletalMesh.h"
+#include "Factories/FbxAnimSequenceImportData.h"
+#include "Factories/FbxImportUI.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/SavePackage.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDGRImportV12, Log, All);
+
+namespace {
+
+bool SavePkgV12(UObject* Asset) {
+    if (!Asset) return false;
+    UPackage* Pkg = Asset->GetOutermost();
+    if (!Pkg) return false;
+    Pkg->MarkPackageDirty();
+    const FString FilePath = FPackageName::LongPackageNameToFilename(
+        Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true);
+    return UPackage::SavePackage(Pkg, Asset, RF_Public | RF_Standalone, *FilePath,
+                                 GError, nullptr, false, true, SAVE_NoError);
+}
+
+UMaterialInterface* BuildSolidPbrMat(const FString& Folder, const FString& Name,
+                                     const FLinearColor& Color, float Metallic, float Roughness) {
+    FString Err;
+    DGRK2::Infra::FMaterialGraphBuilder MB;
+    if (!MB.Begin(Folder, Name, Err, false)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("BuildSolidPbrMat %s failed: %s"), *Name, *Err);
+        return nullptr;
+    }
+    MB.Mat->BlendMode = BLEND_Opaque;
+    MB.Mat->SetShadingModel(MSM_DefaultLit);
+    MB.Mat->TwoSided = true;
+    MB.Mat->BaseColor.Expression = MB.VectorParam(TEXT("BaseColor"), Color);
+    MB.Mat->Metallic.Expression  = MB.Const(Metallic);
+    MB.Mat->Roughness.Expression = MB.Const(Roughness);
+    UMaterialInterface* Mat = MB.FinalizeAndSave(Err);
+    if (!Mat) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("FinalizeAndSave %s failed: %s"), *Name, *Err);
+    }
+    return Mat;
+}
+
+USkeletalMesh* ImportSkeletalFbxV12(const FString& FbxPath, const FString& DestPath, const FString& AssetName) {
+    if (!FPaths::FileExists(FbxPath)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing SkeletalMesh FBX: %s"), *FbxPath);
+        return nullptr;
+    }
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = FBXIT_SkeletalMesh;
+    UI->bImportMesh = true;
+    UI->bImportAsSkeletal = true;
+    UI->bImportAnimations = false;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->bCreatePhysicsAsset = false;
+    UI->Skeleton = nullptr;
+    UI->SkeletalMeshImportData->bImportMorphTargets = false;
+    UI->SkeletalMeshImportData->bUpdateSkeletonReferencePose = false;
+    UI->SkeletalMeshImportData->bUseT0AsRefPose = true;
+    UI->SkeletalMeshImportData->bConvertScene = true;
+    UI->SkeletalMeshImportData->bForceFrontXAxis = false;
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = DestPath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    Tools.ImportAssetTasks({ Task });
+
+    USkeletalMesh* SM = nullptr;
+    for (const FString& ObjPath : Task->ImportedObjectPaths) {
+        if (USkeletalMesh* CastSM = LoadObject<USkeletalMesh>(nullptr, *ObjPath)) { SM = CastSM; break; }
+    }
+    if (!SM) {
+        SM = LoadObject<USkeletalMesh>(nullptr, *(DestPath / AssetName + TEXT(".") + AssetName));
+    }
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
+    return SM;
+}
+
+UAnimSequence* ImportAnimFbxV12(const FString& FbxPath, const FString& DestPath,
+                                const FString& AssetName, USkeleton* TargetSkel, int32 SampleRate) {
+    if (!FPaths::FileExists(FbxPath) || !TargetSkel) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing Anim FBX or Skeleton: %s"), *FbxPath);
+        return nullptr;
+    }
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = FBXIT_Animation;
+    UI->bImportMesh = false;
+    UI->bImportAsSkeletal = false;
+    UI->bImportAnimations = true;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->Skeleton = TargetSkel;
+    UI->AnimSequenceImportData->bImportMeshesInBoneHierarchy = false;
+    UI->AnimSequenceImportData->bConvertScene = true;
+    UI->AnimSequenceImportData->bForceFrontXAxis = false;
+    UI->AnimSequenceImportData->bRemoveRedundantKeys = false;
+    UI->AnimSequenceImportData->AnimationLength = FBXALIT_ExportedTime;
+    UI->AnimSequenceImportData->CustomSampleRate = SampleRate;
+    UI->AnimSequenceImportData->bUseDefaultSampleRate = false;
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = DestPath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    Tools.ImportAssetTasks({ Task });
+
+    UAnimSequence* Seq = nullptr;
+    for (const FString& ObjPath : Task->ImportedObjectPaths) {
+        if (UAnimSequence* CastSeq = LoadObject<UAnimSequence>(nullptr, *ObjPath)) { Seq = CastSeq; break; }
+    }
+    if (!Seq) {
+        Seq = LoadObject<UAnimSequence>(nullptr, *(DestPath / AssetName + TEXT(".") + AssetName));
+    }
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
+    if (Seq) {
+        Seq->PostEditChange();
+        SavePkgV12(Seq);
+    }
+    return Seq;
+}
+
+UAnimMontage* CreateClassTrickMontage(UAnimSequence* Seq, const FString& DestPath,
+                                      const FString& MontageName, const FName& SlotName) {
+    if (!Seq || !Seq->GetSkeleton()) return nullptr;
+    USkeleton* Skel = Seq->GetSkeleton();
+    Skel->RegisterSlotNode(SlotName);
+    if (SlotName == FName(TEXT("UpperBody_WithAim"))) {
+        Skel->SetSlotGroupName(SlotName, FName(TEXT("UpperBodyGroup")));
+    }
+    SavePkgV12(Skel);
+
+    const FString FullPkg = DestPath / MontageName;
+    UPackage* Pkg = CreatePackage(*FullPkg);
+    if (!Pkg) return nullptr;
+    Pkg->FullyLoad();
+
+    UAnimMontage* Montage = NewObject<UAnimMontage>(Pkg, FName(*MontageName), RF_Public | RF_Standalone);
+    Montage->SetSkeleton(Skel);
+
+    FSlotAnimationTrack& Track = Montage->SlotAnimTracks[0];
+    Track.SlotName = SlotName;
+
+    FAnimSegment Seg;
+    Seg.AnimReference = Seq;
+    Seg.AnimStartTime = 0.0f;
+    Seg.AnimEndTime = Seq->GetPlayLength();
+    Seg.AnimPlayRate = 1.0f;
+    Seg.LoopingCount = 1;
+    Seg.StartPos = 0.0f;
+    Track.AnimTrack.AnimSegments.Add(Seg);
+
+    Montage->SequenceLength = FMath::Max(0.1f, Seq->GetPlayLength());
+    Montage->BlendIn.SetBlendTime(0.12f);
+    Montage->BlendOut.SetBlendTime(0.16f);
+    Montage->bEnableAutoBlendOut = true;
+
+    FCompositeSection Sec;
+    Sec.SectionName = FName(TEXT("Default"));
+    Sec.NextSectionName = NAME_None;
+    Sec.LinkMontage(Montage, 0.0f);
+    Montage->CompositeSections.Add(Sec);
+
+    Montage->PostEditChange();
+    FAssetRegistryModule::AssetCreated(Montage);
+    SavePkgV12(Montage);
+    UE_LOG(LogDGRImportV12, Display, TEXT("Montage %s: slot='%s' len=%.2fs saved"),
+           *MontageName, *SlotName.ToString(), Montage->SequenceLength);
+    return Montage;
+}
+
+template <typename T>
+bool SetReflectedProp(UObject* Obj, const TCHAR* PropName, const T& Val) {
+    if (!Obj) return false;
+    FProperty* Prop = Obj->GetClass()->FindPropertyByName(FName(PropName));
+    if (!Prop) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Property '%s' not found on %s"), PropName, *Obj->GetClass()->GetName());
+        return false;
+    }
+    void* Addr = Prop->ContainerPtrToValuePtr<void>(Obj);
+    *static_cast<T*>(Addr) = Val;
+    return true;
+}
+
+int32 ImportBorisMaskPhase(const FString& RepoRoot) {
+    int32 Errors = 0;
+    const FString FbxPath = FPaths::Combine(RepoRoot, TEXT("assets_src/fbx/yeltsin_mask_asymmetric_hair/Yeltsin_Mask_Poly.fbx"));
+    const FString MatFolder = TEXT("/Game/DGR_Mod/Art/Materials");
+    const FString VanityArtFolder = TEXT("/Game/DGR_Mod/Art/Vanity");
+    const FString VanityDataFolder = TEXT("/Game/DGR_Mod/Data/Vanity");
+
+    UMaterialInterface* MatFace = BuildSolidPbrMat(MatFolder, TEXT("M_DGR_Boris_Face"), FLinearColor(0.74f, 0.50f, 0.39f), 0.0f, 0.64f);
+    UMaterialInterface* MatHair = BuildSolidPbrMat(MatFolder, TEXT("M_DGR_Boris_Hair"), FLinearColor(0.76f, 0.77f, 0.79f), 0.0f, 0.74f);
+    if (!MatFace || !MatHair) return 1;
+
+    USkeletalMesh* BorisMesh = ImportSkeletalFbxV12(FbxPath, VanityArtFolder, TEXT("SK_DGR_Headwear_Boris"));
+    if (!BorisMesh) return 1;
+
+    for (int32 i = 0; i < BorisMesh->Materials.Num(); ++i) {
+        const FString SlotStr = BorisMesh->Materials[i].ImportedMaterialSlotName.ToString().ToLower();
+        BorisMesh->Materials[i].MaterialInterface = (SlotStr.Contains(TEXT("hair")) || i == 1) ? MatHair : MatFace;
+    }
+    BorisMesh->PostEditChange();
+    if (BorisMesh->Skeleton) SavePkgV12(BorisMesh->Skeleton);
+    if (!SavePkgV12(BorisMesh)) ++Errors;
+
+    // Create UHeadVanityItem mirroring VAN_Headwear_Halloween2022_MissionControl
+    const FString ItemPkgPath = VanityDataFolder / TEXT("VAN_DGR_Headwear_Boris");
+    UPackage* Pkg = CreatePackage(*ItemPkgPath);
+    if (!Pkg) return Errors + 1;
+    Pkg->FullyLoad();
+
+    UHeadVanityItem* BorisItem = NewObject<UHeadVanityItem>(Pkg, FName(TEXT("VAN_DGR_Headwear_Boris")), RF_Public | RF_Standalone);
+    const FGuid FixedBorisGuid(0xD68B0815, 0x19910710, 0xB0815001, 0x00001200);
+    const TSoftObjectPtr<USkeletalMesh> SoftMesh(FSoftObjectPath(TEXT("/Game/DGR_Mod/Art/Vanity/SK_DGR_Headwear_Boris.SK_DGR_Headwear_Boris")));
+
+    // Exact Variant B description (RU) & Name (UTF8_TO_TCHAR(u8...) guarantees clean UTF-16 on Windows MSVC)
+    const FText ItemName = FText::FromString(FString(UTF8_TO_TCHAR(u8"Борис")));
+    const FText ItemDesc = FText::FromString(FString(UTF8_TO_TCHAR(
+        u8"Отдел разработок понятия не имеет, откуда в каталоге взялась эта маска президентского калибра, "
+        u8"но печень её прототипа заставила медотсек переписать все нормы по алкоголю. "
+        u8"Предупреждение: наводит ужас на барменов и вызывает внезапные порывы дирижировать музыкальным автоматом.")));
+
+    if (!SetReflectedProp<FGuid>(BorisItem, TEXT("SavegameID"), FixedBorisGuid)) ++Errors;
+    if (!SetReflectedProp<FText>(BorisItem, TEXT("ItemName"), ItemName)) ++Errors;
+    if (!SetReflectedProp<FText>(BorisItem, TEXT("ItemDescription"), ItemDesc)) ++Errors;
+    if (!SetReflectedProp<TSoftObjectPtr<USkeletalMesh>>(BorisItem, TEXT("Mesh"), SoftMesh)) ++Errors;
+    if (!SetReflectedProp<EHeadVanityType>(BorisItem, TEXT("HeadVanityType"), EHeadVanityType::HeadGearOnly)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideEyebrows"), true)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideSideburns"), true)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideMoustache"), true)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideBeard"), true)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideAll"), true)) ++Errors;
+    if (!SetReflectedProp<bool>(BorisItem, TEXT("HideHead"), true)) ++Errors;
+
+    BorisItem->PostEditChange();
+    FAssetRegistryModule::AssetCreated(BorisItem);
+    if (!SavePkgV12(BorisItem)) ++Errors;
+
+    // Also create UVanityReward asset so DRG's standard UI_ClaimableRewards_View displays Boris headwear card
+    const FString RewPkgPath = VanityDataFolder / TEXT("REW_DGR_Headwear_Boris");
+    if (UPackage* RewPkg = CreatePackage(*RewPkgPath)) {
+        RewPkg->FullyLoad();
+        UVanityReward* BorisReward = NewObject<UVanityReward>(RewPkg, FName(TEXT("REW_DGR_Headwear_Boris")), RF_Public | RF_Standalone);
+        BorisReward->VanityItem = BorisItem;
+        BorisReward->OptionalCharacterID = nullptr;
+        BorisReward->UseContextAsTargetCharacter = false;
+        BorisReward->PostEditChange();
+        FAssetRegistryModule::AssetCreated(BorisReward);
+        if (!SavePkgV12(BorisReward)) ++Errors;
+    } else { ++Errors; }
+
+    UE_LOG(LogDGRImportV12, Display, TEXT("VAN_DGR_Headwear_Boris + REW_DGR_Headwear_Boris saved (GUID=%s, mats=%d, bones=%d)"),
+           *FixedBorisGuid.ToString(), BorisMesh->Materials.Num(), BorisMesh->RefSkeleton.GetNum());
+    return Errors;
+}
+
+int32 ImportClassTricksPhase(const FString& RepoRoot) {
+    int32 Errors = 0;
+    USkeleton* Skel1P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/1P_Dwarf_Rig_Skeleton.1P_Dwarf_Rig_Skeleton"));
+    USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
+    if (!Skel1P || !Skel3P) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing 1P or 3P dwarf rig skeleton"));
+        return 1;
+    }
+
+    struct FClassEntry { const TCHAR* Dir; const TCHAR* Cap; };
+    static const FClassEntry Classes[] = {
+        { TEXT("driller"),  TEXT("Driller")  },
+        { TEXT("engineer"), TEXT("Engineer") },
+        { TEXT("gunner"),   TEXT("Gunner")   },
+        { TEXT("scout"),    TEXT("Scout")    },
+    };
+
+    const FString BaseDir = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/class_tricks"));
+    for (const FClassEntry& C : Classes) {
+        const FString Fbx1P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("1P_DGR_%s.fbx"), C.Cap));
+        const FString Fbx3P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("3P_DGR_%s.fbx"), C.Cap));
+        const FString Name1P = FString::Printf(TEXT("1P_DGR_Class_%s"), C.Cap);
+        const FString Name3P = FString::Printf(TEXT("3P_DGR_Class_%s"), C.Cap);
+
+        if (UAnimSequence* S1 = ImportAnimFbxV12(Fbx1P, TEXT("/Game/DGR_Mod/Animations/FP"), Name1P, Skel1P, 30)) {
+            if (!CreateClassTrickMontage(S1, TEXT("/Game/DGR_Mod/Animations/FP"), Name1P + TEXT("_Montage"), FName(TEXT("DefaultSlot")))) ++Errors;
+        } else { ++Errors; }
+
+        if (UAnimSequence* S3 = ImportAnimFbxV12(Fbx3P, TEXT("/Game/DGR_Mod/Animations/TP"), Name3P, Skel3P, 30)) {
+            if (!CreateClassTrickMontage(S3, TEXT("/Game/DGR_Mod/Animations/TP"), Name3P + TEXT("_Montage"), FName(TEXT("UpperBody_WithAim")))) ++Errors;
+        } else { ++Errors; }
+    }
+    return Errors;
+}
+
+} // namespace
+
+UDGRImportV12AssetsCommandlet::UDGRImportV12AssetsCommandlet() {
+    IsClient = false;
+    IsServer = false;
+    IsEditor = true;
+    LogToConsole = true;
+}
+
+int32 UDGRImportV12AssetsCommandlet::Main(const FString& Params) {
+    FString RepoRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("..")));
+    FString Only = TEXT("All");
+    FParse::Value(*Params, TEXT("Only="), Only);
+
+    int32 Errors = 0;
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("Boris"), ESearchCase::IgnoreCase)) {
+        Errors += ImportBorisMaskPhase(RepoRoot);
+    }
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("ClassTricks"), ESearchCase::IgnoreCase)) {
+        Errors += ImportClassTricksPhase(RepoRoot);
+    }
+    UE_LOG(LogDGRImportV12, Display, TEXT("DGRImportV12Assets finished: Only=%s Errors=%d"), *Only, Errors);
+    return Errors == 0 ? 0 : 1;
+}

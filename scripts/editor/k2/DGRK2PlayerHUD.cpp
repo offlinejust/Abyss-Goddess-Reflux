@@ -331,34 +331,19 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         }
     }
 
-    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (above all HUD layers, NEVER captures mouse/keyboard focus)
+    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (MD_UI SubUV material, ScaleToFit, NEVER captures focus)
     {
         UScaleBox* PkScale = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("PukeyKissOverlay"));
-        PkScale->SetStretch(EStretch::Fill);
+        PkScale->SetStretch(EStretch::ScaleToFit);
         PkScale->SetVisibility(ESlateVisibility::Collapsed);
         if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkScale)) {
             PS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
             PS->SetOffsets(FMargin(0.0f));
             PS->SetZOrder(500);
         }
-        USizeBox* PkClip = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PukeyKissClipBox"));
-        PkClip->SetWidthOverride(512.0f);
-        PkClip->SetHeightOverride(288.0f);
-        PkClip->SetClipping(EWidgetClipping::ClipToBounds);
-        PkClip->SetVisibility(ESlateVisibility::HitTestInvisible);
-        PkScale->SetContent(PkClip);
-
-        UCanvasPanel* PkCanv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissCanvas"));
-        PkCanv->SetVisibility(ESlateVisibility::HitTestInvisible);
-        PkClip->SetContent(PkCanv);
-
-        UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(4096.0f, 2304.0f));
+        UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(1920.0f, 1080.0f));
         PkImg->SetVisibility(ESlateVisibility::HitTestInvisible);
-        if (UCanvasPanelSlot* IS = PkCanv->AddChildToCanvas(PkImg)) {
-            IS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
-            IS->SetAlignment(FVector2D(0.0f, 0.0f));
-            IS->SetOffsets(FMargin(0.0f, 0.0f, 4096.0f, 2304.0f));
-        }
+        PkScale->SetContent(PkImg);
     }
 
     TArray<UWidget*> AllWidgets;
@@ -430,7 +415,8 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("CachedAcceptRuleLabel"), StrT, TEXT("Принять"));
     AddV(TEXT("CachedRerollRuleLabel"), StrT, TEXT("Заменить"));
     AddV(TEXT("CachedPickShotLabel"), StrT, TEXT("Сыграть"));
-    AddV(TEXT("CachedDiscardLabel"), StrT, TEXT("Сбросить"));
+    AddV(TEXT("CachedDiscardBaseLabel"), StrT, TEXT("Сбросить"));
+    AddV(TEXT("CachedDiscardLabel"), StrT, TEXT("Сбросить (0/1)"));
     AddV(TEXT("CachedConfirmYesLabel"), StrT, TEXT("Да"));
     AddV(TEXT("CachedConfirmNoLabel"), StrT, TEXT("Нет"));
     AddV(TEXT("CachedDrawRestartLabel"), StrT, TEXT("Начать заново"));
@@ -449,6 +435,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("PukeyKissCurPage"),       IntT,  TEXT("-1"));
     AddV(TEXT("CachedPukeyTex0"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
     AddV(TEXT("CachedPukeyTex1"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
+    AddV(TEXT("PukeyKissMID"),           FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {
@@ -677,7 +664,8 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("CachedAcceptRuleLabel"),        SAccRule);
                         F.Set(TEXT("CachedRerollRuleLabel"),        SRrRule);
                         F.Set(TEXT("CachedPickShotLabel"),          SPick);
-                        F.Set(TEXT("CachedDiscardLabel"),           SDiscBtn);
+                        F.Set(TEXT("CachedDiscardBaseLabel"),       SDiscBtn);
+                        F.Set(TEXT("CachedDiscardLabel"),           SDiscBtn + TEXT(" (") + IntToString(F, DiscLen) + TEXT("/") + IntToString(F, F.Var(TEXT("L_Overflow"))) + TEXT(")"));
                         F.Set(TEXT("CachedConfirmYesLabel"),        SConfYes);
                         F.Set(TEXT("CachedConfirmNoLabel"),         SConfNo);
                         F.Set(TEXT("CachedDrawRestartLabel"),       SDrawRest);

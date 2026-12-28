@@ -464,6 +464,20 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2Val BaseR = Ev.ExtGet(BC, C.Core, TEXT("LastBaseVictoryReward"));
             FK2Val Rew   = K2Ops::SelectInt(Ev, BaseR > 0, BaseR, Ev.ExtGet(BC, C.Core, TEXT("LastVictoryReward")));
             Ev.SelfCall(TEXT("AwardVictoryToParticipants"), { FK2Arg::Named(TEXT("RewardCoins"), Rew), FK2Arg::Named(TEXT("WonLevel"), WonL) });
+            // Grant permanent Boris headwear mask to all participating dwarves upon winning round 4-3 (reaching Level 5)
+            Ev.If(Ev.BoolAnd(WonL == 4, Ev.Var(TEXT("CurrentLevel")) >= 5), [&] {
+                FK2Val Keys = Ev.MapKeys(Ev.Var(TEXT("PlayerBridges")));
+                Ev.ForEach(Keys, [&](const FK2Val&, const FK2Val& PSObj) {
+                    FK2Val BrRaw;
+                    Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerBridges")), PSObj, BrRaw), [&] {
+                        Ev.TryCast(BrRaw, C.Bridge, [&](const FK2Val& Br) {
+                            Ev.If(Ev.ExtGet(Br, C.Bridge, TEXT("bParticipatedInWonRound")), [&] {
+                                Ev.CallOn(Br, C.Bridge, TEXT("Client_GrantBorisMaskReward"));
+                            });
+                        });
+                    });
+                });
+            });
             FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
             Ev.IfElse(Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill")), [&] {
                 Ev.Set(TEXT("bLustSoulUnlocked"), true);

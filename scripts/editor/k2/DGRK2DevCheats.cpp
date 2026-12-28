@@ -109,6 +109,39 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         F.End();
     }
 
+    // 3b. Server_HandleDevAddFamAlcohol99(RequesterPS) — adds +99 alcohol to Femme and runs natural RunPostCheerPhases defeat flow
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevAddFamAlcohol99"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+        });
+        FK2Val PS = F.Param(TEXT("RequesterPS"));
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+            [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
+            [&] { return F.Var(TEXT("BattleCore")).IsValidObj(); },
+        }, [&] {
+            FK2Val Seated = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+            F.If(Seated.IsValidObj(), [&] {
+                FK2Val SeatPS = F.ExtGet(Seated, APawn::StaticClass(), TEXT("PlayerState"));
+                FK2Val RegK;
+                FK2Val HasK = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK);
+                F.IfAnd({ [&] { return SeatPS == PS; }, [&] { return HasK; } }, [&] {
+                    FK2Val BC = F.Var(TEXT("BattleCore"));
+                    F.ExtSet(BC, CoreClass, TEXT("ActivePlayerKey"), RegK);
+                    F.CallOn(BC, CoreClass, TEXT("SSOT_MarkParticipated"));
+                    FK2Val CurA = F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"));
+                    F.ExtSet(BC, CoreClass, TEXT("FamCurrentAlcohol"), CurA + 99);
+                    F.CallOn(BC, CoreClass, TEXT("BumpTableStateRevision"));
+                    F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    F.SelfCall(TEXT("SyncDiegeticScreenState"));
+                    F.CallOn(BC, CoreClass, TEXT("RunPostCheerPhases"));
+                });
+            });
+        });
+        F.End();
+    }
+
     // 3. Server_HandleDevMaxLiver(RequesterPS) — raises requester's Liver XP to max level (out-of-round) via SSOT AddPlayerLiverXP
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevMaxLiver"), Diag, {
@@ -151,6 +184,15 @@ void AddDevCheatRPCsOnBridge(UBlueprint* BP, UClass* GMClass, FK2Diag& Diag) {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevSetCoins999"), Diag, {}, kDevServerRel);
         Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
             Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevSetCoins999"), {
+                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
+            });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevAddFamAlcohol99"), Diag, {}, kDevServerRel);
+        Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
+            Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevAddFamAlcohol99"), {
                 FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
             });
         });
@@ -222,6 +264,13 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
         VS->SetHorizontalAlignment(HAlign_Fill);
     }
 
+    UButton* BtnFam99 = UI.AddStandardButton(TEXT("BtnDevFam99"), TEXT("TxtDevFam99"), UTF8_TO_TCHAR(u8"DEV: Фамм +99 опьянения"), 12, FMargin(8.0f, 4.0f));
+    BtnFam99->IsFocusable = false;
+    if (UVerticalBoxSlot* VS = DevV->AddChildToVerticalBox(BtnFam99)) {
+        VS->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
     if (UVerticalBoxSlot* DS = TopLeftVBox->AddChildToVerticalBox(DevBox)) {
         DS->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
         DS->SetHorizontalAlignment(HAlign_Left);
@@ -255,6 +304,13 @@ void AddDevCheatEventsOnPlayerHUD(UWidgetBlueprint* WBP, UClass* BridgeClass, FK
         });
         Ev.End();
     }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevFam99"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("Server_DevAddFamAlcohol99"));
+        });
+        Ev.End();
+    }
 }
 
 void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
@@ -266,6 +322,7 @@ void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
             *FString::Printf(TEXT("OnClick_DevCard%d"), SkillId));
     }
     Ev.BindDelegate(Ev.Var(TEXT("BtnDevCoins999")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevCoins999"));
+    Ev.BindDelegate(Ev.Var(TEXT("BtnDevFam99")),    UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevFam99"));
 }
 
 void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) {

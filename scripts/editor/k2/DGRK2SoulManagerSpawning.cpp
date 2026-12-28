@@ -371,14 +371,19 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx")));
 
                 F.Set(TEXT("PickIdx"), -1);
-                // Reserve up to first 2 slots so both Silver01 (for a co-op teammate) and Gold01 remain guaranteed when eligible
-                F.If(Iter <= 1, [&] {
-                    FK2Val SilIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Silver01")));
-                    F.IfElse(SilIdx >= 0, [&] {
-                        F.Set(TEXT("PickIdx"), SilIdx);
+                // Reserve guaranteed slots in priority order: Lust01 (after Overkill) > Silver01 > Gold01
+                F.If(Iter <= 2, [&] {
+                    FK2Val LustIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Unique_Lust01")));
+                    F.IfElse(LustIdx >= 0, [&] {
+                        F.Set(TEXT("PickIdx"), LustIdx);
                     }, [&] {
-                        FK2Val GldIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Gold01")));
-                        F.If(GldIdx >= 0, [&] { F.Set(TEXT("PickIdx"), GldIdx); });
+                        FK2Val SilIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Silver01")));
+                        F.IfElse(SilIdx >= 0, [&] {
+                            F.Set(TEXT("PickIdx"), SilIdx);
+                        }, [&] {
+                            FK2Val GldIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Gold01")));
+                            F.If(GldIdx >= 0, [&] { F.Set(TEXT("PickIdx"), GldIdx); });
+                        });
                     });
                 });
                 F.If(F.Var(TEXT("PickIdx")) < 0, [&] {

@@ -5,12 +5,14 @@
 #include "infra/DGRAssetInfra.h"
 #include "infra/DGRVanillaStubs.h"
 
+#include "ActorFunctionLibrary.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "CommunicationComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "DrinkEffectComponent.h"
 #include "DrinkableItem.h"
 #include "ECharacterCameraMode.h"
@@ -27,6 +29,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "PlayerCharacter.h"
+#include "PlayerCharacterID.h"
 
 namespace DGRK2 {
 namespace {
@@ -64,8 +67,10 @@ void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVa
         B.IfAnd({ [&] { return Montage.IsValidObj(); }, [&] { return MeshVal.IsValidObj(); } }, [&] {
             FK2Val Anim = B.CallOn(MeshVal, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
             B.If(Anim.IsValidObj(), [&] {
+                FK2Val IsLoopIdle = B.BoolOr(GestVal == B.Name(TEXT("ChoiceIdle_Both")),
+                    B.BoolOr(GestVal == B.Name(TEXT("ChoiceIdle_RightOnly")), GestVal == B.Name(TEXT("LeftHand_Cards"))));
                 FK2Val IsPlaying = B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { Montage });
-                B.If(!IsPlaying, [&] {
+                B.If(!B.BoolAnd(IsLoopIdle, IsPlaying), [&] {
                     FK2Val Len = B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                         FK2Arg::Named(TEXT("MontageToPlay"), Montage),
                         FK2Arg::Named(TEXT("InPlayRate"),    PlayRate),
@@ -156,6 +161,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     AddV(TEXT("DrinkingPlayRate"),          FloatT,  TEXT("1.0"));
     AddV(TEXT("CheersPlayRate"),            FloatT,  TEXT("1.0"));
     AddV(TEXT("bLastCheerWasBoth"),         BoolT,   TEXT("false"));
+    AddV(TEXT("PendingClassVFXProp"),       NameT,   TEXT("None"));
     AddV(TEXT("FPGesturePaths"),            PathMap);
     AddV(TEXT("TPGesturePaths"),            PathMap);
 
@@ -174,6 +180,14 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.If(Ch.IsValidObj(), [&] {
             FK2Val TPMesh = F.ExtGet(Ch, ACharacter::StaticClass(), TEXT("Mesh"));
             F.If(TPMesh.IsValidObj(), [&] {
+                F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
+                    F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
+                           static_cast<int64>(EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones)));
+                F.If(!F.Param(TEXT("bSitDown")), [&] {
+                    F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
+                        F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
+                               static_cast<int64>(EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered)));
+                });
                 FK2Val Anim = F.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
                 FK2Val SitM = F.LoadAsset(F.Var(TEXT("SitMontagePath")), UAnimMontage::StaticClass());
                 F.IfAnd({ [&] { return Anim.IsValidObj(); }, [&] { return SitM.IsValidObj(); } }, [&] {
@@ -195,6 +209,52 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 });
             });
         });
+        F.End();
+    }
+
+    // 0b. ResolveClassGesture(BaseGesture, TargetChar) -> EffectiveGesture & GetBreakthroughStrikeDelay(TargetChar) -> DelaySeconds
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveClassGesture"), Diag, {
+            FK2ParamSpec::In(TEXT("BaseGesture"), NameT),
+            FK2ParamSpec::In(TEXT("TargetChar"),  CharT),
+            FK2ParamSpec::Out(TEXT("EffectiveGesture"), NameT),
+        });
+        F.Local(TEXT("L_Out"), F.Param(TEXT("BaseGesture")));
+        FK2Val Ch = F.Param(TEXT("TargetChar"));
+        F.If(Ch.IsValidObj(), [&] {
+            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
+                FK2Arg::Named(TEXT("Character"), Ch),
+            });
+            F.If(CID.IsValidObj(), [&] {
+                FK2Val AID = F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID"));
+                FK2Val BG  = F.Param(TEXT("BaseGesture"));
+                F.If(F.BoolAnd(BG == F.Name(TEXT("Check")),        K2Ops::StringContains(F, AID, F.Str(TEXT("Driller")))),  [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Driller"))); });
+                F.If(F.BoolAnd(BG == F.Name(TEXT("Check")),        K2Ops::StringContains(F, AID, F.Str(TEXT("Engineer")))), [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Engineer"))); });
+                F.If(F.BoolAnd(BG == F.Name(TEXT("Drinking")),     K2Ops::StringContains(F, AID, F.Str(TEXT("Scout")))),    [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout"))); });
+                F.If(F.BoolAnd(BG == F.Name(TEXT("Breakthrough")), K2Ops::StringContains(F, AID, F.Str(TEXT("Gunner")))),   [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Gunner"))); });
+            });
+        });
+        F.Set(TEXT("EffectiveGesture"), F.Var(TEXT("L_Out")));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetBreakthroughStrikeDelay"), Diag, {
+            FK2ParamSpec::In(TEXT("TargetChar"), CharT),
+            FK2ParamSpec::Out(TEXT("DelaySeconds"), FloatT),
+        });
+        F.Local(TEXT("L_Delay"), F.Float(1.15f));
+        FK2Val Ch = F.Param(TEXT("TargetChar"));
+        F.If(Ch.IsValidObj(), [&] {
+            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
+                FK2Arg::Named(TEXT("Character"), Ch),
+            });
+            F.If(CID.IsValidObj(), [&] {
+                F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Gunner"))), [&] {
+                    F.Set(TEXT("L_Delay"), F.Float(2.70f));
+                });
+            });
+        });
+        F.Set(TEXT("DelaySeconds"), F.Var(TEXT("L_Delay")));
         F.End();
     }
 
@@ -465,6 +525,11 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
         E.IfAnd({ [&] { return E.Var(TEXT("bIsSeated")); }, [&] { return E.Var(TEXT("SeatedCharacter")).IsValidObj(); } }, [&] {
+            // Keep 3P seated montage & AlwaysTickPose active in solo and multiplayer even if DRG resets tick option
+            E.SelfCall(TEXT("Play3PSitPoseLocal"), {
+                FK2Arg::Named(TEXT("TargetChar"), E.Var(TEXT("SeatedCharacter"))),
+                FK2Arg::Named(TEXT("bSitDown"),   E.Bool(true)),
+            });
             FK2Val PC = E.Call(UGameplayStatics::StaticClass(), TEXT("GetPlayerController"), { E.Int(0) });
             E.IfAnd({
                 [&] { return PC.IsValidObj(); },
@@ -506,6 +571,12 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         K2Ops::ClearSelfTimer(E, TEXT("HideTrickPropAfterAnim"));
         E.If(Ch.IsValidObj(), [&] {
             FK2Val Gest    = E.Param(TEXT("GestureId"));
+            FK2Val EffGest;
+            E.SelfCall(TEXT("ResolveClassGesture"), {
+                FK2Arg::Named(TEXT("BaseGesture"), Gest),
+                FK2Arg::Named(TEXT("TargetChar"),  Ch),
+                FK2Arg::Out(EffGest, TEXT("EffectiveGesture")),
+            });
             FK2Val ShowG   = E.Param(TEXT("bShowShotGlass"));
             FK2Val IsHL    = (Gest == E.Name(TEXT("HoldShot_L")));
             FK2Val IsHB    = (Gest == E.Name(TEXT("HoldShot_Both")));
@@ -521,16 +592,32 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                     FK2Arg::Named(TEXT("bLeftVisible"),  ShowL),
                 });
                 E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), {
-                    FK2Arg::Named(TEXT("PropId"), Gest),
+                    FK2Arg::Named(TEXT("PropId"), EffGest),
                 });
             });
             E.Set(TEXT("bShotGlassHeld"),        E.BoolOr(ShowR, ShowL));
-            E.Set(TEXT("LastPlayedGestureName"), K2Ops::NameToString(E, Gest));
+            E.Set(TEXT("LastPlayedGestureName"), K2Ops::NameToString(E, EffGest));
             E.Set(TEXT("GesturePlayCount"),      E.Var(TEXT("GesturePlayCount")) + 1);
-            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), Gest) });
+            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), EffGest) });
 
-            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")), E.Float(0.75f),
-                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("ResetShot")), E.Float(2.10f), E.Float(1.95f)));
+            K2Ops::ClearSelfTimer(E, TEXT("TriggerClassTrickVFXStart"));
+            K2Ops::ClearSelfTimer(E, TEXT("TriggerClassTrickVFXStop"));
+            E.If(EffGest == E.Name(TEXT("Class_Driller")), [&] {
+                E.Set(TEXT("PendingClassVFXProp"), EffGest);
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(1.00f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(1.38f));
+            });
+            E.If(EffGest == E.Name(TEXT("Class_Gunner")), [&] {
+                E.Set(TEXT("PendingClassVFXProp"), EffGest);
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(2.70f));
+            });
+
+            FK2Val PropT = K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")), E.Float(3.60f),
+                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Engineer")), E.Float(2.80f),
+                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Scout")),    E.Float(2.90f),
+                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Driller")),  E.Float(2.20f),
+                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")),          E.Float(0.75f),
+                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("ResetShot")),         E.Float(2.10f), E.Float(1.95f)))))));
             K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), PropT);
 
             FK2Val ChainDrk = E.BoolAnd(E.BoolOr(Gest == E.Name(TEXT("Cheers")), IsCB), ShowG);
@@ -552,10 +639,26 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     {
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerLocalFastDrinkStep"), Diag);
         E.If(E.Var(TEXT("bIsSeated")), [&] {
-            FK2Val DrkStr = K2Ops::SelectString(E, E.Var(TEXT("bLastCheerWasBoth")), E.Str(TEXT("Drinking_Both")), E.Str(TEXT("Drinking")));
-            E.Set(TEXT("LastPlayedGestureName"), DrkStr);
-            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), K2Ops::StringToName(E, DrkStr)) });
-            K2Ops::SetSelfTimer(E, TEXT("HideShotGlassAfterDrink"), E.Float(1.47f));
+            FK2Val DrkNm = K2Ops::StringToName(E, K2Ops::SelectString(E, E.Var(TEXT("bLastCheerWasBoth")), E.Str(TEXT("Drinking_Both")), E.Str(TEXT("Drinking"))));
+            FK2Val EffDrk;
+            E.SelfCall(TEXT("ResolveClassGesture"), {
+                FK2Arg::Named(TEXT("BaseGesture"), DrkNm),
+                FK2Arg::Named(TEXT("TargetChar"),  E.Var(TEXT("SeatedCharacter"))),
+                FK2Arg::Out(EffDrk, TEXT("EffectiveGesture")),
+            });
+            E.Set(TEXT("LastPlayedGestureName"), K2Ops::NameToString(E, EffDrk));
+            E.If(E.BoolAnd(EffDrk == E.Name(TEXT("Class_Scout")), E.Var(TEXT("ShotGlassItem")).IsValidObj()), [&] {
+                E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), {
+                    FK2Arg::Named(TEXT("PropId"), EffDrk),
+                });
+                E.Set(TEXT("PendingClassVFXProp"), EffDrk);
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(0.57f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(1.27f));
+                K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), E.Float(2.90f));
+            });
+            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), EffDrk) });
+            FK2Val HideT = K2Ops::SelectFloat(E, EffDrk == E.Name(TEXT("Class_Scout")), E.Float(2.75f), E.Float(1.47f));
+            K2Ops::SetSelfTimer(E, TEXT("HideShotGlassAfterDrink"), HideT);
         });
         E.End();
     }
@@ -568,6 +671,26 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             });
         });
         E.Set(TEXT("bShotGlassHeld"), false);
+        E.End();
+    }
+    {
+        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerClassTrickVFXStart"), Diag);
+        E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), {
+                FK2Arg::Named(TEXT("PropId"),  E.Var(TEXT("PendingClassVFXProp"))),
+                FK2Arg::Named(TEXT("bActive"), E.Bool(true)),
+            });
+        });
+        E.End();
+    }
+    {
+        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerClassTrickVFXStop"), Diag);
+        E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), {
+                FK2Arg::Named(TEXT("PropId"),  E.Var(TEXT("PendingClassVFXProp"))),
+                FK2Arg::Named(TEXT("bActive"), E.Bool(false)),
+            });
+        });
         E.End();
     }
     {
@@ -645,6 +768,10 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         { TEXT("ChoiceHover_RightOnly"), TEXT("ChoiceHover_RightOnly"),  nullptr },
         { TEXT("ChoiceYes_RightOnly"),   TEXT("ChoiceYes_RightOnly"),    nullptr },
         { TEXT("LeftHand_Cards"),        TEXT("LeftHand_Cards"),         TEXT("ChoiceIdle_Both") },
+        { TEXT("Class_Driller"),         TEXT("Class_Driller"),          nullptr },
+        { TEXT("Class_Engineer"),        TEXT("Class_Engineer"),         nullptr },
+        { TEXT("Class_Scout"),           TEXT("Class_Scout"),            nullptr },
+        { TEXT("Class_Gunner"),          TEXT("Class_Gunner"),           nullptr },
     };
 
     TMap<FName, FString> FPEntries;
