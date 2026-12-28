@@ -182,6 +182,7 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
                 });
             });
             FK2Val FallLoc = F.SelfCall(TEXT("GetSafeFallLocation"), { FK2Arg::Named(TEXT("SlotIndex"), F.Var(TEXT("AssignedSlot"))) });
+            F.If(SC.IsValidObj(), [&] { F.ExtSet(SC, C.Seat, TEXT("LastUnseatLocation"), FallLoc); });
             F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
                 FK2Arg::Named(TEXT("NewLocation"), FallLoc), FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
             });

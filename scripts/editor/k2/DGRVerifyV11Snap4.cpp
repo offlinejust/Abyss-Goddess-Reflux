@@ -135,7 +135,7 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 UTextBlock* AlcT = Cast<UTextBlock>(GetObjS4(DCW, TEXT("TxtDGRAlcohol")));
                 FBoolProperty* WrapP = FindFProperty<FBoolProperty>(UTextLayoutWidget::StaticClass(), TEXT("AutoWrapText"));
                 const bool bNoAlcWrap = AlcT && WrapP && !WrapP->GetPropertyValue_InContainer(AlcT);
-                bBarCardOk = RootSB && FMath::IsNearlyEqual(RootSB->WidthOverride, 390.0f, 1.0f) &&
+                bBarCardOk = RootSB && FMath::IsNearlyEqual(RootSB->WidthOverride, 460.0f, 1.0f) &&
                              PadB && FMath::IsNearlyZero(PadB->Padding.Bottom) && bNoAlcWrap;
             }
         }

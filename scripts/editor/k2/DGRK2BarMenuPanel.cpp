@@ -133,9 +133,9 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         BtnCash->SetStyle(St);
     }
     UTextBlock* CashTxt = UI.AddTextBlock(TEXT("CashOutText"), TEXT("Обналичить монеты ада"), 13, FLinearColor(0.92f, 0.88f, 0.82f, 1.0f));
-    CashTxt->SetAutoWrapText(true);
+    CashTxt->SetAutoWrapText(false);
     CashTxt->SetJustification(ETextJustify::Center);
-    BtnCash->SetContent(CashTxt);
+    BtnCash->SetContent(UI.WrapScaleDown(CashTxt, TEXT("SB_BtnCashOut")));
     if (UHorizontalBoxSlot* HS = ButtonsRow->AddChildToHorizontalBox(BtnCash)) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetHorizontalAlignment(HAlign_Fill);

@@ -271,6 +271,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
                 K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false), true);
             }
             F.Set(TEXT("CardFanRevealAlpha"), 0.0f);
+            F.Set(TEXT("bCardFanForceHidden"), false);
         });
         F.End();
     }

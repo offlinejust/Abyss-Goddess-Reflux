@@ -307,14 +307,24 @@ void EmitShotGlassV12Functions(UBlueprint* BP, UWidgetBlueprint* ScannerWBP, FK2
         F.End();
     }
 
-    // TickScoutGlassFlight(DeltaSeconds) — smooth 0.30s arc from tray glass to left hand
+    // StopScoutGlassFlight() — guarantees flying shot glass is hidden strictly before left-hand catch/drink
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopScoutGlassFlight"), Diag);
+        F.Set(TEXT("bScoutGlassFlying"), false);
+        F.If(F.Var(TEXT("FlyShotMesh")).IsValidObj(), [&] {
+            K2Ops::SetComponentVisibility(F, F.Var(TEXT("FlyShotMesh")), F.Bool(false));
+        });
+        F.End();
+    }
+
+    // TickScoutGlassFlight(DeltaSeconds) — smooth 0.28s arc from tray glass to left hand
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("TickScoutGlassFlight"), Diag, {
             FK2ParamSpec::In(TEXT("DeltaSeconds"), FltT),
         });
         F.If(F.Var(TEXT("bScoutGlassFlying")), [&] {
             F.Set(TEXT("ScoutFlyElapsed"), F.Var(TEXT("ScoutFlyElapsed")) + F.Param(TEXT("DeltaSeconds")));
-            FK2Val T = K2Ops::ClampFloat(F, F.Var(TEXT("ScoutFlyElapsed")) / F.Float(0.30f), F.Float(0.0f), F.Float(1.0f));
+            FK2Val T = K2Ops::ClampFloat(F, F.Var(TEXT("ScoutFlyElapsed")) / F.Float(0.28f), F.Float(0.0f), F.Float(1.0f));
             FK2Val Ch = F.Var(TEXT("AttachedCharacter"));
             F.IfElse(F.BoolAnd(T < 1.0f, Ch.IsValidObj()), [&] {
                 FK2Val TPM = F.ExtGet(Ch, ACharacter::StaticClass(), TEXT("Mesh"));

@@ -382,6 +382,7 @@ UBlueprint* BuildCoinFlipActorBlueprint(FString& OutErr) {
     USCS_Node* RootNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("Root"));
     USCS_Node* MeshNode = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("CoinMesh"), RootNode);
     if (UStaticMeshComponent* MC = Infra::ConfigureStaticMesh(MeshNode, CoinMesh)) {
+        MC->SetRelativeScale3D(FVector(1.8f, 1.8f, 1.8f));
         MC->SetGenerateOverlapEvents(false);
         MC->SetSimulatePhysics(false);
         MC->SetVisibility(false, true);

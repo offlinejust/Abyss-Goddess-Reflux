@@ -362,12 +362,14 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         SetTextBlockString(F, TEXT("TxtShortEffect"),  ShortEff);
         SetTextBlockString(F, TEXT("TxtIncomingSoul"), IncSub);
 
-        FK2Val SlotNote = SelectString(F, bIsPassive, LocSlotsPref + IntToString(F, F.Var(TEXT("CurrentSlotCount"))), LocNoSlot);
-        SetTextBlockString(F, TEXT("TxtCoinsInfo"), LocBalPref + IntToString(F, F.Param(TEXT("PlayerCoins"))) + TEXT("  |  ") + SlotNote);
+        FK2Val PriceStr  = SelectString(F, F.Param(TEXT("IncomingPrice")) > 0, IntToString(F, F.Param(TEXT("IncomingPrice"))), LocFree);
+        FK2Val SlotNote  = SelectString(F, bIsPassive, LocSlotsPref + IntToString(F, F.Var(TEXT("CurrentSlotCount"))), LocNoSlot);
+        FK2Val CoinsLine = LocBalPref + IntToString(F, F.Param(TEXT("PlayerCoins"))) + TEXT("  |  ") + SlotNote;
+        SetTextBlockString(F, TEXT("TxtCoinsInfo"), CoinsLine);
         SetTextBlockString(F, TEXT("TxtCancel"),        LocRefuse);
-        SetTextBlockString(F, TEXT("TxtReplaceHeader"), LocRepTitle);
-
         FK2Val CanAfford = F.Param(TEXT("PlayerCoins")) >= F.Param(TEXT("IncomingPrice"));
+        FK2Val RepHdrStr = LocRepTitle + TEXT(" (") + PriceStr + SelectString(F, CanAfford, F.Str(TEXT(")")), F.Str(TEXT(" - ")) + LocNoCoins + TEXT(")"));
+        SetTextBlockString(F, TEXT("TxtReplaceHeader"), RepHdrStr);
         if (ObiNormL) F.CallOn(F.Var(TEXT("ImgObiLeft")),  UImage::StaticClass(), TEXT("SetBrushFromTexture"), { F.Obj(ObiNormL, UTexture2D::StaticClass()), F.Bool(false) });
         if (ObiNormR) F.CallOn(F.Var(TEXT("ImgObiRight")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), { F.Obj(ObiNormR, UTexture2D::StaticClass()), F.Bool(false) });
 
@@ -390,7 +392,7 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
                         FK2Arg::Named(TEXT("SoulRowName"), RowN), FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
                         FK2Arg::Out(SShort, TEXT("ShortEffect")),
                     });
-                    SetTextBlockString(F, TxtN, F.Str(FString::Printf(TEXT("[%d] "), i + 1)) + SName + TEXT(" — ") + SShort);
+                    SetTextBlockString(F, TxtN, F.Str(FString::Printf(TEXT("[%d] "), i + 1)) + SName + TEXT(" - ") + SShort);
                 }, [&] {
                     SetWidgetVisibility(F, BtnN, ESlateVisibility::Collapsed);
                 });

@@ -65,7 +65,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     UI.ApplyStandardButtonStyle(BtnToggle, FMargin(14.0f, 6.0f));
     UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 15, FLinearColor(0.98f, 0.96f, 0.92f, 1.0f), true);
     ToggleLbl->SetJustification(ETextJustify::Center);
-    BtnToggle->SetContent(ToggleLbl);
+    BtnToggle->SetContent(UI.WrapScaleDown(ToggleLbl, TEXT("SB_BtnToggleDGRStats")));
     if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnToggle)) {
         BS->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f));
         BS->SetAlignment(FVector2D(1.0f, 1.0f));
@@ -345,6 +345,8 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         C.BindDelegate(C.Var(TEXT("BtnToggleDGRStats")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnToggleClicked"));
         EmitConstructFonts(C, {
             { TEXT("TxtToggleLabel"), 15, 1 },
+        });
+        EmitConstructFonts(C, {
             { TEXT("TxtHeader"),      20, 2 },
             { TEXT("TxtStatsTitle"),  15, 1 },
             { TEXT("TxtCardsTitle"),  15, 1 },

@@ -94,7 +94,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("bFamRestrictionActive"),    BoolT,  TEXT("false"));
 
     // Per-turn & outcome state
-    AddV(TEXT("AllowedTrickID"),                IntT,    TEXT("0"),     true);
+    AddV(TEXT("AllowedTrickID"),                IntT,    TEXT("0"),     true, true);
     AddV(TEXT("bTwoHandsActive"),               BoolT,   TEXT("false"), true);
     AddV(TEXT("bTwoHandsHalfProc"),             BoolT,   TEXT("false"));
     AddV(TEXT("bMadnessBellProc"),              BoolT,   TEXT("false"), true);
@@ -115,7 +115,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("LastFamDrinkCount"),             IntT,    TEXT("0"));
     AddV(TEXT("LastFamAlcBeforeDrink"),         IntT,    TEXT("0"),     true);
     AddV(TEXT("LastPlayerAlcBeforeDrink"),      IntT,    TEXT("0"),     true);
-    AddV(TEXT("bHoldPreDrinkScreenValues"),     BoolT,   TEXT("false"), true);
+    AddV(TEXT("bHoldPreDrinkScreenValues"),     BoolT,   TEXT("false"), true, true);
     AddV(TEXT("LastFamDrinkID0"),               IntT,    TEXT("0"));
     AddV(TEXT("LastFamDrinkID1"),               IntT,    TEXT("0"));
     AddV(TEXT("LastPlayerDrinkID0"),            IntT,    TEXT("0"));
@@ -133,12 +133,20 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("OnTableStateUpdated"), Diag);
         F.Set(TEXT("ClientRepSyncCount"), F.Var(TEXT("ClientRepSyncCount")) + 1);
+        // Re-sync diegetic screens & observer card fan on remote clients whenever BattleCore arrives after GM revision
+        F.If(!F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+            F.TryCast(K2Ops::GetActorOfClass(F, GMClass), GMClass, [&](const FK2Val& GM) {
+                F.CallOn(GM, GMClass, TEXT("OnRep_RepDiegeticScreenRevision"));
+            });
+        });
         F.End();
     }
     for (const TCHAR* VarNm : {
         TEXT("TableStateRevision"), TEXT("BattlePhase"), TEXT("FamCurrentAlcohol"),
         TEXT("FamAlcoholMax"), TEXT("FamRuleGauge"), TEXT("ActiveFamTrickA"),
         TEXT("ActiveFamTrickB"), TEXT("BoardDrinkIDs"), TEXT("BoardGlassOpened"),
+        TEXT("BoardGlassBroken"), TEXT("BoardGlassMultipliers"),
+        TEXT("AllowedTrickID"), TEXT("bHoldPreDrinkScreenValues"),
     }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, VarNm, Diag);
         R.SelfCall(TEXT("OnTableStateUpdated"));

@@ -125,11 +125,8 @@ void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedTrickCutIn"),   Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBreakthroughShatter"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBellSecondGlassTake"), Diag).End();
-    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag).End();
-    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag).End();
-    FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, {
-        FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT),
-    }).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag).End(); FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, { FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT) }).End();
     FK2Builder::BeginFunction(GMBP, TEXT("ExecuteCheerAVBody"), Diag, {
         FK2ParamSpec::In(TEXT("FamAlc"), IntT),
         FK2ParamSpec::In(TEXT("FamMax"), IntT),
@@ -213,6 +210,10 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         Ev.If(Ev.Var(TEXT("bRoundActive")), [&] {
             PlaySeatGesture(Ev, SeatClass, TEXT("PukeyKiss"), false);
             PlayAudio(Ev, Ev.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_T_PLAYER_PUKEYKISS_A_SE.SW_DGR_T_PLAYER_PUKEYKISS_A_SE")), false);
+            // Femme switches to frightened round-eyes sprite (Comical.RoundEyes) while dwarf leaps onto the counter
+            FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(Ev, CoreClass, Lvl, Rnd, Alc, MaxA);
+            PlayFemmeSeqEx(Ev, FemmeClass, Ev.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_14")), Ev.Name(TEXT("None")), Ev.Name(TEXT("None")),
+                           ResolveFemmeClip(Ev, FemmeClass, Ev.Name(TEXT("Idle")), Lvl, Alc, Rnd), true);
             // Play full 12.25s movie-synced voice line (000/010/020/030) and trigger fullscreen 1P video ONLY for the seated player
             FK2Val Row;
             Ev.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), Ev.Str(TEXT("BATTLE_TRICK_PUKEYKISS_"))), FK2Arg::Out(Row, TEXT("LocRowName")) });
@@ -440,18 +441,18 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
 
         // UseTrickCard (SkillID 1..10)
         F.If(EvC == F.Name(TEXT("UseTrickCard")), [&] {
-            struct FCardAV { int32 ID; const TCHAR* Gest; const TCHAR* SE; float StartSec; const TCHAR* Vfx; const TCHAR* Voice; const TCHAR* React; };
+            struct FCardAV { int32 ID; const TCHAR* Gest; const TCHAR* SE; float StartSec; const TCHAR* Vfx; const TCHAR* Voice; };
             static const FCardAV Cards[] = {
-                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),             0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_"),         TEXT("None") },
-                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),             0.0f,  TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_"),       TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),             0.0f,  TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_"),      TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"), 0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_"), TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                   0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_"),   TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 6,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("None"),                     TEXT("BATTLE_TRICK_BREAKTHROUGH_"),  TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
-                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),               0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_"),        TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                       0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_"),    TEXT("DA_FamAnim_STANDBY_A_TYPEA_09") },
-                { 9,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_"),     TEXT("None") },
-                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),         1.28f, TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_"),     TEXT("DA_FamAnim_STANDBY_A_TYPEA_05") },
+                { 1,  TEXT("Check"),        TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Lighter.SW_DGR_Trick_Lighter"),             0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_CHECK_") },
+                { 2,  TEXT("TwoHand"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_TwoHand.SW_DGR_Trick_TwoHand"),             0.0f,  TEXT("PF_TRICKEFFECT_HAMMER_A"),  TEXT("BATTLE_TRICK_TWOHAND_") },
+                { 3,  TEXT("CoolOff"),      TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_IcePick.SW_DGR_Trick_IcePick"),             0.0f,  TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_COOLDOWN_") },
+                { 4,  TEXT("Blessing"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_DemonBlessing.SW_DGR_Trick_DemonBlessing"), 0.0f,  TEXT("PF_TRICKEFFECT_FIRE_A"),    TEXT("BATTLE_TRICK_DEMONBLESSING_") },
+                { 5,  TEXT("Bell"),         TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Bell.SW_DGR_Trick_Bell"),                   0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_MADNESSBELL_") },
+                { 6,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("None"),                     TEXT("BATTLE_TRICK_BREAKTHROUGH_") },
+                { 7,  TEXT("Doping"),       TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_Doping.SW_DGR_Trick_Doping"),               0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_DOPING_") },
+                { 8,  TEXT("CoinFlip"),     TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Cointoss.SW_DGR_Cointoss"),                       0.0f,  TEXT("PF_TRICKEFFECT_THUNDER_A"), TEXT("BATTLE_TRICK_HEAVENHELL_") },
+                { 9,  TEXT("None"),         TEXT(""),                                                                              0.0f,  TEXT("PF_TRICKEFFECT_CONFUSE_A"), TEXT("BATTLE_TRICK_PUKEYKISS_") },
+                { 10, TEXT("ResetShot"),    TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_ResetShot.SW_DGR_Trick_ResetShot"),         1.28f, TEXT("PF_TRICKEFFECT_SMOKE_A"),   TEXT("BATTLE_TRICK_RESETSHOT_") },
             };
             for (const FCardAV& C : Cards) {
                 F.If(PA == C.ID, [&] {
@@ -465,10 +466,8 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                             FK2Val SGI = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("ShotGlassItem"));
                             F.If(SGI.IsValidObj(), [&] {
                                 F.CallOn(SGI, Ctx.ShotGlassBP->GeneratedClass, TEXT("SetScannerScreenState"), {
-                                    FK2Arg::Named(TEXT("Count"), F.Int(0)),
-                                    FK2Arg::Named(TEXT("Drink0"), F.Int(0)), FK2Arg::Named(TEXT("Alc0"), F.Int(0)),
-                                    FK2Arg::Named(TEXT("Drink1"), F.Int(0)), FK2Arg::Named(TEXT("Alc1"), F.Int(0)),
-                                    FK2Arg::Named(TEXT("Drink2"), F.Int(0)), FK2Arg::Named(TEXT("Alc2"), F.Int(0)),
+                                    FK2Arg::Named(TEXT("Count"), F.Int(0)), FK2Arg::Named(TEXT("Drink0"), F.Int(0)), FK2Arg::Named(TEXT("Alc0"), F.Int(0)),
+                                    FK2Arg::Named(TEXT("Drink1"), F.Int(0)), FK2Arg::Named(TEXT("Alc1"), F.Int(0)), FK2Arg::Named(TEXT("Drink2"), F.Int(0)), FK2Arg::Named(TEXT("Alc2"), F.Int(0)),
                                 });
                             });
                         });
@@ -476,15 +475,26 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                     } else if (FCString::Strcmp(C.Gest, TEXT("None")) != 0) {
                         PlaySeatGesture(F, SeatClass, C.Gest, false);
                     }
-                    if (FCString::Strcmp(C.React, TEXT("None")) != 0) {
-                        FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-                        F.If(Lvl != 4, [&] {
-                            PlayFemmeSeqEx(F, FemmeClass, F.Name(C.React), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
-                        });
-                    }
+                    // Matches original DGR: Femme speaks trick reactions with mouth-sync WITHOUT interrupting her current Idle dance animation!
                     if (FCString::Strcmp(C.Vfx, TEXT("None")) != 0) PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
-                    if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false, C.StartSec);
+                    if (FCString::Strlen(C.SE) > 0) {
+                        if (C.ID == 1) {
+                            // Never play lighter click for Engineer (uses DRG scanner ping) or Driller (uses blowtorch flame SFX)
+                            F.Local(TEXT("L_ChkSE"), F.Str(C.SE));
+                            F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                                FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+                                F.If(SCh.IsValidObj(), [&] {
+                                    FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
+                                    F.If(CID.IsValidObj(), [&] {
+                                        FK2Val AID = F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID"));
+                                        F.If(K2Ops::StringContains(F, AID, F.Str(TEXT("Engineer"))), [&] { F.Set(TEXT("L_ChkSE"), F.Str(TEXT("/Game/Audio/SFX/DeepScan/DeepScan_Ping_Cue.DeepScan_Ping_Cue"))); });
+                                        F.If(K2Ops::StringContains(F, AID, F.Str(TEXT("Driller"))),  [&] { F.Set(TEXT("L_ChkSE"), F.Str(TEXT(""))); });
+                                    });
+                                });
+                            });
+                            F.If(K2Ops::StringLength(F, F.Var(TEXT("L_ChkSE"))) > 0, [&] { PlayAudio(F, F.Var(TEXT("L_ChkSE")), false, C.StartSec); });
+                        } else { PlayAudio(F, F.Str(C.SE), false, C.StartSec); }
+                    }
                     if (C.ID == 9) {
                         FK2Val Row; F.SelfCall(TEXT("PickPukeyKissCardLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
                         FemmeSpeak(F, Row, 3.5f);
@@ -496,13 +506,8 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             }
         });
 
-        // CoinFlipResult
+        // CoinFlipResult (does NOT interrupt Femme's Idle dance, matching original DGR)
         F.If(EvC == F.Name(TEXT("CoinFlipResult")), [&] {
-            FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-            F.If(Lvl != 4, [&] {
-                PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_08")), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                               ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
-            });
             PlayAudio(F, K2Ops::SelectString(F, PA > 0,
                 F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Spirytus.SW_DGR_Trick_HeavenHell_Spirytus")),
                 F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Water.SW_DGR_Trick_HeavenHell_Water"))), false);
@@ -518,13 +523,8 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             K2Ops::SetSelfTimer(F, TEXT("TriggerBreakthroughShatter"), SD);
         });
 
-        // SelectGlass
+        // SelectGlass (does NOT interrupt Femme's Idle dance, matching original DGR)
         F.If(EvC == F.Name(TEXT("SelectGlass")), [&] {
-            FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-            F.If(Lvl != 4, [&] {
-                PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_Idle_A_01")), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                               ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
-            });
             PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_SelectGlass.SW_DGR_SelectGlass")), false);
             FK2Val BC = F.Var(TEXT("BattleCore"));
             F.If(BC.IsValidObj(), [&] {

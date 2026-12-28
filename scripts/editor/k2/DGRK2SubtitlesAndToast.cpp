@@ -220,11 +220,11 @@ UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& OutErr) {
 
         auto StatLine = [&](const FK2Val& Lbl, const FK2Val& OldV, const FK2Val& NewV) {
             return SelectString(F, NewV > OldV,
-                Lbl + IntToString(F, OldV) + TEXT(" → ") + IntToString(F, NewV),
+                Lbl + IntToString(F, OldV) + TEXT(" -> ") + IntToString(F, NewV),
                 F.Str(TEXT("")));
         };
 
-        FK2Val Payload = (HdrPref + IntToString(F, F.Param(TEXT("OldLevel"))) + TEXT(" → ") + IntToString(F, F.Param(TEXT("NewLevel"))))
+        FK2Val Payload = (HdrPref + IntToString(F, F.Param(TEXT("OldLevel"))) + TEXT(" -> ") + IntToString(F, F.Param(TEXT("NewLevel"))))
             + TEXT("\t") + StatLine(LblAlc, F.Param(TEXT("OldAlcMax")),  F.Param(TEXT("NewAlcMax")))
             + TEXT("\t") + StatLine(LblHnd, F.Param(TEXT("OldHandLim")), F.Param(TEXT("NewHandLim")))
             + TEXT("\t") + StatLine(LblTrk, F.Param(TEXT("OldTricks")),  F.Param(TEXT("NewTricks")))

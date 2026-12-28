@@ -652,18 +652,14 @@ bool FinalizeSoulAndRabbitManager(
 
                                     FK2Val ActorRef = F.ArrGet(F.Var(TEXT("SpawnedSoulActors")), F.Var(TEXT("FoundIdx")));
                                     F.If(ActorRef.IsValidObj(), [&] {
-                                        FK2Val SfxLoc = F.CallOn(ActorRef, AActor::StaticClass(), TEXT("GetActorLocation"));
                                         if (GainSfx && ConfessSfx) {
-                                            F.IfElse(bCur, [&] {
-                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), {
-                                                    FK2Arg::Named(TEXT("Sound"), F.Obj(ConfessSfx, USoundBase::StaticClass())),
-                                                    FK2Arg::Named(TEXT("Location"), SfxLoc),
-                                                });
-                                            }, [&] {
-                                                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), {
-                                                    FK2Arg::Named(TEXT("Sound"), F.Obj(GainSfx, USoundBase::StaticClass())),
-                                                    FK2Arg::Named(TEXT("Location"), SfxLoc),
-                                                });
+                                            FK2Val SfxPath = K2Ops::SelectString(F, bCur,
+                                                F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Confess.SW_DGR_Soul_Confess")),
+                                                F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Gain.SW_DGR_Soul_Gain")));
+                                            F.CallOn(GM, Cls.GM, TEXT("Multicast_PlayCombatAudio"), {
+                                                FK2Arg::Named(TEXT("SoundAssetPath"), SfxPath),
+                                                FK2Arg::Named(TEXT("bIs2D"),          F.Bool(false)),
+                                                FK2Arg::Named(TEXT("StartTime"),      F.Float(0.0f)),
                                             });
                                         }
                                         F.CallOn(ActorRef, AActor::StaticClass(), TEXT("DestroyActor"));

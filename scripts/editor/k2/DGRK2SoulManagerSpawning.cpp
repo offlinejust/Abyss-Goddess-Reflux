@@ -472,6 +472,11 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                     }
                 });
             });
+            F.ForEach(F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& BrRaw) {
+                F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepUnlockedDrinkIDsCsv"), F.Str(TEXT("10,20")));
+                });
+            });
             F.ForEach(F.MapKeys(F.ExtGet(GM, Cls.GM, TEXT("PlayerLiverXPByKey"))), [&](const FK2Val&, const FK2Val& PK) {
                 F.SelfCall(TEXT("SyncPlayerSoulStateToGM"), {
                     FK2Arg::Named(TEXT("PlayerKey"),  PK),

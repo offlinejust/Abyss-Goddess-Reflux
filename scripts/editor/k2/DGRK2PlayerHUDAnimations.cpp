@@ -15,6 +15,7 @@
 #include "Components/Widget.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "PlayerCharacter.h"
@@ -216,9 +217,10 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
     {
         FString MatErr;
         Infra::FMaterialGraphBuilder MB;
-        if (MB.Begin(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_UI_SubUV"), MatErr, false)) {
+        if (MB.Begin(TEXT("/Game/DGR_Mod/Media/Materials"), TEXT("M_DGR_UI_SubUV"), MatErr, true)) {
             MB.Mat->MaterialDomain = MD_UI;
             MB.Mat->BlendMode = BLEND_Translucent;
+            MB.Mat->SetShadingModel(MSM_Unlit);
             Infra::FSubUVSamplerResult SubUV = MB.BuildSubUVSampler(TEXT("SubUVTex"), 0.002f);
             UTexture2D* DefTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0"));
             if (!DefTex) DefTex = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
@@ -242,13 +244,11 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
             F.Set(TEXT("PukeyKissElapsed"),       0.0f);
             F.Set(TEXT("PukeyKissCurPage"),       0);
             F.If(!F.Var(TEXT("PukeyKissMID")).IsValidObj(), [&] {
-                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromMaterial"), {
-                    FK2Arg::Named(TEXT("Material"), F.Obj(UISubUVMat, UMaterialInterface::StaticClass())),
+                FK2Val NewMID = F.Call(UKismetMaterialLibrary::StaticClass(), TEXT("CreateDynamicMaterialInstance"), {
+                    FK2Arg::Named(TEXT("WorldContextObject"), F.Self()),
+                    FK2Arg::Named(TEXT("Parent"),             F.Obj(UISubUVMat, UMaterialInterface::StaticClass())),
                 });
-                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushSize"), {
-                    FK2Arg::Named(TEXT("DesiredSize"), K2Ops::MakeVector2D(F, F.Float(1920.0f), F.Float(1080.0f))),
-                });
-                F.Set(TEXT("PukeyKissMID"), F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("GetDynamicMaterial")));
+                F.Set(TEXT("PukeyKissMID"), NewMID);
             });
             F.If(!F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
                 F.Set(TEXT("CachedPukeyTex0"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), UTexture2D::StaticClass()));
@@ -267,6 +267,12 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
                     F.CallOn(F.Var(TEXT("PukeyKissMID")), UMaterialInstanceDynamic::StaticClass(), TEXT("SetTextureParameterValue"), {
                         FK2Arg::Named(TEXT("ParameterName"), F.Name(TEXT("SubUVTex"))), FK2Arg::Named(TEXT("Value"), F.Var(TEXT("CachedPukeyTex0"))),
                     });
+                });
+                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromMaterial"), {
+                    FK2Arg::Named(TEXT("Material"), F.Var(TEXT("PukeyKissMID"))),
+                });
+                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushSize"), {
+                    FK2Arg::Named(TEXT("DesiredSize"), K2Ops::MakeVector2D(F, F.Float(1920.0f), F.Float(1080.0f))),
                 });
             });
             SetWidgetVisibility(F, TEXT("PukeyKissOverlay"), ESlateVisibility::HitTestInvisible);

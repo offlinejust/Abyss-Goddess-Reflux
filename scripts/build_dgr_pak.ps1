@@ -232,8 +232,8 @@ if ($RebuildOverrides -or -not (Test-Path (Join-Path $OverridesDir 'FSD\Content\
 }
 
 $DistDir = Join-Path $RepoRoot 'dist'
-$StagingDir = Join-Path $DistDir "staging_stage$Stage"
-$PakPath = if ($OutPak) { $OutPak } else { Join-Path $DistDir "DGR_Mod_Stage${Stage}_P.pak" }
+$StagingDir = Join-Path $DistDir "staging"
+$PakPath = if ($OutPak) { $OutPak } else { Join-Path $DistDir "DGR_Mod_P.pak" }
 
 if (Test-Path $StagingDir) { Remove-Item $StagingDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $StagingDir 'FSD\Content\DGR_Mod') | Out-Null

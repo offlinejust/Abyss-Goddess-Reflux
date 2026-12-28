@@ -49,8 +49,8 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
 
     USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
-    RootSB->SetWidthOverride(390.0f);
-    RootSB->SetMaxDesiredWidth(390.0f);
+    RootSB->SetWidthOverride(460.0f);
+    RootSB->SetMaxDesiredWidth(460.0f);
     RootSB->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     UI.Tree->RootWidget = RootSB;
 
@@ -99,17 +99,17 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     FFloatProperty* WrapAtProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"));
     UTextBlock* NameTB = UI.AddTextBlock(TEXT("TxtCardName"), TEXT(""), 14, Theme.Gold, true);
     NameTB->SetAutoWrapText(true);
-    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(NameTB, 275.0f);
+    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(NameTB, 340.0f);
     TxtCol->AddChildToVerticalBox(NameTB);
     UTextBlock* StatusTB = UI.AddTextBlock(TEXT("TxtCardUnlockStatus"), TEXT(""), 12, FLinearColor(0.42f, 0.95f, 0.56f, 1.0f), true);
     StatusTB->SetAutoWrapText(true);
-    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(StatusTB, 275.0f);
+    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(StatusTB, 340.0f);
     if (UVerticalBoxSlot* SS = TxtCol->AddChildToVerticalBox(StatusTB)) {
         SS->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f));
     }
-    UTextBlock* DescTB = UI.AddTextBlock(TEXT("TxtCardDesc"), TEXT(""), 12, Theme.White);
+    UTextBlock* DescTB = UI.AddTextBlock(TEXT("TxtCardDesc"), TEXT(""), 11, Theme.White);
     DescTB->SetAutoWrapText(true);
-    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(DescTB, 275.0f);
+    if (WrapAtProp) WrapAtProp->SetPropertyValue_InContainer(DescTB, 340.0f);
     if (UVerticalBoxSlot* DS = TxtCol->AddChildToVerticalBox(DescTB)) {
         DS->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 0.0f));
     }
@@ -137,9 +137,9 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         EmitConstructFonts(Ev, {
-            { TEXT("TxtCardUnlockStatus"), 12 }, { TEXT("TxtCardDesc"), 12 },
+            { TEXT("TxtDGRHeader"), 14 }, { TEXT("TxtCardUnlockStatus"), 12 }, { TEXT("TxtCardDesc"), 11 },
         });
-        EmitConstructFonts(Ev, { { TEXT("TxtDGRHeader"), 14 }, { TEXT("TxtDGRAlcohol"), 14 }, { TEXT("TxtCardName"), 14 } }, kDigitFont);
+        EmitConstructFonts(Ev, { { TEXT("TxtDGRAlcohol"), 14 }, { TEXT("TxtCardName"), 14 } }, kDigitFont);
         Ev.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
             Ev.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
         });
@@ -224,16 +224,51 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                     }
                     F.Set(TEXT("L_DescOut"), F.Var(TEXT("L_AllRanks")));
                     F.IfElse(bUnl, [&] {
-                        F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ОТКРЫТА • Уровень: ")), F.Str(TEXT("UNLOCKED • Rank: "))) + F.Var(TEXT("L_RkTok")));
+                        F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ОТКРЫТА | Уровень: ")), F.Str(TEXT("UNLOCKED | Rank: "))) + F.Var(TEXT("L_RkTok")));
                     }, [&] {
-                        F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ЗАКРЫТА • откройте душой греха")), F.Str(TEXT("LOCKED • unlock via Sin Soul"))));
+                        F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ЗАКРЫТА | откройте душой греха")), F.Str(TEXT("LOCKED | unlock via Sin Soul"))));
                     });
                 }, [&] {
-                    F.Local(TEXT("L_BaseRks"), F.Str(TEXT("R1 / R1 / R1")));
-                    F.If(F.ArrLen(RankParts) >= 3, [&] {
-                        F.Set(TEXT("L_BaseRks"), F.ArrGet(RankParts, 0) + TEXT(" / ") + F.ArrGet(RankParts, 1) + TEXT(" / ") + F.ArrGet(RankParts, 2));
+                    F.Local(TEXT("L_BaseRk"), F.Str(TEXT("R1")));
+                    F.If(F.ArrLen(RankParts) >= 1, [&] {
+                        FK2Val Tok0 = F.ArrGet(RankParts, 0);
+                        F.If(StringLength(F, Tok0) > 0, [&] { F.Set(TEXT("L_BaseRk"), Tok0); });
                     });
-                    F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ОТКРЫТА (база) • Ранги: ")), F.Str(TEXT("UNLOCKED (base) • Ranks: "))) + F.Var(TEXT("L_BaseRks")));
+                    F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ОТКРЫТА | Уровень: ")), F.Str(TEXT("UNLOCKED | Rank: "))) + F.Var(TEXT("L_BaseRk")));
+                    // Show R1..R4 breakdown for all 3 base cards (1=Check 70%, 2=TwoHands 20%, 3=CoolOff 10%)
+                    static const TCHAR* kBasePct[3] = { TEXT(" (70%)"), TEXT(" (20%)"), TEXT(" (10%)") };
+                    F.Local(TEXT("L_BaseAll"), F.Str(TEXT("")));
+                    F.Local(TEXT("L_BRk"),     F.Int(1));
+                    for (int32 bSid = 1; bSid <= 3; ++bSid) {
+                        FK2Val BName;
+                        F.Call(LocClass, TEXT("GetSkillCardDisplayInfo"), {
+                            FK2Arg::Named(TEXT("SkillID"),         F.Int(bSid)),
+                            FK2Arg::Named(TEXT("Rank"),            F.Int(1)),
+                            FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                            FK2Arg::Out(BName, TEXT("Name")),
+                        });
+                        F.Set(TEXT("L_BRk"), F.Int(1));
+                        F.If(F.Int(bSid - 1) < F.ArrLen(RankParts), [&] {
+                            FK2Val Tok = F.ArrGet(RankParts, bSid - 1);
+                            F.If(StringContains(F, Tok, F.Str(TEXT("2"))), [&] { F.Set(TEXT("L_BRk"), F.Int(2)); });
+                            F.If(StringContains(F, Tok, F.Str(TEXT("3"))), [&] { F.Set(TEXT("L_BRk"), F.Int(3)); });
+                            F.If(StringContains(F, Tok, F.Str(TEXT("4"))), [&] { F.Set(TEXT("L_BRk"), F.Int(4)); });
+                        });
+                        FK2Val HdrL = F.Str(bSid == 1 ? TEXT("[") : TEXT("\n[")) + BName + kBasePct[bSid - 1] + TEXT("]");
+                        F.Set(TEXT("L_BaseAll"), F.Var(TEXT("L_BaseAll")) + HdrL);
+                        for (int32 r = 1; r <= 4; ++r) {
+                            FK2Val RDesc;
+                            F.Call(LocClass, TEXT("GetSkillCardDisplayInfo"), {
+                                FK2Arg::Named(TEXT("SkillID"),         F.Int(bSid)),
+                                FK2Arg::Named(TEXT("Rank"),            F.Int(r)),
+                                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                                FK2Arg::Out(RDesc, TEXT("Desc")),
+                            });
+                            FK2Val Mark = SelectString(F, F.Var(TEXT("L_BRk")) == r, F.Str(TEXT("> ")), F.Str(TEXT("  ")));
+                            F.Set(TEXT("L_BaseAll"), F.Var(TEXT("L_BaseAll")) + TEXT("\n") + Mark + F.Str(*FString::Printf(TEXT("R%d: "), r)) + RDesc);
+                        }
+                    }
+                    F.Set(TEXT("L_DescOut"), F.Var(TEXT("L_BaseAll")));
                 });
 
                 SetTextBlockString(F, TEXT("TxtDGRHeader"),        Hdr);

@@ -183,19 +183,22 @@ UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
             });
         });
 
-        FK2Val HasAuth = Ev.Call(AActor::StaticClass(), TEXT("HasAuthority"));
-        Ev.IfElse(HasAuth, [&] {
+        // MUST use IsServer (NetMode != NM_Client), NOT HasAuthority(): InitSpacerig is spawned locally on every client!
+        FK2Val IsSrv = Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("IsServer"), {
+            FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+        });
+        Ev.IfElse(IsSrv, [&] {
             FK2Val ExistingGM = DGRK2::K2Ops::GetActorOfClass(Ev, GMClass);
             Ev.IfElse(ExistingGM.IsValidObj(), [&] {
-                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority skipped duplicate BP_DGR_GameManager")), false);
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Server skipped duplicate BP_DGR_GameManager")), false);
             }, [&] {
                 // Spawn directly at Abyss Bar counter so 3D combat SFX are centered on the game.
                 FK2Val SpawnTr = DGRK2::K2Ops::MakeTransform(Ev, FVector(2312.6f, -565.0f, -530.0f));
                 Ev.SpawnActor(GMClass, SpawnTr);
-                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority spawned BP_DGR_GameManager")), false);
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Server spawned BP_DGR_GameManager")), false);
             });
         }, [&] {
-            Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Remote client active")), false);
+            Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Remote client active (no local GM spawn)")), false);
         });
         Ev.End();
     }

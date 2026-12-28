@@ -329,9 +329,13 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                                 FK2Arg::Named(TEXT("InActor"), User),
                             });
                         });
-                        Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), User) });
+                        FK2Val SeatOk;
+                        Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), {
+                            FK2Arg::Named(TEXT("TargetChar"), User),
+                            FK2Arg::Out(SeatOk, TEXT("bSuccess")),
+                        });
                         FK2Val BC = Ev.Var(TEXT("BattleCore"));
-                        Ev.If(BC.IsValidObj(), [&] {
+                        Ev.If(Ev.BoolAnd(SeatOk, BC.IsValidObj()), [&] {
                             Ev.ExtSet(BC, C.Core, TEXT("ActiveDrinkerChar"), User);
                             Ev.SelfCall(TEXT("InitPlayerHandIfEmpty"),        { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                             Ev.SelfCall(TEXT("SnapshotSinglePlayerPreRound"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });

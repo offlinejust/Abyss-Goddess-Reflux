@@ -308,7 +308,7 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
     {
         struct FLabelRow { const TCHAR* OutVar; const TCHAR* Ru; const TCHAR* En; };
         static const FLabelRow Labels[] = {
-            { TEXT("ReplaceModalTitle"),   TEXT("ЛИМИТ ДУШ ЗАПОЛНЕН — ВЫБЕРИТЕ СЛОТ ДЛЯ ЗАМЕНЫ"), TEXT("SOUL CAPACITY FULL — SELECT SLOT TO REPLACE") },
+            { TEXT("ReplaceModalTitle"),   TEXT("ЛИМИТ ДУШ ЗАПОЛНЕН - ВЫБЕРИТЕ СЛОТ ДЛЯ ЗАМЕНЫ"), TEXT("SOUL CAPACITY FULL - SELECT SLOT TO REPLACE") },
             { TEXT("CancelLabel"),         TEXT("ОТМЕНА"),                                        TEXT("CANCEL") },
             { TEXT("RabbitUsePrompt"),     TEXT("Кролик (+50)"),                                  TEXT("Rabbit (+50)") },
             { TEXT("SoulDefaultPrompt"),   TEXT("Душа"),                                          TEXT("Soul") },
@@ -325,7 +325,7 @@ UBlueprint* BuildSoulCatalogLibrary(UBlueprint* LocBP, FString& OutErr) {
             { TEXT("SlotsPrefix"),         TEXT("Слоты душ: "),                                   TEXT("Soul slots: ") },
             { TEXT("SoulsEjectedPrefix"),  TEXT("Фамм изрыгнула душ: "),                          TEXT("Femme ejected souls: ") },
             { TEXT("SoulsEjectedSub"),     TEXT("Осмотрите подсвеченные объекты в баре"),         TEXT("Inspect highlighted objects in Abyss Bar") },
-            { TEXT("SoulAbsorbedSuffix"),  TEXT(" — поглощена!"),                                 TEXT(" — absorbed!") },
+            { TEXT("SoulAbsorbedSuffix"),  TEXT(" - поглощена!"),                                 TEXT(" - absorbed!") },
         };
         TArray<FK2ParamSpec> Params;
         Params.Add(FK2ParamSpec::In(TEXT("CultureOverride"), StrT));

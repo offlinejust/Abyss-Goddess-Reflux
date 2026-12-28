@@ -135,7 +135,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.Set(TEXT("bExitCombatOnClipEnd"), E.Param(TEXT("bExitAfterEnd")));
         E.Set(TEXT("QueuedClipRowName2"),   E.Name(NAME_None));
         E.Set(TEXT("bHoldLastFrame"),       false);
-        E.If(E.BoolAnd(E.Var(TEXT("bCombatMode")), E.Param(TEXT("FirstClip")) != E.Name(NAME_None)), [&] {
+        E.If(E.Param(TEXT("FirstClip")) != E.Name(NAME_None), [&] {
+            E.Set(TEXT("bCombatMode"), true);
             E.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), E.Param(TEXT("FirstClip"))) });
         });
         E.End();
@@ -155,7 +156,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.Set(TEXT("QueuedClipRowName2"),   E.Param(TEXT("QueuedClip2")));
         E.Set(TEXT("bExitCombatOnClipEnd"), false);
         E.Set(TEXT("bHoldLastFrame"),       E.Param(TEXT("bHoldFinal")));
-        E.If(E.BoolAnd(E.Var(TEXT("bCombatMode")), E.Param(TEXT("FirstClip")) != E.Name(NAME_None)), [&] {
+        E.If(E.Param(TEXT("FirstClip")) != E.Name(NAME_None), [&] {
+            E.Set(TEXT("bCombatMode"), true);
             E.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), E.Param(TEXT("FirstClip"))) });
         });
         E.End();

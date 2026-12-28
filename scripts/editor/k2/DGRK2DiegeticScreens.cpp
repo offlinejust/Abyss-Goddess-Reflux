@@ -374,7 +374,7 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
     UCanvasPanel* Body = BuildFixedScreenCanvas(UI, FLinearColor(0.20f, 0.72f, 0.92f, 0.92f));
 
-    AddFixedHeadingBanner(UI, Body, TEXT("TxtPlayerHeader"), TEXT("—"), 28,
+    AddFixedHeadingBanner(UI, Body, TEXT("TxtPlayerHeader"), TEXT("-"), 28,
         FLinearColor(0.58f, 0.94f, 1.0f, 1.0f), FLinearColor(0.46f, 0.84f, 0.98f, 0.95f), 12.0f, 66.0f);
 
     UTextBlock* PlAlcTB = UI.AddTextBlock(TEXT("TxtPlayerAlcohol"), TEXT("0 / 15"), 68, FLinearColor(0.96f, 0.99f, 1.0f, 1.0f), true);

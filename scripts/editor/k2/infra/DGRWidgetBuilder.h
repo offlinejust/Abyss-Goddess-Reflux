@@ -8,6 +8,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScaleBox.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/TextBlock.h"
 #include "Components/Widget.h"
@@ -139,12 +140,20 @@ public:
         Btn->SetStyle(InvsStyle);
     }
 
+    UScaleBox* WrapScaleDown(UTextBlock* TB, FName BoxName) {
+        UScaleBox* SB = Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), BoxName);
+        SB->SetStretch(EStretch::ScaleToFit);
+        SB->SetStretchDirection(EStretchDirection::DownOnly);
+        SB->SetContent(TB);
+        return SB;
+    }
+
     UButton* AddStandardButton(FName BtnName, FName TextName, const TCHAR* Label, int32 FontSize = 15,
                                const FMargin& Pad = FMargin(14.0f, 7.0f)) {
         UButton* Btn = Tree->ConstructWidget<UButton>(UButton::StaticClass(), BtnName);
         Btn->bIsVariable = true;
         ApplyStandardButtonStyle(Btn, Pad);
-        Btn->AddChild(AddTextBlock(TextName, Label, FontSize));
+        Btn->AddChild(WrapScaleDown(AddTextBlock(TextName, Label, FontSize), *FString::Printf(TEXT("SB_%s"), *BtnName.ToString())));
         return Btn;
     }
 
