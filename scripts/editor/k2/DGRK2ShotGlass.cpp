@@ -1,4 +1,5 @@
 #include "DGRK2SeatAndHands.h"
+#include "DGRK2ScannerScreen.h"
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 #include "DGRBlueprintBuilder.h"
@@ -49,7 +50,7 @@ UMaterialInterface* BuildCardMeshMaterial(FString& OutErr) {
 
 } // namespace
 
-UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
+UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* ScannerWBP, FString& OutErr) {
     if (!LocBP || !LocBP->GeneratedClass) {
         OutErr = TEXT("BuildShotGlassItemBlueprint: null LocBP");
         return nullptr;
@@ -195,6 +196,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         AddV(*FString::Printf(TEXT("FPCardMID%d"),    i), MidT);
         AddV(*FString::Printf(TEXT("TPCardMID%d"),    i), MidT);
     }
+    AddShotGlassV12SCSAndVars(BP, ScannerWBP, ShotMesh, Diag);
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag)) {
         OutErr = Diag.FormatSummary();
@@ -391,18 +393,23 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             }
         });
 
-        struct FSkelPropSpec { const TCHAR* Key; const TCHAR* MeshPath; bool bLeftHand; };
-        static const FSkelPropSpec SkelProps[4] = {
-            { TEXT("Class_Driller"),  TEXT("/Game/WeaponsNTools/FlameThrower/SK_Flamethrower_A.SK_Flamethrower_A"),             false },
-            { TEXT("Class_Engineer"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false },
-            { TEXT("Class_Scout"),    TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), true  },
-            { TEXT("Class_Gunner"),   TEXT("/Game/WeaponsNTools/Revolver/SK_Revolver_A.SK_Revolver_A"),                         false },
+        struct FSkelPropSpec { const TCHAR* Key; const TCHAR* MeshPath; bool bLeftHand; bool bIsScanner; };
+        static const FSkelPropSpec SkelProps[7] = {
+            { TEXT("Class_Driller"),    TEXT("/Game/WeaponsNTools/FlameThrower/SK_Flamethrower_A.SK_Flamethrower_A"),             false, false },
+            { TEXT("Class_Engineer"),   TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
+            { TEXT("Class_Engineer_L"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
+            { TEXT("Class_Engineer_C"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
+            { TEXT("Class_Engineer_R"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
+            { TEXT("Class_Scout"),      TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), false, false },
+            { TEXT("Class_Gunner"),     TEXT("/Game/WeaponsNTools/Revolver/SK_Revolver_A.SK_Revolver_A"),                         false, false },
         };
         F.Local(TEXT("L_SkelMatched"), F.Bool(false));
+        F.Local(TEXT("L_ScannerVis"),  F.Bool(false));
         FK2Val SnapRule2 = F.Enum(StaticEnum<EAttachmentRule>(), static_cast<int64>(EAttachmentRule::SnapToTarget));
         for (const FSkelPropSpec& SP : SkelProps) {
             F.If(F.Param(TEXT("PropId")) == F.Name(SP.Key), [&] {
                 F.Set(TEXT("L_SkelMatched"), true);
+                if (SP.bIsScanner) F.Set(TEXT("L_ScannerVis"), true);
                 FK2Val SK = F.LoadAsset(F.Str(SP.MeshPath), USkeletalMesh::StaticClass());
                 FK2Val Ch = F.Var(TEXT("AttachedCharacter"));
                 F.IfAnd({ [&] { return SK.IsValidObj(); }, [&] { return Ch.IsValidObj(); } }, [&] {
@@ -433,6 +440,8 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                 });
             });
         }
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPScannerWidget")), F.Var(TEXT("L_ScannerVis")));
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPScannerWidget")), F.Var(TEXT("L_ScannerVis")));
         F.If(!F.Var(TEXT("L_SkelMatched")), [&] {
             for (const TCHAR* CompV : { TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("FPSkelCable"), TEXT("TPSkelCable") }) {
                 K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false));
@@ -455,14 +464,18 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
                 });
             }
         };
-        auto SpawnPairedPS = [&](const TCHAR* FPPath, const TCHAR* TPPath) {
+        auto SpawnPairedPS = [&](const TCHAR* FPPath, const TCHAR* TPPath, const TCHAR* FPComp, const TCHAR* TPComp, FName Sock, const FVector& Loc, float Scl) {
             FK2Val FPPS = F.LoadAsset(F.Str(FPPath), UParticleSystem::StaticClass());
             FK2Val TPPS = F.LoadAsset(F.Str(TPPath), UParticleSystem::StaticClass());
+            FK2Val LocV = K2Ops::MakeVector(F, Loc.X, Loc.Y, Loc.Z);
+            FK2Val SclV = K2Ops::MakeVector(F, Scl, Scl, Scl);
             F.If(FPPS.IsValidObj(), [&] {
                 FK2Val C = F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAttached"), {
                     FK2Arg::Named(TEXT("EmitterTemplate"),   FPPS),
-                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(TEXT("FPSkelPropMesh"))),
-                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(TEXT("Muzzle"))),
+                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(FPComp)),
+                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(Sock)),
+                    FK2Arg::Named(TEXT("Location"),          LocV),
+                    FK2Arg::Named(TEXT("Scale"),             SclV),
                     FK2Arg::Named(TEXT("bAutoDestroy"),      F.Bool(true)),
                 });
                 F.If(C.IsValidObj(), [&] {
@@ -473,8 +486,10 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             F.If(TPPS.IsValidObj(), [&] {
                 FK2Val C = F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAttached"), {
                     FK2Arg::Named(TEXT("EmitterTemplate"),   TPPS),
-                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(TEXT("TPSkelPropMesh"))),
-                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(TEXT("Muzzle"))),
+                    FK2Arg::Named(TEXT("AttachToComponent"), F.Var(TPComp)),
+                    FK2Arg::Named(TEXT("AttachPointName"),   F.Name(Sock)),
+                    FK2Arg::Named(TEXT("Location"),          LocV),
+                    FK2Arg::Named(TEXT("Scale"),             SclV),
                     FK2Arg::Named(TEXT("bAutoDestroy"),      F.Bool(true)),
                 });
                 F.If(C.IsValidObj(), [&] {
@@ -488,11 +503,18 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
             FK2Val PID = F.Param(TEXT("PropId"));
             F.If(PID == F.Name(TEXT("Class_Driller")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_FP.P_WPN_Blowtorch_FP"),
-                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"));
+                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"),
+                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 2.4f);
             });
             F.If(PID == F.Name(TEXT("Class_Gunner")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),
-                              TEXT("/Game/WeaponsNTools/Revolver/P_TP_Pistol_B_Muzzleflash.P_TP_Pistol_B_Muzzleflash"));
+                              TEXT("/Game/WeaponsNTools/Revolver/P_TP_Pistol_B_Muzzleflash.P_TP_Pistol_B_Muzzleflash"),
+                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 1.0f);
+            });
+            F.If(PID == F.Name(TEXT("ResetShot")), [&] {
+                SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),
+                              TEXT("/Game/WeaponsNTools/Revolver/P_TP_Pistol_B_Muzzleflash.P_TP_Pistol_B_Muzzleflash"),
+                              TEXT("FPPropMesh"), TEXT("TPPropMesh"), NAME_None, FVector(0.0f, -18.0f, 6.0f), 1.15f);
             });
             F.If(PID == F.Name(TEXT("Class_Scout")), [&] {
                 FK2Val CabMat = F.LoadAsset(F.Str(TEXT("/Game/WeaponsNTools/GrapplingGun/Materials/M_Grapplinggun_Cable.M_Grapplinggun_Cable")), UMaterialInterface::StaticClass());
@@ -670,7 +692,9 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
         F.End();
     }
 
-    // 8. EventGraph: ReceiveBeginPlay & ReceiveTick (in-hand polar \/ card fan animation)
+    EmitShotGlassV12Functions(BP, ScannerWBP, Diag);
+
+    // 8. EventGraph: ReceiveBeginPlay & ReceiveTick (in-hand polar \/ card fan animation + Scout glass flight)
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         E.SelfCall(TEXT("SyncAttachmentAndVisibility"));
@@ -679,6 +703,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
         FK2Val Dt = E.Param(TEXT("DeltaSeconds"));
+        E.SelfCall(TEXT("TickScoutGlassFlight"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
 
         FK2Val ShowFan = E.BoolAnd(
             E.BoolAnd(E.BoolAnd(E.Var(TEXT("AttachedCharacter")).IsValidObj(), E.Var(TEXT("FanHasSeated"))),

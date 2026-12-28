@@ -12,9 +12,13 @@
 #include "AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Factories/FbxAnimSequenceImportData.h"
 #include "Factories/FbxImportUI.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
+#include "Factories/FbxStaticMeshImportData.h"
+#include "Factories/TextureFactory.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "Materials/MaterialInterface.h"
@@ -303,20 +307,23 @@ int32 ImportClassTricksPhase(const FString& RepoRoot) {
         return 1;
     }
 
-    struct FClassEntry { const TCHAR* Dir; const TCHAR* Cap; };
+    struct FClassEntry { const TCHAR* Dir; const TCHAR* FbxBase; const TCHAR* AssetBase; };
     static const FClassEntry Classes[] = {
-        { TEXT("driller"),  TEXT("Driller")  },
-        { TEXT("engineer"), TEXT("Engineer") },
-        { TEXT("gunner"),   TEXT("Gunner")   },
-        { TEXT("scout"),    TEXT("Scout")    },
+        { TEXT("driller"),  TEXT("Driller"),    TEXT("Driller")    },
+        { TEXT("engineer"), TEXT("Engineer_C"), TEXT("Engineer")   },
+        { TEXT("engineer"), TEXT("Engineer_L"), TEXT("Engineer_L") },
+        { TEXT("engineer"), TEXT("Engineer_C"), TEXT("Engineer_C") },
+        { TEXT("engineer"), TEXT("Engineer_R"), TEXT("Engineer_R") },
+        { TEXT("gunner"),   TEXT("Gunner"),     TEXT("Gunner")     },
+        { TEXT("scout"),    TEXT("Scout"),      TEXT("Scout")      },
     };
 
     const FString BaseDir = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/class_tricks"));
     for (const FClassEntry& C : Classes) {
-        const FString Fbx1P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("1P_DGR_%s.fbx"), C.Cap));
-        const FString Fbx3P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("3P_DGR_%s.fbx"), C.Cap));
-        const FString Name1P = FString::Printf(TEXT("1P_DGR_Class_%s"), C.Cap);
-        const FString Name3P = FString::Printf(TEXT("3P_DGR_Class_%s"), C.Cap);
+        const FString Fbx1P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("1P_DGR_%s.fbx"), C.FbxBase));
+        const FString Fbx3P = FPaths::Combine(BaseDir, C.Dir, FString::Printf(TEXT("3P_DGR_%s.fbx"), C.FbxBase));
+        const FString Name1P = FString::Printf(TEXT("1P_DGR_Class_%s"), C.AssetBase);
+        const FString Name3P = FString::Printf(TEXT("3P_DGR_Class_%s"), C.AssetBase);
 
         if (UAnimSequence* S1 = ImportAnimFbxV12(Fbx1P, TEXT("/Game/DGR_Mod/Animations/FP"), Name1P, Skel1P, 30)) {
             if (!CreateClassTrickMontage(S1, TEXT("/Game/DGR_Mod/Animations/FP"), Name1P + TEXT("_Montage"), FName(TEXT("DefaultSlot")))) ++Errors;
@@ -326,6 +333,131 @@ int32 ImportClassTricksPhase(const FString& RepoRoot) {
             if (!CreateClassTrickMontage(S3, TEXT("/Game/DGR_Mod/Animations/TP"), Name3P + TEXT("_Montage"), FName(TEXT("UpperBody_WithAim")))) ++Errors;
         } else { ++Errors; }
     }
+    return Errors;
+}
+
+UTexture2D* ImportTextureV12(const FString& PngPath, const FString& DestPath, const FString& AssetName) {
+    if (!FPaths::FileExists(PngPath)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing Texture PNG: %s"), *PngPath);
+        return nullptr;
+    }
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = PngPath;
+    Task->DestinationPath = DestPath;
+    Task->DestinationName = AssetName;
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    UTextureFactory* Fac = NewObject<UTextureFactory>();
+    Fac->AddToRoot();
+    Fac->SuppressImportOverwriteDialog();
+    Task->Factory = Fac;
+
+    IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    Tools.ImportAssetTasks({ Task });
+
+    UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *(DestPath / AssetName + TEXT(".") + AssetName));
+    if (Tex) {
+        Tex->SRGB = true;
+        Tex->CompressionSettings = TC_Default;
+        Tex->PostEditChange();
+        SavePkgV12(Tex);
+    }
+    Fac->RemoveFromRoot();
+    Task->RemoveFromRoot();
+    return Tex;
+}
+
+UMaterialInterface* BuildTexturedPbrMat(const FString& Folder, const FString& Name,
+                                        UTexture2D* BaseTex, float Metallic, float Roughness) {
+    FString Err;
+    DGRK2::Infra::FMaterialGraphBuilder MB;
+    if (!MB.Begin(Folder, Name, Err, false)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("BuildTexturedPbrMat %s failed: %s"), *Name, *Err);
+        return nullptr;
+    }
+    MB.Mat->BlendMode = BLEND_Opaque;
+    MB.Mat->SetShadingModel(MSM_DefaultLit);
+    MB.Mat->TwoSided = false;
+    MB.Mat->BaseColor.Expression = MB.TextureParam(TEXT("BaseColorTex"), BaseTex, nullptr);
+    MB.Mat->Metallic.Expression  = MB.Const(Metallic);
+    MB.Mat->Roughness.Expression = MB.Const(Roughness);
+    UMaterialInterface* Mat = MB.FinalizeAndSave(Err);
+    if (!Mat) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("FinalizeAndSave %s failed: %s"), *Name, *Err);
+    }
+    return Mat;
+}
+
+int32 ImportCoinPhase(const FString& RepoRoot) {
+    int32 Errors = 0;
+    const FString CoinDir = FPaths::Combine(RepoRoot, TEXT("assets_src/fbx/original_coin"));
+    const FString FbxPath = FPaths::Combine(CoinDir, TEXT("SM_DGR_Coin.fbx"));
+    if (!FPaths::FileExists(FbxPath)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing Coin FBX: %s"), *FbxPath);
+        return 1;
+    }
+
+    UTexture2D* TexHeaven = ImportTextureV12(FPaths::Combine(CoinDir, TEXT("T_COINFLIP_I_TYPEA.png")),
+                                             TEXT("/Game/DGR_Mod/Art/Textures"), TEXT("T_DGR_Coin_Heaven"));
+    UTexture2D* TexHell   = ImportTextureV12(FPaths::Combine(CoinDir, TEXT("T_COINFLIP_I_TYPEB.png")),
+                                             TEXT("/Game/DGR_Mod/Art/Textures"), TEXT("T_DGR_Coin_Hell"));
+    if (!TexHeaven || !TexHell) ++Errors;
+
+    UMaterialInterface* MatHeaven = BuildTexturedPbrMat(TEXT("/Game/DGR_Mod/Art/Materials"), TEXT("M_DGR_Coin_Heaven"), TexHeaven, 0.18f, 0.43f);
+    UMaterialInterface* MatHell   = BuildTexturedPbrMat(TEXT("/Game/DGR_Mod/Art/Materials"), TEXT("M_DGR_Coin_Hell"),   TexHell,   0.18f, 0.43f);
+    UMaterialInterface* MatRim    = BuildSolidPbrMat(TEXT("/Game/DGR_Mod/Art/Materials"), TEXT("M_DGR_Coin_Rim"),
+                                                     FLinearColor(0.74f, 0.76f, 0.80f, 1.0f), 0.85f, 0.30f);
+    if (!MatHeaven || !MatHell || !MatRim) ++Errors;
+
+    UFbxImportUI* UI = NewObject<UFbxImportUI>();
+    UI->AddToRoot();
+    UI->bAutomatedImportShouldDetectType = false;
+    UI->MeshTypeToImport = FBXIT_StaticMesh;
+    UI->bImportMesh = true;
+    UI->bImportAsSkeletal = false;
+    UI->bImportAnimations = false;
+    UI->bImportMaterials = false;
+    UI->bImportTextures = false;
+    UI->StaticMeshImportData->bCombineMeshes = true;
+    UI->StaticMeshImportData->bConvertScene = true;
+    UI->StaticMeshImportData->bAutoGenerateCollision = false;
+
+    UAssetImportTask* Task = NewObject<UAssetImportTask>();
+    Task->AddToRoot();
+    Task->Filename = FbxPath;
+    Task->DestinationPath = TEXT("/Game/DGR_Mod/Art/Meshes");
+    Task->DestinationName = TEXT("SM_DGR_Coin");
+    Task->bReplaceExisting = true;
+    Task->bAutomated = true;
+    Task->bSave = false;
+    Task->Options = UI;
+
+    IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+    Tools.ImportAssetTasks({ Task });
+
+    UStaticMesh* CoinMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Coin.SM_DGR_Coin"));
+    if (CoinMesh) {
+        for (int32 i = 0; i < CoinMesh->StaticMaterials.Num(); ++i) {
+            const FString Slot = CoinMesh->StaticMaterials[i].MaterialSlotName.ToString();
+            if (Slot.Contains(TEXT("Heaven"), ESearchCase::IgnoreCase) && MatHeaven) {
+                CoinMesh->StaticMaterials[i].MaterialInterface = MatHeaven;
+            } else if (Slot.Contains(TEXT("Hell"), ESearchCase::IgnoreCase) && MatHell) {
+                CoinMesh->StaticMaterials[i].MaterialInterface = MatHell;
+            } else if (MatRim) {
+                CoinMesh->StaticMaterials[i].MaterialInterface = MatRim;
+            }
+        }
+        CoinMesh->PostEditChange();
+        if (!SavePkgV12(CoinMesh)) ++Errors;
+        UE_LOG(LogDGRImportV12, Display, TEXT("SM_DGR_Coin imported (%d material slots)"), CoinMesh->StaticMaterials.Num());
+    } else {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Failed to load imported SM_DGR_Coin"));
+        ++Errors;
+    }
+    Task->RemoveFromRoot();
+    UI->RemoveFromRoot();
     return Errors;
 }
 
@@ -349,6 +481,9 @@ int32 UDGRImportV12AssetsCommandlet::Main(const FString& Params) {
     }
     if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("ClassTricks"), ESearchCase::IgnoreCase)) {
         Errors += ImportClassTricksPhase(RepoRoot);
+    }
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("Coin"), ESearchCase::IgnoreCase)) {
+        Errors += ImportCoinPhase(RepoRoot);
     }
     UE_LOG(LogDGRImportV12, Display, TEXT("DGRImportV12Assets finished: Only=%s Errors=%d"), *Only, Errors);
     return Errors == 0 ? 0 : 1;

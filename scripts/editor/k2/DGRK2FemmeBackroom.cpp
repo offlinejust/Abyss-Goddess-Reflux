@@ -670,6 +670,33 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.SelfCall(TEXT("TickLipsyncMouth"));
         E.SelfCall(TEXT("TickVfxOverlay"),       { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
         E.SelfCall(TEXT("TickBackroomMovement"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+        // Original DGR Idle_C_01 (L4 >= 36 alcohol) glides horizontally along the bar counter (CurveVector_FamAnim_Idle_C_01)
+        FK2Val WantSway = E.BoolAnd(E.Var(TEXT("bCombatMode")),
+            E.BoolAnd(E.Var(TEXT("BackroomState")) == 0,
+                E.BoolAnd(!E.Var(TEXT("bDefeatSequenceActive")),
+                    E.Var(TEXT("CurrentClipRowName")) == E.Name(TEXT("DA_FamAnim_Idle_C_01")))));
+        E.IfElse(WantSway, [&] {
+            E.Set(TEXT("bBarSwayActive"), true);
+            E.Set(TEXT("BarSwayElapsed"), E.Var(TEXT("BarSwayElapsed")) + Dt);
+            FK2Val OffX = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Sin"), { E.Var(TEXT("BarSwayElapsed")) * 0.65f }) * 52.0f;
+            E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
+                FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, E.Float(CounterHomeX) + OffX, E.Float(CounterHomeY), E.Float(CounterHomeZ))),
+                FK2Arg::Named(TEXT("bSweep"),      E.Bool(false)),
+                FK2Arg::Named(TEXT("bTeleport"),   E.Bool(true)),
+            });
+        }, [&] {
+            E.If(E.Var(TEXT("bBarSwayActive")), [&] {
+                E.Set(TEXT("bBarSwayActive"), false);
+                E.Set(TEXT("BarSwayElapsed"), 0.0f);
+                E.If(E.Var(TEXT("BackroomState")) == 0, [&] {
+                    E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
+                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, CounterHomeX, CounterHomeY, CounterHomeZ)),
+                        FK2Arg::Named(TEXT("bSweep"),      E.Bool(false)),
+                        FK2Arg::Named(TEXT("bTeleport"),   E.Bool(true)),
+                    });
+                });
+            });
+        });
         E.End();
     }
     {

@@ -13,6 +13,7 @@
 #include "DGRK2DiegeticScreens.h"
 #include "DGRK2EscapeStatsHUD.h"
 #include "DGRK2FemmeBillboard.h"
+#include "DGRK2ScannerScreen.h"
 #include "DGRK2GameManager.h"
 #include "DGRK2Intoxication.h"
 #include "DGRK2Jukebox.h"
@@ -71,6 +72,7 @@ struct FModBuildContext {
     UBlueprint* JukeboxCtrlBP = nullptr;
     UBlueprint* LocBP = nullptr;
     UBlueprint* SoulCatalogBP = nullptr;
+    UWidgetBlueprint* ScannerScreenWBP = nullptr;
     UBlueprint* ShotGlassBP = nullptr;
     UBlueprint* BattleMathBP = nullptr;
     UBlueprint* SoulActorBP = nullptr;
@@ -273,8 +275,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.BeerTapsBP,      DGRK2::BuildBeerTaps(Ctx.DrinksBoxStub, Err), TEXT("BuildBeerTaps"))) return 1;
     if (!AssignOrFail(Ctx.JukeboxCtrlBP,   DGRK2::BuildJukeboxController(Ctx.JukeboxStub, Err), TEXT("BuildJukeboxController"))) return 1;
     if (!AssignOrFail(Ctx.LocBP,           DGRK2::BuildLocalizationLibrary(Err), TEXT("BuildLocalizationLibrary"))) return 1;
-    if (!AssignOrFail(Ctx.SoulCatalogBP,   DGRK2::BuildSoulCatalogLibrary(Ctx.LocBP, Err), TEXT("BuildSoulCatalogLibrary"))) return 1;
-    if (!AssignOrFail(Ctx.ShotGlassBP,     DGRK2::BuildShotGlassItemBlueprint(Ctx.LocBP, Err), TEXT("BuildShotGlassItemBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.SoulCatalogBP,    DGRK2::BuildSoulCatalogLibrary(Ctx.LocBP, Err), TEXT("BuildSoulCatalogLibrary"))) return 1;
+    if (!AssignOrFail(Ctx.ScannerScreenWBP, DGRK2::BuildScannerScreenWidget(Ctx.LocBP, Err), TEXT("BuildScannerScreenWidget"))) return 1;
+    if (!AssignOrFail(Ctx.ShotGlassBP,      DGRK2::BuildShotGlassItemBlueprint(Ctx.LocBP, Ctx.ScannerScreenWBP, Err), TEXT("BuildShotGlassItemBlueprint"))) return 1;
     if (!AssignOrFail(Ctx.BattleMathBP,    DGRK2::BuildBattleMathLibrary(Err), TEXT("BuildBattleMathLibrary"))) return 1;
     if (!AssignOrFail(Ctx.SoulActorBP,     DGRK2::BuildSoulActorBlueprint(Ctx.SoulCatalogBP, Ctx.BattleMathBP, Err), TEXT("BuildSoulActorBlueprint"))) return 1;
     if (!AssignOrFail(Ctx.RabbitActorBP,   DGRK2::BuildRabbitActorBlueprint(Ctx.SoulCatalogBP, Err), TEXT("BuildRabbitActorBlueprint"))) return 1;

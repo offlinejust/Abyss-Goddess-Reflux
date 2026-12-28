@@ -435,7 +435,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
         R.SelfCall(TEXT("RefreshEscapeStatsPanel"));
         R.End();
     }
-    for (const TCHAR* V : { TEXT("RepAlcoholMax"), TEXT("RepActiveSoulRowsCsv"), TEXT("RepPendingSoulRowsCsv"), TEXT("RepActiveBuffRowsCsv"), TEXT("RepCardRanksCsv") }) {
+    for (const TCHAR* V : { TEXT("RepAlcoholMax"), TEXT("RepActiveSoulRowsCsv"), TEXT("RepPendingSoulRowsCsv"), TEXT("RepActiveBuffRowsCsv"), TEXT("RepCardRanksCsv"), TEXT("RepUnlockedDrinkIDsCsv") }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, V, Diag); R.SelfCall(TEXT("RefreshEscapeStatsPanel")); R.End();
     }
 

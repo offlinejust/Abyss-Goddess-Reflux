@@ -209,7 +209,9 @@ bool AddPlayerBridgeSpaceRigExtensions(
                             FK2Val InfoW = F.Var(TEXT("InjectedDrinkCardInfo"));
                             F.If(InfoW.IsValidObj(), [&] {
                                 F.CallOn(InfoW, DrinkCardInfoClass, TEXT("RefreshFromDrinkAsset"), {
-                                    FK2Arg::Named(TEXT("DrinkAssetName"), F.Var(TEXT("L_DrinkName"))),
+                                    FK2Arg::Named(TEXT("DrinkAssetName"),    F.Var(TEXT("L_DrinkName"))),
+                                    FK2Arg::Named(TEXT("UnlockedDrinksCsv"), F.Var(TEXT("RepUnlockedDrinkIDsCsv"))),
+                                    FK2Arg::Named(TEXT("CardRanksCsv"),      F.Var(TEXT("RepCardRanksCsv"))),
                                 });
                             });
                         });

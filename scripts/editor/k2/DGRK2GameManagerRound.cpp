@@ -434,6 +434,10 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             FK2Val CanStand = F.BoolAnd(F.BoolAnd(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == 0,
                                                   !F.ExtGet(FB, C.Femme, TEXT("bExitCombatOnClipEnd"))),
                                         !F.ExtGet(FB, C.Femme, TEXT("bDefeatSequenceActive")));
+            FK2Val NextLvl = F.Var(TEXT("CurrentLevel"));
+            FK2Val NextRnd = F.Var(TEXT("CurrentRound"));
+            FK2Val DarkStand = F.BoolOr(NextLvl == 4, F.BoolAnd(NextLvl >= 5, (NextRnd % 10) == 0));
+            F.CallOn(FB, C.Femme, TEXT("SetDarkStandPose"), { FK2Arg::Named(TEXT("bDark"), DarkStand) });
             F.If(CanStand, [&] { F.CallOn(FB, C.Femme, TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) }); });
         });
         F.SelfCall(TEXT("ClearAllDwarfsRoundActiveFlag"));

@@ -226,8 +226,14 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
 
     // Shot-glass beer & card hover tooltip docked directly below top-left finish menu
     UBorder* GlassTipB = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("GlassTooltipBox"));
-    GlassTipB->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
-    GlassTipB->SetPadding(FMargin(14.0f, 10.0f));
+    if (Theme.DialogueBox) {
+        GlassTipB->SetBrushFromTexture(Theme.DialogueBox);
+        GlassTipB->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
+        GlassTipB->SetPadding(FMargin(20.0f, 14.0f));
+    } else {
+        GlassTipB->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
+        GlassTipB->SetPadding(FMargin(14.0f, 10.0f));
+    }
     GlassTipB->SetVisibility(ESlateVisibility::Collapsed);
     USizeBox* GlassTipSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("GlassTooltipSizeBox"));
     GlassTipSB->SetWidthOverride(370.0f);
@@ -421,7 +427,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("CachedConfirmNoLabel"), StrT, TEXT("Нет"));
     AddV(TEXT("CachedDrawRestartLabel"), StrT, TEXT("Начать заново"));
     AddV(TEXT("CachedDrawContinueLaterLabel"), StrT, TEXT("Продолжить позже"));
-    AddV(TEXT("CachedRerollCost"), IntT, TEXT("10"));
+    AddV(TEXT("CachedRerollCost"), IntT, TEXT("0"));
     AddV(TEXT("CachedRuleChangeCost"), IntT, TEXT("10"));
     AddV(TEXT("bCachedCanAffordBoardRR"), BoolT, TEXT("true"));
     AddV(TEXT("bCachedCanAffordRuleRR"), BoolT, TEXT("true"));

@@ -79,6 +79,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepPendingSoulRowsCsv"),   StrT,  TEXT(""),      true,  true);
     AddV(TEXT("RepActiveBuffRowsCsv"),    StrT,  TEXT(""),      true,  true);
     AddV(TEXT("RepCardRanksCsv"),         StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("RepUnlockedDrinkIDsCsv"),  StrT,  TEXT("10,20"), true,  true);
     AddV(TEXT("LastNotifiedLiverLevel"),  IntT,  TEXT("0"));
     AddV(TEXT("RepLiverXP"),              IntT,  TEXT("0"),     true,  true);
     AddV(TEXT("RepAlcPenalty"),           IntT,  TEXT("0"),     true,  true);
@@ -296,9 +297,10 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                     FK2Arg::Named(TEXT("AlcoholMax"),     F.Var(TEXT("RepAlcoholMax"))),
                     FK2Arg::Named(TEXT("AlcPenalty"),     F.Var(TEXT("RepAlcPenalty"))),
                     FK2Arg::Named(TEXT("CurrentLP"),      F.Var(TEXT("RepCurrentLP"))),
-                    FK2Arg::Named(TEXT("ActiveSoulsCsv"), F.Var(TEXT("RepActiveSoulRowsCsv"))),
-                    FK2Arg::Named(TEXT("RoundBuffsCsv"),  F.Var(TEXT("RoundCsv"))),
-                    FK2Arg::Named(TEXT("CardRanksCsv"),   F.Var(TEXT("RepCardRanksCsv"))),
+                    FK2Arg::Named(TEXT("ActiveSoulsCsv"),    F.Var(TEXT("RepActiveSoulRowsCsv"))),
+                    FK2Arg::Named(TEXT("RoundBuffsCsv"),     F.Var(TEXT("RoundCsv"))),
+                    FK2Arg::Named(TEXT("CardRanksCsv"),      F.Var(TEXT("RepCardRanksCsv"))),
+                    FK2Arg::Named(TEXT("UnlockedDrinksCsv"), F.Var(TEXT("RepUnlockedDrinkIDsCsv"))),
                 });
             });
         });

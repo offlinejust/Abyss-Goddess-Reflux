@@ -1,4 +1,5 @@
 #include "DGRK2SeatAndHands.h"
+#include "DGRK2ScannerScreen.h"
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 #include "DGRBlueprintBuilder.h"
@@ -212,51 +213,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.End();
     }
 
-    // 0b. ResolveClassGesture(BaseGesture, TargetChar) -> EffectiveGesture & GetBreakthroughStrikeDelay(TargetChar) -> DelaySeconds
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveClassGesture"), Diag, {
-            FK2ParamSpec::In(TEXT("BaseGesture"), NameT),
-            FK2ParamSpec::In(TEXT("TargetChar"),  CharT),
-            FK2ParamSpec::Out(TEXT("EffectiveGesture"), NameT),
-        });
-        F.Local(TEXT("L_Out"), F.Param(TEXT("BaseGesture")));
-        FK2Val Ch = F.Param(TEXT("TargetChar"));
-        F.If(Ch.IsValidObj(), [&] {
-            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
-                FK2Arg::Named(TEXT("Character"), Ch),
-            });
-            F.If(CID.IsValidObj(), [&] {
-                FK2Val AID = F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID"));
-                FK2Val BG  = F.Param(TEXT("BaseGesture"));
-                F.If(F.BoolAnd(BG == F.Name(TEXT("Check")),        K2Ops::StringContains(F, AID, F.Str(TEXT("Driller")))),  [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Driller"))); });
-                F.If(F.BoolAnd(BG == F.Name(TEXT("Check")),        K2Ops::StringContains(F, AID, F.Str(TEXT("Engineer")))), [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Engineer"))); });
-                F.If(F.BoolAnd(BG == F.Name(TEXT("Drinking")),     K2Ops::StringContains(F, AID, F.Str(TEXT("Scout")))),    [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout"))); });
-                F.If(F.BoolAnd(BG == F.Name(TEXT("Breakthrough")), K2Ops::StringContains(F, AID, F.Str(TEXT("Gunner")))),   [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Gunner"))); });
-            });
-        });
-        F.Set(TEXT("EffectiveGesture"), F.Var(TEXT("L_Out")));
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetBreakthroughStrikeDelay"), Diag, {
-            FK2ParamSpec::In(TEXT("TargetChar"), CharT),
-            FK2ParamSpec::Out(TEXT("DelaySeconds"), FloatT),
-        });
-        F.Local(TEXT("L_Delay"), F.Float(1.15f));
-        FK2Val Ch = F.Param(TEXT("TargetChar"));
-        F.If(Ch.IsValidObj(), [&] {
-            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
-                FK2Arg::Named(TEXT("Character"), Ch),
-            });
-            F.If(CID.IsValidObj(), [&] {
-                F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Gunner"))), [&] {
-                    F.Set(TEXT("L_Delay"), F.Float(2.70f));
-                });
-            });
-        });
-        F.Set(TEXT("DelaySeconds"), F.Var(TEXT("L_Delay")));
-        F.End();
-    }
+    // 0b. ResolveClassGesture(BaseGesture, TargetChar) & GetBreakthroughStrikeDelay(TargetChar)
+    EmitSeatControllerClassHelpers(BP, Diag);
 
     // 1. OnRep_SeatedCharacter
     {
@@ -577,14 +535,15 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 FK2Arg::Named(TEXT("TargetChar"),  Ch),
                 FK2Arg::Out(EffGest, TEXT("EffectiveGesture")),
             });
+            FK2Val IsScout = (EffGest == E.Name(TEXT("Class_Scout")));
             FK2Val ShowG   = E.Param(TEXT("bShowShotGlass"));
             FK2Val IsHL    = (Gest == E.Name(TEXT("HoldShot_L")));
             FK2Val IsHB    = (Gest == E.Name(TEXT("HoldShot_Both")));
             FK2Val IsCB    = (Gest == E.Name(TEXT("Cheers_Both")));
             FK2Val IsDB    = (Gest == E.Name(TEXT("Drinking_Both")));
             FK2Val AnyBoth = E.BoolOr(E.BoolOr(IsHB, IsCB), IsDB);
-            FK2Val ShowL   = E.BoolOr(IsHL, AnyBoth);
-            FK2Val ShowR   = E.BoolOr(E.BoolAnd(ShowG, !IsHL), AnyBoth);
+            FK2Val ShowL   = E.BoolAnd(!IsScout, E.BoolOr(IsHL, AnyBoth));
+            FK2Val ShowR   = E.BoolAnd(!IsScout, E.BoolOr(E.BoolAnd(ShowG, !IsHL), AnyBoth));
 
             E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
                 E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), {
@@ -602,6 +561,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
 
             K2Ops::ClearSelfTimer(E, TEXT("TriggerClassTrickVFXStart"));
             K2Ops::ClearSelfTimer(E, TEXT("TriggerClassTrickVFXStop"));
+            K2Ops::ClearSelfTimer(E, TEXT("TriggerScoutCatchGlass"));
             E.If(EffGest == E.Name(TEXT("Class_Driller")), [&] {
                 E.Set(TEXT("PendingClassVFXProp"), EffGest);
                 K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(1.00f));
@@ -609,18 +569,31 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             });
             E.If(EffGest == E.Name(TEXT("Class_Gunner")), [&] {
                 E.Set(TEXT("PendingClassVFXProp"), EffGest);
-                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(2.70f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(1.80f));
+            });
+            E.If(EffGest == E.Name(TEXT("ResetShot")), [&] {
+                E.Set(TEXT("PendingClassVFXProp"), EffGest);
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(1.76f));
+            });
+            E.If(IsScout, [&] {
+                E.Set(TEXT("PendingClassVFXProp"), EffGest);
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(0.33f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(0.73f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerScoutCatchGlass"),    E.Float(0.73f));
+                K2Ops::SetSelfTimer(E, TEXT("HideShotGlassAfterDrink"),   E.Float(1.87f));
             });
 
-            FK2Val PropT = K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")), E.Float(3.60f),
-                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Engineer")), E.Float(2.80f),
-                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Scout")),    E.Float(2.90f),
-                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Driller")),  E.Float(2.20f),
-                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")),          E.Float(0.75f),
-                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("ResetShot")),         E.Float(2.10f), E.Float(1.95f)))))));
+            FK2Val IsEng = E.BoolOr(E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer")), EffGest == E.Name(TEXT("Class_Engineer_L"))),
+                                    E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer_C")), EffGest == E.Name(TEXT("Class_Engineer_R"))));
+            FK2Val PropT = K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")), E.Float(2.40f),
+                K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.40f),
+                K2Ops::SelectFloat(E, IsScout,                                            E.Float(1.87f),
+                K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Driller")),           E.Float(2.20f),
+                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")),                   E.Float(0.75f),
+                K2Ops::SelectFloat(E, Gest == E.Name(TEXT("ResetShot")),                  E.Float(2.10f), E.Float(1.95f)))))));
             K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), PropT);
 
-            FK2Val ChainDrk = E.BoolAnd(E.BoolOr(Gest == E.Name(TEXT("Cheers")), IsCB), ShowG);
+            FK2Val ChainDrk = E.BoolAnd(!IsScout, E.BoolAnd(E.BoolOr(Gest == E.Name(TEXT("Cheers")), IsCB), ShowG));
             E.If(ChainDrk, [&] {
                 E.Set(TEXT("bLastCheerWasBoth"), IsCB);
                 E.If(E.CallOn(Ch, APawn::StaticClass(), TEXT("IsLocallyControlled")), [&] {
@@ -640,25 +613,23 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerLocalFastDrinkStep"), Diag);
         E.If(E.Var(TEXT("bIsSeated")), [&] {
             FK2Val DrkNm = K2Ops::StringToName(E, K2Ops::SelectString(E, E.Var(TEXT("bLastCheerWasBoth")), E.Str(TEXT("Drinking_Both")), E.Str(TEXT("Drinking"))));
-            FK2Val EffDrk;
-            E.SelfCall(TEXT("ResolveClassGesture"), {
-                FK2Arg::Named(TEXT("BaseGesture"), DrkNm),
-                FK2Arg::Named(TEXT("TargetChar"),  E.Var(TEXT("SeatedCharacter"))),
-                FK2Arg::Out(EffDrk, TEXT("EffectiveGesture")),
+            E.Set(TEXT("LastPlayedGestureName"), K2Ops::NameToString(E, DrkNm));
+            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), DrkNm) });
+            K2Ops::SetSelfTimer(E, TEXT("HideShotGlassAfterDrink"), E.Float(1.47f));
+        });
+        E.End();
+    }
+    {
+        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerScoutCatchGlass"), Diag);
+        E.IfAnd({ [&] { return E.Var(TEXT("bIsSeated")); }, [&] { return E.Var(TEXT("ShotGlassItem")).IsValidObj(); } }, [&] {
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), {
+                FK2Arg::Named(TEXT("bRightVisible"), E.Bool(false)),
+                FK2Arg::Named(TEXT("bLeftVisible"),  E.Bool(true)),
             });
-            E.Set(TEXT("LastPlayedGestureName"), K2Ops::NameToString(E, EffDrk));
-            E.If(E.BoolAnd(EffDrk == E.Name(TEXT("Class_Scout")), E.Var(TEXT("ShotGlassItem")).IsValidObj()), [&] {
-                E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), {
-                    FK2Arg::Named(TEXT("PropId"), EffDrk),
-                });
-                E.Set(TEXT("PendingClassVFXProp"), EffDrk);
-                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(0.57f));
-                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(1.27f));
-                K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), E.Float(2.90f));
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("PlayDrinkLiquidAnim"), {
+                FK2Arg::Named(TEXT("PlayRate"), E.Float(1.35f)),
             });
-            E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), EffDrk) });
-            FK2Val HideT = K2Ops::SelectFloat(E, EffDrk == E.Name(TEXT("Class_Scout")), E.Float(2.75f), E.Float(1.47f));
-            K2Ops::SetSelfTimer(E, TEXT("HideShotGlassAfterDrink"), HideT);
+            E.Set(TEXT("bShotGlassHeld"), true);
         });
         E.End();
     }
@@ -770,6 +741,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         { TEXT("LeftHand_Cards"),        TEXT("LeftHand_Cards"),         TEXT("ChoiceIdle_Both") },
         { TEXT("Class_Driller"),         TEXT("Class_Driller"),          nullptr },
         { TEXT("Class_Engineer"),        TEXT("Class_Engineer"),         nullptr },
+        { TEXT("Class_Engineer_L"),      TEXT("Class_Engineer_L"),       nullptr },
+        { TEXT("Class_Engineer_C"),      TEXT("Class_Engineer_C"),       nullptr },
+        { TEXT("Class_Engineer_R"),      TEXT("Class_Engineer_R"),       nullptr },
         { TEXT("Class_Scout"),           TEXT("Class_Scout"),            nullptr },
         { TEXT("Class_Gunner"),          TEXT("Class_Gunner"),           nullptr },
     };

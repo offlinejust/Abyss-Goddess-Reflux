@@ -5,7 +5,10 @@
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 
+#include "ActorFunctionLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "PlayerCharacter.h"
+#include "PlayerCharacterID.h"
 
 namespace DGRK2 {
 namespace {
@@ -127,6 +130,17 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                 PlaySeatGestureV12(F, SeatClass, TEXT("Cheers_Both"), true);
             }, [&] {
                 PlaySeatGestureV12(F, SeatClass, TEXT("Cheers"), true);
+                F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                    FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+                    F.If(SCh.IsValidObj(), [&] {
+                        FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
+                        F.If(CID.IsValidObj(), [&] {
+                            F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Scout"))), [&] {
+                                K2Ops::SetSelfTimer(F, TEXT("TriggerScoutTakeAndFly"), F.Float(0.43f));
+                            });
+                        });
+                    });
+                });
             });
         });
         F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("bPukeyKissActive")); } }, [&] {
@@ -186,6 +200,72 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
         });
         GMUpdateJukeboxAlcoholPhase(F, JBClass, PA, PB);
         F.End();
+    }
+    {
+        // Live Engineer LaserPointer screen reveal (1, 2, or 3 revealed shots left-to-right at 1.13s)
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag);
+        FK2Val BC = Ev.Var(TEXT("BattleCore"));
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        Ev.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
+            FK2Val SGI = Ev.ExtGet(SC, SeatClass, TEXT("ShotGlassItem"));
+            Ev.If(SGI.IsValidObj(), [&] {
+                FK2Val Op = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassOpened"));
+                FK2Val IDs = Ev.ExtGet(BC, CoreClass, TEXT("BoardDrinkIDs"));
+                FK2Val Alcs = Ev.ExtGet(BC, CoreClass, TEXT("BoardDrinkAlcohols"));
+                FK2Val Mults = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassMultipliers"));
+                Ev.Local(TEXT("L_Cnt"), Ev.Int(0));
+                Ev.Local(TEXT("L_D0"), Ev.Int(0)); Ev.Local(TEXT("L_A0"), Ev.Int(0));
+                Ev.Local(TEXT("L_D1"), Ev.Int(0)); Ev.Local(TEXT("L_A1"), Ev.Int(0));
+                Ev.Local(TEXT("L_D2"), Ev.Int(0)); Ev.Local(TEXT("L_A2"), Ev.Int(0));
+                Ev.If(Ev.BoolAnd(Ev.ArrLen(Op) >= 3, Ev.BoolAnd(Ev.ArrLen(IDs) >= 3, Ev.ArrLen(Alcs) >= 3)), [&] {
+                    for (int32 gi = 0; gi < 3; ++gi) {
+                        Ev.If(Ev.ArrGet(Op, gi), [&] {
+                            FK2Val DVal = Ev.ArrGet(IDs, gi);
+                            FK2Val MVal = Ev.Select(Ev.ArrLen(Mults) > gi, FK2Emitter::PinFloat(), [&] { return Ev.ArrGet(Mults, gi); }, [&] { return Ev.Float(1.0f); });
+                            FK2Val AVal = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("Round"), {
+                                K2Ops::IntToFloat(Ev, Ev.ArrGet(Alcs, gi)) * K2Ops::FMax(Ev, MVal, Ev.Float(1.0f)),
+                            });
+                            Ev.If(Ev.Var(TEXT("L_Cnt")) == 0, [&] { Ev.Set(TEXT("L_D0"), DVal); Ev.Set(TEXT("L_A0"), AVal); });
+                            Ev.If(Ev.Var(TEXT("L_Cnt")) == 1, [&] { Ev.Set(TEXT("L_D1"), DVal); Ev.Set(TEXT("L_A1"), AVal); });
+                            Ev.If(Ev.Var(TEXT("L_Cnt")) == 2, [&] { Ev.Set(TEXT("L_D2"), DVal); Ev.Set(TEXT("L_A2"), AVal); });
+                            Ev.Set(TEXT("L_Cnt"), Ev.Var(TEXT("L_Cnt")) + 1);
+                        });
+                    }
+                });
+                Ev.CallOn(SGI, Ctx.ShotGlassBP->GeneratedClass, TEXT("SetScannerScreenState"), {
+                    FK2Arg::Named(TEXT("Count"),  Ev.Var(TEXT("L_Cnt"))),
+                    FK2Arg::Named(TEXT("Drink0"), Ev.Var(TEXT("L_D0"))), FK2Arg::Named(TEXT("Alc0"), Ev.Var(TEXT("L_A0"))),
+                    FK2Arg::Named(TEXT("Drink1"), Ev.Var(TEXT("L_D1"))), FK2Arg::Named(TEXT("Alc1"), Ev.Var(TEXT("L_A1"))),
+                    FK2Arg::Named(TEXT("Drink2"), Ev.Var(TEXT("L_D2"))), FK2Arg::Named(TEXT("Alc2"), Ev.Var(TEXT("L_A2"))),
+                });
+            });
+        });
+        Ev.End();
+    }
+    {
+        // Scout single-glass grapple hook contact (0.43s): hide tray glass and launch flying glass to left hand
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag);
+        FK2Val BC = Ev.Var(TEXT("BattleCore"));
+        FK2Val SC = Ev.Var(TEXT("SeatController"));
+        Ev.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
+            FK2Val PP0 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0"));
+            FK2Val PP1 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+            FK2Val FP0 = Ev.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0"));
+            FK2Val FP1 = Ev.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
+            Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] {
+                auto Taken = [&](int32 Idx) { return Ev.BoolOr(Ev.BoolOr(PP0 == Idx, PP1 == Idx), Ev.BoolOr(FP0 == Idx, FP1 == Idx)); };
+                Ev.CallOn(Ev.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
+                    FK2Arg::Named(TEXT("bTaken0"), Taken(0)), FK2Arg::Named(TEXT("bTaken1"), Taken(1)), FK2Arg::Named(TEXT("bTaken2"), Taken(2)),
+                });
+            });
+            FK2Val SGI = Ev.ExtGet(SC, SeatClass, TEXT("ShotGlassItem"));
+            Ev.IfAnd({ [&] { return SGI.IsValidObj(); }, [&] { return PP0 >= 0; } }, [&] {
+                Ev.CallOn(SGI, Ctx.ShotGlassBP->GeneratedClass, TEXT("StartScoutGlassFlight"), {
+                    FK2Arg::Named(TEXT("SlotIdx"), PP0),
+                });
+            });
+        });
+        Ev.End();
     }
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }

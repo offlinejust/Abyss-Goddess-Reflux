@@ -151,7 +151,7 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     }
     for (int32 i = 0; i < 7; ++i) {
         UButton* Btn = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), *FString::Printf(TEXT("BtnSlot%d"), i));
-        Btn->SetBackgroundColor(FLinearColor(0.14f, 0.11f, 0.20f, 0.95f));
+        UI.ApplyStandardButtonStyle(Btn, FMargin(12.0f, 6.0f));
         Btn->SetVisibility(ESlateVisibility::Collapsed);
         UTextBlock* SlotTB = UI.AddTextBlock(*FString::Printf(TEXT("TxtSlot%d"), i), TEXT("Slot"), 15, FLinearColor(0.95f, 0.96f, 1.0f, 1.0f), true);
         SlotTB->SetAutoWrapText(true);
@@ -164,8 +164,14 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
 
     // 3b. Compact Quick-Effect Info Card (AutoSize + matching width inside RightInfoStack)
     UBorder* QuickCard = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("QuickEffectCard"));
-    QuickCard->SetBrushColor(FLinearColor(0.05f, 0.04f, 0.09f, 0.88f));
-    QuickCard->SetPadding(FMargin(18.0f, 14.0f));
+    if (Theme.DialogueBox) {
+        QuickCard->SetBrushFromTexture(Theme.DialogueBox);
+        QuickCard->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.95f));
+        QuickCard->SetPadding(FMargin(24.0f, 18.0f));
+    } else {
+        QuickCard->SetBrushColor(FLinearColor(0.05f, 0.04f, 0.09f, 0.88f));
+        QuickCard->SetPadding(FMargin(18.0f, 14.0f));
+    }
     if (UVerticalBoxSlot* QCS = RightStack->AddChildToVerticalBox(QuickCard)) {
         QCS->SetHorizontalAlignment(HAlign_Fill);
     }

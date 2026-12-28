@@ -240,7 +240,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             FK2Val CM    = GetCoinMult(F);
             FK2Val NextR = F.Var(TEXT("CurrentTurnRerolls")) + 1;
             FK2Val Cost  = F.Call(C.MathClass, TEXT("GetRerollCost"), {
-                FK2Arg::Named(TEXT("TurnRerolls"),            NextR),
+                FK2Arg::Named(TEXT("TurnRerolls"),            F.Var(TEXT("CurrentTurnRerolls"))),
                 FK2Arg::Named(TEXT("FreeChangeCountPerTurn"), F.Var(TEXT("PlayerFreeChangeCount"))),
                 FK2Arg::Named(TEXT("RerollCostBase"),         Base),
                 FK2Arg::Named(TEXT("CostCoinMultiplier"),     CM),
@@ -526,7 +526,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         });
 
         F.SelfCall(TEXT("BumpTableStateRevision"));
-        NotifyAV(F, C.GMClass, TEXT("UseTrickCard"), SID, F.Int(0));
+        NotifyAV(F, C.GMClass, TEXT("UseTrickCard"), SID, F.Var(TEXT("GIdx")));
         F.End();
     }
 

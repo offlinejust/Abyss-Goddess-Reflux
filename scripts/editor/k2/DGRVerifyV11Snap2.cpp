@@ -6,6 +6,7 @@
 #include "Animation/AnimMontage.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
 #include "Components/SceneComponent.h"
@@ -440,11 +441,14 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 const int32 FreeCnt = GetIntS2(Core, TEXT("PlayerFreeChangeCount"));
                 DGRK2::FDGRFunctionCall Rer1(Core, TEXT("RerollBoard"));
                 Rer1.Exec();
-                const bool bR1Ok = Rer1.Get<bool>(TEXT("bSuccess")) && Rer1.Get<int32>(TEXT("CostPaid")) == 0;
+                const bool bR1Free = Rer1.Get<bool>(TEXT("bSuccess")) && Rer1.Get<int32>(TEXT("CostPaid")) == 0;
                 DGRK2::FDGRFunctionCall Rer2(Core, TEXT("RerollBoard"));
                 Rer2.Exec();
-                const bool bR2Paid = Rer2.Get<bool>(TEXT("bSuccess")) && Rer2.Get<int32>(TEXT("CostPaid")) > 0;
-                bTurn1FreeOk = (FreeCnt == 1) && bR1Ok && bR2Paid;
+                const bool bR2Free = Rer2.Get<bool>(TEXT("bSuccess")) && Rer2.Get<int32>(TEXT("CostPaid")) == 0;
+                DGRK2::FDGRFunctionCall Rer3(Core, TEXT("RerollBoard"));
+                Rer3.Exec();
+                const bool bR3Paid = Rer3.Get<bool>(TEXT("bSuccess")) && Rer3.Get<int32>(TEXT("CostPaid")) > 0;
+                bTurn1FreeOk = (FreeCnt == 1) && bR1Free && bR2Free && bR3Paid;
 
                 GM->Destroy(); Deck->Destroy(); Core->Destroy(); SM->Destroy();
             }
@@ -495,30 +499,29 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
         }
         Check(bBadgeAndScreensOk, TEXT("V11Snap4 GlassBadge no bottom clip, cropped T_DGR_HeadingFrame UOverlay headers & centered intox-bar gap"));
 
-        // 8b. ESC DGR STATUS button: bottom-right corner, dark Quit style, crisp shadowless white text
+        // 8b. ESC DGR STATUS button: bottom-right corner, DGR button texture, non-focusable so ESC closes ESC menu
         bool bEscBtnOk = false;
         UClass* EscCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"));
         if (EscCls) {
             UUserWidget* EW = CreateWidget<UUserWidget>(World, EscCls);
             if (EW) {
                 EW->Initialize();
-                UWidget* Frame = Cast<UWidget>(GetObjS2(EW, TEXT("BtnToggleFrame")));
-                UCanvasPanelSlot* FS = Frame ? Cast<UCanvasPanelSlot>(Frame->Slot) : nullptr;
+                UButton* Btn = Cast<UButton>(GetObjS2(EW, TEXT("BtnToggleDGRStats")));
+                UCanvasPanelSlot* FS = Btn ? Cast<UCanvasPanelSlot>(Btn->Slot) : nullptr;
                 UWidget* Drawer = Cast<UWidget>(GetObjS2(EW, TEXT("StatsDrawer")));
                 UCanvasPanelSlot* DS = Drawer ? Cast<UCanvasPanelSlot>(Drawer->Slot) : nullptr;
                 UTextBlock* Lbl = Cast<UTextBlock>(GetObjS2(EW, TEXT("TxtToggleLabel")));
                 const FAnchors Anc = FS ? FS->GetAnchors() : FAnchors();
                 const FAnchors DAnc = DS ? DS->GetAnchors() : FAnchors();
-                bEscBtnOk = FS && DS && Lbl &&
+                bEscBtnOk = Btn && !Btn->IsFocusable && FS && DS && Lbl &&
                             FMath::IsNearlyEqual(Anc.Minimum.X, 1.0f, 0.01f) &&
                             FMath::IsNearlyEqual(Anc.Minimum.Y, 1.0f, 0.01f) &&
                             FMath::IsNearlyEqual(DAnc.Minimum.X, 1.0f, 0.01f) &&
                             FMath::IsNearlyEqual(DAnc.Minimum.Y, 1.0f, 0.01f) &&
-                            Lbl->ShadowOffset.IsNearlyZero() &&
                             Lbl->ColorAndOpacity.GetSpecifiedColor().R > 0.85f;
             }
         }
-        Check(bEscBtnOk, TEXT("V11Snap3 W_DGR_EscapeStatsPanel button bottom-right, dark Quit style & shadowless white text"));
+        Check(bEscBtnOk, TEXT("V12Snap2 W_DGR_EscapeStatsPanel DGR-textured button bottom-right & non-focusable"));
 
         // 8c. Trimmed Codex flat-palms PraySoul montages (1.20s lead-in trimmed -> ~2.925s)
         UAnimMontage* PrayM1P = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_PraySoul_Montage.1P_DGR_PraySoul_Montage"));

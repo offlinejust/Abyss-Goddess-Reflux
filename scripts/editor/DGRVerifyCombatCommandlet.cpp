@@ -461,9 +461,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 0);
         SetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), 12.0f);
 
+        SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 1);
         FBPFuncCall BadRR(Core, TEXT("RerollBoard"));
         BadRR.Execute();
-        Check(!BadRR.GetBool(TEXT("bSuccess")), TEXT("RerollBoard with 0 coins rejected"));
+        Check(!BadRR.GetBool(TEXT("bSuccess")), TEXT("Paid 2nd RerollBoard with 0 coins rejected"));
         const float IdleAfterBad = GetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), -1.0f);
         Check(FMath::IsNearlyEqual(IdleAfterBad, 12.0f, 0.01f),
               FString::Printf(TEXT("Rejected RerollBoard preserves IdleElapsedSeconds=12.0 (got %.2f)"), IdleAfterBad));
@@ -1600,13 +1601,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("SyncActivePlayerHUDState Phase1: seated=%d hand=%d canUse=%d canStand=%d"),
                                           GetObjBool(Br, TEXT("RepIsSeatedAtCounter")), HCN, CUN, GetObjBool(Br, TEXT("RepCanStandUp"))));
                     const int32 RC0 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
-                    Check(RC0 == 10, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 0->1 cost == 10 (got %d)"), RC0));
+                    Check(RC0 == 0, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 0->1 cost == 0 (free, got %d)"), RC0));
 
                     SetObjProp<int32>(AVCore, TEXT("CurrentTurnRerolls"), 1);
                     FBPFuncCall S2(AVGM, TEXT("SyncActivePlayerHUDState"));
                     S2.Execute();
                     const int32 RC1 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
-                    Check(RC1 == 20, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 1->2 cost == 20 (got %d)"), RC1));
+                    Check(RC1 == 10, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 1->2 cost == 10 (got %d)"), RC1));
 
                     // Live W_DGR_PlayerHUD::RefreshFromBattleState runtime check (catches severed exec links!)
                     if (UClass* LiveHUDCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
@@ -1643,8 +1644,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                             }
                             UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtCoinLeft"))) : nullptr;
                             const FString RrCostStr = RrCostTB ? RrCostTB->GetText().ToString() : TEXT("<null>");
-                            Check(RrCostStr == TEXT("20"),
-                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '20' (got '%s')"), *RrCostStr));
+                            Check(RrCostStr == TEXT("10"),
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '10' (got '%s')"), *RrCostStr));
 
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), SavedPh);
                         }

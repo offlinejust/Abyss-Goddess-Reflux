@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "PlayerCharacter.h"
 
 namespace DGRK2 {
 
@@ -84,6 +85,72 @@ bool BuildBarCounterTick(UBlueprint* BP, UClass* BadgeWCls, FK2Diag& Diag) {
         K2Ops::SetComponentRelRot(E, E.Var(UPN), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(0.0f), E.Var(EAN) * 72.0f));
         K2Ops::SetComponentRelRot(E, E.Var(LWN), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(0.0f), E.Var(EAN) * -46.0f));
     }
+
+    // 4b. Open candelabra eyeballs continuously track nearest dwarf when unoccupied (or seated dwarf when occupied)
+    FK2Val AnyEyeOpen = E.BoolAnd(E.Var(TEXT("bIsSideB")),
+        E.BoolOr(E.Var(TEXT("EyeOpenAlpha0")) > 0.05f, E.BoolOr(E.Var(TEXT("EyeOpenAlpha1")) > 0.05f, E.Var(TEXT("EyeOpenAlpha2")) > 0.05f)));
+    E.If(AnyEyeOpen, [&] {
+        E.Local(TEXT("L_EyeTarget"), E.NullObj(AActor::StaticClass()));
+        E.IfElse(E.Var(TEXT("RepIgnoredSeatActor")).IsValidObj(), [&] {
+            E.Set(TEXT("L_EyeTarget"), E.Var(TEXT("RepIgnoredSeatActor")));
+        }, [&] {
+            E.Local(TEXT("L_BestDist"), E.Float(100000.0f));
+            FK2Val MyLoc = E.Call(AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+            FK2Val Chars = K2Ops::GetAllActorsOfClass(E, APlayerCharacter::StaticClass());
+            E.ForEach(Chars, [&](const FK2Val&, const FK2Val& ChObj) {
+                E.If(ChObj.IsValidObj(), [&] {
+                    FK2Val ChLoc = E.CallOn(ChObj, AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+                    FK2Val Dist  = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), {
+                        FK2Arg::Named(TEXT("V1"), MyLoc), FK2Arg::Named(TEXT("V2"), ChLoc),
+                    });
+                    E.If(Dist < E.Var(TEXT("L_BestDist")), [&] {
+                        E.Set(TEXT("L_BestDist"), Dist);
+                        E.Set(TEXT("L_EyeTarget"), ChObj);
+                    });
+                });
+            });
+        });
+        E.If(E.Var(TEXT("L_EyeTarget")).IsValidObj(), [&] {
+            FK2Val TLoc = E.CallOn(E.Var(TEXT("L_EyeTarget")), AActor::StaticClass(), TEXT("K2_GetActorLocation"));
+            FK2Val HeadLoc = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Add_VectorVector"), {
+                TLoc, K2Ops::MakeVector(E, E.Float(0.0f), E.Float(0.0f), E.Float(62.0f)),
+            });
+            for (int32 i = 0; i < 3; ++i) {
+                const FName EAN(*FString::Printf(TEXT("EyeOpenAlpha%d"), i));
+                const FName SN(*FString::Printf(TEXT("EyeSocket%d"), i));
+                const FName BN(*FString::Printf(TEXT("EyeBall%d"), i));
+                E.If(E.Var(EAN) > 0.05f, [&] {
+                    FK2Val EyeLoc = E.CallOn(E.Var(BN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
+                    FK2Val SockRot = E.CallOn(E.Var(SN), USceneComponent::StaticClass(), TEXT("K2_GetComponentRotation"));
+                    FK2Val LookW = E.Call(UKismetMathLibrary::StaticClass(), TEXT("FindLookAtRotation"), {
+                        FK2Arg::Named(TEXT("Start"), EyeLoc), FK2Arg::Named(TEXT("Target"), HeadLoc),
+                    });
+                    FK2Val RelD = E.Call(UKismetMathLibrary::StaticClass(), TEXT("NormalizedDeltaRotator"), {
+                        FK2Arg::Named(TEXT("A"), LookW), FK2Arg::Named(TEXT("B"), SockRot),
+                    });
+                    FK2Val DP, DY, DR;
+                    E.Call(UKismetMathLibrary::StaticClass(), TEXT("BreakRotator"), {
+                        FK2Arg::Named(TEXT("InRot"), RelD),
+                        FK2Arg::Out(DR, TEXT("Roll")), FK2Arg::Out(DP, TEXT("Pitch")), FK2Arg::Out(DY, TEXT("Yaw")),
+                    });
+                    FK2Val RawYaw   = DY + E.Float(90.0f);
+                    FK2Val WrapYaw  = K2Ops::SelectFloat(E, RawYaw > 180.0f, RawYaw - E.Float(360.0f), RawYaw);
+                    FK2Val ClpYaw   = K2Ops::ClampFloat(E, WrapYaw, E.Float(-55.0f), E.Float(55.0f));
+                    FK2Val ClpPitch = K2Ops::ClampFloat(E, DP, E.Float(-45.0f), E.Float(45.0f));
+                    // Pupil faces local -Y, so Roll pitches the pupil up/down while Yaw sweeps left/right
+                    FK2Val DesRot   = K2Ops::MakeRotator(E, E.Float(0.0f), ClpYaw, ClpPitch);
+                    FK2Val CurRot   = E.ExtGet(E.Var(BN), USceneComponent::StaticClass(), TEXT("RelativeRotation"));
+                    FK2Val NewRot   = E.Call(UKismetMathLibrary::StaticClass(), TEXT("RInterpTo"), {
+                        FK2Arg::Named(TEXT("Current"),     CurRot),
+                        FK2Arg::Named(TEXT("Target"),      DesRot),
+                        FK2Arg::Named(TEXT("DeltaTime"),   Dt),
+                        FK2Arg::Named(TEXT("InterpSpeed"), E.Float(8.0f)),
+                    });
+                    K2Ops::SetComponentRelRot(E, E.Var(BN), NewRot);
+                });
+            }
+        });
+    });
 
     // 5. Animate 3 shot glasses + DGR-style floating/bobbing/hovering GlassBadges
     const float TickShotXs[3] = { 24.0f, 0.0f, -24.0f };

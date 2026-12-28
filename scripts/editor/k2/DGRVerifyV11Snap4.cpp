@@ -6,6 +6,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
@@ -142,11 +143,11 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
         if (UClass* EscCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"))) {
             if (UUserWidget* EW = CreateWidget<UUserWidget>(World, EscCls)) {
                 EW->Initialize();
-                UBorder* Frame = Cast<UBorder>(GetObjS4(EW, TEXT("BtnToggleFrame")));
+                UButton* Btn   = Cast<UButton>(GetObjS4(EW, TEXT("BtnToggleDGRStats")));
                 UWidget* Drw   = Cast<UWidget>(GetObjS4(EW, TEXT("StatsDrawer")));
                 UCanvasPanelSlot* DS = Drw ? Cast<UCanvasPanelSlot>(Drw->Slot) : nullptr;
                 USizeBox* DSB  = Cast<USizeBox>(GetObjS4(EW, TEXT("DrawerSizeBox")));
-                bEscAutoOk = Frame && FMath::IsNearlyEqual(Frame->Padding.Left, 1.0f, 0.05f) &&
+                bEscAutoOk = Btn && !Btn->IsFocusable &&
                              DS && DS->GetAutoSize() &&
                              DSB && FMath::IsNearlyEqual(DSB->WidthOverride, 760.0f, 1.0f);
             }

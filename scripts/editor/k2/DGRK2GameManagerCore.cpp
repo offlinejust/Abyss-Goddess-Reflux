@@ -479,8 +479,10 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                 });
             });
             FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
-            Ev.IfElse(Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill")), [&] {
-                Ev.Set(TEXT("bLustSoulUnlocked"), true);
+            FK2Val IsOK = Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill"));
+            FK2Val IsL4Final = Ev.BoolAnd(WonL == 4, Ev.Var(TEXT("SavedWonRound")) >= 3);
+            Ev.If(IsOK, [&] { Ev.Set(TEXT("bLustSoulUnlocked"), true); });
+            Ev.IfElse(Ev.BoolOr(IsOK, IsL4Final), [&] {
                 Ev.If(FB.IsValidObj(), [&] { Ev.CallOn(FB, C.Femme, TEXT("StartOverkillPukeAndDepart"), { FK2Arg::Named(TEXT("WonLevel"), WonL) }); });
             }, [&] {
                 Ev.If(FB.IsValidObj(), [&] {

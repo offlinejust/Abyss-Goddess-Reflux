@@ -639,8 +639,22 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.Set(TEXT("RanksCsv"), K2Ops::SelectString(F, Sk == 1, Tok, F.Var(TEXT("RanksCsv")) + TEXT(",") + Tok));
             });
 
+            F.Local(TEXT("UnlockedCsv"), F.Str(TEXT("10,20")));
+            FK2Val DeckObj = F.ExtGet(GM, Cls.GM, TEXT("DeckAndRules"));
+            F.If(DeckObj.IsValidObj(), [&] {
+                FK2Val UArr = F.ExtGet(DeckObj, Cls.Deck, TEXT("UnlockedDrinkIDs"));
+                F.If(F.ArrLen(UArr) > 0, [&] {
+                    F.Set(TEXT("UnlockedCsv"), F.Str(TEXT("")));
+                    F.ForEach(UArr, [&](const FK2Val& Idx, const FK2Val& DID) {
+                        FK2Val Tok = K2Ops::IntToString(F, DID);
+                        F.Set(TEXT("UnlockedCsv"), K2Ops::SelectString(F, Idx == 0, Tok, F.Var(TEXT("UnlockedCsv")) + TEXT(",") + Tok));
+                    });
+                });
+            });
+
             F.ForEach(F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& BrRaw) {
                 F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepUnlockedDrinkIDsCsv"), F.Var(TEXT("UnlockedCsv")));
                     F.Local(TEXT("BrKey"), F.ExtGet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey")));
                     F.If(K2Ops::StringLength(F, F.Var(TEXT("BrKey"))) == 0, [&] {
                         FK2Val ResK;

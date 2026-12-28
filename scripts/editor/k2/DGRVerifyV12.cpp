@@ -93,13 +93,16 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                   FString::Printf(TEXT("v1.2 3P: UpperBody_WithAim registered in UpperBodyGroup (got '%s')"), *UpperGrp.ToString()));
         }
 
-        for (const TCHAR* Cls : { TEXT("Driller"), TEXT("Engineer"), TEXT("Gunner"), TEXT("Scout") }) {
+        for (const TCHAR* Cls : { TEXT("Driller"), TEXT("Engineer"), TEXT("Engineer_L"), TEXT("Engineer_C"), TEXT("Engineer_R"), TEXT("Gunner"), TEXT("Scout") }) {
             const FString P1 = FString::Printf(TEXT("/Game/DGR_Mod/Animations/FP/1P_DGR_Class_%s_Montage.1P_DGR_Class_%s_Montage"), Cls, Cls);
             const FString P3 = FString::Printf(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Class_%s_Montage.3P_DGR_Class_%s_Montage"), Cls, Cls);
             UAnimMontage* M1 = LoadObject<UAnimMontage>(nullptr, *P1);
             UAnimMontage* M3 = LoadObject<UAnimMontage>(nullptr, *P3);
             Check(M1 != nullptr && M3 != nullptr, FString::Printf(TEXT("v1.2 ClassTricks: 1P & 3P montages loaded for %s"), Cls));
         }
+        UClass* ScanCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_ScannerScreen.W_DGR_ScannerScreen_C"));
+        Check(ScanCls && ScanCls->FindFunctionByName(TEXT("SetScannerState")) != nullptr,
+              TEXT("v1.2 Engineer: W_DGR_ScannerScreen loaded with SetScannerState"));
     }
 
     // 3. 6 updated Props & fixed Doping montage
@@ -134,11 +137,24 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
 
         Check(SeatCls && SeatCls->FindFunctionByName(TEXT("ResolveClassGesture")) != nullptr, TEXT("v1.2 Seat: ResolveClassGesture exists"));
         Check(SeatCls && SeatCls->FindFunctionByName(TEXT("GetBreakthroughStrikeDelay")) != nullptr, TEXT("v1.2 Seat: GetBreakthroughStrikeDelay exists"));
-        Check(ShotCls && ShotCls->FindPropertyByName(TEXT("FPSkelPropMesh")) != nullptr && ShotCls->FindPropertyByName(TEXT("TPSkelPropMesh")) != nullptr && ShotCls->FindFunctionByName(TEXT("TriggerClassTrickVFX")) != nullptr,
-              TEXT("v1.2 ShotGlass: FPSkelPropMesh, TPSkelPropMesh & TriggerClassTrickVFX exist"));
-        Check(BrCls && BrCls->FindFunctionByName(TEXT("Client_GrantBorisMaskReward")) != nullptr, TEXT("v1.2 Bridge: Client_GrantBorisMaskReward exists"));
-        Check(GMCls && GMCls->FindFunctionByName(TEXT("TriggerBreakthroughShatter")) != nullptr && GMCls->FindFunctionByName(TEXT("TriggerBellSecondGlassTake")) != nullptr,
-              TEXT("v1.2 GM: Breakthrough shatter & Bell stagger events exist"));
+        Check(ShotCls && ShotCls->FindPropertyByName(TEXT("FPSkelPropMesh")) != nullptr && ShotCls->FindPropertyByName(TEXT("TPSkelPropMesh")) != nullptr &&
+              ShotCls->FindFunctionByName(TEXT("TriggerClassTrickVFX")) != nullptr &&
+              ShotCls->FindFunctionByName(TEXT("SetScannerScreenState")) != nullptr &&
+              ShotCls->FindFunctionByName(TEXT("StartScoutGlassFlight")) != nullptr,
+              TEXT("v1.2 ShotGlass: FPSkelPropMesh, TPSkelPropMesh, VFX, ScannerScreen & ScoutFlight exist"));
+        Check(BrCls && BrCls->FindFunctionByName(TEXT("Client_GrantBorisMaskReward")) != nullptr &&
+              BrCls->FindPropertyByName(TEXT("RepUnlockedDrinkIDsCsv")) != nullptr,
+              TEXT("v1.2 Bridge: Client_GrantBorisMaskReward & RepUnlockedDrinkIDsCsv exist"));
+        Check(GMCls && GMCls->FindFunctionByName(TEXT("TriggerBreakthroughShatter")) != nullptr &&
+              GMCls->FindFunctionByName(TEXT("TriggerBellSecondGlassTake")) != nullptr &&
+              GMCls->FindFunctionByName(TEXT("TriggerEngineerScannerReveal")) != nullptr &&
+              GMCls->FindFunctionByName(TEXT("TriggerScoutTakeAndFly")) != nullptr,
+              TEXT("v1.2 GM: Breakthrough, Bell, EngineerScanner & ScoutFlight events exist"));
+        UClass* FemCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+        Check(FemCls && FemCls->FindFunctionByName(TEXT("SetDarkStandPose")) != nullptr &&
+              FemCls->FindPropertyByName(TEXT("bUseDarkStandPose")) != nullptr &&
+              FemCls->FindPropertyByName(TEXT("BarSwayElapsed")) != nullptr,
+              TEXT("v1.2 Femme: SetDarkStandPose (L4 dark stand) & BarSwayElapsed (Idle_C_01 sway) exist"));
     }
 
     // 6. Runtime Breakthrough no-drink & Bell stagger check on BP_DGR_BattleCore

@@ -375,8 +375,11 @@ bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlu
         Ev.BindDelegate(Ev.Var(TEXT("BtnHelpInfo")),      UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleHelpInfoClicked"));
         BindDevCheatInBarMenuConstruct(Ev);
         EmitConstructFonts(Ev, {
-            { TEXT("TitleText"), 17 }, { TEXT("StartContinueText"), 15 }, { TEXT("HardModeLabel"), 14 },
-            { TEXT("CashOutText"), 13 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
+            { TEXT("TitleText"), 17, 2 }, { TEXT("StartContinueText"), 15, 1 },
+            { TEXT("CashOutText"), 13, 1 }, { TEXT("TxtLiverLevel"), 13, 1 }, { TEXT("TxtLiverXP"), 13, 1 },
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
+        EmitConstructFonts(Ev, {
+            { TEXT("HardModeLabel"), 14 },
             { TEXT("TxtMetaStatsLine1"), 12 }, { TEXT("TxtMetaStatsLine2"), 12 },
             { TEXT("StatusNoticeText"), 12 }, { TEXT("TxtSpaceRigResetWarn"), 11 },
         });

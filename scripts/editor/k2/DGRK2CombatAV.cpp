@@ -5,11 +5,13 @@
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 
+#include "ActorFunctionLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "PlayerCharacterID.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 
@@ -123,6 +125,8 @@ void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedTrickCutIn"),   Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBreakthroughShatter"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBellSecondGlassTake"), Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag).End();
     FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, {
         FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT),
     }).End();
@@ -360,7 +364,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                                    [&] { return F.ExtGet(F.Var(TEXT("BattleCore")), CoreClass, TEXT("PlayerCurrentAlcohol")); }, [&] { return F.Int(0); });
             FK2Val IdleR = ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd);
             FK2Val IsOpen = F.BoolAnd(F.Var(TEXT("BattleCore")).IsValidObj(),
-                                      F.BoolAnd(Rnd == 1, F.BoolAnd(Alc == 0, F.BoolAnd(PAlc == 0, PA == 0))));
+                                      F.BoolAnd(Lvl != 4, F.BoolAnd(Rnd == 1, F.BoolAnd(Alc == 0, F.BoolAnd(PAlc == 0, PA == 0)))));
             F.IfElse(IsOpen, [&] {
                 PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_Bow_A_01")), F.Name(TEXT("None")), F.Name(TEXT("None")), IdleR, false);
             }, [&] {
@@ -394,7 +398,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("TriggerChaosShuffle")); });
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
             FK2Val IdleR = ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd);
-            F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+            F.If(F.BoolAnd(Lvl != 4, F.Var(TEXT("FemmeBillboard")).IsValidObj()), [&] {
                 F.CallOn(F.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_PlayCombatClipSeq"), {
                     FK2Arg::Named(TEXT("FirstClip"), F.Name(TEXT("DA_FamAnim_Shuffle_A_00"))), FK2Arg::Named(TEXT("QueuedClip"), F.Name(TEXT("None"))),
                     FK2Arg::Named(TEXT("IdleFallback"), IdleR), FK2Arg::Named(TEXT("bExitAfterEnd"), F.Bool(false)),
@@ -451,11 +455,33 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             };
             for (const FCardAV& C : Cards) {
                 F.If(PA == C.ID, [&] {
-                    if (FCString::Strcmp(C.Gest, TEXT("None")) != 0) PlaySeatGesture(F, SeatClass, C.Gest, false);
+                    if (C.ID == 1) {
+                        FK2Val ChkNm = K2Ops::StringToName(F, K2Ops::SelectString(F, PB == 0, F.Str(TEXT("Check_0")),
+                                       K2Ops::SelectString(F, PB == 2, F.Str(TEXT("Check_2")), F.Str(TEXT("Check_1")))));
+                        F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                            F.CallOn(F.Var(TEXT("SeatController")), SeatClass, TEXT("Multicast_PlayDGRGesture"), {
+                                FK2Arg::Named(TEXT("GestureId"), ChkNm), FK2Arg::Named(TEXT("bShowShotGlass"), F.Bool(false)),
+                            });
+                            FK2Val SGI = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("ShotGlassItem"));
+                            F.If(SGI.IsValidObj(), [&] {
+                                F.CallOn(SGI, Ctx.ShotGlassBP->GeneratedClass, TEXT("SetScannerScreenState"), {
+                                    FK2Arg::Named(TEXT("Count"), F.Int(0)),
+                                    FK2Arg::Named(TEXT("Drink0"), F.Int(0)), FK2Arg::Named(TEXT("Alc0"), F.Int(0)),
+                                    FK2Arg::Named(TEXT("Drink1"), F.Int(0)), FK2Arg::Named(TEXT("Alc1"), F.Int(0)),
+                                    FK2Arg::Named(TEXT("Drink2"), F.Int(0)), FK2Arg::Named(TEXT("Alc2"), F.Int(0)),
+                                });
+                            });
+                        });
+                        K2Ops::SetSelfTimer(F, TEXT("TriggerEngineerScannerReveal"), F.Float(1.13f));
+                    } else if (FCString::Strcmp(C.Gest, TEXT("None")) != 0) {
+                        PlaySeatGesture(F, SeatClass, C.Gest, false);
+                    }
                     if (FCString::Strcmp(C.React, TEXT("None")) != 0) {
                         FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-                        PlayFemmeSeqEx(F, FemmeClass, F.Name(C.React), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                                       ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+                        F.If(Lvl != 4, [&] {
+                            PlayFemmeSeqEx(F, FemmeClass, F.Name(C.React), F.Name(TEXT("None")), F.Name(TEXT("None")),
+                                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+                        });
                     }
                     if (FCString::Strcmp(C.Vfx, TEXT("None")) != 0) PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
                     if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false, C.StartSec);
@@ -473,8 +499,10 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         // CoinFlipResult
         F.If(EvC == F.Name(TEXT("CoinFlipResult")), [&] {
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-            PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_08")), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+            F.If(Lvl != 4, [&] {
+                PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_08")), F.Name(TEXT("None")), F.Name(TEXT("None")),
+                               ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+            });
             PlayAudio(F, K2Ops::SelectString(F, PA > 0,
                 F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Spirytus.SW_DGR_Trick_HeavenHell_Spirytus")),
                 F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Trick_HeavenHell_Water.SW_DGR_Trick_HeavenHell_Water"))), false);
@@ -493,8 +521,10 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         // SelectGlass
         F.If(EvC == F.Name(TEXT("SelectGlass")), [&] {
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
-            PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_Idle_A_01")), F.Name(TEXT("None")), F.Name(TEXT("None")),
-                           ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+            F.If(Lvl != 4, [&] {
+                PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_Idle_A_01")), F.Name(TEXT("None")), F.Name(TEXT("None")),
+                               ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), false);
+            });
             PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_SelectGlass.SW_DGR_SelectGlass")), false);
             FK2Val BC = F.Var(TEXT("BattleCore"));
             F.If(BC.IsValidObj(), [&] {
@@ -528,8 +558,19 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                 K2Ops::SetSelfTimer(F, TEXT("TriggerBellSecondGlassTake"), F.Float(1.0f));
             }, [&] {
                 F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
-                    FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
-                    FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")),    FP1 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
+                    F.Local(TEXT("L_IsScout1"), F.Bool(false));
+                    F.IfAnd({ [&] { return !F.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkCount")) == 1; }, [&] { return F.Var(TEXT("SeatController")).IsValidObj(); } }, [&] {
+                        FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+                        F.If(SCh.IsValidObj(), [&] {
+                            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
+                            F.If(CID.IsValidObj(), [&] {
+                                F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Scout"))), [&] { F.Set(TEXT("L_IsScout1"), true); });
+                            });
+                        });
+                    });
+                    FK2Val PP0 = F.Select(F.Var(TEXT("L_IsScout1")), IntT, [&] { return F.Int(-1); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")); });
+                    FK2Val PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+                    FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")), FP1 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
                     auto Taken = [&](int32 Idx) { return F.BoolOr(F.BoolOr(PP0 == Idx, PP1 == Idx), F.BoolOr(FP0 == Idx, FP1 == Idx)); };
                     F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
                         FK2Arg::Named(TEXT("bTaken0"), Taken(0)), FK2Arg::Named(TEXT("bTaken1"), Taken(1)), FK2Arg::Named(TEXT("bTaken2"), Taken(2)),
@@ -712,7 +753,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                             FK2Arg::Named(TEXT("Round"), F.ExtGet(BC, CoreClass, TEXT("CurrentRound"))),
                         });
                         FK2Val RC = F.Call(MathClass, TEXT("GetRerollCost"), {
-                            FK2Arg::Named(TEXT("TurnRerolls"),            F.ExtGet(BC, CoreClass, TEXT("CurrentTurnRerolls")) + 1),
+                            FK2Arg::Named(TEXT("TurnRerolls"),            F.ExtGet(BC, CoreClass, TEXT("CurrentTurnRerolls"))),
                             FK2Arg::Named(TEXT("FreeChangeCountPerTurn"), F.ExtGet(BC, CoreClass, TEXT("PlayerFreeChangeCount"))),
                             FK2Arg::Named(TEXT("RerollCostBase"),         Base),
                             FK2Arg::Named(TEXT("CostCoinMultiplier"),     CM),

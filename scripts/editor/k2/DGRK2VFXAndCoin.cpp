@@ -102,11 +102,11 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
             FK2Val CurS    = Ev.Var(TEXT("CurrentScaleValue"));
             FK2Val Diff    = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("Abs"), { TargetS - CurS });
             Ev.IfElse(Diff > 0.002f, [&] {
-                FK2Val NextS = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo"), {
+                FK2Val NextS = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo_Constant"), {
                     FK2Arg::Named(TEXT("Current"),     CurS),
                     FK2Arg::Named(TEXT("Target"),      TargetS),
                     FK2Arg::Named(TEXT("DeltaTime"),   Ev.Param(TEXT("DeltaSeconds"))),
-                    FK2Arg::Named(TEXT("InterpSpeed"), Ev.Float(7.5f)),
+                    FK2Arg::Named(TEXT("InterpSpeed"), Ev.Float(0.14f)),
                 });
                 Ev.Set(TEXT("CurrentScaleValue"), NextS);
                 Ev.CallOn(Prev, AActor::StaticClass(), TEXT("SetActorScale3D"), {
@@ -304,18 +304,25 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                     Ev.Set(TEXT("LastVFXAssetLoaded"), true);
                 });
             });
-            // SFX
+            // SFX (for Malt Rockbearer 110, play non-attenuated 2D/location grow cue so seated camera always hears the full rising sound)
             Ev.If(K2Ops::StringLength(Ev, SfxPath) > 0, [&] {
                 FK2Val Snd = Ev.LoadAsset(SfxPath, USoundBase::StaticClass());
                 Ev.If(Snd.IsValidObj(), [&] {
-                    FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
-                    FK2Val AC = Ev.Call(UGameplayStatics::StaticClass(), TEXT("SpawnSoundAttached"), {
-                        FK2Arg::Named(TEXT("Sound"), Snd),
-                        FK2Arg::Named(TEXT("AttachToComponent"), Root),
-                        FK2Arg::Named(TEXT("bStopWhenAttachedToDestroyed"), Ev.Bool(true)),
-                        FK2Arg::Named(TEXT("bAutoDestroy"), Ev.Bool(true)),
+                    Ev.IfElse(D == 110, [&] {
+                        Ev.Call(UGameplayStatics::StaticClass(), TEXT("PlaySoundAtLocation"), {
+                            FK2Arg::Named(TEXT("Sound"),    Snd),
+                            FK2Arg::Named(TEXT("Location"), Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetActorLocation"))),
+                        });
+                    }, [&] {
+                        FK2Val Root = Ev.CallOn(T, AActor::StaticClass(), TEXT("K2_GetRootComponent"));
+                        FK2Val AC = Ev.Call(UGameplayStatics::StaticClass(), TEXT("SpawnSoundAttached"), {
+                            FK2Arg::Named(TEXT("Sound"), Snd),
+                            FK2Arg::Named(TEXT("AttachToComponent"), Root),
+                            FK2Arg::Named(TEXT("bStopWhenAttachedToDestroyed"), Ev.Bool(true)),
+                            FK2Arg::Named(TEXT("bAutoDestroy"), Ev.Bool(true)),
+                        });
+                        Ev.Set(TEXT("ActiveAudioComp"), AC);
                     });
-                    Ev.Set(TEXT("ActiveAudioComp"), AC);
                     Ev.Set(TEXT("LastSFXAssetLoaded"), true);
                 });
             });
@@ -339,7 +346,7 @@ UBlueprint* BuildDrinkVFXControllerBlueprint(UBlueprint* PCStubBP, FString& OutE
                 F.Set(TEXT("ScaledCharacter"), C);
                 F.Set(TEXT("ReplicatedScaleValue"), 1.15f);
                 F.SelfCall(TEXT("SyncReplicatedScale"));
-                K2Ops::SetSelfTimer(F, TEXT("ResetMaltRockbearerScale"), F.Float(3.0f), false);
+                K2Ops::SetSelfTimer(F, TEXT("ResetMaltRockbearerScale"), F.Float(4.2f), false);
             });
             F.SelfCall(TEXT("Multicast_PlayDrinkVFX"), {
                 FK2Arg::Named(TEXT("TargetChar"), C), FK2Arg::Named(TEXT("DrinkID"), D),
