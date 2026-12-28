@@ -132,6 +132,14 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2ParamSpec::In(TEXT("DestroyedActor"), FK2Emitter::PinObject(AActor::StaticClass())),
         });
         Ev.TryCast(Ev.Param(TEXT("DestroyedActor")), APlayerState::StaticClass(), [&](const FK2Val& PS) {
+            FK2Val SC = Ev.Var(TEXT("SeatController"));
+            Ev.If(SC.IsValidObj(), [&] {
+                Ev.If(Ev.ExtGet(SC, C.Seat, TEXT("SeatedPlayerState")) == PS, [&] {
+                    Ev.CallOn(SC, C.Seat, TEXT("UnseatCurrentPlayer"));
+                    Ev.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    Ev.SelfCall(TEXT("SyncDiegeticScreenState"));
+                });
+            });
             FK2Val Key;
             Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerKeysByState")), PS, Key), [&] {
                 Ev.MapAdd(Ev.Var(TEXT("DisconnectTimestamps")), Key, K2Ops::GetGameTimeSeconds(Ev));
@@ -221,13 +229,47 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         Ev.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickNextTipVoiceRow"), Diag, {
+            FK2ParamSpec::Out(TEXT("VoiceRow"), FK2Emitter::PinName()),
+        });
+        FK2Val Pool = F.MakeArray(FK2Emitter::PinName(), {
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_040")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_030")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_020")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_050")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_060")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_000")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_010")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_070")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_080")),
+            F.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_090")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_010")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE000_020")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE020_020")),
+            F.Name(TEXT("BATTLE_B-CONFIRM_PHASE020_030")),
+            F.Name(TEXT("BATTLE_CHEERS_PHASE000_020")),
+        });
+        F.Local(TEXT("PickIdx"), F.Int(0));
+        FK2Val LastIdx = F.Var(TEXT("LastTipVoiceIdx"));
+        F.IfElse(F.BoolAnd(LastIdx >= 0, LastIdx < 15), [&] {
+            F.Set(TEXT("PickIdx"), (LastIdx + K2Ops::RandomIntInRange(F, F.Int(1), F.Int(14))) % 15);
+        }, [&] {
+            F.Set(TEXT("PickIdx"), K2Ops::RandomIntInRange(F, F.Int(0), F.Int(14)));
+        });
+        F.Set(TEXT("LastTipVoiceIdx"), F.Var(TEXT("PickIdx")));
+        F.Set(TEXT("VoiceRow"), F.ArrGet(Pool, F.Var(TEXT("PickIdx"))));
+        F.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleTipJarUsed"), Diag, {
             FK2ParamSpec::In(TEXT("User"), CharT),
             FK2ParamSpec::In(TEXT("Key"), FK2Emitter::PinByte(StaticEnum<EInputKeys>())),
         });
         Ev.Set(TEXT("TipReactionCount"), Ev.Var(TEXT("TipReactionCount")) + 1);
+        FK2Val ChosenRow;
+        Ev.SelfCall(TEXT("PickNextTipVoiceRow"), { FK2Arg::Out(ChosenRow, TEXT("VoiceRow")) });
         Ev.SelfCall(TEXT("Multicast_FemmeSpeak"), {
-            FK2Arg::Named(TEXT("LocRowName"),  Ev.Name(TEXT("BAR_F_NEXTBATTLE_PHASE000_040"))),
+            FK2Arg::Named(TEXT("LocRowName"),  ChosenRow),
             FK2Arg::Named(TEXT("ClipRowName"), Ev.Name(TEXT("None"))),
             FK2Arg::Named(TEXT("Duration"),    Ev.Float(4.5f)),
         });
@@ -281,6 +323,12 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     Ev.SelfCall(TEXT("EnsurePlayerProgressInitialized"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                     FK2Val PaidV; FK2Val HasP = Ev.MapTryGet(Ev.Var(TEXT("PlayerHasPaidEntryByKey")), RegK, PaidV);
                     Ev.IfElse(Ev.BoolAnd(HasP, PaidV), [&] {
+                        FK2Val CurSeat = Ev.ExtGet(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatedCharacter"));
+                        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("BarCounter")).IsValidObj(), Ev.BoolOr(!CurSeat.IsValidObj(), CurSeat == User)), [&] {
+                            Ev.CallOn(Ev.Var(TEXT("BarCounter")), C.Counter, TEXT("SetStoolIgnoredActor"), {
+                                FK2Arg::Named(TEXT("InActor"), User),
+                            });
+                        });
                         Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), User) });
                         FK2Val BC = Ev.Var(TEXT("BattleCore"));
                         Ev.If(BC.IsValidObj(), [&] {
@@ -372,7 +420,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         const FVector BaseLoc(2323.0f, -610.0f, -687.0f);
         FK2Val Deck = Ev.SpawnActor(C.Deck,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val VFX  = Ev.SpawnActor(C.VFX,     K2Ops::MakeTransform(Ev, BaseLoc));
-        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -610.0f, -565.0f)));
+        FK2Val Coin = Ev.SpawnActor(C.Coin,    K2Ops::MakeTransform(Ev, FVector(2312.6f, -648.0f, -562.0f), FRotator(0.0f, 90.0f, 0.0f)));
         FK2Val Core = Ev.SpawnActor(C.Core,    K2Ops::MakeTransform(Ev, BaseLoc));
         FK2Val SM   = Ev.SpawnActor(C.SoulMgr, K2Ops::MakeTransform(Ev, BaseLoc));
         Ev.Set(TEXT("DeckAndRules"),         Deck);

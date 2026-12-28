@@ -1,0 +1,66 @@
+{
+  "asset_version": "0.1.0-snapshot.2",
+  "status": "asset handoff; user visual acceptance pending",
+  "authored_clips": [
+    {
+      "file": "3P_DGR_Sit.fbx",
+      "duration_s": 0.8,
+      "fps": 30,
+      "skeleton": "vanilla DRG 3P",
+      "reverse_use": "stand"
+    },
+    {
+      "file": "SK_DGR_FlowerChains_Bind.fbx",
+      "duration_s": 3,
+      "fps": 60,
+      "skeleton": "DGR ChainSkeleton",
+      "reverse_use": "release"
+    }
+  ],
+  "seated_idle": "hold last frame of sit",
+  "strands": {
+    "legs": 4,
+    "lumbar": 2
+  },
+  "dwarf_preview": "unmodified unarmoured vanilla reference mesh",
+  "bar_source": "C:/Users/OfflineJust/Documents/Codex/2026-12-26/new-chat/outputs/black-platinum/bar-platinum.blend",
+  "coordinates": {
+    "units": "cm",
+    "up": "+Z",
+    "forward": "-Y",
+    "bar_translation": [
+      0,
+      -100,
+      0
+    ]
+  },
+  "chain_bounds_cm": {
+    "min": [
+      -100,
+      -80,
+      -730
+    ],
+    "max": [
+      100,
+      110,
+      160
+    ]
+  },
+  "game_integration": "Antigravity, future 1.x.0; pak not modified",
+  "preview_audio": "silent",
+  "review": "self-review; no subagent due to standing user prohibition",
+  "seated_hands": "palms down on knees",
+  "chain_fit": "measured body/chair sections with rigid-link surface contact correction",
+  "preview_views": [
+    "overview",
+    "front",
+    "side",
+    "rear",
+    "top",
+    "four-views"
+  ],
+  "diagnostic_bar_hidden": [
+    "front",
+    "top"
+  ]
+}

@@ -1,8 +1,10 @@
 #include "DGRK2PlayerHUDInternal.h"
+#include "DGRK2DevCheats.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "CommunicationComponent.h"
 #include "Components/Button.h"
+#include "Engine/Texture2D.h"
 #include "Kismet/KismetInputLibrary.h"
 #include "WindowWidget.h"
 
@@ -24,13 +26,22 @@ FK2Val ComputeRestoredChoiceGesture(FK2Builder& F) {
 }
 
 void EmitDeferredStandUpCheck(FK2Builder& F, UClass* BridgeClass) {
-    F.IfElse(F.Var(TEXT("bConfirmStopOpen")), [&] {
-        F.SelfCall(TEXT("HandleConfirmStopNoClicked"));
-    }, [&] {
-        F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
-            F.If(F.BoolAnd(!F.Var(TEXT("bEscStandUpPending")), F.ExtGet(Br, BridgeClass, TEXT("RepCanStandUp"))), [&] {
-                F.Set(TEXT("bEscStandUpPending"), true);
-                SetSelfTimer(F, TEXT("ExecuteDeferredStandUp"), F.Float(0.12f));
+    F.Local(TEXT("L_HandledEsc"), F.Bool(false));
+    F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+        F.If(F.ExtGet(Br, BridgeClass, TEXT("bHelpDrawerOpen")), [&] {
+            F.CallOn(Br, BridgeClass, TEXT("CloseHelpDrawer"));
+            F.Set(TEXT("L_HandledEsc"), true);
+        });
+    });
+    F.If(!F.Var(TEXT("L_HandledEsc")), [&] {
+        F.IfElse(F.Var(TEXT("bConfirmStopOpen")), [&] {
+            F.SelfCall(TEXT("HandleConfirmStopNoClicked"));
+        }, [&] {
+            F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+                F.If(F.BoolAnd(!F.Var(TEXT("bEscStandUpPending")), F.ExtGet(Br, BridgeClass, TEXT("RepCanStandUp"))), [&] {
+                    F.Set(TEXT("bEscStandUpPending"), true);
+                    SetSelfTimer(F, TEXT("ExecuteDeferredStandUp"), F.Float(0.12f));
+                });
             });
         });
     });
@@ -60,6 +71,16 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
 
         F.If(IsKey(TEXT("Escape")), [&] {
             EmitDeferredStandUpCheck(F, C.Bridge);
+            RetHandled();
+        });
+        // Block SpaceBar & 1..4 shortcuts while Help Drawer or Stop Confirm modal is open
+        F.Local(TEXT("L_ModalBlock"), F.Var(TEXT("bConfirmStopOpen")));
+        F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            F.If(F.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")), [&] {
+                F.Set(TEXT("L_ModalBlock"), true);
+            });
+        });
+        F.If(F.Var(TEXT("L_ModalBlock")), [&] {
             RetHandled();
         });
         F.If(F.BoolAnd(F.Var(TEXT("CachedBattlePhase")) == 4, IsKey(TEXT("SpaceBar"))), [&] {
@@ -297,11 +318,11 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             F.If(!F.Var(TEXT("bHandChoiceMuteLeftSE")), [&] {
                 PlayHUDClickSE(F, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"));
             });
-            SetSelfTimer(F, TEXT("PlayDelayedClickLeft2"), F.Float(0.25f));
+            SetSelfTimer(F, TEXT("PlayDelayedClickLeft2"), F.Float(0.16f));
             FK2Val NoStr = SelectString(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Str(TEXT("ChoiceNo_Loop_L")), F.Str(TEXT("ChoiceNo_L")));
             F.SelfCall(TEXT("SendChoiceHandState"), { FK2Arg::Named(TEXT("GestureId"), StringToName(F, NoStr)) });
             SetSelfTimer(F, TEXT("RestoreChoiceIdleAfterNoLoop"),
-                SelectFloat(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Float(1.35f), F.Float(0.95f)));
+                SelectFloat(F, F.Var(TEXT("bHandChoiceIsNoLoop")), F.Float(0.85f), F.Float(0.60f)));
 
             FK2Val M = F.Var(TEXT("ActiveChoiceMode"));
             F.IfElse(M == 1, [&] { F.SelfCall(TEXT("HandleConfirmStopNoClicked")); }, [&] {
@@ -322,6 +343,9 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         F.Set(TEXT("bHandChoicePending"),    false);
         F.Set(TEXT("PendingHandChoiceMode"), 0);
         F.Set(TEXT("LastSentChoiceGesture"), FName(NAME_None));
+        F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
+            F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(false)) });
+        });
 
         F.If(F.BoolAnd(F.Var(TEXT("L_ClickMode")) == F.Var(TEXT("ActiveChoiceMode")), F.Var(TEXT("bLastVisible"))), [&] {
             FK2Val M = F.Var(TEXT("L_ClickMode"));
@@ -344,10 +368,10 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("PlayRightHandSnapConfirm"), Diag);
         PlayHUDClickSE(F, TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_ClickHand.SW_DGR_ClickHand"));
-        SetSelfTimer(F, TEXT("PlayDelayedClickRight2"), F.Float(0.38f));
+        SetSelfTimer(F, TEXT("PlayDelayedClickRight2"), F.Float(0.24f));
         FK2Val YesStr = SelectString(F, F.Var(TEXT("PendingHandChoiceMode")) >= 5, F.Str(TEXT("ChoiceYes_RightOnly")), F.Str(TEXT("ChoiceYes_R")));
         F.SelfCall(TEXT("SendChoiceHandState"), { FK2Arg::Named(TEXT("GestureId"), StringToName(F, YesStr)) });
-        SetSelfTimer(F, TEXT("FinishHandRightChoice"), F.Float(1.15f));
+        SetSelfTimer(F, TEXT("FinishHandRightChoice"), F.Float(0.72f));
         F.End();
     }
     {
@@ -362,7 +386,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
                 F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                     F.CallOn(SG, C.Shot, TEXT("SetCardFanForceHidden"), { FK2Arg::Named(TEXT("bHidden"), F.Bool(true)) });
                 });
-                SetSelfTimer(F, TEXT("PlayRightHandSnapConfirm"), F.Float(0.24f));
+                SetSelfTimer(F, TEXT("PlayRightHandSnapConfirm"), F.Float(0.15f));
             }, [&] {
                 F.SelfCall(TEXT("PlayRightHandSnapConfirm"));
             });
@@ -375,6 +399,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
     const FBtnBind Binds[] = {
         { TEXT("BtnStandUp"),          TEXT("OnClicked"),   TEXT("OnClick_StandUp"),     TEXT("HandleStandUpClicked") },
         { TEXT("BtnStopGame"),         TEXT("OnClicked"),   TEXT("OnClick_StopGame"),    TEXT("HandleStopGameClicked") },
+        { TEXT("BtnHelpInfo"),         TEXT("OnClicked"),   TEXT("OnClick_HelpInfo"),    TEXT("HandleHelpInfoClicked") },
         { TEXT("BtnStopCoin"),         TEXT("OnClicked"),   TEXT("OnClick_StopCoin"),    TEXT("HandleStopCoinClicked") },
         { TEXT("BtnWorldPickCatcher"), TEXT("OnClicked"),   TEXT("OnClick_WorldPick"),   TEXT("HandleWorldPickClicked") },
         { TEXT("BtnHandLeft"),         TEXT("OnHovered"),   TEXT("OnHover_HandLeft"),    TEXT("HandleHandLeftHovered") },
@@ -423,30 +448,63 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         Ev.End();
     }
 
+    // Async preload Pukey Kiss 4K SubUV pages on HUD Construct so playback never hitches mid-cutscene
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage1Loaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
+            Ev.Set(TEXT("CachedPukeyTex1"), Tex);
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage0Loaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
+            Ev.Set(TEXT("CachedPukeyTex0"), Tex);
+        });
+        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page1.T_DGR_PukeyKiss_Page1")), TEXT("HandlePukeyPage1Loaded"));
+        Ev.End();
+    }
+
     // 13. Event Construct (bind live buttons + native Cyrillic font + coin icons + dwarf subtitle hook)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         for (const FBtnBind& B : Binds) {
             Ev.BindDelegate(Ev.Var(B.Btn), UButton::StaticClass(), B.Del, B.Ev);
         }
+        Ev.BindDelegate(Ev.Var(TEXT("BtnPouredBeers")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_PouredBeersToggle"));
+        BindDevCheatEventsInHUDConstruct(Ev);
         EmitConstructFonts(Ev, {
             { TEXT("TxtPhaseHint"), 15 }, { TEXT("TxtStandUp"), 15 }, { TEXT("TxtStopGame"), 15 },
             { TEXT("TxtConfirmStop"), 24 }, { TEXT("TxtStopCoin"), 18 },
             { TEXT("TxtSuggestedRule"), 18 }, { TEXT("TxtSuggestedRuleDesc"), 14 },
             { TEXT("TxtCardTooltipTitle"), 16 }, { TEXT("TxtCardTooltipDesc"), 13 },
             { TEXT("TxtCardHoverCost"), 20 },
+            { TEXT("TxtGlassTipBeerName"), 16 }, { TEXT("TxtGlassTipBeerAlc"), 16 },
+            { TEXT("TxtGlassTipBeerDesc"), 13 }, { TEXT("TxtGlassTipCardName"), 14 }, { TEXT("TxtGlassTipCardDesc"), 12 },
+            { TEXT("TxtPouredBeersBtn"), 14 }, { TEXT("TxtPouredBeersTitle"), 14 }, { TEXT("TxtPouredBeersNote"), 12 },
+            { TEXT("TxtPouredBeerName0"), 13 }, { TEXT("TxtPouredBeerName1"), 13 }, { TEXT("TxtPouredBeerName2"), 13 },
+            { TEXT("TxtPouredBeerAlc0"), 14 }, { TEXT("TxtPouredBeerAlc1"), 14 }, { TEXT("TxtPouredBeerAlc2"), 14 },
             { TEXT("TxtHandLeft"), 27 }, { TEXT("TxtHandRight"), 27 },
             { TEXT("TxtCoinLeft"), 28 }, { TEXT("TxtCoinRight"), 28 },
-        });
-        SetImageFromPath(Ev, TEXT("ImgCoinLeft"),  Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
-        SetImageFromPath(Ev, TEXT("ImgCoinRight"), Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
+        SetImageFromPath(Ev, TEXT("ImgCoinLeft"),    Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        SetImageFromPath(Ev, TEXT("ImgCoinRight"),   Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
+        SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
+        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), TEXT("HandlePukeyPage0Loaded"));
         Ev.End();
     }
 
-    // 14. Event Tick (hand hover lift + 3D raycast hover sync + Trick Tax badge projection)
+    // 14. Event Tick (hand hover lift + Pukey Kiss 1P video + 3D raycast hover sync + Trick Tax badge projection)
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Tick"), Diag);
         Ev.If(Ev.Var(TEXT("bLastVisible")), [&] {
+            Ev.SelfCall(TEXT("TickPukeyKissVideo"), {
+                FK2Arg::Named(TEXT("DeltaSeconds"), Ev.Param(TEXT("InDeltaTime"))),
+            });
             auto HoverLift = [&](FName HovV, FName AlphaV, FName VisV) {
                 FK2Val Tgt = SelectFloat(Ev, Ev.Var(HovV), Ev.Float(1.0f), Ev.Float(0.0f));
                 FK2Val Interp = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("FInterpTo_Constant"), {
@@ -463,7 +521,12 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
             HoverLift(TEXT("bHandLeftHovered"),  TEXT("HandLeftHoverAlpha"),  TEXT("VisualHandLeft"));
             HoverLift(TEXT("bHandRightHovered"), TEXT("HandRightHoverAlpha"), TEXT("VisualHandRight"));
 
-            Ev.If(!Ev.Var(TEXT("bConfirmStopOpen")), [&] {
+            FK2Val HelpOpen = Ev.Bool(false);
+            Ev.Local(TEXT("L_HelpOpen"), HelpOpen);
+            Ev.TryCast(Ev.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+                Ev.Set(TEXT("L_HelpOpen"), Ev.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")));
+            });
+            Ev.If(Ev.BoolAnd(!Ev.Var(TEXT("bConfirmStopOpen")), !Ev.Var(TEXT("L_HelpOpen"))), [&] {
                 FK2Val OutG, OutC;
                 Ev.SelfCall(TEXT("RaycastWorldTargets"), {
                     FK2Arg::Out(OutG, TEXT("OutGlassIdx")),

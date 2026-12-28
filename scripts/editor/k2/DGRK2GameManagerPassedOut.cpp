@@ -257,6 +257,7 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
             F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_ReleaseDefeatHold"), { FK2Arg::Named(TEXT("HoldSeconds"), F.Float(4.0f)) });
             F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("ReturnFromBackroom"), { FK2Arg::Named(TEXT("bEnterCombatOnArrival"), F.Bool(false)) });
         });
+        K2Ops::SetSelfTimer(F, TEXT("PlayPostDefeatReturnSpeech"), F.Float(1.20f));
         F.End();
     }
 

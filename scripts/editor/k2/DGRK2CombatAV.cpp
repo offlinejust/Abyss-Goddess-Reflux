@@ -9,6 +9,7 @@
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMathLibrary.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 
@@ -180,6 +181,15 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         Ev.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("PlayPostDefeatReturnSpeech"), Diag);
+        Ev.If(!Ev.Var(TEXT("bRoundActive")), [&] {
+            FK2Val Row;
+            Ev.SelfCall(TEXT("PickReturnAfterDefeatLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
+            FemmeSpeak(Ev, Row, 4.0f);
+        });
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("PlayDelayedDrawSpeech"), Diag);
         FK2Val Row; Ev.SelfCall(TEXT("PickDrawLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
         FemmeSpeak(Ev, Row, 4.0f);
@@ -187,8 +197,22 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"), Diag);
-        PlaySeatGesture(Ev, SeatClass, TEXT("PukeyKiss"), false);
-        PlayAudio(Ev, Ev.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_T_PLAYER_PUKEYKISS_A_SE.SW_DGR_T_PLAYER_PUKEYKISS_A_SE")), false);
+        Ev.If(Ev.Var(TEXT("bRoundActive")), [&] {
+            PlaySeatGesture(Ev, SeatClass, TEXT("PukeyKiss"), false);
+            PlayAudio(Ev, Ev.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_T_PLAYER_PUKEYKISS_A_SE.SW_DGR_T_PLAYER_PUKEYKISS_A_SE")), false);
+            // Play full 12.25s movie-synced voice line (000/010/020/030) and trigger fullscreen 1P video ONLY for the seated player
+            FK2Val Row;
+            Ev.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), Ev.Str(TEXT("BATTLE_TRICK_PUKEYKISS_"))), FK2Arg::Out(Row, TEXT("LocRowName")) });
+            FemmeSpeak(Ev, Row, 11.5f);
+            FK2Val SC = Ev.Var(TEXT("SeatController"));
+            Ev.If(SC.IsValidObj(), [&] {
+                FK2Val SPS = Ev.ExtGet(SC, SeatClass, TEXT("SeatedPlayerState"));
+                FK2Val Br;
+                Ev.IfAnd({ [&] { return SPS.IsValidObj(); }, [&] { return Ev.MapTryGet(Ev.Var(TEXT("PlayerBridges")), SPS, Br); }, [&] { return Br.IsValidObj(); } }, [&] {
+                    Ev.CallOn(Br, BridgeClass, TEXT("Client_PlayPukeyKissVideo"));
+                });
+            });
+        });
         Ev.End();
     }
     {
@@ -263,6 +287,48 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             });
         });
 
+        // IntoxGain (staged post-drink 3D monitor count-up + drunk beer emblems)
+        F.If(EvC == F.Name(TEXT("IntoxGain")), [&] {
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                FK2Val EffPlMax;
+                F.CallOn(BC, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffPlMax, TEXT("MaxAlc")) });
+                FK2Val Dur = K2Ops::SelectFloat(F, F.ExtGet(BC, CoreClass, TEXT("CheerHoldSeconds")) > 0.0f, F.Float(1.65f), F.Float(0.0f));
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_PlayIntoxGainAnim"), {
+                    FK2Arg::Named(TEXT("FamDrink0"),    F.ExtGet(BC, CoreClass, TEXT("LastFamDrinkID0"))),
+                    FK2Arg::Named(TEXT("FamDrink1"),    F.ExtGet(BC, CoreClass, TEXT("LastFamDrinkID1"))),
+                    FK2Arg::Named(TEXT("PlayerDrink0"), F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkID0"))),
+                    FK2Arg::Named(TEXT("PlayerDrink1"), F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkID1"))),
+                    FK2Arg::Named(TEXT("FamFrom"),      F.ExtGet(BC, CoreClass, TEXT("LastFamAlcBeforeDrink"))),
+                    FK2Arg::Named(TEXT("FamTo"),        F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"))),
+                    FK2Arg::Named(TEXT("FamMax"),       F.ExtGet(BC, CoreClass, TEXT("FamAlcoholMax"))),
+                    FK2Arg::Named(TEXT("FamDelta"),     F.ExtGet(BC, CoreClass, TEXT("LastFamDelta"))),
+                    FK2Arg::Named(TEXT("PlayerFrom"),   F.ExtGet(BC, CoreClass, TEXT("LastPlayerAlcBeforeDrink"))),
+                    FK2Arg::Named(TEXT("PlayerTo"),     F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"))),
+                    FK2Arg::Named(TEXT("PlayerMax"),    EffPlMax),
+                    FK2Arg::Named(TEXT("PlayerDelta"),  F.ExtGet(BC, CoreClass, TEXT("LastPlayerDelta"))),
+                    FK2Arg::Named(TEXT("AnimDuration"), Dur),
+                });
+            });
+        });
+
+        // CardGain (world-space 3D flying card from right monitor beer emblem into seated dwarf, visible to all players)
+        F.If(EvC == F.Name(TEXT("CardGain")), [&] {
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
+                FK2Val Rk;
+                F.CallOn(BC, CoreClass, TEXT("GetSkillRank"), {
+                    FK2Arg::Named(TEXT("SkillID"), PB),
+                    FK2Arg::Out(Rk, TEXT("Rank")),
+                });
+                F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_PlayWorldCardGain"), {
+                    FK2Arg::Named(TEXT("DrinkID"), PA),
+                    FK2Arg::Named(TEXT("SkillID"), PB),
+                    FK2Arg::Named(TEXT("Rank"),    Rk + 1),
+                });
+            });
+        });
+
         // PlayDrinkToBoard
         F.If(EvC == F.Name(TEXT("PlayDrinkToBoard")), [&] {
             F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
@@ -324,12 +390,36 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                 });
             });
             PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_TrickCardServe.SW_DGR_TrickCardServe")), false);
-            FK2Val Row; F.SelfCall(TEXT("PickBattlePhaseLine"), {
-                FK2Arg::Named(TEXT("CategoryPrefix"), F.Str(TEXT("BATTLE_B-CONFIRM"))), FK2Arg::Named(TEXT("Phase"), ComputePhase(F, MathClass, Lvl, Rnd, Alc)),
-                FK2Arg::Named(TEXT("CountP01"), F.Int(4)), FK2Arg::Named(TEXT("CountP23"), F.Int(4)),
-                FK2Arg::Named(TEXT("CountP4"), F.Int(6)), FK2Arg::Named(TEXT("bUsePhase020"), F.Bool(true)),
-                FK2Arg::Out(Row, TEXT("LocRowName")),
+            FK2Val Ph = ComputePhase(F, MathClass, Lvl, Rnd, Alc);
+            F.Local(TEXT("L_UseDTrick"), F.Bool(false));
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            F.If(BC.IsValidObj(), [&] {
+                FK2Val HCards;
+                F.CallOn(BC, CoreClass, TEXT("SSOT_GetHand"), { FK2Arg::Out(HCards, TEXT("Cards")) });
+                FK2Val PAlc = F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"));
+                F.If(F.BoolAnd(F.BoolAnd(F.ArrLen(HCards) > 0, PAlc > 0),
+                               F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")) < 0.45f), [&] {
+                    F.Set(TEXT("L_UseDTrick"), true);
+                });
             });
+            F.IfElse(F.Var(TEXT("L_UseDTrick")), [&] {
+                FK2Val Row; F.SelfCall(TEXT("PickPlayerTrickWaitLine"), { FK2Arg::Named(TEXT("Phase"), Ph), FK2Arg::Out(Row, TEXT("LocRowName")) });
+                FemmeSpeak(F, Row, 3.0f);
+            }, [&] {
+                FK2Val Row; F.SelfCall(TEXT("PickBattlePhaseLine"), {
+                    FK2Arg::Named(TEXT("CategoryPrefix"), F.Str(TEXT("BATTLE_B-CONFIRM"))), FK2Arg::Named(TEXT("Phase"), Ph),
+                    FK2Arg::Named(TEXT("CountP01"), F.Int(4)), FK2Arg::Named(TEXT("CountP23"), F.Int(4)),
+                    FK2Arg::Named(TEXT("CountP4"), F.Int(6)), FK2Arg::Named(TEXT("bUsePhase020"), F.Bool(true)),
+                    FK2Arg::Out(Row, TEXT("LocRowName")),
+                });
+                FemmeSpeak(F, Row, 3.0f);
+            });
+        });
+
+        // EnterSelectGlass (entering Phase 5 shot selection -> BATTLE_B-CHOICE_PHASE000_000..050)
+        F.If(EvC == F.Name(TEXT("EnterSelectGlass")), [&] {
+            FK2Val Row;
+            F.SelfCall(TEXT("PickChoiceShotLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
             FemmeSpeak(F, Row, 3.0f);
         });
 
@@ -358,8 +448,13 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                     }
                     PlayFemmeVfx(F, FemmeClass, F.Name(C.Vfx));
                     if (FCString::Strlen(C.SE) > 0) PlayAudio(F, F.Str(C.SE), false, C.StartSec);
-                    FK2Val Row; F.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), F.Str(C.Voice)), FK2Arg::Out(Row, TEXT("LocRowName")) });
-                    FemmeSpeak(F, Row, 3.0f);
+                    if (C.ID == 9) {
+                        FK2Val Row; F.SelfCall(TEXT("PickPukeyKissCardLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
+                        FemmeSpeak(F, Row, 3.5f);
+                    } else {
+                        FK2Val Row; F.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), F.Str(C.Voice)), FK2Arg::Out(Row, TEXT("LocRowName")) });
+                        FemmeSpeak(F, Row, 3.0f);
+                    }
                 });
             }
         });
@@ -422,13 +517,19 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                            ResolveFemmeClip(F, FemmeClass, ResCat,   Lvl, PA, Rnd),
                            ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, PA, Rnd), false);
             PlayAudio(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction")), false);
-            FK2Val Row; F.SelfCall(TEXT("PickBattlePhaseLine"), {
-                FK2Arg::Named(TEXT("CategoryPrefix"), F.Str(TEXT("BATTLE_CHEERS"))), FK2Arg::Named(TEXT("Phase"), ComputePhase(F, MathClass, Lvl, Rnd, PA)),
-                FK2Arg::Named(TEXT("CountP01"), F.Int(5)), FK2Arg::Named(TEXT("CountP23"), F.Int(6)),
-                FK2Arg::Named(TEXT("CountP4"), F.Int(6)), FK2Arg::Named(TEXT("bUsePhase020"), F.Bool(true)),
-                FK2Arg::Out(Row, TEXT("LocRowName")),
+            FK2Val UseHardCheer = F.BoolAnd(F.BoolOr(Lvl >= 4, F.Var(TEXT("bHardMode"))),
+                                            F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")) < 0.25f);
+            F.IfElse(UseHardCheer, [&] {
+                FemmeSpeak(F, F.Name(TEXT("BATTLE_CHEERS_PHASE999_000")), 3.0f);
+            }, [&] {
+                FK2Val Row; F.SelfCall(TEXT("PickBattlePhaseLine"), {
+                    FK2Arg::Named(TEXT("CategoryPrefix"), F.Str(TEXT("BATTLE_CHEERS"))), FK2Arg::Named(TEXT("Phase"), ComputePhase(F, MathClass, Lvl, Rnd, PA)),
+                    FK2Arg::Named(TEXT("CountP01"), F.Int(5)), FK2Arg::Named(TEXT("CountP23"), F.Int(6)),
+                    FK2Arg::Named(TEXT("CountP4"), F.Int(6)), FK2Arg::Named(TEXT("bUsePhase020"), F.Bool(true)),
+                    FK2Arg::Out(Row, TEXT("LocRowName")),
+                });
+                FemmeSpeak(F, Row, 3.0f);
             });
-            FemmeSpeak(F, Row, 3.0f);
             F.If(BC.IsValidObj(), [&] {
                 FK2Val EndDur; F.CallOn(BC, CoreClass, TEXT("GetFullDrinkSequenceDuration"), { FK2Arg::Out(EndDur, TEXT("DrinkEndDuration")) });
                 K2Ops::SetSelfTimer(F, TEXT("PlayDrinkReactionSpeech"), EndDur);

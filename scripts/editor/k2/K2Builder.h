@@ -201,6 +201,7 @@ public:
 
     FK2Val SpawnActor(UClass* ActorClass, const FK2Val& TransformVal, const TArray<FK2Arg>& ExtraArgs = {});
     FK2Val LoadAsset(const FK2Val& PathStrVal, UClass* TargetClass);
+    void   AsyncLoadAsset(const FK2Val& PathStrVal, FName OnLoadedEventName);
     FK2Val CreateWidget(UClass* WidgetClass, const FK2Val& OwningPlayerVal);
     void Delay(const FK2Val& SecondsVal);
 

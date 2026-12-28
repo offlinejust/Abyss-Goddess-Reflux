@@ -13,14 +13,12 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
-#include "GameFramework/Actor.h"
-#include "GameFramework/PlayerState.h"
 #include "WidgetBlueprint.h"
 
 namespace DGRK2 {
@@ -30,28 +28,153 @@ using namespace Infra;
 
 namespace {
 
-UVerticalBox* BuildFramedScreenShell(FWidgetTreeBuilder& UI, const FLinearColor& FrameColor, const FMargin& InnerPad) {
+static const TCHAR* kDigitFontPath = TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits");
+
+// Fixed-coordinate 512x512 screen canvas — zero ScaleBox, zero vertical reflow, flush inside 3D gothic bezel
+UCanvasPanel* BuildFixedScreenCanvas(FWidgetTreeBuilder& UI, const FLinearColor& EdgeAccent) {
     UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
-    UBorder* Outer = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterFrame"));
-    Outer->SetBrushColor(FrameColor);
-    Outer->SetPadding(FMargin(8.0f));
-    if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Outer)) {
+    UBorder* Edge = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerAccentEdge"));
+    Edge->SetBrushColor(EdgeAccent);
+    Edge->SetPadding(FMargin(2.0f));
+    if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Edge)) {
         S->SetAnchors(FAnchors(0, 0, 1, 1));
         S->SetOffsets(FMargin(0));
     }
     UBorder* Inner = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InnerPanel"));
-    Inner->SetBrushColor(UI.Theme.DarkPanel);
-    Inner->SetPadding(InnerPad);
-    Outer->SetContent(Inner);
-    UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainVBox"));
-    Inner->SetContent(VB);
-    return VB;
+    Inner->SetBrushColor(FLinearColor(0.028f, 0.024f, 0.038f, 1.0f));
+    Inner->SetPadding(FMargin(0.0f));
+    Edge->SetContent(Inner);
+
+    UCanvasPanel* Body = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ScreenBodyCanvas"));
+    Inner->SetContent(Body);
+    return Body;
+}
+
+void PlaceInCanvas(UCanvasPanel* Canvas, UWidget* W, float X, float Y, float Wd, float Ht,
+                   const FVector2D& Align = FVector2D(0.0f, 0.0f), bool bAutoSize = false, int32 ZOrder = 0) {
+    if (UCanvasPanelSlot* S = Canvas->AddChildToCanvas(W)) {
+        S->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
+        S->SetAlignment(Align);
+        S->SetOffsets(FMargin(X, Y, Wd, Ht));
+        S->SetAutoSize(bAutoSize);
+        S->SetZOrder(ZOrder);
+    }
+}
+
+void AddFixedHeadingBanner(FWidgetTreeBuilder& UI, UCanvasPanel* Body, FName TextName, const TCHAR* DefaultText,
+                           int32 FontSize, const FLinearColor& TextColor, const FLinearColor& FrameTint, float Y, float Height) {
+    UOverlay* Banner = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("HeaderBanner"));
+    UTexture2D* FrameTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HeadingFrame.T_DGR_HeadingFrame"));
+    UImage* BgImg = UI.AddImage(TEXT("ImgHeaderBannerBg"), FVector2D(476.0f, Height), FrameTex);
+    BgImg->SetColorAndOpacity(FrameTint);
+    if (UOverlaySlot* OS = Banner->AddChildToOverlay(BgImg)) {
+        OS->SetHorizontalAlignment(HAlign_Fill);
+        OS->SetVerticalAlignment(VAlign_Fill);
+    }
+    UTextBlock* Txt = UI.AddTextBlock(TextName, DefaultText, FontSize, TextColor, true);
+    Txt->SetJustification(ETextJustify::Center);
+    if (UOverlaySlot* OS = Banner->AddChildToOverlay(Txt)) {
+        OS->SetHorizontalAlignment(HAlign_Center);
+        OS->SetVerticalAlignment(VAlign_Center);
+        OS->SetPadding(FMargin(16.0f, 0.0f, 16.0f, 2.0f));
+    }
+    PlaceInCanvas(Body, Banner, 16.0f, Y, 476.0f, Height);
+}
+
+// Gothic-framed decorated intoxication gauge (bevelled platinum/accent frame + recessed trough + gloss + pulse glow)
+void AddDecoratedIntoxGauge(FWidgetTreeBuilder& UI, UCanvasPanel* Body, FName OuterVar, FName BarVar,
+                            const FLinearColor& FrameTint, const FLinearColor& FillColor, float Y, float Height) {
+    UBorder* Outer = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), OuterVar);
+    Outer->SetBrushColor(FrameTint);
+    Outer->SetPadding(FMargin(4.0f));
+
+    UBorder* InnerTrim = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("AlcGaugeTrim"));
+    InnerTrim->SetBrushColor(FLinearColor(0.76f, 0.78f, 0.86f, 0.88f));
+    InnerTrim->SetPadding(FMargin(2.0f));
+    Outer->SetContent(InnerTrim);
+
+    UBorder* Track = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("AlcGaugeTrack"));
+    Track->SetBrushColor(FLinearColor(0.055f, 0.042f, 0.072f, 1.0f));
+    Track->SetPadding(FMargin(3.0f));
+    InnerTrim->SetContent(Track);
+
+    UOverlay* BarOv = UI.Tree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("AlcGaugeOverlay"));
+    Track->SetContent(BarOv);
+
+    UProgressBar* Bar = UI.Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), BarVar);
+    Bar->SetFillColorAndOpacity(FillColor);
+    {
+        FProgressBarStyle St = Bar->WidgetStyle;
+        St.BackgroundImage.TintColor = FSlateColor(FLinearColor(0.08f, 0.06f, 0.11f, 0.90f));
+        Bar->WidgetStyle = St;
+    }
+    if (UOverlaySlot* OS = BarOv->AddChildToOverlay(Bar)) {
+        OS->SetHorizontalAlignment(HAlign_Fill);
+        OS->SetVerticalAlignment(VAlign_Fill);
+    }
+
+    // Subtle upper specular highlight strip across the gauge
+    UBorder* Gloss = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ImgBarGloss"));
+    Gloss->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.16f));
+    if (UOverlaySlot* OS = BarOv->AddChildToOverlay(Gloss)) {
+        OS->SetHorizontalAlignment(HAlign_Fill);
+        OS->SetVerticalAlignment(VAlign_Top);
+        OS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, Height * 0.56f));
+    }
+
+    // Dynamic step-pulse glow overlay driven by BounceAlpha during count-up
+    UBorder* Pulse = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ImgBarPulse"));
+    Pulse->SetBrushColor(FLinearColor(1.0f, 0.96f, 0.82f, 1.0f));
+    Pulse->SetRenderOpacity(0.0f);
+    if (UOverlaySlot* OS = BarOv->AddChildToOverlay(Pulse)) {
+        OS->SetHorizontalAlignment(HAlign_Fill);
+        OS->SetVerticalAlignment(VAlign_Fill);
+    }
+
+    PlaceInCanvas(Body, Outer, 24.0f, Y, 460.0f, Height);
+}
+
+void AddFixedDivider(FWidgetTreeBuilder& UI, UCanvasPanel* Body, float Y) {
+    UTexture2D* LineTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol"));
+    UImage* Line = UI.AddImage(TEXT("ImgAlcoholDivider"), FVector2D(444.0f, 10.0f), LineTex);
+    Line->SetColorAndOpacity(FLinearColor(0.84f, 0.88f, 0.96f, 0.85f));
+    PlaceInCanvas(Body, Line, 32.0f, Y, 444.0f, 10.0f);
+}
+
+// Original-DGR integer-stepped counter bounce + decorated bar pulse
+void EmitSetIntoxAnimFrameFunction(UWidgetBlueprint* WBP, FName AlcTextVar, FName BarVar, FK2Diag& Diag) {
+    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    const FEdGraphPinType FltT = FK2Emitter::PinFloat();
+
+    FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SetIntoxAnimFrame"), Diag, {
+        FK2ParamSpec::In(TEXT("DisplayAlcInt"), IntT),
+        FK2ParamSpec::In(TEXT("DisplayAlcF"),   FltT),
+        FK2ParamSpec::In(TEXT("MaxAlc"),        IntT),
+        FK2ParamSpec::In(TEXT("BounceAlpha"),   FltT),
+    });
+    FK2Val SafeMax = MaxInt(F, F.Param(TEXT("MaxAlc")), F.Int(1));
+    SetTextBlockString(F, AlcTextVar, IntToString(F, F.Param(TEXT("DisplayAlcInt"))) + TEXT(" / ") + IntToString(F, SafeMax));
+    FK2Val Pct = ClampFloat(F, F.Param(TEXT("DisplayAlcF")) / IntToFloat(F, SafeMax), F.Float(0.0f), F.Float(1.0f));
+    F.CallOn(F.Var(BarVar), UProgressBar::StaticClass(), TEXT("SetPercent"), { Pct });
+
+    FK2Val Bnc = ClampFloat(F, F.Param(TEXT("BounceAlpha")), F.Float(0.0f), F.Float(1.0f));
+    FK2Val Sc  = F.Float(1.0f) + (Bnc * 0.22f);
+    F.CallOn(F.Var(AlcTextVar), UWidget::StaticClass(), TEXT("SetRenderScale"), {
+        FK2Arg::Named(TEXT("Scale"), MakeVector2D(F, Sc, Sc)),
+    });
+    F.CallOn(F.Var(AlcTextVar), UWidget::StaticClass(), TEXT("SetRenderTransformAngle"), {
+        FK2Arg::Named(TEXT("Angle"), Bnc * -5.0f),
+    });
+    F.CallOn(F.Var(TEXT("ImgBarPulse")), UWidget::StaticClass(), TEXT("SetRenderOpacity"), {
+        FK2Arg::Named(TEXT("InOpacity"), Bnc * 0.42f),
+    });
+    F.End();
 }
 
 } // namespace
 
 // ============================================================================
-// 1. W_DGR_ScreenLeft
+// 1. W_DGR_ScreenLeft (Femme — Fixed Non-Shifting Bands)
 // ============================================================================
 UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildScreenLeftWidget"); return nullptr; }
@@ -62,55 +185,68 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
 
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
-    UVerticalBox* VB = BuildFramedScreenShell(UI, Theme.AccentPink, FMargin(16.0f, 18.0f));
+    UCanvasPanel* Body = BuildFixedScreenCanvas(UI, FLinearColor(0.86f, 0.12f, 0.42f, 0.92f));
 
-    auto AddV = [&](UWidget* W, float Pad = 14.0f, EHorizontalAlignment H = HAlign_Fill) {
-        if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(W)) {
-            S->SetPadding(FMargin(0, 0, 0, Pad));
-            S->SetHorizontalAlignment(H);
-        }
-    };
+    AddFixedHeadingBanner(UI, Body, TEXT("TxtLeftHeader"), TEXT("1 - 1"), 32,
+        FLinearColor(1.0f, 0.86f, 0.42f, 1.0f), FLinearColor(0.95f, 0.56f, 0.76f, 0.95f), 12.0f, 66.0f);
 
-    AddV(UI.AddTextBlock(TEXT("TxtLeftHeader"), TEXT("1 - 1"), 52, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), true), 18.0f, HAlign_Center);
-    AddV(UI.AddTextBlock(TEXT("TxtFamAlcohol"), TEXT("0 / 6"), 84, FLinearColor(1.0f, 0.92f, 0.98f, 1.0f), true), 12.0f, HAlign_Center);
+    UTextBlock* AlcTB = UI.AddTextBlock(TEXT("TxtFamAlcohol"), TEXT("0 / 6"), 72, FLinearColor(1.0f, 0.95f, 0.98f, 1.0f), true);
+    AlcTB->SetJustification(ETextJustify::Center);
+    AlcTB->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    PlaceInCanvas(Body, AlcTB, 254.0f, 141.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.5f), true, 2);
 
-    USizeBox* AlcSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("FamAlcBarSize"));
-    AlcSB->SetHeightOverride(48.0f);
-    UProgressBar* BarFam = UI.Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarFamAlcohol"));
-    BarFam->SetFillColorAndOpacity(Theme.AccentPink);
-    AlcSB->SetContent(BarFam);
-    AddV(AlcSB, 24.0f);
+    AddDecoratedIntoxGauge(UI, Body, TEXT("FamAlcGaugeBox"), TEXT("BarFamAlcohol"),
+        FLinearColor(0.55f, 0.08f, 0.28f, 0.95f), Theme.AccentPink, 204.0f, 44.0f);
+    AddFixedDivider(UI, Body, 258.0f);
 
-    UTextBlock* TxtTricks = UI.AddTextBlock(TEXT("TxtActiveTricks"), TEXT(""), 34, FLinearColor(1.0f, 0.84f, 0.50f, 1.0f), true);
+    UTextBlock* TxtTricks = UI.AddTextBlock(TEXT("TxtActiveTricks"), TEXT(""), 26, FLinearColor(1.0f, 0.84f, 0.50f, 1.0f), true);
     TxtTricks->SetAutoWrapText(true);
+    if (FFloatProperty* WrapP = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"))) {
+        WrapP->SetPropertyValue_InContainer(TxtTricks, 440.0f);
+    }
     TxtTricks->SetJustification(ETextJustify::Center);
     TxtTricks->SetVisibility(ESlateVisibility::Collapsed);
-    AddV(TxtTricks, 18.0f, HAlign_Fill);
+    PlaceInCanvas(Body, TxtTricks, 24.0f, 270.0f, 460.0f, 82.0f);
+
+    UTextBlock* TxtAllowed = UI.AddTextBlock(TEXT("TxtAllowedTrick"), TEXT(""), 20, FLinearColor(0.58f, 0.94f, 1.0f, 1.0f), true);
+    TxtAllowed->SetAutoWrapText(true);
+    if (FFloatProperty* WrapP = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("WrapTextAt"))) {
+        WrapP->SetPropertyValue_InContainer(TxtAllowed, 448.0f);
+    }
+    TxtAllowed->SetJustification(ETextJustify::Center);
+    TxtAllowed->SetVisibility(ESlateVisibility::Collapsed);
+    PlaceInCanvas(Body, TxtAllowed, 254.0f, 354.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
 
     UBorder* CoinBox = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BoxCoinIndicator"));
-    CoinBox->SetBrushColor(FLinearColor(0.11f, 0.095f, 0.115f, 1.0f));
-    CoinBox->SetPadding(FMargin(14.0f, 10.0f));
+    CoinBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+    CoinBox->SetPadding(FMargin(0.0f));
     CoinBox->SetVisibility(ESlateVisibility::Collapsed);
     UHorizontalBox* CoinRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CoinRow"));
-    UImage* ImgCoin = UI.AddImage(TEXT("ImgCoinFace"), FVector2D(104.0f, 104.0f));
-    if (UHorizontalBoxSlot* HS = CoinRow->AddChildToHorizontalBox(ImgCoin)) {
-        HS->SetPadding(FMargin(0, 0, 16, 0));
+    USizeBox* CoinFaceSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinFaceClip"));
+    CoinFaceSB->SetWidthOverride(72.0f);
+    CoinFaceSB->SetHeightOverride(72.0f);
+    CoinFaceSB->Clipping = EWidgetClipping::ClipToBounds;
+    UImage* ImgCoin = UI.AddImage(TEXT("ImgCoinFace"), FVector2D(72.0f, 72.0f));
+    ImgCoin->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    ImgCoin->RenderTransform.Scale = FVector2D(1.85f, 1.85f);
+    CoinFaceSB->SetContent(ImgCoin);
+    if (UHorizontalBoxSlot* HS = CoinRow->AddChildToHorizontalBox(CoinFaceSB)) {
+        HS->SetPadding(FMargin(0, 0, 12, 0));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    UTextBlock* TxtCoin = UI.AddTextBlock(TEXT("TxtCoinStatus"), TEXT("HEAVEN"), 52, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), true);
+    UTextBlock* TxtCoin = UI.AddTextBlock(TEXT("TxtCoinStatus"), TEXT("HEAVEN"), 38, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), true);
     if (UHorizontalBoxSlot* HS = CoinRow->AddChildToHorizontalBox(TxtCoin)) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
     CoinBox->SetContent(CoinRow);
-    AddV(CoinBox, 0.0f, HAlign_Center);
+    PlaceInCanvas(Body, CoinBox, 254.0f, 404.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
 
     UI.MarkAllVariables();
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     FK2Diag Diag;
-    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    const FEdGraphPinType StrT = FK2Emitter::PinString();
     UClass* LocClass = LocBP->GeneratedClass;
 
     FK2Emitter::AddVariable(WBP, TEXT("RefreshCount"),         IntT,  { TEXT("0") },     Diag);
@@ -120,11 +256,15 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         EmitConstructFonts(Ev, {
-            { TEXT("TxtLeftHeader"), 52 }, { TEXT("TxtFamAlcohol"), 84 },
-            { TEXT("TxtActiveTricks"), 34 }, { TEXT("TxtCoinStatus"), 52 },
-        });
+            { TEXT("TxtLeftHeader"), 32, 2 }, { TEXT("TxtFamAlcohol"), 72, 4 },
+            { TEXT("TxtActiveTricks"), 26, 2 }, { TEXT("TxtAllowedTrick"), 20, 2 },
+            { TEXT("TxtCoinStatus"), 38, 2 },
+        }, kDigitFontPath);
+        SetImageFromPath(Ev, TEXT("ImgHeaderBannerBg"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HeadingFrame.T_DGR_HeadingFrame")));
+        SetImageFromPath(Ev, TEXT("ImgAlcoholDivider"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol")));
         Ev.End();
     }
+    EmitSetIntoxAnimFrameFunction(WBP, TEXT("TxtFamAlcohol"), TEXT("BarFamAlcohol"), Diag);
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshLeftScreen"), Diag, {
             FK2ParamSpec::In(TEXT("Level"), IntT),         FK2ParamSpec::In(TEXT("Round"), IntT),
@@ -132,7 +272,8 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
             FK2ParamSpec::In(TEXT("FamAlcoholMax"), IntT), FK2ParamSpec::In(TEXT("FamRuleGauge"), IntT),
             FK2ParamSpec::In(TEXT("TrickA"), IntT),        FK2ParamSpec::In(TEXT("TrickB"), IntT),
             FK2ParamSpec::In(TEXT("BattlePhase"), IntT),   FK2ParamSpec::In(TEXT("CoinPhase"), IntT),
-            FK2ParamSpec::In(TEXT("bCoinActive"), BoolT),
+            FK2ParamSpec::In(TEXT("bCoinActive"), BoolT),  FK2ParamSpec::In(TEXT("bPreserveAlcoholAnim"), BoolT),
+            FK2ParamSpec::In(TEXT("AllowedTrickID"), IntT),
         });
         FK2Val HellL, HeavL;
         F.Call(LocClass, TEXT("GetBarMenuStrings"), {
@@ -143,9 +284,14 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
         FK2Val HeaderStr = IntToString(F, F.Param(TEXT("Level"))) + TEXT(" - ") + IntToString(F, F.Param(TEXT("Round")))
                          + SelectString(F, F.Param(TEXT("bHardMode")), F.Str(TEXT(" [H]")), F.Str(TEXT("")));
         SetTextBlockString(F, TEXT("TxtLeftHeader"), HeaderStr);
-        SetTextBlockString(F, TEXT("TxtFamAlcohol"),
-            IntToString(F, F.Param(TEXT("FamAlcohol"))) + TEXT(" / ") + IntToString(F, F.Param(TEXT("FamAlcoholMax"))));
-        SetProgressBarPercent(F, TEXT("BarFamAlcohol"), F.Param(TEXT("FamAlcohol")), F.Param(TEXT("FamAlcoholMax")));
+        F.If(!F.Param(TEXT("bPreserveAlcoholAnim")), [&] {
+            F.SelfCall(TEXT("SetIntoxAnimFrame"), {
+                FK2Arg::Named(TEXT("DisplayAlcInt"), F.Param(TEXT("FamAlcohol"))),
+                FK2Arg::Named(TEXT("DisplayAlcF"),   IntToFloat(F, F.Param(TEXT("FamAlcohol")))),
+                FK2Arg::Named(TEXT("MaxAlc"),        F.Param(TEXT("FamAlcoholMax"))),
+                FK2Arg::Named(TEXT("BounceAlpha"),   F.Float(0.0f)),
+            });
+        });
 
         F.Local(TEXT("Tricks"), F.Str(TEXT("")));
         F.If(F.Param(TEXT("TrickA")) > 0, [&] {
@@ -168,6 +314,28 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
         });
         SetTextBlockString(F, TEXT("TxtActiveTricks"), F.Var(TEXT("Tricks")));
         SetWidgetVisibilityIf(F, TEXT("TxtActiveTricks"), StringLength(F, F.Var(TEXT("Tricks"))) > 0);
+
+        FK2Val HasLimit = F.BoolAnd(F.Param(TEXT("AllowedTrickID")) > 0,
+            F.BoolOr(F.Param(TEXT("TrickA")) == 12, F.Param(TEXT("TrickB")) == 12));
+        F.IfElse(HasLimit, [&] {
+            FK2Val CardNm, LocCol;
+            F.Call(LocClass, TEXT("GetSkillCardDisplayInfo"), {
+                FK2Arg::Named(TEXT("SkillID"),         F.Param(TEXT("AllowedTrickID"))),
+                FK2Arg::Named(TEXT("Rank"),            F.Int(1)),
+                FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                FK2Arg::Out(CardNm, TEXT("Name")),
+            });
+            F.Call(LocClass, TEXT("ResolveDGRLocale"), {
+                FK2Arg::Named(TEXT("InCulture"), F.Str(TEXT(""))),
+                FK2Arg::Out(LocCol, TEXT("LocaleColumn")),
+            });
+            FK2Val Pref = SelectString(F, StringEqualsIgnoreCase(F, LocCol, F.Str(TEXT("ru"))),
+                F.Str(TEXT("Доступна карта: ")), F.Str(TEXT("Allowed card: ")));
+            SetTextBlockString(F, TEXT("TxtAllowedTrick"), Pref + CardNm);
+            SetWidgetVisibility(F, TEXT("TxtAllowedTrick"), ESlateVisibility::SelfHitTestInvisible);
+        }, [&] {
+            SetWidgetVisibility(F, TEXT("TxtAllowedTrick"), ESlateVisibility::Collapsed);
+        });
 
         F.IfElse(F.BoolOr(F.Param(TEXT("bCoinActive")), F.Param(TEXT("BattlePhase")) == 4), [&] {
             SetWidgetVisibility(F, TEXT("BoxCoinIndicator"), ESlateVisibility::SelfHitTestInvisible);
@@ -192,7 +360,7 @@ UWidgetBlueprint* BuildScreenLeftWidget(UBlueprint* LocBP, FString& OutErr) {
 }
 
 // ============================================================================
-// 2. W_DGR_ScreenRight
+// 2. W_DGR_ScreenRight (Dwarf — Fixed Bands + Single-Row Overlapping Half-Clipped Cards)
 // ============================================================================
 UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildScreenRightWidget"); return nullptr; }
@@ -204,82 +372,69 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
     UTexture2D* CoinTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA"));
-    UVerticalBox* VB = BuildFramedScreenShell(UI, FLinearColor(0.20f, 0.78f, 0.98f, 1.0f), FMargin(16.0f));
+    UCanvasPanel* Body = BuildFixedScreenCanvas(UI, FLinearColor(0.20f, 0.72f, 0.92f, 0.92f));
 
-    auto AddV = [&](UWidget* W, float Pad = 12.0f, EHorizontalAlignment H = HAlign_Fill) {
-        if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(W)) {
-            S->SetPadding(FMargin(0, 0, 0, Pad));
-            S->SetHorizontalAlignment(H);
-        }
-    };
+    AddFixedHeadingBanner(UI, Body, TEXT("TxtPlayerHeader"), TEXT("—"), 28,
+        FLinearColor(0.58f, 0.94f, 1.0f, 1.0f), FLinearColor(0.46f, 0.84f, 0.98f, 0.95f), 12.0f, 66.0f);
 
-    AddV(UI.AddTextBlock(TEXT("TxtPlayerHeader"),  TEXT("—"),      44, FLinearColor(0.48f, 0.92f, 1.0f, 1.0f), true), 8.0f, HAlign_Center);
-    AddV(UI.AddTextBlock(TEXT("TxtPlayerAlcohol"), TEXT("0 / 15"), 84, FLinearColor(0.96f, 0.99f, 1.0f, 1.0f), true), 8.0f, HAlign_Center);
+    UTextBlock* PlAlcTB = UI.AddTextBlock(TEXT("TxtPlayerAlcohol"), TEXT("0 / 15"), 68, FLinearColor(0.96f, 0.99f, 1.0f, 1.0f), true);
+    PlAlcTB->SetJustification(ETextJustify::Center);
+    PlAlcTB->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    PlaceInCanvas(Body, PlAlcTB, 254.0f, 135.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.5f), true, 2);
 
-    USizeBox* AlcSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PlAlcBarSize"));
-    AlcSB->SetHeightOverride(48.0f);
-    UProgressBar* BarPl = UI.Tree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("BarPlayerAlcohol"));
-    BarPl->SetFillColorAndOpacity(FLinearColor(0.22f, 0.82f, 0.98f, 1.0f));
-    AlcSB->SetContent(BarPl);
-    AddV(AlcSB, 16.0f);
+    AddDecoratedIntoxGauge(UI, Body, TEXT("PlAlcGaugeBox"), TEXT("BarPlayerAlcohol"),
+        FLinearColor(0.12f, 0.42f, 0.58f, 0.95f), FLinearColor(0.22f, 0.82f, 0.98f, 1.0f), 192.0f, 40.0f);
+    AddFixedDivider(UI, Body, 244.0f);
 
     UHorizontalBox* MetaRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RowMetaStats"));
     USizeBox* CoinSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxCoinIcon"));
-    CoinSB->SetWidthOverride(108.0f);
-    CoinSB->SetHeightOverride(108.0f);
+    CoinSB->SetWidthOverride(72.0f);
+    CoinSB->SetHeightOverride(72.0f);
     CoinSB->Clipping = EWidgetClipping::ClipToBounds;
-    UImage* ImgCoinIcon = UI.AddImage(TEXT("ImgCoinIcon"), FVector2D(108.0f, 108.0f), CoinTex);
+    UImage* ImgCoinIcon = UI.AddImage(TEXT("ImgCoinIcon"), FVector2D(72.0f, 72.0f), CoinTex);
     ImgCoinIcon->RenderTransformPivot = FVector2D(0.5f, 0.5f);
-    ImgCoinIcon->RenderTransform.Scale = FVector2D(1.90f, 1.90f);
+    ImgCoinIcon->RenderTransform.Scale = FVector2D(1.85f, 1.85f);
     CoinSB->SetContent(ImgCoinIcon);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(CoinSB)) {
-        HS->SetPadding(FMargin(0, 0, 10, 0));
+        HS->SetPadding(FMargin(0, 0, 8, 0));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtHellCoins"), TEXT("0"), 80, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), true))) {
-        HS->SetPadding(FMargin(0, 0, 20, 0));
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtHellCoins"), TEXT("0"), 56, FLinearColor(1.0f, 0.86f, 0.24f, 1.0f), true))) {
+        HS->SetPadding(FMargin(0, 0, 22, 0));
         HS->SetVerticalAlignment(VAlign_Center);
     }
     USizeBox* IwSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BoxIronWillIcon"));
-    IwSB->SetWidthOverride(108.0f);
-    IwSB->SetHeightOverride(108.0f);
-    UImage* ImgIW = UI.AddImage(TEXT("ImgIronWillIcon"), FVector2D(108.0f, 108.0f));
+    IwSB->SetWidthOverride(64.0f);
+    IwSB->SetHeightOverride(64.0f);
+    UImage* ImgIW = UI.AddImage(TEXT("ImgIronWillIcon"), FVector2D(64.0f, 64.0f));
     ImgIW->SetColorAndOpacity(FLinearColor(0.24f, 0.80f, 1.0f, 1.0f));
     IwSB->SetContent(ImgIW);
     if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(IwSB)) {
-        HS->SetPadding(FMargin(0, 0, 10, 0));
+        HS->SetPadding(FMargin(0, 0, 8, 0));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtCurrentLP"), TEXT("0"), 80, FLinearColor(0.45f, 0.88f, 1.0f, 1.0f), true))) {
+    if (UHorizontalBoxSlot* HS = MetaRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtCurrentLP"), TEXT("0"), 56, FLinearColor(0.45f, 0.88f, 1.0f, 1.0f), true))) {
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    AddV(MetaRow, 10.0f, HAlign_Center);
+    PlaceInCanvas(Body, MetaRow, 254.0f, 268.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
 
-    for (int32 r = 0; r < 2; ++r) {
-        UHorizontalBox* Row = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *FString::Printf(TEXT("RowCards%d"), r));
-        for (int32 c = 0; c < 3; ++c) {
-            const int32 idx = r * 3 + c;
-            UBorder* SlotB = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("SlotCard%d"), idx));
-            SlotB->SetBrushColor(FLinearColor(0.10f, 0.088f, 0.105f, 1.0f));
-            SlotB->SetPadding(FMargin(6.0f, 4.0f));
-            SlotB->SetVisibility(ESlateVisibility::Collapsed);
-            UVerticalBox* CV = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), *FString::Printf(TEXT("CardV%d"), idx));
-            CV->AddChildToVerticalBox(UI.AddImage(*FString::Printf(TEXT("ImgCard%d"), idx), FVector2D(96.0f, 112.0f)));
-            UTextBlock* Rk = UI.AddTextBlock(*FString::Printf(TEXT("TxtCardRank%d"), idx), TEXT("R1"), 26, FLinearColor(1.0f, 0.92f, 0.65f, 1.0f), true);
-            if (UVerticalBoxSlot* RS = CV->AddChildToVerticalBox(Rk)) RS->SetHorizontalAlignment(HAlign_Center);
-            SlotB->SetContent(CV);
-            if (UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(SlotB)) HS->SetPadding(FMargin(8.0f, 4.0f));
-        }
-        AddV(Row, 6.0f, HAlign_Center);
+    // Fixed bottom ClipToBounds card band: single overlapping row of up to 10 large cards, bottom half clipped, NO R1 text
+    UCanvasPanel* CardStrip = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CardStripCanvas"));
+    CardStrip->Clipping = EWidgetClipping::ClipToBounds;
+    PlaceInCanvas(Body, CardStrip, 10.0f, 358.0f, 488.0f, 150.0f);
+    for (int32 i = 0; i < 10; ++i) {
+        UImage* CardImg = UI.AddImage(*FString::Printf(TEXT("ImgCard%d"), i), FVector2D(124.0f, 174.0f));
+        CardImg->SetVisibility(ESlateVisibility::Collapsed);
+        PlaceInCanvas(CardStrip, CardImg, 0.0f, 26.0f, 124.0f, 174.0f, FVector2D(0.0f, 0.0f), false, i);
     }
 
     UI.MarkAllVariables();
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     FK2Diag Diag;
-    const FEdGraphPinType IntT = FK2Emitter::PinInt();
-    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    const FEdGraphPinType StrT = FK2Emitter::PinString();
+    const FEdGraphPinType IntT    = FK2Emitter::PinInt();
+    const FEdGraphPinType BoolT   = FK2Emitter::PinBool();
+    const FEdGraphPinType StrT    = FK2Emitter::PinString();
     const FEdGraphPinType IntArrT = FK2Emitter::PinArray(IntT);
     UClass* LocClass = LocBP->GeneratedClass;
     FK2Emitter::AddVariable(WBP, TEXT("RefreshCount"), IntT, { TEXT("0") }, Diag);
@@ -287,46 +442,58 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         EmitConstructFonts(Ev, {
-            { TEXT("TxtPlayerHeader"), 44 }, { TEXT("TxtPlayerAlcohol"), 84 },
-            { TEXT("TxtHellCoins"), 80 }, { TEXT("TxtCurrentLP"), 80 },
-            { TEXT("TxtCardRank0"), 26 }, { TEXT("TxtCardRank1"), 26 }, { TEXT("TxtCardRank2"), 26 },
-            { TEXT("TxtCardRank3"), 26 }, { TEXT("TxtCardRank4"), 26 }, { TEXT("TxtCardRank5"), 26 },
-        });
-        SetImageFromPath(Ev, TEXT("ImgCoinIcon"),     Ev.Str(TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA")));
-        SetImageFromPath(Ev, TEXT("ImgIronWillIcon"), Ev.Str(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks/Icon_Iron_Will.Icon_Iron_Will")));
+            { TEXT("TxtPlayerHeader"), 28, 2 }, { TEXT("TxtPlayerAlcohol"), 68, 4 },
+            { TEXT("TxtHellCoins"), 56, 2 },    { TEXT("TxtCurrentLP"), 56, 2 },
+        }, kDigitFontPath);
+        SetImageFromPath(Ev, TEXT("ImgHeaderBannerBg"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HeadingFrame.T_DGR_HeadingFrame")));
+        SetImageFromPath(Ev, TEXT("ImgAlcoholDivider"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_LineAlcohol.T_DGR_LineAlcohol")));
+        SetImageFromPath(Ev, TEXT("ImgCoinIcon"),       Ev.Str(TEXT("/Game/DGR_Mod/Media/Sprites/Icons/Coin/T_COINFLIP_I_TYPEA.T_COINFLIP_I_TYPEA")));
+        SetImageFromPath(Ev, TEXT("ImgIronWillIcon"),   Ev.Str(TEXT("/Game/UI/Art/Icons/Icons_KPI_Perks/Icon_Iron_Will.Icon_Iron_Will")));
         Ev.End();
     }
+    EmitSetIntoxAnimFrameFunction(WBP, TEXT("TxtPlayerAlcohol"), TEXT("BarPlayerAlcohol"), Diag);
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshRightScreen"), Diag, {
-            FK2ParamSpec::In(TEXT("PlayerName"), StrT),       FK2ParamSpec::In(TEXT("bHasSeatedPlayer"), BoolT),
-            FK2ParamSpec::In(TEXT("PlayerAlcohol"), IntT),    FK2ParamSpec::In(TEXT("PlayerAlcoholMax"), IntT),
-            FK2ParamSpec::In(TEXT("HellCoins"), IntT),        FK2ParamSpec::In(TEXT("CurrentLP"), IntT),
-            FK2ParamSpec::In(TEXT("ActiveSoulsCount"), IntT), FK2ParamSpec::In(TEXT("HandCards"), IntArrT),
-            FK2ParamSpec::In(TEXT("HandRanks"), IntArrT),
+            FK2ParamSpec::In(TEXT("PlayerName"), StrT),            FK2ParamSpec::In(TEXT("bHasSeatedPlayer"), BoolT),
+            FK2ParamSpec::In(TEXT("PlayerAlcohol"), IntT),         FK2ParamSpec::In(TEXT("PlayerAlcoholMax"), IntT),
+            FK2ParamSpec::In(TEXT("HellCoins"), IntT),             FK2ParamSpec::In(TEXT("CurrentLP"), IntT),
+            FK2ParamSpec::In(TEXT("ActiveSoulsCount"), IntT),      FK2ParamSpec::In(TEXT("HandCards"), IntArrT),
+            FK2ParamSpec::In(TEXT("HandRanks"), IntArrT),          FK2ParamSpec::In(TEXT("bPreserveAlcoholAnim"), BoolT),
         });
         auto SetAllVis = [&](ESlateVisibility V) {
-            for (const TCHAR* WN : { TEXT("TxtPlayerHeader"), TEXT("TxtPlayerAlcohol"), TEXT("PlAlcBarSize"),
-                                     TEXT("RowMetaStats"), TEXT("RowCards0"), TEXT("RowCards1") }) {
+            for (const TCHAR* WN : { TEXT("HeaderBanner"), TEXT("TxtPlayerAlcohol"), TEXT("PlAlcGaugeBox"),
+                                     TEXT("ImgAlcoholDivider"), TEXT("RowMetaStats"), TEXT("CardStripCanvas") }) {
                 SetWidgetVisibility(F, WN, V);
             }
         };
         F.IfElse(F.Param(TEXT("bHasSeatedPlayer")), [&] {
             SetAllVis(ESlateVisibility::SelfHitTestInvisible);
-            SetTextBlockString(F, TEXT("TxtPlayerHeader"),  F.Param(TEXT("PlayerName")));
-            SetTextBlockString(F, TEXT("TxtPlayerAlcohol"),
-                IntToString(F, F.Param(TEXT("PlayerAlcohol"))) + TEXT(" / ") + IntToString(F, F.Param(TEXT("PlayerAlcoholMax"))));
-            SetProgressBarPercent(F, TEXT("BarPlayerAlcohol"), F.Param(TEXT("PlayerAlcohol")), F.Param(TEXT("PlayerAlcoholMax")));
+            SetTextBlockString(F, TEXT("TxtPlayerHeader"), F.Param(TEXT("PlayerName")));
+            F.If(!F.Param(TEXT("bPreserveAlcoholAnim")), [&] {
+                F.SelfCall(TEXT("SetIntoxAnimFrame"), {
+                    FK2Arg::Named(TEXT("DisplayAlcInt"), F.Param(TEXT("PlayerAlcohol"))),
+                    FK2Arg::Named(TEXT("DisplayAlcF"),   IntToFloat(F, F.Param(TEXT("PlayerAlcohol")))),
+                    FK2Arg::Named(TEXT("MaxAlc"),        F.Param(TEXT("PlayerAlcoholMax"))),
+                    FK2Arg::Named(TEXT("BounceAlpha"),   F.Float(0.0f)),
+                });
+            });
             SetTextBlockString(F, TEXT("TxtHellCoins"), IntToString(F, F.Param(TEXT("HellCoins"))));
             SetTextBlockString(F, TEXT("TxtCurrentLP"), IntToString(F, F.Param(TEXT("CurrentLP"))));
 
-            FK2Val Cards = F.Param(TEXT("HandCards"));
-            FK2Val Ranks = F.Param(TEXT("HandRanks"));
-            for (int32 i = 0; i < 6; ++i) {
-                const FName SlotN(*FString::Printf(TEXT("SlotCard%d"), i));
-                const FName ImgN (*FString::Printf(TEXT("ImgCard%d"), i));
-                const FName RkN  (*FString::Printf(TEXT("TxtCardRank%d"), i));
-                F.IfElse(F.ArrLen(Cards) > i, [&] {
-                    SetWidgetVisibility(F, SlotN, ESlateVisibility::SelfHitTestInvisible);
+            FK2Val Cards  = F.Param(TEXT("HandCards"));
+            FK2Val Ranks  = F.Param(TEXT("HandRanks"));
+            FK2Val Cnt    = ClampInt(F, F.ArrLen(Cards), F.Int(0), F.Int(10));
+            FK2Val Denom  = FMax(F, IntToFloat(F, Cnt - 1), F.Float(1.0f));
+            FK2Val StepX  = FMin(F, F.Float(130.0f), (F.Float(488.0f) - F.Float(124.0f)) / Denom);
+            FK2Val TotalW = F.Float(124.0f) + (StepX * IntToFloat(F, MaxInt(F, Cnt - 1, F.Int(0))));
+            FK2Val StartX = (F.Float(488.0f) - TotalW) * 0.5f;
+            F.Local(TEXT("L_StepX"),  StepX);
+            F.Local(TEXT("L_StartX"), StartX);
+
+            for (int32 i = 0; i < 10; ++i) {
+                const FName ImgN(*FString::Printf(TEXT("ImgCard%d"), i));
+                F.IfElse(Cnt > i, [&] {
+                    SetWidgetVisibility(F, ImgN, ESlateVisibility::SelfHitTestInvisible);
                     FK2Val CID = F.ArrGet(Cards, i);
                     FK2Val SafeRk = F.Select(F.ArrLen(Ranks) > i, IntT, [&] { return F.ArrGet(Ranks, i); }, [&] { return F.Int(1); });
                     FK2Val IconP;
@@ -336,10 +503,15 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
                         FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
                         FK2Arg::Out(IconP, TEXT("IconPath")),
                     });
-                    SetTextBlockString(F, RkN, F.Str(TEXT("R")) + IntToString(F, SafeRk));
                     SetImageFromPath(F, ImgN, IconP);
+                    F.TryCast(F.ExtGet(F.Var(ImgN), UWidget::StaticClass(), TEXT("Slot")), UCanvasPanelSlot::StaticClass(), [&](const FK2Val& CS) {
+                        FK2Val PosX = F.Var(TEXT("L_StartX")) + (F.Var(TEXT("L_StepX")) * F.Float(static_cast<float>(i)));
+                        F.CallOn(CS, UCanvasPanelSlot::StaticClass(), TEXT("SetPosition"), {
+                            FK2Arg::Named(TEXT("InPosition"), MakeVector2D(F, PosX, F.Float(26.0f))),
+                        });
+                    });
                 }, [&] {
-                    SetWidgetVisibility(F, SlotN, ESlateVisibility::Collapsed);
+                    SetWidgetVisibility(F, ImgN, ESlateVisibility::Collapsed);
                 });
             }
         }, [&] {
@@ -354,7 +526,7 @@ UWidgetBlueprint* BuildScreenRightWidget(UBlueprint* LocBP, FString& OutErr) {
 }
 
 // ============================================================================
-// 3. W_DGR_GlassBadge
+// 3. W_DGR_GlassBadge (transparent, NO blue background, 2x larger emblem, Amarante-Regular outlined digits)
 // ============================================================================
 UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
     if (!LocBP) { OutErr = TEXT("Null LocBP in BuildGlassBadgeWidget"); return nullptr; }
@@ -365,33 +537,52 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
 
     const FDGRTheme Theme = FDGRTheme::LoadDefault();
     FWidgetTreeBuilder UI(WBP->WidgetTree, Theme);
-    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::Visible);
-    UBorder* Plate = UI.AddCanvasBorder(Root, TEXT("BadgePlate"), FAnchors(0.5f, 0.5f), FMargin(0.0f),
-        FVector2D(0.5f, 0.5f), FLinearColor(0.02f, 0.01f, 0.04f, 0.78f), false, FMargin(12.0f, 8.0f), true);
-    UVerticalBox* VB = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BadgeVBox"));
-    Plate->SetContent(VB);
-    if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(UI.AddImage(TEXT("ImgDrink"), FVector2D(148.0f, 148.0f)))) {
-        S->SetHorizontalAlignment(HAlign_Center);
-    }
-    if (UVerticalBoxSlot* S = VB->AddChildToVerticalBox(UI.AddTextBlock(TEXT("TxtAlcohol"), TEXT("+1"), 62, FLinearColor(1.0f, 0.94f, 0.45f, 1.0f), true))) {
-        S->SetHorizontalAlignment(HAlign_Center);
-    }
+    UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::SelfHitTestInvisible);
+
+    UImage* Img = UI.AddImage(TEXT("ImgDrink"), FVector2D(192.0f, 192.0f));
+    Img->SetVisibility(ESlateVisibility::Collapsed);
+    PlaceInCanvas(Root, Img, 160.0f, 0.0f, 192.0f, 192.0f, FVector2D(0.5f, 0.0f));
+
+    UTextBlock* AlcTB = UI.AddTextBlock(TEXT("TxtAlcohol"), TEXT("+1"), 78, FLinearColor(1.0f, 0.94f, 0.45f, 1.0f), true);
+    AlcTB->SetJustification(ETextJustify::Center);
+    AlcTB->SetShadowOffset(FVector2D(2.0f, 2.0f));
+    AlcTB->RenderTransformPivot = FVector2D(0.5f, 0.5f);
+    AlcTB->SetVisibility(ESlateVisibility::Collapsed);
+    PlaceInCanvas(Root, AlcTB, 160.0f, 176.0f, 0.0f, 0.0f, FVector2D(0.5f, 0.0f), true);
 
     UI.MarkAllVariables();
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
     FK2Diag Diag;
-    const FEdGraphPinType IntT = FK2Emitter::PinInt();
+    const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    const FEdGraphPinType StrT = FK2Emitter::PinString();
+    const FEdGraphPinType StrT  = FK2Emitter::PinString();
     UClass* LocClass = LocBP->GeneratedClass;
-    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkName"), StrT, { TEXT("") },  Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkID"),   IntT, { TEXT("0") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkName"), StrT,  { TEXT("") },     Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkID"),   IntT,  { TEXT("0") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bIsFocused"),    BoolT, { TEXT("false") }, Diag);
 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
-        EmitConstructFonts(Ev, { { TEXT("TxtAlcohol"), 62 } });
+        EmitConstructFonts(Ev, { { TEXT("TxtAlcohol"), 78, 5 } }, kDigitFontPath);
         Ev.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SetBadgeFocus"), Diag, {
+            FK2ParamSpec::In(TEXT("bFocused"), BoolT),
+        });
+        F.If(F.Param(TEXT("bFocused")) != F.Var(TEXT("bIsFocused")), [&] {
+            F.Set(TEXT("bIsFocused"), F.Param(TEXT("bFocused")));
+            FK2Val Sc = SelectFloat(F, F.Param(TEXT("bFocused")), F.Float(1.18f), F.Float(1.0f));
+            F.CallOn(F.Var(TEXT("TxtAlcohol")), UWidget::StaticClass(), TEXT("SetRenderScale"), {
+                FK2Arg::Named(TEXT("Scale"), MakeVector2D(F, Sc, Sc)),
+            });
+            FK2Val Col = SelectColor(F, F.Param(TEXT("bFocused")),
+                MakeLinearColor(F, 1.0f, 0.30f, 0.58f, 1.0f),
+                MakeLinearColor(F, 1.0f, 0.94f, 0.45f, 1.0f));
+            SetTextColor(F, TEXT("TxtAlcohol"), Col);
+        });
+        F.End();
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("RefreshGlassBadge"), Diag, {
@@ -400,7 +591,8 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
             FK2ParamSpec::In(TEXT("RuleAlcoholMult"), IntT),
         });
         F.IfElse(F.Param(TEXT("bVisible")), [&] {
-            SetWidgetVisibility(F, TEXT("BadgePlate"), ESlateVisibility::HitTestInvisible);
+            SetWidgetVisibility(F, TEXT("ImgDrink"),   ESlateVisibility::HitTestInvisible);
+            SetWidgetVisibility(F, TEXT("TxtAlcohol"), ESlateVisibility::HitTestInvisible);
             FK2Val Nm, IconP, BaseAlc;
             F.Call(LocClass, TEXT("GetDrinkDisplayInfo"), {
                 FK2Arg::Named(TEXT("DrinkID"), F.Param(TEXT("DrinkID"))),
@@ -418,168 +610,14 @@ UWidgetBlueprint* BuildGlassBadgeWidget(UBlueprint* LocBP, FString& OutErr) {
             SetTextBlockString(F, TEXT("TxtAlcohol"), AlcS);
             SetImageFromPath(F, TEXT("ImgDrink"), IconP);
         }, [&] {
-            SetWidgetVisibility(F, TEXT("BadgePlate"), ESlateVisibility::Collapsed);
+            SetWidgetVisibility(F, TEXT("ImgDrink"),   ESlateVisibility::Collapsed);
+            SetWidgetVisibility(F, TEXT("TxtAlcohol"), ESlateVisibility::Collapsed);
         });
         F.End();
     }
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
-}
-
-// ============================================================================
-// 4. Replicated diegetic screen state on BP_DGR_GameManager
-// ============================================================================
-void AddDiegeticSyncSkeletonOnGM(UBlueprint* GMBP) {
-    FK2Diag Diag;
-    const FEdGraphPinType StrT = FK2Emitter::PinString();
-    const FEdGraphPinType BoolT = FK2Emitter::PinBool();
-    const FEdGraphPinType IntT = FK2Emitter::PinInt();
-    const FEdGraphPinType IntArrT = FK2Emitter::PinArray(IntT);
-    auto AddR = [&](const TCHAR* Name, const FEdGraphPinType& T, const TCHAR* Def = TEXT(""), bool bRepN = false) {
-        FK2VarSpec S;
-        S.DefaultValue = Def;
-        S.bReplicated = true;
-        S.bRepNotify = bRepN;
-        FK2Emitter::AddVariable(GMBP, Name, T, S, Diag);
-    };
-    AddR(TEXT("RepActivePlayerName"),       StrT);
-    AddR(TEXT("bRepHasSeatedPlayer"),       BoolT, TEXT("false"));
-    AddR(TEXT("RepActivePlayerAlcohol"),    IntT,  TEXT("0"));
-    AddR(TEXT("RepActivePlayerAlcoholMax"), IntT,  TEXT("15"));
-    AddR(TEXT("RepActivePlayerCoins"),      IntT,  TEXT("0"));
-    AddR(TEXT("RepActivePlayerLP"),         IntT,  TEXT("0"));
-    AddR(TEXT("RepActivePlayerSoulsCount"), IntT,  TEXT("0"));
-    AddR(TEXT("RepActiveHandCards"),        IntArrT);
-    AddR(TEXT("RepActiveHandRanks"),        IntArrT);
-    AddR(TEXT("bRepCoinActive"),            BoolT, TEXT("false"));
-    AddR(TEXT("RepCoinPhase"),              IntT,  TEXT("0"));
-    AddR(TEXT("RepDiegeticScreenRevision"), IntT,  TEXT("0"), true);
-    FK2Builder::BeginFunction(GMBP, TEXT("SyncDiegeticScreenState"), Diag).End();
-}
-
-bool FinalizeDiegeticSyncOnGM(
-    UBlueprint* GMBP, UBlueprint* CounterBP, UBlueprint* SeatCtrlBP,
-    UBlueprint* ShotGlassBP, UBlueprint* CoreBP, UBlueprint* CoinBP, FString& OutErr) {
-    UClass* CounterClass = CounterBP->GeneratedClass;
-    UClass* SeatClass    = SeatCtrlBP->GeneratedClass;
-    UClass* ShotClass    = ShotGlassBP->GeneratedClass;
-    UClass* CoreClass    = CoreBP->GeneratedClass;
-    UClass* CoinClass    = CoinBP->GeneratedClass;
-
-    FK2Diag Diag;
-    const FEdGraphPinType IntArrT = FK2Emitter::PinArray(FK2Emitter::PinInt());
-
-    {
-        FK2Builder R = FK2Builder::BeginOnRep(GMBP, TEXT("RepDiegeticScreenRevision"), Diag);
-        FK2Val BC = R.Var(TEXT("BarCounter"));
-        FK2Val Cr = R.Var(TEXT("BattleCore"));
-        R.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return Cr.IsValidObj(); } }, [&] {
-            R.CallOn(BC, CounterClass, TEXT("RefreshDiegeticScreens"), {
-                FK2Arg::Named(TEXT("Level"),            R.ExtGet(Cr, CoreClass, TEXT("CurrentLevel"))),
-                FK2Arg::Named(TEXT("Round"),            R.ExtGet(Cr, CoreClass, TEXT("CurrentRound"))),
-                FK2Arg::Named(TEXT("bHardMode"),        R.ExtGet(Cr, CoreClass, TEXT("bHardMode"))),
-                FK2Arg::Named(TEXT("FamAlcohol"),       R.ExtGet(Cr, CoreClass, TEXT("FamCurrentAlcohol"))),
-                FK2Arg::Named(TEXT("FamAlcoholMax"),    R.ExtGet(Cr, CoreClass, TEXT("FamAlcoholMax"))),
-                FK2Arg::Named(TEXT("FamRuleGauge"),     R.ExtGet(Cr, CoreClass, TEXT("FamRuleGauge"))),
-                FK2Arg::Named(TEXT("TrickA"),           R.ExtGet(Cr, CoreClass, TEXT("ActiveFamTrickA"))),
-                FK2Arg::Named(TEXT("TrickB"),           R.ExtGet(Cr, CoreClass, TEXT("ActiveFamTrickB"))),
-                FK2Arg::Named(TEXT("BattlePhase"),      R.ExtGet(Cr, CoreClass, TEXT("BattlePhase"))),
-                FK2Arg::Named(TEXT("CoinPhase"),        R.Var(TEXT("RepCoinPhase"))),
-                FK2Arg::Named(TEXT("bCoinActive"),      R.Var(TEXT("bRepCoinActive"))),
-                FK2Arg::Named(TEXT("PlayerName"),       R.Var(TEXT("RepActivePlayerName"))),
-                FK2Arg::Named(TEXT("bHasSeatedPlayer"), R.Var(TEXT("bRepHasSeatedPlayer"))),
-                FK2Arg::Named(TEXT("PlayerAlcohol"),    R.Var(TEXT("RepActivePlayerAlcohol"))),
-                FK2Arg::Named(TEXT("PlayerAlcoholMax"), R.Var(TEXT("RepActivePlayerAlcoholMax"))),
-                FK2Arg::Named(TEXT("HellCoins"),        R.Var(TEXT("RepActivePlayerCoins"))),
-                FK2Arg::Named(TEXT("CurrentLP"),        R.Var(TEXT("RepActivePlayerLP"))),
-                FK2Arg::Named(TEXT("ActiveSoulsCount"), R.Var(TEXT("RepActivePlayerSoulsCount"))),
-                FK2Arg::Named(TEXT("HandCards"),        R.Var(TEXT("RepActiveHandCards"))),
-                FK2Arg::Named(TEXT("HandRanks"),        R.Var(TEXT("RepActiveHandRanks"))),
-                FK2Arg::Named(TEXT("BoardDrinkIDs"),    R.ExtGet(Cr, CoreClass, TEXT("BoardDrinkIDs"))),
-                FK2Arg::Named(TEXT("BoardGlassOpened"), R.ExtGet(Cr, CoreClass, TEXT("BoardGlassOpened"))),
-                FK2Arg::Named(TEXT("BoardGlassBroken"), R.ExtGet(Cr, CoreClass, TEXT("BoardGlassBroken"))),
-            });
-            FK2Val Seat = R.Var(TEXT("SeatController"));
-            R.If(Seat.IsValidObj(), [&] {
-                FK2Val Shot = R.ExtGet(Seat, SeatClass, TEXT("ShotGlassItem"));
-                R.If(Shot.IsValidObj(), [&] {
-                    R.CallOn(Shot, ShotClass, TEXT("RefreshHandCards"), {
-                        FK2Arg::Named(TEXT("Cards"),       R.Var(TEXT("RepActiveHandCards"))),
-                        FK2Arg::Named(TEXT("Ranks"),       R.Var(TEXT("RepActiveHandRanks"))),
-                        FK2Arg::Named(TEXT("BattlePhase"), R.ExtGet(Cr, CoreClass, TEXT("BattlePhase"))),
-                        FK2Arg::Named(TEXT("bHasSeated"),  R.Var(TEXT("bRepHasSeatedPlayer"))),
-                    });
-                });
-            });
-        });
-        R.End();
-    }
-
-    {
-        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("SyncDiegeticScreenState"), Diag);
-        F.If(F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-            FK2Val SC = F.Var(TEXT("SeatController"));
-            FK2Val Cr = F.Var(TEXT("BattleCore"));
-            auto ClearSeated = [&] {
-                F.Set(TEXT("bRepHasSeatedPlayer"), false);
-                F.Set(TEXT("RepActivePlayerName"), TEXT(""));
-                F.ArrClear(F.Var(TEXT("RepActiveHandCards")));
-                F.ArrClear(F.Var(TEXT("RepActiveHandRanks")));
-            };
-            F.IfAnd({ [&] { return F.Var(TEXT("bRoundActive")); }, [&] { return SC.IsValidObj(); }, [&] { return Cr.IsValidObj(); } }, [&] {
-                FK2Val SPS = F.ExtGet(SC, SeatClass, TEXT("SeatedPlayerState"));
-                F.IfElse(SPS.IsValidObj(), [&] {
-                    F.Set(TEXT("bRepHasSeatedPlayer"), true);
-                    F.Set(TEXT("RepActivePlayerName"), F.CallOn(SPS, APlayerState::StaticClass(), TEXT("GetPlayerName")));
-                    FK2Val Key;
-                    F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), SPS, Key);
-                    FK2Val Coins;
-                    F.SelfCall(TEXT("GetPlayerCoins"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Coins, TEXT("Coins")) });
-                    FK2Val LP;
-                    F.SelfCall(TEXT("GetPlayerCurrentLP"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(LP, TEXT("CurrentLP")) });
-                    FK2Val Souls;
-                    FK2Val HasS = F.MapTryGet(F.Var(TEXT("PlayerActiveSoulsCountByKey")), Key, Souls);
-                    F.Set(TEXT("RepActivePlayerCoins"),      Coins);
-                    F.Set(TEXT("RepActivePlayerLP"),         LP);
-                    F.Set(TEXT("RepActivePlayerSoulsCount"), SelectInt(F, HasS, Souls, F.Int(0)));
-                    F.Set(TEXT("RepActivePlayerAlcohol"),    F.ExtGet(Cr, CoreClass, TEXT("PlayerCurrentAlcohol")));
-                    FK2Val EffM;
-                    F.CallOn(Cr, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(EffM, TEXT("MaxAlc")) });
-                    F.Set(TEXT("RepActivePlayerAlcoholMax"), EffM);
-                    FK2Val Cards;
-                    F.SelfCall(TEXT("GetPlayerHandArrays"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Cards, TEXT("Cards")) });
-                    F.Local(TEXT("Ranks"), IntArrT);
-                    F.ArrClear(F.Var(TEXT("Ranks")));
-                    F.ForEach(Cards, [&](const FK2Val&, const FK2Val& CID) {
-                        FK2Val Rk;
-                        F.CallOn(Cr, CoreClass, TEXT("GetSkillRank"), {
-                            FK2Arg::Named(TEXT("SkillID"), CID),
-                            FK2Arg::Out(Rk, TEXT("Rank")),
-                        });
-                        F.ArrAdd(F.Var(TEXT("Ranks")), Rk + 1);
-                    });
-                    F.Set(TEXT("RepActiveHandCards"), Cards);
-                    F.Set(TEXT("RepActiveHandRanks"), F.Var(TEXT("Ranks")));
-                }, ClearSeated);
-            }, ClearSeated);
-
-            FK2Val Coin = F.Var(TEXT("CoinFlipActor"));
-            F.IfElse(Coin.IsValidObj(), [&] {
-                FK2Val CP;
-                F.CallOn(Coin, CoinClass, TEXT("GetCurrentPhase"), { FK2Arg::Out(CP, TEXT("Phase")) });
-                F.Set(TEXT("bRepCoinActive"), F.ExtGet(Coin, CoinClass, TEXT("bCoinActive")));
-                F.Set(TEXT("RepCoinPhase"),   CP);
-            }, [&] {
-                F.Set(TEXT("bRepCoinActive"), false);
-            });
-            F.Set(TEXT("RepDiegeticScreenRevision"), F.Var(TEXT("RepDiegeticScreenRevision")) + 1);
-        });
-        F.End();
-    }
-
-    if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
-    return true;
 }
 
 } // namespace DGRK2

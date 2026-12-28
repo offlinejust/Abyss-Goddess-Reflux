@@ -7,11 +7,14 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommunicationComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/CanvasPanel.h"
+#include "Components/HorizontalBox.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/SphereComponent.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "DrinkableActor.h"
 #include "DrinkableDataAsset.h"
 #include "EDrinkableAlcoholStrength.h"
@@ -22,6 +25,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PlayerCharacter.h"
 #include "SpaceRigBar.h"
+#include "SpaceRigBarMenuItem.h"
 #include "UObject/Interface.h"
 #include "WidgetBlueprint.h"
 
@@ -108,10 +112,45 @@ UBlueprint* GetOrCreateBartenderStub(FString& OutErr) {
     return CompileSave(BP, Diag, OutErr) ? BP : nullptr;
 }
 
-UWidgetBlueprint* GetOrCreateBarOrderMenuStub(FString& OutErr) {
+UWidgetBlueprint* GetOrCreateBarOrderMenuPreviewStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/GameElements/Bar/UI/UI_Bar_OrderMenu_Preview.UI_Bar_OrderMenu_Preview");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("PreviewItem")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("PreviewDescription"))) {
+            return Existing;
+        }
+    }
+
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/GameElements/Bar/UI"), TEXT("UI_Bar_OrderMenu_Preview"),
+        UUserWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+
+    UVerticalBox* RootVB = WBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VerticalBox_1"));
+    WBP->WidgetTree->RootWidget = RootVB;
+    UTextBlock* DescTB = WBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PreviewDescription"));
+    DescTB->bIsVariable = true;
+    RootVB->AddChildToVerticalBox(DescTB);
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    FK2Emitter::AddVariable(WBP, TEXT("PreviewItem"), FK2Emitter::PinObject(USpaceRigBarMenuItem::StaticClass()), {}, Diag);
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
+}
+
+UWidgetBlueprint* GetOrCreateBarOrderMenuStub(UWidgetBlueprint* PreviewStub, FString& OutErr) {
+    if (!PreviewStub || !PreviewStub->GeneratedClass) {
+        OutErr = TEXT("Null PreviewStub passed to GetOrCreateBarOrderMenuStub");
+        return nullptr;
+    }
     const FString FullPath = TEXT("/Game/GameElements/Bar/UI/UI_Bar_OrderMenu.UI_Bar_OrderMenu");
     if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
-        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("MENU_SpaceRigTemplate"))) {
+        if (Existing->GeneratedClass &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("MENU_SpaceRigTemplate")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("Preview"))) {
             return Existing;
         }
     }
@@ -125,6 +164,51 @@ UWidgetBlueprint* GetOrCreateBarOrderMenuStub(FString& OutErr) {
     if (!WBP || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
 
     FK2Emitter::AddVariable(WBP, TEXT("MENU_SpaceRigTemplate"), FK2Emitter::PinObject(UUserWidget::StaticClass()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("Preview"),               FK2Emitter::PinObject(PreviewStub->GeneratedClass), {}, Diag);
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
+}
+
+UWidgetBlueprint* GetOrCreateTopBarResourcesStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/Menu_TopBar/ITM_TopBar_Resources.ITM_TopBar_Resources");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("ParentBox"))) {
+            return Existing;
+        }
+    }
+
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/UI/Menu_TopBar"), TEXT("ITM_TopBar_Resources"),
+        UUserWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+
+    UHorizontalBox* ParentHB = WBP->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ParentBox"));
+    ParentHB->bIsVariable = true;
+    WBP->WidgetTree->RootWidget = ParentHB;
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
+}
+
+UWidgetBlueprint* GetOrCreateHUDSpaceRigStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/HUD_SpaceRig/HUD_SpaceRig.HUD_SpaceRig");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass) return Existing;
+    }
+
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/UI/HUD_SpaceRig"), TEXT("HUD_SpaceRig"),
+        UUserWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+
+    UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+    WBP->WidgetTree->RootWidget = Root;
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
     return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
 }
 
@@ -230,8 +314,12 @@ UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, 
     }
     const FString FullPath = TEXT("/Game/UI/MainOnscreenHUD/Subtitles/HUD_Subtitles.HUD_Subtitles");
     if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
-        if (Existing->GeneratedClass && Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleShout")) &&
-            Existing->GeneratedClass->FindFunctionByName(TEXT("OnSubtitleShoutStart"))) {
+        if (Existing->GeneratedClass &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("SubtitleShout")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("PlayerShout")) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("Communication")) &&
+            Existing->GeneratedClass->FindFunctionByName(TEXT("OnSubtitleShoutStart")) &&
+            Existing->GeneratedClass->FindFunctionByName(TEXT("OnPlayerShoutStart"))) {
             return Existing;
         }
     }
@@ -246,21 +334,30 @@ UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, 
 
     UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
     WBP->WidgetTree->RootWidget = Root;
-    UUserWidget* SubChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
-        TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("SubtitleShout"));
-    if (SubChild) {
+    if (UUserWidget* SubChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
+            TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("SubtitleShout"))) {
         SubChild->bIsVariable = true;
         Root->AddChildToCanvas(SubChild);
     }
+    if (UUserWidget* PlChild = WBP->WidgetTree->ConstructWidget<UUserWidget>(
+            TSubclassOf<UWidget>(UISubtitleStub->GeneratedClass.Get()), TEXT("PlayerShout"))) {
+        PlChild->bIsVariable = true;
+        Root->AddChildToCanvas(PlChild);
+    }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
 
-    {
-        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("OnSubtitleShoutStart"), Diag, {
+    FK2Emitter::AddVariable(WBP, TEXT("Communication"), FK2Emitter::PinObject(UCommunicationComponent::StaticClass()), {}, Diag);
+
+    for (const auto& Pair : {
+        TPair<const TCHAR*, const TCHAR*>(TEXT("OnSubtitleShoutStart"), TEXT("SubtitleShout")),
+        TPair<const TCHAR*, const TCHAR*>(TEXT("OnPlayerShoutStart"),   TEXT("PlayerShout")),
+    }) {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, Pair.Key, Diag, {
             FK2ParamSpec::In(TEXT("InSender"), FK2Emitter::PinObject(APlayerCharacter::StaticClass())),
             FK2ParamSpec::In(TEXT("InText"), FK2Emitter::PinText()),
             FK2ParamSpec::In(TEXT("InDuration"), FK2Emitter::PinFloat()),
         });
-        F.CallOn(F.Var(TEXT("SubtitleShout")), UISubtitleStub->GeneratedClass, TEXT("ShoutStart"), {
+        F.CallOn(F.Var(Pair.Value), UISubtitleStub->GeneratedClass, TEXT("ShoutStart"), {
             FK2Arg::Named(TEXT("InSender"), F.Param(TEXT("InSender"))),
             FK2Arg::Named(TEXT("InText"), F.Param(TEXT("InText"))),
             FK2Arg::Named(TEXT("InDuration"), F.Param(TEXT("InDuration"))),

@@ -7,6 +7,9 @@
 #include "Sound/SoundBase.h"
 #include "WidgetBlueprint.h"
 
+class UHorizontalBox;
+class UVerticalBox;
+
 namespace DGRK2 {
 
 struct FHUDClasses {
@@ -17,6 +20,7 @@ struct FHUDClasses {
     UClass* Counter = nullptr;
     UClass* Shot    = nullptr;
     UClass* Loc     = nullptr;
+    UClass* HUDSub  = nullptr;
     UClass* UISub   = nullptr;
 };
 
@@ -37,5 +41,7 @@ inline void PlayHUDClickSE(FK2Builder& F, const TCHAR* SoundPath) {
 
 bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
 bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
+bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag& Diag);
+void AddPouredBeersWidgetsOnPlayerHUD(Infra::FWidgetTreeBuilder& UI, UHorizontalBox* RowActions, UVerticalBox* TopLeftVBox, UBlueprint* WBP, FK2Diag& Diag);
 
 } // namespace DGRK2

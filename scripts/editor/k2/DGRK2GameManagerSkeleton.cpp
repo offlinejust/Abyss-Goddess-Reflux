@@ -1,6 +1,7 @@
 #include "DGRK2GameManager.h"
 #include "DGRK2GameManagerInternal.h"
 #include "DGRK2CombatAV.h"
+#include "DGRK2DevCheats.h"
 #include "DGRK2DiegeticScreens.h"
 #include "DGRK2PlayerProgressSSOT.h"
 #include "DGRK2SubtitlesAndToast.h"
@@ -90,6 +91,7 @@ UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FStr
     AddVar(TEXT("FemmeBillboard"),         FK2Emitter::PinObject(FemmeClass), TEXT(""), true);
     AddVar(TEXT("TipJarUsable"),           FK2Emitter::PinObject(UInstantUsable::StaticClass()));
     AddVar(TEXT("TipReactionCount"),       IntT,  TEXT("0"));
+    AddVar(TEXT("LastTipVoiceIdx"),        IntT,  TEXT("-1"));
     AddVar(TEXT("bBarInteractionsBound"),  BoolT, TEXT("false"));
     AddVar(TEXT("BartenderActor"),         FK2Emitter::PinObject(ASpaceRigBar::StaticClass()));
     AddVar(TEXT("LloydHiddenCount"),       IntT,  TEXT("0"));
@@ -286,6 +288,7 @@ bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_ClearSubtitles"), Diag, {}, kNetMcRel).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("InitSession5Systems"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("InitSession6Systems"), Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("PlayPostDefeatReturnSpeech"), Diag).End();
 
     // Pre-declare functions called across GM TUs so SelfCall resolves exact pins in one pass
     const FEdGraphPinType StrT  = FK2Emitter::PinString();
@@ -316,6 +319,7 @@ bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
     AddGMIntoxAndPassedOutFunctions(GMBP, C, Diag);
     AddGMRoundAndBarFunctions(GMBP, C, Diag);
     AddGMCoreAndEventGraph(GMBP, C, Diag);
+    DGRK2::AddDevCheatServerHandlersOnGM(GMBP, C.Core, C.Seat, C.Bridge, Diag);
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
 
     if (!DGRK2::AddCombatAndEconomyServerHandlers(GMBP, C.Core, C.Seat, C.Bridge, C.Math, C.Counter, OutErr)) return false;

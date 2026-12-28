@@ -461,7 +461,7 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 OutCode = P.Get<int32>(TEXT("FailCode"));
             };
 
-            // 1. Pool filtering: story locks lifted (Courage01, Envy01, Silver01, Gold01 present), Lust gated, Ice excluded
+            // 1. Pool filtering: Virtues present, Silver/Gold gated by Level (L1->none, L2->Silver, L3+Silver->Gold), Lust gated, Ice excluded
             {
                 SetBoolP(GM, TEXT("bLustSoulUnlocked"), false);
                 FStep2Call Pool1(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
@@ -469,14 +469,28 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                 TArray<FName> Rows1 = Pool1.Get<TArray<FName>>(TEXT("RowNames"));
                 Check(Rows1.Contains(FName(TEXT("DA_Soul_Unique_Courage01"))) &&
                       Rows1.Contains(FName(TEXT("DA_Soul_Unique_Envy01"))) &&
-                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
-                      Rows1.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
+                      !Rows1.Contains(FName(TEXT("DA_Soul_Special_Gold01"))) &&
                       Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Lust01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Ice01"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Unique_Pride02"))) &&
                       !Rows1.Contains(FName(TEXT("DA_Soul_Common_Pride05"))),
-                      FString::Printf(TEXT("Task 3: Pool L1R1 (no Overkill) lifted story locks, gated Lust/Ice/RankUp/Boost (size=%d)"), Rows1.Num()));
+                      FString::Printf(TEXT("Task 3: Pool L1R1 (no Overkill) gates Silver/Gold/Lust/Ice/RankUp/Boost (size=%d)"), Rows1.Num()));
+
+                // At CurrentLevel=2 (after finishing L1), ONLY Silver01 unlocks (NEVER Gold01!)
+                if (FIntProperty* PLv = CastField<FIntProperty>(GMCls->FindPropertyByName(TEXT("CurrentLevel")))) {
+                    PLv->SetPropertyValue_InContainer(GM, 2);
+                }
+                FStep2Call PoolL2(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
+                PoolL2.Exec();
+                TArray<FName> RowsL2 = PoolL2.Get<TArray<FName>>(TEXT("RowNames"));
+                Check(RowsL2.Contains(FName(TEXT("DA_Soul_Special_Silver01"))) &&
+                      !RowsL2.Contains(FName(TEXT("DA_Soul_Special_Gold01"))),
+                      TEXT("Task 3: Pool L2 unlocks Silver01 only (Gold01 gated until L3 + Silver owned)"));
+                if (FIntProperty* PLv = CastField<FIntProperty>(GMCls->FindPropertyByName(TEXT("CurrentLevel")))) {
+                    PLv->SetPropertyValue_InContainer(GM, 1);
+                }
 
                 SetBoolP(GM, TEXT("bLustSoulUnlocked"), true);
                 FStep2Call Pool2(Mgr, TEXT("BuildEligibleIntermissionPool"), InOutMissingFuncCalls);
@@ -554,36 +568,40 @@ int32 RunAll(UWorld* World, int32& InOutMissingFuncCalls) {
                       TEXT("Task 3: Dareka raises basic cards 1, 2, 3 by +1"));
             }
 
-            // 5. Silver01 + Gold01 (price 0, +1 HandLimit each) + Virtue + SoulCap (3 at L1) full -> ReplaceSlot flow
+            // 5. Silver01 + Gold01 (price 0, +1 HandLimit each, 0 soul slots!) + 3 Virtues fill 3/3 L1 SoulCap -> ReplaceSlot flow
             {
                 bool bOk = false; int32 Code = -1;
                 SpawnFixed(TEXT("DA_Soul_Special_Silver01"), 0, 3, false, true);
                 Buy(KeyA, 3, -1, bOk, Code);
-                Check(bOk, TEXT("Task 3: Silver01 bought for 0 coins"));
+                Check(bOk, TEXT("Task 3: Silver01 bought for 0 coins (0 slots used)"));
 
                 SpawnFixed(TEXT("DA_Soul_Special_Gold01"), 0, 4, false, true);
                 Buy(KeyA, 4, -1, bOk, Code);
-                Check(bOk, TEXT("Task 3: Gold01 bought for 0 coins"));
+                Check(bOk, TEXT("Task 3: Gold01 bought for 0 coins (0 slots used)"));
 
                 SpawnFixed(TEXT("DA_Soul_Unique_Charity01"), 50, 5, false, false);
                 Buy(KeyA, 5, -1, bOk, Code);
-                Check(bOk, TEXT("Task 3: Charity01 (+5 AlcMax) fills 3/3 L1 SoulCap"));
-
-                // 4th passive soul with ReplaceSlotIndex=-1 must return FailCode=10 (NeedReplace)
                 SpawnFixed(TEXT("DA_Soul_Unique_Hope01"), 50, 6, false, false);
                 Buy(KeyA, 6, -1, bOk, Code);
-                Check(!bOk && Code == 10,
-                      FString::Printf(TEXT("Task 3: 4th passive soul triggers SoulCap replace modal (code=%d)"), Code));
+                SpawnFixed(TEXT("DA_Soul_Unique_Faith01"), 50, 7, false, false);
+                Buy(KeyA, 7, -1, bOk, Code);
+                Check(bOk, TEXT("Task 3: 3 Virtues fill 3/3 L1 SoulCap even with Silver01+Gold01 owned"));
 
-                // Replace slot 2 (Charity01) with Hope01 -> succeeds, still 3 passive souls
+                // 4th slotted passive soul with ReplaceSlotIndex=-1 must return FailCode=10 (NeedReplace)
+                SpawnFixed(TEXT("DA_Soul_Unique_Justice01"), 50, 6, false, false);
+                Buy(KeyA, 6, -1, bOk, Code);
+                Check(!bOk && Code == 10,
+                      FString::Printf(TEXT("Task 3: 4th slotted passive soul triggers SoulCap replace modal (code=%d)"), Code));
+
+                // Replace slotted index 2 (Faith01) with Justice01 -> succeeds, Silver01+Gold01 preserved, still 3 slotted souls
                 Buy(KeyA, 6, 2, bOk, Code);
                 Check(bOk && Code == 0,
-                      FString::Printf(TEXT("Task 3: Replacing slot 2 succeeded (ok=%d code=%d)"), bOk ? 1 : 0, Code));
+                      FString::Printf(TEXT("Task 3: Replacing slotted index 2 succeeded (ok=%d code=%d)"), bOk ? 1 : 0, Code));
 
                 FStep2Call Bon(Mgr, TEXT("GetPlayerSoulStatBonuses"), InOutMissingFuncCalls);
                 Bon.Set<FString>(TEXT("PlayerKey"), KeyA);
                 Bon.Exec();
-                Check(Bon.Get<int32>(TEXT("AlcoholMaxBonus")) == 5 &&
+                Check(Bon.Get<int32>(TEXT("AlcoholMaxBonus")) == 15 &&
                       Bon.Get<int32>(TEXT("HandLimitBonus")) == 2 &&
                       Bon.Get<int32>(TEXT("ActivePassiveCount")) == 3,
                       FString::Printf(TEXT("Task 3: Passive bonuses A: alc=%d hand=%d count=%d"),

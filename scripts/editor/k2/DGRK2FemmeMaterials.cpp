@@ -5,6 +5,7 @@
 #include "infra/DGRMaterialBuilder.h"
 
 #include "Engine/DataTable.h"
+#include "Materials/MaterialExpressionPower.h"
 #include "Materials/MaterialInterface.h"
 
 namespace DGRK2 {
@@ -16,7 +17,8 @@ UMaterialInterface* BuildOrUpdateSubUVBillboardMaterial(FString& OutErr) {
 
     // ~3-texel tile inset (0.006) eliminates top-edge wrap bleed
     Infra::FSubUVSamplerResult SubUV = MB.BuildSubUVSampler(TEXT("SubUVTex"), 0.006f);
-    auto* BrightP = MB.ScalarParam(TEXT("Brightness"), 0.92f);
+    auto* BrightP       = MB.ScalarParam(TEXT("Brightness"), 0.94f);
+    auto* ContrastGamma = MB.ScalarParam(TEXT("ContrastGamma"), 1.0f);
 
     // Lipsync mouth overlay on raw UMask/VMask
     auto* MouthEnable = MB.ScalarParam(TEXT("MouthEnable"), 0.0f);
@@ -52,7 +54,11 @@ UMaterialInterface* BuildOrUpdateSubUVBillboardMaterial(FString& OutErr) {
     LerpC->B.Connect(0, MouthTex);
     LerpC->Alpha.Expression = MAlph;
 
-    MB.Mat->EmissiveColor.Expression = MB.Mul(LerpC, BrightP);
+    auto* PowC = MB.AddExpr<UMaterialExpressionPower>();
+    PowC->Base.Expression     = LerpC;
+    PowC->Exponent.Expression = ContrastGamma;
+
+    MB.Mat->EmissiveColor.Expression = MB.Mul(PowC, BrightP);
     MB.Mat->OpacityMask.Connect(4, SubUV.TextureSample);
     return MB.FinalizeAndSave(OutErr);
 }
@@ -128,7 +134,8 @@ bool AddDrinkSequenceDuration(UBlueprint* BP, FString& OutErr) {
             }
         });
     }
-    F.Set(TEXT("Duration"),         F.Var(TEXT("L_Duration")) + 0.25f);
+    FK2Val MinTotal = F.Var(TEXT("L_DrinkEnd")) + 1.80f;
+    F.Set(TEXT("Duration"),         K2Ops::FMax(F, F.Var(TEXT("L_Duration")) + 0.25f, MinTotal));
     F.Set(TEXT("DrinkEndDuration"), F.Var(TEXT("L_DrinkEnd")));
     F.End();
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }

@@ -113,7 +113,13 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("LastFamDelta"),                  IntT,    TEXT("0"),     true);
     AddV(TEXT("LastPlayerDrinkCount"),          IntT,    TEXT("0"));
     AddV(TEXT("LastFamDrinkCount"),             IntT,    TEXT("0"));
-    AddV(TEXT("LastFamAlcBeforeDrink"),         IntT,    TEXT("0"));
+    AddV(TEXT("LastFamAlcBeforeDrink"),         IntT,    TEXT("0"),     true);
+    AddV(TEXT("LastPlayerAlcBeforeDrink"),      IntT,    TEXT("0"),     true);
+    AddV(TEXT("bHoldPreDrinkScreenValues"),     BoolT,   TEXT("false"), true);
+    AddV(TEXT("LastFamDrinkID0"),               IntT,    TEXT("0"));
+    AddV(TEXT("LastFamDrinkID1"),               IntT,    TEXT("0"));
+    AddV(TEXT("LastPlayerDrinkID0"),            IntT,    TEXT("0"));
+    AddV(TEXT("LastPlayerDrinkID1"),            IntT,    TEXT("0"));
     AddV(TEXT("bLastFamDrinkStrong"),           BoolT,   TEXT("false"));
     AddV(TEXT("LastRoundOutcome"),              IntT,    TEXT("0"),     true);
     AddV(TEXT("bLastIsOverkill"),               BoolT,   TEXT("false"), true);
@@ -151,7 +157,10 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CleanupRoundVisuals"), Diag);
+        F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
+        K2Ops::ClearSelfTimer(F, TEXT("TriggerIntoxGainAnimation"));
+        K2Ops::ClearSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));

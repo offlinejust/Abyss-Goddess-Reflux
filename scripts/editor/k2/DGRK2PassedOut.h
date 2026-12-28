@@ -13,6 +13,6 @@ UBlueprint* BuildPassedOutBlueprint(UBlueprint* GameManagerBP, FString& OutErr);
 UWidgetBlueprint* BuildIronWillHUDSkeleton(FString& OutErr);
 bool FinalizeIronWillHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr);
 UWidgetBlueprint* BuildSurrenderHUDSkeleton(FString& OutErr);
-bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString& OutErr);
+bool FinalizeSurrenderHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlueprint* LocBP, FString& OutErr);
 
 } // namespace DGRK2

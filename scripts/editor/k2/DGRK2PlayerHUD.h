@@ -13,6 +13,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
 bool FinalizePlayerHUD(
     UWidgetBlueprint* WBP, UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* CoreBP,
     UBlueprint* CoinBP, UBlueprint* BarCounterBP, UBlueprint* ShotGlassBP, UBlueprint* LocBP,
-    UWidgetBlueprint* UISubtitleStub, FString& OutErr);
+    UWidgetBlueprint* HUDSubtitlesStub, UWidgetBlueprint* UISubtitleStub, FString& OutErr);
 
 } // namespace DGRK2

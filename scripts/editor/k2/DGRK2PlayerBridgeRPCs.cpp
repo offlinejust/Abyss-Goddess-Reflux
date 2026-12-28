@@ -1,4 +1,5 @@
 #include "DGRK2PlayerBridgeInternal.h"
+#include "DGRK2DevCheats.h"
 
 #include "K2Builder.h"
 #include "K2CommonOps.h"
@@ -24,7 +25,7 @@ constexpr uint32 kNetServerRel = FUNC_Net | FUNC_NetServer | FUNC_NetReliable;
 
 bool AddPlayerBridgeRPCsAndOnReps(
     UBlueprint* BP, UClass* GMClass, UClass* SoulRepClass,
-    UClass* ToastClass, UClass* SoulCatalogClass, FK2Diag& Diag) {
+    UClass* ToastClass, UClass* SoulCatalogClass, UClass* PHUDClass, FK2Diag& Diag) {
     const FEdGraphPinType BoolT   = FK2Emitter::PinBool();
     const FEdGraphPinType IntT    = FK2Emitter::PinInt();
     const FEdGraphPinType NameT   = FK2Emitter::PinName();
@@ -86,6 +87,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
     AddServerRpc(TEXT("Server_ReplaceSoulSlot"),            TEXT("Server_HandleReplaceSoulSlot"),        {
         FK2ParamSpec::In(TEXT("SpotIndex"), IntT), FK2ParamSpec::In(TEXT("ReplaceSlotIndex"), IntT), FK2ParamSpec::In(TEXT("ExpectedSoulRow"), NameT),
     });
+    AddDevCheatRPCsOnBridge(BP, GMClass, Diag);
 
     // --- Client RPCs: Soul Replace Modal, Economy (SaveGame), Toasts ---
     {
@@ -270,6 +272,19 @@ bool AddPlayerBridgeRPCsAndOnReps(
                     FK2Arg::Named(TEXT("Line1"), EjSub),
                     FK2Arg::Named(TEXT("Line2"), Ev.Str(TEXT(""))), FK2Arg::Named(TEXT("Line3"), Ev.Str(TEXT(""))),
                     FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("eject"))),
+                });
+            });
+        });
+        Ev.End();
+    }
+
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"), Diag, {}, kNetClientRel);
+        Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+            Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
+                FK2Val PW = Ev.Var(TEXT("PlayerHUDWidget"));
+                Ev.If(PW.IsValidObj(), [&] {
+                    Ev.CallOn(PW, PHUDClass, TEXT("PlayPukeyKissVideo"));
                 });
             });
         });

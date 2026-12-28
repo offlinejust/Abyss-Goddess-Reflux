@@ -6,6 +6,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DataTable.h"
@@ -27,7 +28,14 @@ namespace {
 
 void FemmeLoadTexToVar(FK2Builder& F, const FK2Val& PathStr, FName DestVar) {
     F.IfElse(K2Ops::StringLength(F, PathStr) > 0, [&] {
-        F.Set(DestVar, F.LoadAsset(PathStr, UTexture2D::StaticClass()));
+        FK2Val Cached;
+        F.IfElse(F.MapTryGet(F.Var(TEXT("AtlasTexCache")), PathStr, Cached), [&] {
+            F.Set(DestVar, Cached);
+        }, [&] {
+            FK2Val Loaded = F.LoadAsset(PathStr, UTexture2D::StaticClass());
+            F.If(Loaded.IsValidObj(), [&] { F.MapAdd(F.Var(TEXT("AtlasTexCache")), PathStr, Loaded); });
+            F.Set(DestVar, Loaded);
+        });
     }, [&] {
         F.Set(DestVar, F.NullObj(UTexture2D::StaticClass()));
     });
@@ -59,6 +67,17 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     USCS_Node* VfxPivotNode = DGRBP::AddSCSComponent(BP, USceneComponent::StaticClass(), TEXT("VfxWorldPivot"), RootNode);
     USCS_Node* VfxNode      = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), VfxPivotNode);
     USCS_Node* AudioNode    = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("VoiceAudio"), RootNode);
+    USCS_Node* LightNode    = DGRBP::AddSCSComponent(BP, UPointLightComponent::StaticClass(), TEXT("FemmeCombatLight"), RootNode);
+
+    if (UPointLightComponent* PL = Cast<UPointLightComponent>(LightNode->ComponentTemplate)) {
+        PL->SetRelativeLocation(FVector(0.0f, 0.0f, 148.0f));
+        PL->SetIntensity(1200.0f);
+        PL->AttenuationRadius = 280.0f;
+        PL->SourceRadius = 28.0f;
+        PL->SetLightColor(FLinearColor(1.0f, 0.86f, 0.94f));
+        PL->SetCastShadows(false);
+        PL->SetVisibility(false);
+    }
 
     const FMatrix OrientMat(FVector(0.f, -1.f, 0.f), FVector(0.f, 0.f, -1.f), FVector(1.f, 0.f, 0.f), FVector::ZeroVector);
     if (UStaticMeshComponent* VfxTpl = Infra::ConfigureStaticMesh(VfxNode, PlaneMesh, FVector::ZeroVector, OrientMat.Rotator(), FVector(0.68f, 0.68f, 1.0f), true, SubUVMat)) {
@@ -97,6 +116,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("CurrentClipRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, true);
     AddV(TEXT("LastAppliedClipRowName"), NmT,   TEXT("None"));
     AddV(TEXT("bCombatMode"),            BoolT, TEXT("false"), true, true);
+    AddV(TEXT("bJukeboxDanceMode"),      BoolT, TEXT("false"), true, true);
+    AddV(TEXT("JukeboxDanceClipRow"),    NmT,   TEXT("DA_FamAnim_Idle_B_00"), true, true);
     AddV(TEXT("DefaultIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"));
     AddV(TEXT("CurrentIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, false);
     AddV(TEXT("QueuedClipRowName"),      NmT,   TEXT("None"), true, false);
@@ -113,7 +134,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("ActivePukeSparkComp"),    FK2Emitter::PinObject(UParticleSystemComponent::StaticClass()));
     AddV(TEXT("bGoBackroomAfterDefeat"), BoolT, TEXT("false"), true, false);
     AddV(TEXT("IdleBlinkTimer"),         FltT,  TEXT("0.0"));
-    AddV(TEXT("Brightness"),             FltT,  TEXT("0.92"));
+    AddV(TEXT("Brightness"),             FltT,  TEXT("0.94"));
+    AddV(TEXT("CombatBrightness"),       FltT,  TEXT("1.15"));
+    AddV(TEXT("CombatContrastGamma"),    FltT,  TEXT("1.05"));
 
     AddV(TEXT("CurrentAtlas0"),   TexT);
     AddV(TEXT("CurrentAtlas1"),   TexT);
@@ -151,6 +174,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("CurrentMouthState"),     IntT,  TEXT("0"));
     AddV(TEXT("bIsSpeaking"),           BoolT, TEXT("false"));
     AddV(TEXT("LastVoiceDuration"),     FltT,  TEXT("0.0"));
+    AddV(TEXT("VoiceSafetyTimer"),      FltT,  TEXT("0.0"));
 
     AddV(TEXT("VfxOverlayMID"),      MidT);
     AddV(TEXT("VfxCols"),            IntT,  TEXT("1"));
@@ -172,6 +196,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("bPendingCombatAfterReturn"), BoolT, TEXT("false"), true, false);
     AddV(TEXT("BackroomMoveSegment"),       IntT,  TEXT("0"));
     AddV(TEXT("BackroomTransitionCount"),   IntT,  TEXT("0"));
+    AddV(TEXT("AtlasTexCache"),             FK2Emitter::PinMap(StrT, TexT));
+    AddV(TEXT("PreloadQueuePaths"),         FK2Emitter::PinArray(StrT));
+    AddV(TEXT("PreloadQueueIdx"),           IntT,  TEXT("0"));
 
     // Forward-declare cross-file functions
     {
@@ -197,7 +224,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     // 1. ApplyClipByRowName(InRowName)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyClipByRowName"), Diag, { FK2ParamSpec::In(TEXT("InRowName"), NmT) });
-        F.If(F.Var(TEXT("bCombatMode")), [&] {
+        FK2Val CanAnimate = F.BoolOr(F.Var(TEXT("bCombatMode")), F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0));
+        F.If(CanAnimate, [&] {
             K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), ComputeFemmeContactLocation(F, F.Param(TEXT("InRowName"))));
             K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 2.24f, 1.26f, 1.0f));
             F.TryRow(FamAnimsDT, F.Param(TEXT("InRowName")), [&](const FK2Val& Anim) {
@@ -209,7 +237,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                 F.Set(TEXT("Frames1"),         Anim.Field(TEXT("FramesPage1")));
                 F.Set(TEXT("TotalFrames"),     Anim.Field(TEXT("TotalFrames")));
                 F.Set(TEXT("CurrentFPS"),      Anim.Field(TEXT("FPS")));
-                F.Set(TEXT("bCurrentLooping"), Anim.Field(TEXT("bLooping")));
+                FK2Val IsBlinkClip = F.Param(TEXT("InRowName")) == F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_MABATAKI"));
+                F.Set(TEXT("bCurrentLooping"), F.BoolAnd(Anim.Field(TEXT("bLooping")), !IsBlinkClip));
                 F.Set(TEXT("AnimElapsed"),     0.0f);
                 F.Set(TEXT("CurrentFrameIdx"), 0);
                 F.Set(TEXT("bApplyingClip"),   true);
@@ -258,9 +287,40 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
 
-    // 2. ApplyStandingPose, OnRep_bCombatMode, SetCombatMode
+    // 2. StopPukeSparks, SpawnPukeSparks, ApplyStandingPose, RefreshNonCombatVisualState, OnRep_*, SetCombatMode, SetJukeboxDanceMode
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopPukeSparks"), Diag);
+        K2Ops::ClearSelfTimer(F, TEXT("StopPukeSparks"));
+        F.If(F.Var(TEXT("ActivePukeSparkComp")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("Deactivate"));
+            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), {
+                FK2Arg::Named(TEXT("Object"), F.Self()),
+            });
+            F.Set(TEXT("ActivePukeSparkComp"), F.NullObj(UParticleSystemComponent::StaticClass()));
+        });
+        F.Set(TEXT("bPukeSparkSpawned"), false);
+        F.Set(TEXT("PukeSparkDelay"),    -1.0f);
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnPukeSparks"), Diag);
+        F.SelfCall(TEXT("StopPukeSparks"));
+        F.Set(TEXT("bPukeSparkSpawned"), true);
+        FK2Val PS = F.LoadAsset(F.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_DiscoStarDust.P_DiscoStarDust")), UParticleSystem::StaticClass());
+        F.If(PS.IsValidObj(), [&] {
+            F.Set(TEXT("ActivePukeSparkComp"), F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), {
+                FK2Arg::Named(TEXT("EmitterTemplate"), PS),
+                FK2Arg::Named(TEXT("Location"),        K2Ops::MakeVector(F, 2312.6f, -764.0f, -604.0f)),
+                FK2Arg::Named(TEXT("Scale"),           K2Ops::MakeVector(F, 0.35f, 0.35f, 0.35f)),
+                FK2Arg::Named(TEXT("bAutoDestroy"),    F.Bool(true)),
+            }));
+            K2Ops::SetSelfTimer(F, TEXT("StopPukeSparks"), F.Float(3.5f), false);
+        });
+        F.End();
+    }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyStandingPose"), Diag);
+        F.SelfCall(TEXT("StopPukeSparks"));
         K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.0f, 0.0f, 95.0f));
         K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.98f, 1.90f, 1.0f));
         F.Set(TEXT("TotalFrames"),   1);
@@ -276,13 +336,68 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RefreshNonCombatVisualState"), Diag);
+        F.If(F.BoolAnd(!F.Var(TEXT("bCombatMode")), !F.Var(TEXT("bDefeatSequenceActive"))), [&] {
+            F.IfElse(F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0), [&] {
+                F.Local(TEXT("DanceClip"), F.Var(TEXT("JukeboxDanceClipRow")));
+                F.If(F.Var(TEXT("DanceClip")) == F.Name(NAME_None), [&] {
+                    F.Set(TEXT("DanceClip"), F.Name(TEXT("DA_FamAnim_Idle_B_00")));
+                });
+                F.Set(TEXT("CurrentIdleRowName"), F.Var(TEXT("DanceClip")));
+                F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
+                F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));
+                F.Set(TEXT("bHoldLastFrame"),     false);
+                F.If(F.BoolOr(F.Var(TEXT("TotalFrames")) <= 1, F.Var(TEXT("LastAppliedClipRowName")) != F.Var(TEXT("DanceClip"))), [&] {
+                    F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("DanceClip"))) });
+                });
+            }, [&] {
+                F.SelfCall(TEXT("ApplyStandingPose"));
+            });
+        });
+        F.End();
+    }
+    {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bCombatMode"), Diag);
-        F.IfElse(F.Var(TEXT("bCombatMode")), [&] {
+        FK2Val InCmb = F.Var(TEXT("bCombatMode"));
+        K2Ops::SetComponentVisibility(F, F.Var(TEXT("FemmeCombatLight")), InCmb);
+        F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
+            FK2Val MID = F.Var(TEXT("BillboardMID"));
+            K2Ops::SetMIDScalar(F, MID, TEXT("Brightness"),
+                K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatBrightness")), F.Var(TEXT("Brightness"))));
+            K2Ops::SetMIDScalar(F, MID, TEXT("ContrastGamma"),
+                K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatContrastGamma")), F.Float(1.0f)));
+        });
+        F.IfElse(InCmb, [&] {
             F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
         }, [&] {
             F.Set(TEXT("QueuedClipRowName"),    F.Name(NAME_None));
             F.Set(TEXT("bExitCombatOnClipEnd"), false);
-            F.SelfCall(TEXT("ApplyStandingPose"));
+            F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bJukeboxDanceMode"), Diag);
+        F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("JukeboxDanceClipRow"), Diag);
+        F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetJukeboxDanceMode"), Diag, { FK2ParamSpec::In(TEXT("bDance"), BoolT) });
+        F.If(F.Var(TEXT("bJukeboxDanceMode")) != F.Param(TEXT("bDance")), [&] {
+            F.If(F.Param(TEXT("bDance")), [&] {
+                F.IfElse(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(1)) == 0, [&] {
+                    F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_00")));
+                }, [&] {
+                    F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_01")));
+                });
+            });
+            F.Set(TEXT("bJukeboxDanceMode"), F.Param(TEXT("bDance")));
+            F.SelfCall(TEXT("OnRep_bJukeboxDanceMode"));
         });
         F.End();
     }
@@ -405,33 +520,6 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
     {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("StopPukeSparks"), Diag);
-        F.If(F.Var(TEXT("ActivePukeSparkComp")).IsValidObj(), [&] {
-            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("Deactivate"));
-            F.CallOn(F.Var(TEXT("ActivePukeSparkComp")), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), {
-                FK2Arg::Named(TEXT("Object"), F.Self()),
-            });
-            F.Set(TEXT("ActivePukeSparkComp"), F.NullObj(UParticleSystemComponent::StaticClass()));
-        });
-        F.Set(TEXT("bPukeSparkSpawned"), false);
-        F.Set(TEXT("PukeSparkDelay"),    -1.0f);
-        F.End();
-    }
-    {
-        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnPukeSparks"), Diag);
-        F.Set(TEXT("bPukeSparkSpawned"), true);
-        FK2Val PS = F.LoadAsset(F.Str(TEXT("/Game/GameElements/Bar/DrinkEffects/P_DiscoStarDust.P_DiscoStarDust")), UParticleSystem::StaticClass());
-        F.If(PS.IsValidObj(), [&] {
-            F.Set(TEXT("ActivePukeSparkComp"), F.Call(UGameplayStatics::StaticClass(), TEXT("SpawnEmitterAtLocation"), {
-                FK2Arg::Named(TEXT("EmitterTemplate"), PS),
-                FK2Arg::Named(TEXT("Location"),        K2Ops::MakeVector(F, 2312.6f, -764.0f, -604.0f)),
-                FK2Arg::Named(TEXT("Scale"),           K2Ops::MakeVector(F, 0.45f, 0.45f, 0.45f)),
-                FK2Arg::Named(TEXT("bAutoDestroy"),    F.Bool(true)),
-            }));
-        });
-        F.End();
-    }
-    {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("FinishDefeatSequence"), Diag);
         F.Local(TEXT("L_GoBackroom"), F.Var(TEXT("bGoBackroomAfterDefeat")));
         F.Set(TEXT("bDefeatSequenceActive"),  false);
@@ -490,7 +578,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("CurrentClipRowName"), Diag);
         F.If(!F.Var(TEXT("bApplyingClip")), [&] {
-            FK2Val Already = F.BoolAnd(F.Var(TEXT("bCombatMode")), F.Var(TEXT("CurrentClipRowName")) == F.Var(TEXT("LastAppliedClipRowName")));
+            FK2Val AnimActive = F.BoolOr(F.Var(TEXT("bCombatMode")), F.BoolAnd(F.Var(TEXT("bJukeboxDanceMode")), F.Var(TEXT("BackroomState")) == 0));
+            FK2Val Already = F.BoolAnd(AnimActive, F.Var(TEXT("CurrentClipRowName")) == F.Var(TEXT("LastAppliedClipRowName")));
             F.If(!Already, [&] {
                 F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
             });
@@ -509,11 +598,13 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         });
         F.IfElse(F.Param(TEXT("InSound")).IsValidObj(), [&] {
             F.Set(TEXT("LastVoiceDuration"), F.ExtGet(F.Param(TEXT("InSound")), USoundBase::StaticClass(), TEXT("Duration")));
+            F.Set(TEXT("VoiceSafetyTimer"),  K2Ops::FMax(F, F.Var(TEXT("LastVoiceDuration")), F.Float(0.5f)) + 0.75f);
             F.CallOn(F.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), F.Param(TEXT("InSound"))) });
             F.Set(TEXT("bIsSpeaking"), true);
             F.CallOn(F.Var(TEXT("VoiceAudio")), UAudioComponent::StaticClass(), TEXT("Play"), { F.Float(0.0f) });
         }, [&] {
             F.Set(TEXT("LastVoiceDuration"), 0.0f);
+            F.Set(TEXT("VoiceSafetyTimer"),  0.0f);
         });
         F.End();
     }
@@ -608,7 +699,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
 
                     FK2Val Asp = K2Ops::IntToFloat(F, OW) / K2Ops::IntToFloat(F, K2Ops::MaxInt(F, OH, F.Int(1)));
                     FK2Val AspClp = K2Ops::ClampFloat(F, Asp, F.Float(0.5f), F.Float(2.5f));
-                    K2Ops::SetComponentRelScale(F, F.Var(TEXT("VfxOverlayPlane")), K2Ops::MakeVector(F, AspClp * 0.68f, F.Float(0.68f), F.Float(1.0f)));
+                    K2Ops::SetComponentRelScale(F, F.Var(TEXT("VfxOverlayPlane")), K2Ops::MakeVector(F, AspClp * 0.95f, F.Float(0.95f), F.Float(1.0f)));
                     K2Ops::SetComponentVisibility(F, F.Var(TEXT("VfxOverlayPlane")), F.Bool(true));
                 });
             }, [&] {

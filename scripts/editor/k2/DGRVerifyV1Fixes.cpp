@@ -1,5 +1,7 @@
 #include "DGRVerifyV1Fixes.h"
 #include "DGRVerifyV1Snap2.h"
+#include "DGRVerifyV11.h"
+#include "DGRVerifyV11Chair.h"
 #include "DGRTestHarness.h"
 
 #include "Blueprint/UserWidget.h"
@@ -371,12 +373,12 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                     UCanvasPanelSlot* FemSlot = FemmeSub ? Cast<UCanvasPanelSlot>(FemmeSub->Slot) : nullptr;
                     bSubTreeOk = VanillaSub && VanillaSub->IsA(HudSubCls) &&
                                  VanillaSub->GetVisibility() != ESlateVisibility::Collapsed &&
-                                 FemSlot && FMath::IsNearlyZero(FemSlot->GetAnchors().Minimum.Y);
+                                 FemSlot && FemSlot->GetAnchors().Minimum.Y >= 0.85f;
                 }
             }
         }
         Check(bHasVanillaSub && bSubTreeOk,
-              FString::Printf(TEXT("V1Fix #5: W_DGR_PlayerHUD embeds vanilla RoundVanillaHUDSubtitles + top FemmeNativeSubtitle (prop=%d tree=%d)"),
+              FString::Printf(TEXT("V1Fix #5: W_DGR_PlayerHUD embeds vanilla RoundVanillaHUDSubtitles + below-tray FemmeNativeSubtitle (prop=%d tree=%d)"),
                               bHasVanillaSub ? 1 : 0, bSubTreeOk ? 1 : 0));
     }
 
@@ -593,7 +595,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     }
 
     // ------------------------------------------------------------------------
-    // Fix #12: Femme dance sync with background music (Lvl2 BPM=128, no 0.25s expiry, 48-frame /180)
+    // Fix #12: Femme dance sync with background music (Lvl2 Vice BPM=96, no 0.25s expiry, 48-frame /180)
     // ------------------------------------------------------------------------
     {
         AActor* JB    = World->SpawnActor<AActor>(JBCls,    FVector::ZeroVector, FRotator::ZeroRotator, SP);
@@ -613,7 +615,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         SyncM.Exec();
         const float BpmStopped = GetProp<float>(Femme, TEXT("MusicClockBpm"), -1.0f);
 
-        // Beat sync after 1.5s elapsed (previously failed due to Age < 0.25f)
+        // Beat sync after 1.5s elapsed (1.5 * (96/180) * 24 = 19.2 -> frame ~19)
         SetBool(Femme, TEXT("bCombatMode"), true);
         SetBool(Femme, TEXT("bCurrentLooping"), true);
         SetBool(Femme, TEXT("bDefeatSequenceActive"), false);
@@ -622,7 +624,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         SetProp<int32>(Femme, TEXT("TotalFrames"), 48);
         SetProp<float>(Femme, TEXT("CurrentFPS"), 24.0f);
         SetProp<float>(Femme, TEXT("AnimElapsed"), 0.0f);
-        SetProp<float>(Femme, TEXT("MusicClockBpm"), 128.0f);
+        SetProp<float>(Femme, TEXT("MusicClockBpm"), 96.0f);
         SetProp<float>(Femme, TEXT("MusicClockSeconds"), 0.0f);
         SetProp<float>(Femme, TEXT("MusicClockOffset"), 0.0f);
         SetProp<float>(Femme, TEXT("MusicClockStamp"), World->GetAudioTimeSeconds() - 1.5f);
@@ -632,9 +634,9 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         TickUV.Exec();
         const int32 SyncedFrame = GetProp<int32>(Femme, TEXT("CurrentFrameIdx"), -1);
 
-        Check(FMath::IsNearlyEqual(BpmL2, 128.0f, 0.5f) && FMath::IsNearlyZero(BpmStopped) &&
-              SyncedFrame >= 20 && SyncedFrame <= 30,
-              FString::Printf(TEXT("V1Fix #12: Dance sync (L2Bpm=%.1f stopBpm=%.1f syncedFrame=%d expected 20..30)"),
+        Check(FMath::IsNearlyEqual(BpmL2, 96.0f, 0.5f) && FMath::IsNearlyZero(BpmStopped) &&
+              SyncedFrame >= 17 && SyncedFrame <= 22,
+              FString::Printf(TEXT("V1Fix #12: Dance sync (L2Bpm=%.1f stopBpm=%.1f syncedFrame=%d expected 17..22)"),
                               BpmL2, BpmStopped, SyncedFrame));
     }
 
@@ -729,6 +731,8 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     }
 
     Failures += DGRVerifyV1Snap2::RunAll(World, OutMissingFuncCalls);
+    Failures += DGRVerifyV11::RunAll(World, OutMissingFuncCalls);
+    Failures += DGRVerifyV11Chair::RunAll(World, OutMissingFuncCalls);
 
     return Failures;
 }

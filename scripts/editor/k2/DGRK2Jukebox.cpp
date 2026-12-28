@@ -12,6 +12,8 @@
 #include "FSDGameUserSettings.h"
 #include "GameFramework/Actor.h"
 #include "InstantUsable.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundClass.h"
@@ -71,9 +73,13 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("CurrentTrackPath"),    StrT,  { TEXT("") },      Diag);
     FK2Emitter::AddVariable(BP, TEXT("TrackStartAudioTime"), FltT,  { TEXT("0.0") },   Diag);
     FK2Emitter::AddVariable(BP, TEXT("CurrentTrackLevel"),   IntT,  { TEXT("0") },     Diag);
-    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),      BoolT, { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"), IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bVanillaLocked"),         BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bLastPushedJukeboxDance"), BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("StreamerGuardCount"),     IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("SyncCallCount"),      IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("BgmCache"),           FK2Emitter::PinMap(StrT, FK2Emitter::PinObject(USoundBase::StaticClass())), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PendingBgmPath"),     StrT,  { TEXT("") },      Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PendingBgmStartT"),   FltT,  { TEXT("0.0") },   Diag);
 
     // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure]
     {
@@ -145,7 +151,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     }
 
     static const float BgmDurs[5] = { 96.f, 90.f, 89.6f, 82.5f, 81.2307708f };
-    static const float BgmBpms[5] = { 125.f, 128.f, 150.f, 128.f, 130.f };
+    static const float BgmBpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
     static const float BgmOffs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
     auto SelectProfile = [](FK2Builder& F, const FK2Val& Lv, const float Vals[5]) {
         FK2Val R = F.Float(Vals[0]);
@@ -155,7 +161,62 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
         return R;
     };
 
-    // 4. SyncMusicPlayback() + OnRep_MusicStateCode
+    // 4. PlayLoadedBgmTrack + Async BGM Load Events + SyncMusicPlayback() + OnRep_MusicStateCode
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("PlayLoadedBgmTrack"), Diag, {
+            FK2ParamSpec::In(TEXT("InSound"),  FK2Emitter::PinObject(USoundBase::StaticClass())),
+            FK2ParamSpec::In(TEXT("InPath"),   StrT),
+            FK2ParamSpec::In(TEXT("InStartT"), FltT),
+        });
+        F.If(F.Param(TEXT("InSound")).IsValidObj(), [&] {
+            F.Set(TEXT("CurrentTrackPath"), F.Param(TEXT("InPath")));
+            F.Set(TEXT("bUseChannelB"), !F.Var(TEXT("bUseChannelB")));
+            auto Crossfade = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
+                F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
+                    FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)),
+                    FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
+                });
+                F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), F.Param(TEXT("InSound"))) });
+                F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
+                    FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
+                    FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
+                    FK2Arg::Named(TEXT("StartTime"),       F.Param(TEXT("InStartT"))),
+                });
+            };
+            F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
+                                                  [&] { Crossfade(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
+        });
+        F.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleBgmAsyncLoaded"), Diag, {
+            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
+        });
+        Ev.TryCast(Ev.Param(TEXT("Loaded")), USoundBase::StaticClass(), [&](const FK2Val& Snd) {
+            FK2Val ActualPath = Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetPathName"), { Snd });
+            Ev.If(K2Ops::StringLength(Ev, ActualPath) > 0, [&] {
+                Ev.MapAdd(Ev.Var(TEXT("BgmCache")), ActualPath, Snd);
+                FK2Val IsTarget = K2Ops::StringEqualsIgnoreCase(Ev, ActualPath, Ev.Var(TEXT("PendingBgmPath")));
+                Ev.If(Ev.BoolAnd(Ev.BoolAnd(Ev.Var(TEXT("MusicStateCode")) > 0, IsTarget),
+                                 Ev.Var(TEXT("CurrentTrackPath")) != ActualPath), [&] {
+                    Ev.SelfCall(TEXT("PlayLoadedBgmTrack"), {
+                        FK2Arg::Named(TEXT("InSound"),  Snd),
+                        FK2Arg::Named(TEXT("InPath"),   ActualPath),
+                        FK2Arg::Named(TEXT("InStartT"), Ev.Var(TEXT("PendingBgmStartT"))),
+                    });
+                });
+            });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("RequestAsyncLoadBgm"), Diag, {
+            FK2ParamSpec::In(TEXT("InPath"), StrT),
+        });
+        Ev.AsyncLoadAsset(Ev.Param(TEXT("InPath")), TEXT("HandleBgmAsyncLoaded"));
+        Ev.End();
+    }
+    FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SyncMusicPlayback"), Diag);
         F.Set(TEXT("SyncCallCount"), F.Var(TEXT("SyncCallCount")) + 1);
@@ -167,6 +228,15 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             F.TryCast(K2Ops::GetActorOfClass(F, FemmeClass), FemmeClass, [&](const FK2Val& FM) { F.Set(TEXT("DanceFemme"), FM); });
         });
         F.IfElse(Act, [&] {
+            F.IfAnd({
+                [&] { return F.Call(AActor::StaticClass(), TEXT("HasAuthority")); },
+                [&] { return F.Var(TEXT("DanceFemme")).IsValidObj(); },
+            }, [&] {
+                F.Set(TEXT("bLastPushedJukeboxDance"), false);
+                F.CallOn(F.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetJukeboxDanceMode"), {
+                    FK2Arg::Named(TEXT("bDance"), F.Bool(false)),
+                });
+            });
             FK2Val Lv   = Code / 10;
             FK2Val Now  = K2Ops::GetAudioTimeSeconds(F);
             FK2Val Dur  = SelectProfile(F, Lv, BgmDurs);
@@ -193,24 +263,17 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                         FK2Arg::Named(TEXT("Offset"),   Off),
                     });
                 });
-                FK2Val Snd = F.LoadAsset(Path, USoundBase::StaticClass());
-                F.If(Snd.IsValidObj(), [&] {
-                    F.Set(TEXT("CurrentTrackPath"), Path);
-                    F.Set(TEXT("bUseChannelB"), !F.Var(TEXT("bUseChannelB")));
-                    auto Crossfade = [&](const TCHAR* FadeOutVar, const TCHAR* FadeInVar) {
-                        F.CallOn(F.Var(FadeOutVar), UAudioComponent::StaticClass(), TEXT("FadeOut"), {
-                            FK2Arg::Named(TEXT("FadeOutDuration"), F.Float(0.8f)),
-                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(0.0f)),
-                        });
-                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("SetSound"), { FK2Arg::Named(TEXT("NewSound"), Snd) });
-                        F.CallOn(F.Var(FadeInVar), UAudioComponent::StaticClass(), TEXT("FadeIn"), {
-                            FK2Arg::Named(TEXT("FadeInDuration"),  F.Float(0.8f)),
-                            FK2Arg::Named(TEXT("FadeVolumeLevel"), F.Float(1.0f)),
-                            FK2Arg::Named(TEXT("StartTime"),       F.Var(TEXT("L_StartT"))),
-                        });
-                    };
-                    F.IfElse(F.Var(TEXT("bUseChannelB")), [&] { Crossfade(TEXT("BgmAudioA"), TEXT("BgmAudioB")); },
-                                                          [&] { Crossfade(TEXT("BgmAudioB"), TEXT("BgmAudioA")); });
+                FK2Val CachedSnd;
+                F.IfElse(F.MapTryGet(F.Var(TEXT("BgmCache")), Path, CachedSnd), [&] {
+                    F.SelfCall(TEXT("PlayLoadedBgmTrack"), {
+                        FK2Arg::Named(TEXT("InSound"),  CachedSnd),
+                        FK2Arg::Named(TEXT("InPath"),   Path),
+                        FK2Arg::Named(TEXT("InStartT"), F.Var(TEXT("L_StartT"))),
+                    });
+                }, [&] {
+                    F.Set(TEXT("PendingBgmPath"),   Path);
+                    F.Set(TEXT("PendingBgmStartT"), F.Var(TEXT("L_StartT")));
+                    F.SelfCall(TEXT("RequestAsyncLoadBgm"), { FK2Arg::Named(TEXT("InPath"), Path) });
                 });
             });
         }, [&] {
@@ -299,25 +362,57 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("EnforceStreamerModeGuard"), Diag);
         Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
-        Ev.IfAnd({ [&] { return Ev.Var(TEXT("MusicStateCode")) > 0; }, [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); } }, [&] {
-            FK2Val JB   = Ev.Var(TEXT("VanillaJukebox"));
-            FK2Val Cue  = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
-            FK2Val Need = Ev.BoolOr(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
-                Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
-            Ev.If(Need, [&] {
-                Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("Stop"));
-                Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + 1);
-                Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-                    Ev.CallOn(JB, JukeboxClass, TEXT("StopJukebox"));
+        Ev.IfElse(Ev.Var(TEXT("MusicStateCode")) > 0, [&] {
+            Ev.If(Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
+                FK2Val JB   = Ev.Var(TEXT("VanillaJukebox"));
+                FK2Val Cue  = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+                FK2Val Need = Ev.BoolOr(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
+                    Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
+                Ev.If(Need, [&] {
+                    Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("Stop"));
+                    Ev.Set(TEXT("StreamerGuardCount"), Ev.Var(TEXT("StreamerGuardCount")) + 1);
+                    Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                        Ev.CallOn(JB, JukeboxClass, TEXT("StopJukebox"));
+                    });
+                });
+            });
+        }, [&] {
+            // Outside active rounds, mirror vanilla Abyss Bar jukebox playback to Femme's outside-round dance mode
+            Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+                Ev.If(!Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
+                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, JukeboxClass), JukeboxClass, [&](const FK2Val& JB) { Ev.Set(TEXT("VanillaJukebox"), JB); });
+                });
+                Ev.If(!Ev.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, FemmeClass), FemmeClass, [&](const FK2Val& FM) { Ev.Set(TEXT("DanceFemme"), FM); });
+                });
+                Ev.IfAnd({ [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); }, [&] { return Ev.Var(TEXT("DanceFemme")).IsValidObj(); } }, [&] {
+                    FK2Val JB  = Ev.Var(TEXT("VanillaJukebox"));
+                    FK2Val Cue = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+                    FK2Val Playing = Ev.Select(Cue.IsValidObj(), BoolT, [&] {
+                        return Ev.BoolAnd(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
+                                          Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
+                    }, [&] { return Ev.Bool(false); });
+                    Ev.Local(TEXT("L_JbPlay"), Playing);
+                    Ev.If(Ev.Var(TEXT("L_JbPlay")) != Ev.Var(TEXT("bLastPushedJukeboxDance")), [&] {
+                        Ev.Set(TEXT("bLastPushedJukeboxDance"), Ev.Var(TEXT("L_JbPlay")));
+                        Ev.CallOn(Ev.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetJukeboxDanceMode"), {
+                            FK2Arg::Named(TEXT("bDance"), Ev.Var(TEXT("L_JbPlay"))),
+                        });
+                    });
                 });
             });
         });
         Ev.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("EnforceStreamerModeGuardOnce"), Diag);
+        Ev.SelfCall(TEXT("EnforceStreamerModeGuard"));
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("HandleStreamerModeChanged"), Diag, { FK2ParamSpec::In(TEXT("NewValue"), BoolT) });
         Ev.SelfCall(TEXT("EnforceStreamerModeGuard"));
-        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(0.05f));
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuardOnce"), Ev.Float(0.05f));
         Ev.End();
     }
     {
@@ -347,7 +442,7 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
             Ev.SelfCall(TEXT("ApplyMusicSliderVolume"));
         });
         Ev.If(Ev.Var(TEXT("MusicStateCode")) > 0, [&] { Ev.SelfCall(TEXT("SyncMusicPlayback")); });
-        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(1.0f), true);
+        K2Ops::SetSelfTimer(Ev, TEXT("EnforceStreamerModeGuard"), Ev.Float(0.5f), true);
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioA")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockA"));
         Ev.BindDelegate(Ev.Var(TEXT("BgmAudioB")), UAudioComponent::StaticClass(), TEXT("OnAudioPlaybackPercent"), TEXT("DanceClockB"));
         Ev.End();

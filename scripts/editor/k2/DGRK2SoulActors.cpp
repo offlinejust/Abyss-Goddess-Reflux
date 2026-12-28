@@ -114,6 +114,7 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     FK2Emitter::AddVariable(BP, TEXT("SpotIndex"),       FK2Emitter::PinInt(),  RepSpot,   Diag);
     FK2Emitter::AddVariable(BP, TEXT("bIsCursedSoul"),   FK2Emitter::PinBool(), RepNotify, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bIsSilverOrGold"), FK2Emitter::PinBool(), RepNotify, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("HostMeshActor"),   FK2Emitter::PinObject(AStaticMeshActor::StaticClass()), RepNotify, Diag);
     FK2Emitter::AddVariable(BP, TEXT("HostMeshComp"),    FK2Emitter::PinObject(UStaticMeshComponent::StaticClass()), Trans, Diag);
     FK2Emitter::AddVariable(BP, TEXT("BoundSpotIndex"),  FK2Emitter::PinInt(),  TransIdx,  Diag);
 
@@ -146,36 +147,43 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
                 [&] { return F.Var(TEXT("BoundSpotIndex")) != F.Var(TEXT("SpotIndex")); },
             }, [&] {
                 F.SelfCall(TEXT("ClearHostHighlight"));
-                FK2Val TargetName = F.Call(CatalogClass, TEXT("GetSoulSpotActorName"),
-                                           { FK2Arg::Named(TEXT("SpotIndex"), F.Var(TEXT("SpotIndex"))) });
-                FK2Val AllSMAs = K2Ops::GetAllActorsOfClass(F, AStaticMeshActor::StaticClass());
-                F.ForEach(AllSMAs, [&](const FK2Val&, const FK2Val& A) {
-                    F.TryCast(A, AStaticMeshActor::StaticClass(), [&](const FK2Val& SMA) {
-                        FK2Val ObjName = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { SMA });
-                        F.If(ObjName == TargetName, [&] {
-                            FK2Val SMC = F.ExtGet(SMA, AStaticMeshActor::StaticClass(), TEXT("StaticMeshComponent"));
-                            F.If(SMC.IsValidObj(), [&] {
-                                F.Set(TEXT("HostMeshComp"), SMC);
-                                F.Set(TEXT("BoundSpotIndex"), F.Var(TEXT("SpotIndex")));
-                                FK2Val Origin, Extent;
-                                F.CallOn(SMA, AActor::StaticClass(), TEXT("GetActorBounds"), {
-                                    FK2Arg::Named(TEXT("bOnlyCollidingComponents"), F.Bool(false)),
-                                    FK2Arg::Out(Origin, TEXT("Origin")),
-                                    FK2Arg::Out(Extent, TEXT("BoxExtent")),
-                                    FK2Arg::Named(TEXT("bIncludeFromChildActors"), F.Bool(false)),
-                                });
-                                FK2Val PadExt = K2Ops::MakeVector(F,
-                                    K2Ops::FMax(F, Extent.Field(TEXT("X")) + 18.0f, F.Float(45.0f)),
-                                    K2Ops::FMax(F, Extent.Field(TEXT("Y")) + 18.0f, F.Float(45.0f)),
-                                    K2Ops::FMax(F, Extent.Field(TEXT("Z")) + 18.0f, F.Float(45.0f)));
-                                F.CallOn(F.Var(TEXT("UseCollider")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
-                                         { FK2Arg::Named(TEXT("NewLocation"), Origin) });
-                                F.CallOn(F.Var(TEXT("UseCollider")), UBoxComponent::StaticClass(), TEXT("SetBoxExtent"), {
-                                    FK2Arg::Named(TEXT("InBoxExtent"), PadExt),
-                                    FK2Arg::Named(TEXT("bUpdateOverlaps"), F.Bool(true)),
-                                });
-                                F.CallOn(F.Var(TEXT("AuraAudio")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
-                                         { FK2Arg::Named(TEXT("NewLocation"), Origin) });
+                auto BindHostSMA = [&](const FK2Val& SMA) {
+                    FK2Val SMC = F.ExtGet(SMA, AStaticMeshActor::StaticClass(), TEXT("StaticMeshComponent"));
+                    F.If(SMC.IsValidObj(), [&] {
+                        F.Set(TEXT("HostMeshComp"), SMC);
+                        F.Set(TEXT("BoundSpotIndex"), F.Var(TEXT("SpotIndex")));
+                        FK2Val Origin, Extent;
+                        F.CallOn(SMA, AActor::StaticClass(), TEXT("GetActorBounds"), {
+                            FK2Arg::Named(TEXT("bOnlyCollidingComponents"), F.Bool(false)),
+                            FK2Arg::Out(Origin, TEXT("Origin")),
+                            FK2Arg::Out(Extent, TEXT("BoxExtent")),
+                            FK2Arg::Named(TEXT("bIncludeFromChildActors"), F.Bool(false)),
+                        });
+                        FK2Val PadExt = K2Ops::MakeVector(F,
+                            K2Ops::FMax(F, Extent.Field(TEXT("X")) + 18.0f, F.Float(45.0f)),
+                            K2Ops::FMax(F, Extent.Field(TEXT("Y")) + 18.0f, F.Float(45.0f)),
+                            K2Ops::FMax(F, Extent.Field(TEXT("Z")) + 18.0f, F.Float(45.0f)));
+                        F.CallOn(F.Var(TEXT("UseCollider")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
+                                 { FK2Arg::Named(TEXT("NewLocation"), Origin) });
+                        F.CallOn(F.Var(TEXT("UseCollider")), UBoxComponent::StaticClass(), TEXT("SetBoxExtent"), {
+                            FK2Arg::Named(TEXT("InBoxExtent"), PadExt),
+                            FK2Arg::Named(TEXT("bUpdateOverlaps"), F.Bool(true)),
+                        });
+                        F.CallOn(F.Var(TEXT("AuraAudio")), USceneComponent::StaticClass(), TEXT("SetWorldLocation"),
+                                 { FK2Arg::Named(TEXT("NewLocation"), Origin) });
+                    });
+                };
+                F.IfElse(F.Var(TEXT("HostMeshActor")).IsValidObj(), [&] {
+                    BindHostSMA(F.Var(TEXT("HostMeshActor")));
+                }, [&] {
+                    FK2Val TargetName = F.Call(CatalogClass, TEXT("GetSoulSpotActorName"),
+                                               { FK2Arg::Named(TEXT("SpotIndex"), F.Var(TEXT("SpotIndex"))) });
+                    FK2Val AllSMAs = K2Ops::GetAllActorsOfClass(F, AStaticMeshActor::StaticClass());
+                    F.ForEach(AllSMAs, [&](const FK2Val&, const FK2Val& A) {
+                        F.TryCast(A, AStaticMeshActor::StaticClass(), [&](const FK2Val& SMA) {
+                            FK2Val ObjName = F.Call(UKismetSystemLibrary::StaticClass(), TEXT("GetObjectName"), { SMA });
+                            F.If(ObjName == TargetName, [&] {
+                                BindHostSMA(SMA);
                                 F.Break();
                             });
                         });
@@ -222,7 +230,7 @@ UBlueprint* BuildSoulActorBlueprint(UBlueprint* SoulCatalogBP, UBlueprint* Battl
     }
 
     // 4. OnRep handlers
-    for (const TCHAR* RepVar : { TEXT("SpotIndex"), TEXT("SoulRowName"), TEXT("SoulPrice"), TEXT("bIsCursedSoul"), TEXT("bIsSilverOrGold") }) {
+    for (const TCHAR* RepVar : { TEXT("SpotIndex"), TEXT("SoulRowName"), TEXT("SoulPrice"), TEXT("bIsCursedSoul"), TEXT("bIsSilverOrGold"), TEXT("HostMeshActor") }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, RepVar, Diag);
         R.SelfCall(TEXT("RefreshSoulVisuals"));
         R.End();

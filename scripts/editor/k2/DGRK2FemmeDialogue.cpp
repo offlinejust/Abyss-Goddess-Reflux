@@ -178,6 +178,50 @@ bool AddDialogueHelperFunctions(UBlueprint* GMBP, UClass* MathClass, FString& Ou
         F.End();
     }
 
+    // 9. PickChoiceShotLine (6 lines: BATTLE_B-CHOICE_PHASE000_000..050)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickChoiceShotLine"), Diag, { FK2ParamSpec::Out(TEXT("LocRowName"), NameT) });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, PickList(F, {
+            TEXT("BATTLE_B-CHOICE_PHASE000_000"), TEXT("BATTLE_B-CHOICE_PHASE000_010"), TEXT("BATTLE_B-CHOICE_PHASE000_020"),
+            TEXT("BATTLE_B-CHOICE_PHASE000_030"), TEXT("BATTLE_B-CHOICE_PHASE000_040"), TEXT("BATTLE_B-CHOICE_PHASE000_050"),
+        })));
+        F.End();
+    }
+
+    // 10. PickPlayerTrickWaitLine(Phase) (12 lines: BATTLE_D-TRICK_PHASE000/020/040_000..030)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickPlayerTrickWaitLine"), Diag, {
+            FK2ParamSpec::In(TEXT("Phase"), IntT), FK2ParamSpec::Out(TEXT("LocRowName"), NameT),
+        });
+        FK2Val Ph = F.Param(TEXT("Phase"));
+        FK2Val Tag = K2Ops::SelectString(F, Ph >= 4, F.Str(TEXT("BATTLE_D-TRICK_PHASE040_")),
+                     K2Ops::SelectString(F, Ph >= 2, F.Str(TEXT("BATTLE_D-TRICK_PHASE020_")), F.Str(TEXT("BATTLE_D-TRICK_PHASE000_"))));
+        FK2Val Rnd = F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomInteger"), { F.Int(4) });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, Tag + Pad3(F, Rnd * 10)));
+        F.End();
+    }
+
+    // 11. PickReturnAfterDefeatLine (7 lines: BAR_F_START010_PHASE000_000..060)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickReturnAfterDefeatLine"), Diag, { FK2ParamSpec::Out(TEXT("LocRowName"), NameT) });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, PickList(F, {
+            TEXT("BAR_F_START010_PHASE000_000"), TEXT("BAR_F_START010_PHASE000_010"), TEXT("BAR_F_START010_PHASE000_020"),
+            TEXT("BAR_F_START010_PHASE000_030"), TEXT("BAR_F_START010_PHASE000_040"), TEXT("BAR_F_START010_PHASE000_050"),
+            TEXT("BAR_F_START010_PHASE000_060"),
+        })));
+        F.End();
+    }
+
+    // 12. PickPukeyKissCardLine (4 lines: BATTLE_TRICK_PUKEYKISS_001/011/021/031 on card play)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickPukeyKissCardLine"), Diag, { FK2ParamSpec::Out(TEXT("LocRowName"), NameT) });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, PickList(F, {
+            TEXT("BATTLE_TRICK_PUKEYKISS_001"), TEXT("BATTLE_TRICK_PUKEYKISS_011"),
+            TEXT("BATTLE_TRICK_PUKEYKISS_021"), TEXT("BATTLE_TRICK_PUKEYKISS_031"),
+        })));
+        F.End();
+    }
+
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
     return true;

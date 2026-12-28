@@ -7,14 +7,28 @@ class UWidgetBlueprint;
 
 namespace DGRK2 {
 
-// Replaces DGRBuildPlayerBridge.h + k2/DGRK2PlayerBridgeHooks.h (BP_DGR_PlayerBridge).
+struct FPlayerBridgeBuildContext {
+    UBlueprint* BridgeBP = nullptr;
+    UBlueprint* GMBP = nullptr;
+    UBlueprint* SaveBP = nullptr;
+    UWidgetBlueprint* BarMenuPanelWBP = nullptr;
+    UWidgetBlueprint* IronWillHUD = nullptr;
+    UWidgetBlueprint* SurrenderHUD = nullptr;
+    UWidgetBlueprint* PlayerHUDWBP = nullptr;
+    UWidgetBlueprint* LevelUpToastWBP = nullptr;
+    UWidgetBlueprint* SoulReplaceWBP = nullptr;
+    UWidgetBlueprint* EscapeStatsWBP = nullptr;
+    UBlueprint* SoulCatalogBP = nullptr;
+    UBlueprint* BarOrderMenuStub = nullptr;
+    UWidgetBlueprint* BarOrderMenuPreviewStub = nullptr;
+    UWidgetBlueprint* TopBarResourcesStub = nullptr;
+    UWidgetBlueprint* HUDSpaceRigStub = nullptr;
+    UWidgetBlueprint* DrinkCardInfoWBP = nullptr;
+    UWidgetBlueprint* TopBarHellCoinsWBP = nullptr;
+    UWidgetBlueprint* InfoDrawerWBP = nullptr;
+};
+
 UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr);
-bool FinalizePlayerBridge(
-    UBlueprint* BridgeBP, UBlueprint* GMBP, UBlueprint* SaveBP,
-    UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
-    UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-    UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
-    UWidgetBlueprint* EscapeStatsWBP, UBlueprint* SoulCatalogBP,
-    UBlueprint* BarOrderMenuStub, FString& OutErr);
+bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr);
 
 } // namespace DGRK2

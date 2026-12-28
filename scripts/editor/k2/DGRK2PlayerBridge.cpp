@@ -12,6 +12,9 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/Widget.h"
+#include "EHUDVisibilityReason.h"
+#include "FSDHUD.h"
+#include "FSDMainHUDWidget.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -97,6 +100,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepHandCanUse"),           BoolArrT, TEXT(""),      true, false);
     AddV(TEXT("RepPlayerHandLimit"),      IntT,     TEXT("4"),     true, false);
     AddV(TEXT("RepCombatHudRevision"),    IntT,     TEXT("0"),     true, true);
+    AddV(TEXT("bHelpDrawerOpen"),         BoolT,    TEXT("false"), false, false);
 
     // Pre-declare Client RPCs & helper events
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_ShowBarMenuNotice"), Diag, { FK2ParamSpec::In(TEXT("Notice"), StrT) }, kNetClientRel).End();
@@ -120,7 +124,12 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulAbsorbed"),    Diag, { FK2ParamSpec::In(TEXT("SoulRowName"), NameT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"),    Diag, { FK2ParamSpec::In(TEXT("SoulCount"), IntT) }, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"),    Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("ToggleHelpDrawer"),                Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("CloseHelpDrawer"),                 Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("TryInjectSpaceRigExtensions"),     Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"),       Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalSession7HUDs"), Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("RefreshLocalCombatHUD"),    Diag).End();
 
@@ -135,31 +144,50 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
 // ============================================================================
 // 2. FinalizePlayerBridge
 // ============================================================================
-bool FinalizePlayerBridge(
-    UBlueprint* BP, UBlueprint* GMBP, UBlueprint* SaveBP,
-    UWidgetBlueprint* BarMenuPanelWBP, UWidgetBlueprint* IronWillHUD,
-    UWidgetBlueprint* SurrenderHUD, UWidgetBlueprint* PlayerHUDWBP,
-    UWidgetBlueprint* LevelUpToastWBP, UWidgetBlueprint* SoulReplaceWBP,
-    UWidgetBlueprint* EscapeStatsWBP, UBlueprint* SoulCatalogBP,
-    UBlueprint* BarOrderMenuStub, FString& OutErr) {
+bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr) {
+    UBlueprint* BP                   = Ctx.BridgeBP;
+    UBlueprint* GMBP                 = Ctx.GMBP;
+    UBlueprint* SaveBP               = Ctx.SaveBP;
+    UWidgetBlueprint* BarMenuPanelWBP = Ctx.BarMenuPanelWBP;
+    UWidgetBlueprint* IronWillHUD    = Ctx.IronWillHUD;
+    UWidgetBlueprint* SurrenderHUD   = Ctx.SurrenderHUD;
+    UWidgetBlueprint* PlayerHUDWBP   = Ctx.PlayerHUDWBP;
+    UWidgetBlueprint* LevelUpToastWBP = Ctx.LevelUpToastWBP;
+    UWidgetBlueprint* SoulReplaceWBP = Ctx.SoulReplaceWBP;
+    UWidgetBlueprint* EscapeStatsWBP = Ctx.EscapeStatsWBP;
+    UBlueprint* SoulCatalogBP        = Ctx.SoulCatalogBP;
+    UBlueprint* BarOrderMenuStub     = Ctx.BarOrderMenuStub;
+    UWidgetBlueprint* PreviewStub    = Ctx.BarOrderMenuPreviewStub;
+    UWidgetBlueprint* TopBarResStub  = Ctx.TopBarResourcesStub;
+    UWidgetBlueprint* SpaceRigHUDStub = Ctx.HUDSpaceRigStub;
+    UWidgetBlueprint* DrinkCardWBP   = Ctx.DrinkCardInfoWBP;
+    UWidgetBlueprint* TopBarCoinsWBP = Ctx.TopBarHellCoinsWBP;
+    UWidgetBlueprint* InfoDrawerWBP  = Ctx.InfoDrawerWBP;
     if (!BP || !GMBP || !SaveBP || !BarMenuPanelWBP || !IronWillHUD || !SurrenderHUD ||
         !PlayerHUDWBP || !LevelUpToastWBP || !SoulReplaceWBP || !EscapeStatsWBP ||
-        !SoulCatalogBP || !BarOrderMenuStub) {
+        !SoulCatalogBP || !BarOrderMenuStub || !PreviewStub || !TopBarResStub || !SpaceRigHUDStub ||
+        !DrinkCardWBP || !TopBarCoinsWBP || !InfoDrawerWBP) {
         OutErr = TEXT("Null Blueprint passed to FinalizePlayerBridge");
         return false;
     }
 
-    UClass* GMClass          = GMBP->GeneratedClass;
-    UClass* SaveClass        = SaveBP->GeneratedClass;
-    UClass* PanelClass       = BarMenuPanelWBP->GeneratedClass;
-    UClass* OrderMenuClass   = BarOrderMenuStub->GeneratedClass;
-    UClass* IWClass          = IronWillHUD->GeneratedClass;
-    UClass* SurClass         = SurrenderHUD->GeneratedClass;
-    UClass* PHUDClass        = PlayerHUDWBP->GeneratedClass;
-    UClass* ToastClass       = LevelUpToastWBP->GeneratedClass;
-    UClass* SoulRepClass     = SoulReplaceWBP->GeneratedClass;
-    UClass* EscapeStatsClass = EscapeStatsWBP->GeneratedClass;
-    UClass* SoulCatalogClass = SoulCatalogBP->GeneratedClass;
+    UClass* GMClass            = GMBP->GeneratedClass;
+    UClass* SaveClass          = SaveBP->GeneratedClass;
+    UClass* PanelClass         = BarMenuPanelWBP->GeneratedClass;
+    UClass* OrderMenuClass     = BarOrderMenuStub->GeneratedClass;
+    UClass* PreviewClass       = PreviewStub->GeneratedClass;
+    UClass* TopBarResClass     = TopBarResStub->GeneratedClass;
+    UClass* SpaceRigHUDClass   = SpaceRigHUDStub->GeneratedClass;
+    UClass* DrinkCardInfoClass = DrinkCardWBP->GeneratedClass;
+    UClass* TopBarCoinsClass   = TopBarCoinsWBP->GeneratedClass;
+    UClass* InfoDrawerClass    = InfoDrawerWBP->GeneratedClass;
+    UClass* IWClass            = IronWillHUD->GeneratedClass;
+    UClass* SurClass           = SurrenderHUD->GeneratedClass;
+    UClass* PHUDClass          = PlayerHUDWBP->GeneratedClass;
+    UClass* ToastClass         = LevelUpToastWBP->GeneratedClass;
+    UClass* SoulRepClass       = SoulReplaceWBP->GeneratedClass;
+    UClass* EscapeStatsClass   = EscapeStatsWBP->GeneratedClass;
+    UClass* SoulCatalogClass   = SoulCatalogBP->GeneratedClass;
 
     FK2Diag Diag;
     FK2VarSpec Plain;
@@ -168,17 +196,58 @@ bool FinalizePlayerBridge(
     const FEdGraphPinType StrT  = FK2Emitter::PinString();
     UEnum* VisEnum = StaticEnum<ESlateVisibility>();
 
-    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),           FK2Emitter::PinObject(IWClass),          Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),          FK2Emitter::PinObject(SurClass),         Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),             FK2Emitter::PinObject(PHUDClass),        Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),          FK2Emitter::PinObject(ToastClass),       Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),        FK2Emitter::PinObject(SoulRepClass),     Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass), Plain, Diag);
-    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("IronWillHUDWidget"),           FK2Emitter::PinObject(IWClass),            Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SurrenderHUDWidget"),          FK2Emitter::PinObject(SurClass),           Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("PlayerHUDWidget"),             FK2Emitter::PinObject(PHUDClass),          Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LevelUpToastWidget"),          FK2Emitter::PinObject(ToastClass),         Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SoulReplaceHUDWidget"),        FK2Emitter::PinObject(SoulRepClass),       Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedEscapeStatsPanel"),    FK2Emitter::PinObject(EscapeStatsClass),   Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedBarMenuPanel"),        FK2Emitter::PinObject(PanelClass),         Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InjectedDrinkCardInfo"),       FK2Emitter::PinObject(DrinkCardInfoClass), Plain, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("InfoDrawerWidget"),            FK2Emitter::PinObject(InfoDrawerClass),    Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWasSession7HudCursorActive"), BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bVanillaSpaceRigHUDHidden"),   BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("bSavedUserChoiceHidden"),      BoolT, { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(BP, TEXT("SavedVanillaHUDVis"),          FK2Emitter::PinByte(VisEnum), { TEXT("SelfHitTestInvisible") }, Diag);
     FK2Emitter::AddVariable(BP, TEXT("BarMenuInjectionCount"),       IntT,  { TEXT("0") },     Diag);
+    FK2Emitter::AddVariable(BP, TEXT("TopBarCoinsInjectionCount"),   IntT,  { TEXT("0") },     Diag);
     FK2Emitter::AddVariable(BP, TEXT("bWindowManagerBound"),         BoolT, { TEXT("false") }, Diag);
     if (!FK2Emitter::CompileBlueprint(BP, Diag)) { OutErr = Diag.FormatSummary(); return false; }
+
+    // RestoreVanillaSpaceRigHUD() — idempotent guard restoring vanilla HUD_SpaceRig_C & pre-seating H-key UserChoice state
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("RestoreVanillaSpaceRigHUD"), Diag);
+        F.If(F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+            F.Set(TEXT("bVanillaSpaceRigHUDHidden"), false);
+            FK2Val FoundHUDs;
+            F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("GetAllWidgetsOfClass"), {
+                FK2Arg::Named(TEXT("WorldContextObject"), F.Self()),
+                FK2Arg::Out(FoundHUDs, TEXT("FoundWidgets")),
+                FK2Arg::Named(TEXT("WidgetClass"), F.Cls(SpaceRigHUDClass)),
+                FK2Arg::Named(TEXT("TopLevelOnly"), F.Bool(false)),
+            });
+            F.ForEach(FoundHUDs, [&](const FK2Val&, const FK2Val& SRW) {
+                F.If(SRW.IsValidObj(), [&] {
+                    F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                        FK2Arg::Named(TEXT("InVisibility"), F.Var(TEXT("SavedVanillaHUDVis"))),
+                    });
+                });
+            });
+        });
+        F.If(F.Var(TEXT("bSavedUserChoiceHidden")), [&] {
+            F.Set(TEXT("bSavedUserChoiceHidden"), false);
+            F.TryCast(F.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                F.If(HUD.IsValidObj(), [&] {
+                    F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                        FK2Arg::Named(TEXT("IsVisible"), F.Bool(false)),
+                        FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
+                    });
+                });
+            });
+        });
+        F.End();
+    }
 
     // EnsureToastWidgetReady
     {
@@ -298,6 +367,13 @@ bool FinalizePlayerBridge(
                                     F.If(F.CallOn(WM, UWindowManager::StaticClass(), TEXT("AnyWindowsOpen")), [&] {
                                         F.CallOn(WM, UWindowManager::StaticClass(), TEXT("CloseAllWindows"));
                                     });
+                                    // Snapshot pre-seating H-key HUD hidden state AFTER closing any prior windows and BEFORE OpenWindowFromClass
+                                    F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+                                        FK2Val PreHUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                        F.If(PreHUD.IsValidObj(), [&] {
+                                            F.Set(TEXT("bSavedUserChoiceHidden"), !F.CallOn(PreHUD, AFSDHUD::StaticClass(), TEXT("GetHUDVisible")));
+                                        });
+                                    });
                                     FK2Val Opened = F.CallOn(WM, UWindowManager::StaticClass(), TEXT("OpenWindowFromClass"), {
                                         FK2Arg::Named(TEXT("WindowClass"), F.Cls(PHUDClass)),
                                         FK2Arg::Named(TEXT("ZOrder"),      F.Int(5)),
@@ -331,12 +407,65 @@ bool FinalizePlayerBridge(
                             });
                             FK2Val WRef = F.Var(TEXT("PlayerHUDWidget"));
                             F.If(WRef.IsValidObj(), [&] {
+                                // Keep AFSDHUD::IsVisibleFlags == 0 ONLY while W_DGR_PlayerHUD is the top window
+                                // (BP_PlayerController_SpaceRig::OnFirstWindowOpened sets EHUDVisibilityReason::UserChoice 0x01!)
+                                // so UCommunicationComponent broadcasts OnSubtitleShout / OnPlayerShout for dwarf subtitles,
+                                // while collapsing vanilla HUD_SpaceRig_C on every tick (since OnVisibilityChanged re-shows it).
+                                FK2Val IsTop = F.Select(WM.IsValidObj(), BoolT,
+                                    [&] { return F.CallOn(WM, UWindowManager::StaticClass(), TEXT("IsTopWindow"), { WRef }); },
+                                    [&] { return F.Bool(true); });
+                                FK2Val HUD = F.Call(AFSDHUD::StaticClass(), TEXT("GetFSDHUD"), { FK2Arg::Named(TEXT("InPlayerController"), PC) });
+                                F.IfElse(IsTop, [&] {
+                                    F.If(HUD.IsValidObj(), [&] {
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(true)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
+                                        });
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(true)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::MenuActive))),
+                                        });
+                                    });
+                                    FK2Val FoundHUDs;
+                                    F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("GetAllWidgetsOfClass"), {
+                                        FK2Arg::Named(TEXT("WorldContextObject"), F.Self()),
+                                        FK2Arg::Out(FoundHUDs, TEXT("FoundWidgets")),
+                                        FK2Arg::Named(TEXT("WidgetClass"), F.Cls(SpaceRigHUDClass)),
+                                        FK2Arg::Named(TEXT("TopLevelOnly"), F.Bool(false)),
+                                    });
+                                    F.ForEach(FoundHUDs, [&](const FK2Val&, const FK2Val& SRW) {
+                                        F.If(SRW.IsValidObj(), [&] {
+                                            F.If(!F.Var(TEXT("bVanillaSpaceRigHUDHidden")), [&] {
+                                                FK2Val CurVis = F.CallOn(SRW, UWidget::StaticClass(), TEXT("GetVisibility"));
+                                                FK2Val IsAlreadyHidden = F.BoolOr(
+                                                    CurVis == F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed)),
+                                                    CurVis == F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Hidden)));
+                                                F.If(!IsAlreadyHidden, [&] {
+                                                    F.Set(TEXT("SavedVanillaHUDVis"), CurVis);
+                                                });
+                                                F.Set(TEXT("bVanillaSpaceRigHUDHidden"), true);
+                                            });
+                                            F.CallOn(SRW, UWidget::StaticClass(), TEXT("SetVisibility"), {
+                                                FK2Arg::Named(TEXT("InVisibility"), F.Enum(VisEnum, static_cast<int64>(ESlateVisibility::Collapsed))),
+                                            });
+                                        });
+                                    });
+                                }, [&] {
+                                    // Stacked window (e.g. EscapeMenu / SoulReplace) is on top: keep HUD_SpaceRig hidden and restore UserChoice mask
+                                    F.If(HUD.IsValidObj(), [&] {
+                                        F.CallOn(HUD, AFSDHUD::StaticClass(), TEXT("SetHUDVisible"), {
+                                            FK2Arg::Named(TEXT("IsVisible"), F.Bool(false)),
+                                            FK2Arg::Named(TEXT("reason"),    F.Enum(StaticEnum<EHUDVisibilityReason>(), static_cast<int64>(EHUDVisibilityReason::UserChoice))),
+                                        });
+                                    });
+                                });
                                 F.CallOn(WRef, PHUDClass, TEXT("RefreshFromBattleState"), {
                                     FK2Arg::Named(TEXT("InBridge"), F.Self()),
                                     FK2Arg::Named(TEXT("InGM"),     GM),
                                     FK2Arg::Named(TEXT("InCore"),   BC),
                                 });
-                                F.If(!F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus")), [&] {
+                                F.If(F.BoolAnd(F.BoolAnd(IsTop, !F.Var(TEXT("bHelpDrawerOpen"))),
+                                               !F.CallOn(WRef, UWidget::StaticClass(), TEXT("HasKeyboardFocus"))), [&] {
                                     F.CallOn(WRef, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
                                 });
                             });
@@ -369,6 +498,7 @@ bool FinalizePlayerBridge(
                                     });
                                 });
                             });
+                            F.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
                         });
                     });
                 }, [&] { F.Print(F.Str(TEXT("[DGR ERROR] RefreshLocalCombatHUD: BP_DGR_GameManager not found")), false); });
@@ -467,11 +597,13 @@ bool FinalizePlayerBridge(
                 });
             });
         });
+        Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         Ev.End();
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"), Diag);
         Ev.SelfCall(TEXT("TryInjectOrRefreshEscapeStats"));
+        Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
         Ev.If(WM.IsValidObj(), [&] {
             FK2Val Win = Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("GetCurrentWindow"));
@@ -578,7 +710,17 @@ bool FinalizePlayerBridge(
         Ev.End();
     }
 
-    AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, Diag);
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
+        Ev.SelfCall(TEXT("CloseHelpDrawer"));
+        Ev.SelfCall(TEXT("RestoreVanillaSpaceRigHUD"));
+        Ev.End();
+    }
+
+    AddPlayerBridgeSpaceRigExtensions(
+        BP, OrderMenuClass, PreviewClass, TopBarResClass,
+        DrinkCardInfoClass, TopBarCoinsClass, InfoDrawerClass, PHUDClass, Diag);
+    AddPlayerBridgeRPCsAndOnReps(BP, GMClass, SoulRepClass, ToastClass, SoulCatalogClass, PHUDClass, Diag);
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
         OutErr = Diag.FormatSummary();

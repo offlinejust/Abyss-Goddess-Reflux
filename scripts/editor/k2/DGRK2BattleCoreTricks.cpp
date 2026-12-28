@@ -147,7 +147,10 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             FK2ParamSpec::In(TEXT("InPlayerTotalXP"),    IntT),
         });
         NotifyCounterAction(F, C.GMClass);
+        F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
+        K2Ops::ClearSelfTimer(F, TEXT("TriggerIntoxGainAnimation"));
+        K2Ops::ClearSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));
@@ -472,10 +475,11 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 });
             });
         });
-        // Card 0004: Demon's Blessing
+        // Card 0004: Demon's Blessing — multiplies target glass alcohol AND reveals it like Check
         F.If(SID == 4, [&] {
             FK2Val CurM = F.ArrGet(F.Var(TEXT("BoardGlassMultipliers")), F.Var(TEXT("GIdx")));
             F.ArrSet(F.Var(TEXT("BoardGlassMultipliers")), F.Var(TEXT("GIdx")), CurM * K2Ops::IntToFloat(F, Rk + 2), true);
+            F.ArrSet(F.Var(TEXT("BoardGlassOpened")),      F.Var(TEXT("GIdx")), F.Bool(true), true);
         });
         // Card 0005: Madness Bell
         F.If(SID == 5, [&] {
@@ -552,6 +556,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 });
                 F.ArrSet(F.Var(TEXT("BoardDrinkIDs")),      F.Var(TEXT("PendingCoinFlipGlassIdx")), ResDID, true);
                 F.ArrSet(F.Var(TEXT("BoardDrinkAlcohols")), F.Var(TEXT("PendingCoinFlipGlassIdx")), Alc,    true);
+                F.ArrSet(F.Var(TEXT("BoardGlassOpened")),   F.Var(TEXT("PendingCoinFlipGlassIdx")), F.Bool(true), true);
                 F.Set(TEXT("BattlePhase"),             3);
                 F.Set(TEXT("PendingCoinFlipGlassIdx"), -1);
                 F.Set(TEXT("bAccepted"),               true);
@@ -573,6 +578,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
                 NotifyCounterAction(F, C.GMClass);
                 F.Set(TEXT("BattlePhase"), 5);
                 F.SelfCall(TEXT("BumpTableStateRevision"));
+                NotifyAV(F, C.GMClass, TEXT("EnterSelectGlass"), F.Int(0), F.Int(0));
             });
         });
         F.End();

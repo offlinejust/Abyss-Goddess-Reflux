@@ -31,6 +31,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
     AddSimpleRpc(TEXT("HandleRerollRuleClicked"),        TEXT("Server_RerollSuggestedRule"));
     AddSimpleRpc(TEXT("HandleDrawRestartClicked"),       TEXT("Server_DrawRestartRound"));
     AddSimpleRpc(TEXT("HandleDrawContinueLaterClicked"), TEXT("Server_DrawContinueLater"));
+    AddSimpleRpc(TEXT("HandleHelpInfoClicked"),          TEXT("ToggleHelpDrawer"));
 
     // Stop Game modal handlers
     {
@@ -67,6 +68,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
             FK2ParamSpec::In(TEXT("GlassIdx"), FK2Emitter::PinInt()),
         });
         F.Set(TEXT("LocalHoveredGlassIdx"), F.Param(TEXT("GlassIdx")));
+        F.SelfCall(TEXT("UpdateGlassTooltip"));
         F.TryCast(F.Var(TEXT("CachedBarCounter")), C.Counter, [&](const FK2Val& BC) {
             F.ExtSet(BC, C.Counter, TEXT("RepHoveredGlassIdx"), F.Param(TEXT("GlassIdx")));
         });
@@ -84,6 +86,7 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
         });
         F.If(F.Var(TEXT("LocalHoveredGlassIdx")) == F.Param(TEXT("GlassIdx")), [&] {
             F.Set(TEXT("LocalHoveredGlassIdx"), -1);
+            F.SelfCall(TEXT("UpdateGlassTooltip"));
             F.TryCast(F.Var(TEXT("CachedBarCounter")), C.Counter, [&](const FK2Val& BC) {
                 F.ExtSet(BC, C.Counter, TEXT("RepHoveredGlassIdx"), F.Int(-1));
             });
@@ -184,10 +187,24 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     F.IfElse(NeedsTarget, [&] {
                         F.Set(TEXT("SelectedCardIdx"),
                             SelectInt(F, F.Var(TEXT("SelectedCardIdx")) == F.Param(TEXT("CardIdx")), F.Int(-1), F.Param(TEXT("CardIdx"))));
-                        F.Set(TEXT("bGlassPickActive"), F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.Set(TEXT("bGlassPickActive"),  F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.Set(TEXT("bGlassHoverActive"), F.Var(TEXT("SelectedCardIdx")) >= 0);
+                        F.If(F.BoolAnd(F.Var(TEXT("SelectedCardIdx")) < 0, F.Var(TEXT("LocalHoveredGlassIdx")) >= 0), [&] {
+                            F.SelfCall(TEXT("HandleGlassUnhovered"), {
+                                FK2Arg::Named(TEXT("GlassIdx"), F.Var(TEXT("LocalHoveredGlassIdx"))),
+                            });
+                        });
                         F.SelfCall(TEXT("SyncShotGlassCardHighlights"));
                         F.SelfCall(TEXT("UpdateCardTooltip"));
                     }, [&] {
+                        F.Set(TEXT("SelectedCardIdx"),   -1);
+                        F.Set(TEXT("bGlassPickActive"),  false);
+                        F.Set(TEXT("bGlassHoverActive"), false);
+                        F.If(F.Var(TEXT("LocalHoveredGlassIdx")) >= 0, [&] {
+                            F.SelfCall(TEXT("HandleGlassUnhovered"), {
+                                FK2Arg::Named(TEXT("GlassIdx"), F.Var(TEXT("LocalHoveredGlassIdx"))),
+                            });
+                        });
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             F.CallOn(SG, C.Shot, TEXT("TriggerCardLaunch"), { FK2Arg::Named(TEXT("CardIdx"), F.Param(TEXT("CardIdx"))) });
                         });
@@ -237,7 +254,13 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                 FK2Val Full = CardDesc + TEXT("\n\n") + ReqLbl + IntToString(F, F.ArrGet(HReq, F.Var(TEXT("L_Idx"))));
                 FK2Val CostVal = F.ExtGet(Br, C.Bridge, TEXT("RepTrickUseCoinCost"));
                 FK2Val CanAff = F.ExtGet(Br, C.Bridge, TEXT("HellCoins")) >= CostVal;
-                FK2Val CostLbl = SelectString(F, CanAff, F.Str(TEXT("\nСтоимость: ")), F.Str(TEXT("\nНе хватает монет: ")));
+                FK2Val CostPref, NoCoinsPref;
+                F.Call(C.Loc, TEXT("GetV11UIStrings"), {
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
+                    FK2Arg::Out(CostPref,    TEXT("CardCostPrefix")),
+                    FK2Arg::Out(NoCoinsPref, TEXT("CardNotEnoughCoinsPrefix")),
+                });
+                FK2Val CostLbl = SelectString(F, CanAff, CostPref, NoCoinsPref);
                 SetTextBlockString(F, TEXT("TxtCardTooltipDesc"),
                     SelectString(F, CostVal > 0, Full + CostLbl + IntToString(F, CostVal), Full));
             }, [&] {
@@ -349,9 +372,10 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     F.Local(TEXT("L_RayO"), RayO);
                     F.Local(TEXT("L_RayD"), RayD);
 
-                    // A. 3D Shot Glass Raycast
-                    F.If(F.BoolAnd(F.Var(TEXT("bGlassPickActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.0f), [&] {
+                    // A. 3D Shot Glass & Floating Badge Hover Raycast (Phases 1..5 so badges show beer+card tooltip in Phase 1 too)
+                    F.If(F.BoolAnd(F.Var(TEXT("bGlassHoverActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.0f), [&] {
                         FK2Val OffZ = MakeVector(F, 0.0f, 0.0f, 5.5f);
+                        FK2Val BdgOffZ = MakeVector(F, 0.0f, 0.0f, 24.0f);
                         for (int32 i = 0; i < 3; ++i) {
                             const FName RingN(*FString::Printf(TEXT("ShotRing%d"), i));
                             const FName BrkN (*FString::Printf(TEXT("GlassBroken%d"), i));
@@ -359,11 +383,17 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                             FK2Val CanG = !F.BoolOr(F.ExtGet(BC, C.Counter, BrkN), F.ExtGet(BC, C.Counter, TknN));
                             F.If(CanG, [&] {
                                 FK2Val WLoc = F.CallOn(F.ExtGet(BC, C.Counter, RingN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
-                                FK2Val Dist = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
+                                FK2Val DistG = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
                                     FK2Arg::Named(TEXT("Point"), WLoc + OffZ),
                                     FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
                                     FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
                                 });
+                                FK2Val DistB = F.Call(UKismetMathLibrary::StaticClass(), TEXT("GetPointDistanceToLine"), {
+                                    FK2Arg::Named(TEXT("Point"), WLoc + BdgOffZ),
+                                    FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
+                                    FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
+                                });
+                                FK2Val Dist = FMin(F, DistG, DistB);
                                 F.If(Dist < F.Var(TEXT("L_BestGlassDist")), [&] {
                                     F.Set(TEXT("OutGlassIdx"), i);
                                     F.Set(TEXT("L_BestGlassDist"), Dist);
@@ -372,16 +402,19 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                         }
                     });
 
-                    // B. 3D Left-Hand Card Fan Raycast
+                    // B. 3D Left-Hand Card Fan Raycast (uses stable un-popped rest slot + 0.65cm hysteresis -> zero hover jitter!)
                     F.If(F.BoolAnd(F.Var(TEXT("bCardPickActive")), F.ExtGet(BC, C.Counter, TEXT("ShuffleTimer")) <= 0.22f), [&] {
                         F.If(!F.Var(TEXT("CachedShotGlass")).IsValidObj(), [&] {
                             F.Set(TEXT("CachedShotGlass"), GetActorOfClass(F, C.Shot));
                         });
                         F.TryCast(F.Var(TEXT("CachedShotGlass")), C.Shot, [&](const FK2Val& SG) {
                             for (int32 i = 0; i < 10; ++i) {
-                                const FName FPN(*FString::Printf(TEXT("FPCard%d"), i));
                                 F.If(F.Int(i) < F.Var(TEXT("LocalHandLen")), [&] {
-                                    FK2Val CLoc = F.CallOn(F.ExtGet(SG, C.Shot, FPN), USceneComponent::StaticClass(), TEXT("K2_GetComponentLocation"));
+                                    FK2Val CLoc;
+                                    F.CallOn(SG, C.Shot, TEXT("GetCardRestWorldLocation"), {
+                                        FK2Arg::Named(TEXT("CardIdx"), F.Int(i)),
+                                        FK2Arg::Out(CLoc, TEXT("RestWorldLoc")),
+                                    });
                                     FK2Val Corr = F.Call(UFirstPersonSkeletalMeshComponent::StaticClass(), TEXT("CalcFirstPersonFOVPositionCorrection"), {
                                         FK2Arg::Named(TEXT("PlayerController"), PC),
                                         FK2Arg::Named(TEXT("origPos"), CLoc),
@@ -391,9 +424,12 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                                         FK2Arg::Named(TEXT("LineOrigin"), F.Var(TEXT("L_RayO"))),
                                         FK2Arg::Named(TEXT("LineDirection"), F.Var(TEXT("L_RayD"))),
                                     });
-                                    F.If(CDist < F.Var(TEXT("L_BestCardDist")), [&] {
-                                        F.Set(TEXT("OutCardIdx"), i);
-                                        F.Set(TEXT("L_BestCardDist"), CDist);
+                                    F.If(CDist < 4.8f, [&] {
+                                        FK2Val EffDist = SelectFloat(F, F.Var(TEXT("LocalHoveredCardIdx")) == i, CDist - 0.65f, CDist);
+                                        F.If(EffDist < F.Var(TEXT("L_BestCardDist")), [&] {
+                                            F.Set(TEXT("OutCardIdx"), i);
+                                            F.Set(TEXT("L_BestCardDist"), EffDist);
+                                        });
                                     });
                                 });
                             }
@@ -408,7 +444,11 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
     // HandleWorldPickClicked()
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleWorldPickClicked"), Diag);
-        F.If(!F.Var(TEXT("bConfirmStopOpen")), [&] {
+        F.Local(TEXT("L_HelpOpen"), F.Bool(false));
+        F.TryCast(F.Var(TEXT("OwningBridge")), C.Bridge, [&](const FK2Val& Br) {
+            F.Set(TEXT("L_HelpOpen"), F.ExtGet(Br, C.Bridge, TEXT("bHelpDrawerOpen")));
+        });
+        F.If(F.BoolAnd(!F.Var(TEXT("bConfirmStopOpen")), !F.Var(TEXT("L_HelpOpen"))), [&] {
             FK2Val OutG, OutC;
             F.SelfCall(TEXT("RaycastWorldTargets"), {
                 FK2Arg::Out(OutG, TEXT("OutGlassIdx")),
@@ -439,7 +479,14 @@ bool BuildPlayerHUDActions(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Diag&
                     FK2Arg::Named(TEXT("HandIndex"), F.Var(TEXT("SelectedCardIdx"))),
                     FK2Arg::Named(TEXT("TargetGlassIdx"), F.Param(TEXT("GlassIdx"))),
                 });
-                F.Set(TEXT("SelectedCardIdx"), -1);
+                F.Set(TEXT("SelectedCardIdx"),   -1);
+                F.Set(TEXT("bGlassPickActive"),  false);
+                F.Set(TEXT("bGlassHoverActive"), false);
+                F.If(F.Var(TEXT("LocalHoveredGlassIdx")) >= 0, [&] {
+                    F.SelfCall(TEXT("HandleGlassUnhovered"), {
+                        FK2Arg::Named(TEXT("GlassIdx"), F.Var(TEXT("LocalHoveredGlassIdx"))),
+                    });
+                });
             }, [&] {
                 F.If(F.Var(TEXT("CachedBattlePhase")) == 5, [&] {
                     F.TryCast(GetActorOfClass(F, C.GM), C.GM, [&](const FK2Val& GM) {

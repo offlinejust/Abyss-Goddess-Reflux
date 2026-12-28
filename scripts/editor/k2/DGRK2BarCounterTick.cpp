@@ -3,12 +3,14 @@
 #include "K2CommonOps.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/WidgetComponent.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 
 namespace DGRK2 {
 
-bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
+bool BuildBarCounterTick(UBlueprint* BP, UClass* BadgeWCls, FK2Diag& Diag) {
     FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
     FK2Val Dt = E.Param(TEXT("DeltaSeconds"));
 
@@ -35,22 +37,22 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
     FK2Val FlipA = E.Var(TEXT("FlipAlpha"));
     K2Ops::SetComponentRelRot(E, E.Var(TEXT("LidPivot")), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(0.0f), FlipA * 180.0f));
 
-    // 2. 2-stage Left/Right screen deployment (lift Z 34->86.7, slide X +-112->+-72, Y 0->-6, Yaw +-90->+-152, Scale 1.0->1.22)
+    // 2. 2-stage Left/Right screen deployment (lift Z 34->86.7, slide X +-112->+-69, Y 0->+12, Yaw +-90->+-148, Scale 1.0->1.08)
     FK2Val LiftA  = Clamp01(FlipA * 2.0f);
     FK2Val SlideA = Clamp01((FlipA - 0.5f) * 2.0f);
     FK2Val ScrZ   = LerpFloat(34.0f, E.Float(86.7f), LiftA);
-    FK2Val ScrY   = LerpFloat(0.0f,  E.Float(-6.0f), SlideA);
+    FK2Val ScrY   = LerpFloat(0.0f,  E.Float(12.0f), SlideA);
 
     E.CallOn(E.Var(TEXT("LeftScreenPivot")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(112.0f, E.Float(72.0f), SlideA), ScrY, ScrZ)),
-        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(90.0f, E.Float(152.0f), SlideA), E.Float(0.0f))),
+        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(112.0f, E.Float(69.0f), SlideA), ScrY, ScrZ)),
+        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(90.0f, E.Float(148.0f), SlideA), E.Float(0.0f))),
     });
     E.CallOn(E.Var(TEXT("RightScreenPivot")), USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(-112.0f, E.Float(-72.0f), SlideA), ScrY, ScrZ)),
-        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(-90.0f, E.Float(-152.0f), SlideA), E.Float(0.0f))),
+        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, LerpFloat(-112.0f, E.Float(-69.0f), SlideA), ScrY, ScrZ)),
+        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(E, E.Float(0.0f), LerpFloat(-90.0f, E.Float(-148.0f), SlideA), E.Float(0.0f))),
     });
 
-    FK2Val ScrScaleF = LerpFloat(1.0f, E.Float(1.22f), SlideA);
+    FK2Val ScrScaleF = LerpFloat(1.0f, E.Float(1.08f), SlideA);
     FK2Val ScrScaleV = K2Ops::MakeVector(E, ScrScaleF, ScrScaleF, ScrScaleF);
     K2Ops::SetComponentRelScale(E, E.Var(TEXT("LeftScreenPivot")),  ScrScaleV);
     K2Ops::SetComponentRelScale(E, E.Var(TEXT("RightScreenPivot")), ScrScaleV);
@@ -65,6 +67,7 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
     FK2Val ShufT       = E.Float(1.0f) - (E.Var(TEXT("ShuffleTimer")) / 1.05f);
     FK2Val ShufEnv     = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Sin"), { ShufT * 3.14159265f });
     FK2Val ShufSeed    = K2Ops::IntToFloat(E, E.Var(TEXT("ShuffleSeqCount"))) * 1.73f;
+    FK2Val NowSec      = E.Local(TEXT("L_NowSec"), E.Call(UGameplayStatics::StaticClass(), TEXT("GetTimeSeconds")));
 
     // 4. Animate 3 candelabra eyes (lids part when Side B && RepFamRuleGauge >= i+1)
     for (int32 i = 0; i < 3; ++i) {
@@ -82,7 +85,7 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
         K2Ops::SetComponentRelRot(E, E.Var(LWN), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(0.0f), E.Var(EAN) * -46.0f));
     }
 
-    // 5. Animate 3 shot glasses: chaos shuffle + vanish/appear + rising liquid + hover lift/ring + badge sync
+    // 5. Animate 3 shot glasses + DGR-style floating/bobbing/hovering GlassBadges
     const float TickShotXs[3] = { 24.0f, 0.0f, -24.0f };
     for (int32 i = 0; i < 3; ++i) {
         const FName GN(*FString::Printf(TEXT("ShotGlass%d"),       i));
@@ -147,8 +150,36 @@ bool BuildBarCounterTick(UBlueprint* BP, FK2Diag& Diag) {
 
         K2Ops::SetComponentVisibility(E, E.Var(RN), WantLift);
         FK2Val AnimReady = E.BoolAnd(!IsShuf, E.Var(TEXT("RefillElapsed")) >= 0.32f);
-        K2Ops::SetComponentVisibility(E, E.Var(BdgN), E.BoolAnd(Alive, E.BoolAnd(E.Var(WdgN), AnimReady)));
+        FK2Val ShowBadge = E.BoolAnd(Alive, E.BoolAnd(E.Var(WdgN), AnimReady));
+        K2Ops::SetComponentVisibility(E, E.Var(BdgN), ShowBadge);
+
+        // Original DGR gentle 1.95s bob + hover lift/scale/tilt + focus highlight on visible badges
+        E.If(ShowBadge, [&] {
+            FK2Val BobPh = (NowSec * 3.22f) + (float(i) * 1.45f);
+            FK2Val BobZ  = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Sin"), { BobPh }) * 1.55f;
+            FK2Val Tilt  = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Cos"), { BobPh }) * 2.6f;
+            FK2Val BdgZ  = E.Float(27.5f) + BobZ + (E.Var(AN) * 4.5f);
+            FK2Val BdgS  = E.Float(0.115f) * (E.Float(1.0f) + (E.Var(AN) * 0.14f));
+            K2Ops::SetComponentRelLoc(E, E.Var(BdgN), K2Ops::MakeVector(E, E.Float(TickShotXs[i]), E.Float(0.0f), BdgZ));
+            K2Ops::SetComponentRelRot(E, E.Var(BdgN), K2Ops::MakeRotator(E, E.Float(0.0f), E.Float(-90.0f), Tilt));
+            K2Ops::SetComponentRelScale(E, E.Var(BdgN), K2Ops::MakeVector(E, E.Float(1.0f), BdgS, BdgS));
+            FK2Val BUO = E.CallOn(E.Var(BdgN), UWidgetComponent::StaticClass(), TEXT("GetUserWidgetObject"));
+            E.TryCast(BUO, BadgeWCls, [&](const FK2Val& BW) {
+                FK2Val WasFoc = E.ExtGet(BW, BadgeWCls, TEXT("bIsFocused"));
+                E.If(WantLift != WasFoc, [&] {
+                    E.CallOn(BW, BadgeWCls, TEXT("SetBadgeFocus"), { FK2Arg::Named(TEXT("bFocused"), WantLift) });
+                    E.CallOn(E.Var(BdgN), UWidgetComponent::StaticClass(), TEXT("RequestRenderUpdate"));
+                });
+            });
+        });
     }
+
+    // 6. Animate stepped 3D screen intoxication gain + world floating beer emblems + 3D card flight
+    E.SelfCall(TEXT("TickIntoxGainAnim"),    { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+    E.SelfCall(TEXT("TickWorldCardGainAnim"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+
+    // 7. Animate Restraint Stool (active round only) & Flower Chains (locked while seated)
+    E.SelfCall(TEXT("TickChairAndChains"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
 
     E.End();
     return !Diag.HasErrors();

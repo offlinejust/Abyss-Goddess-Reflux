@@ -38,11 +38,14 @@ inline TAsset* GetOrCreateSimpleAssetStub(const FString& PackagePath, const FStr
 // Editor-only vanilla Blueprint stubs (NEVER packaged into mod .pak)
 UBlueprint* GetOrCreateDrinksBoxStub(FString& OutErr);
 UBlueprint* GetOrCreateBartenderStub(FString& OutErr);
-UWidgetBlueprint* GetOrCreateBarOrderMenuStub(FString& OutErr);
+UWidgetBlueprint* GetOrCreateBarOrderMenuPreviewStub(FString& OutErr);
+UWidgetBlueprint* GetOrCreateBarOrderMenuStub(UWidgetBlueprint* PreviewStub, FString& OutErr);
+UWidgetBlueprint* GetOrCreateTopBarResourcesStub(FString& OutErr);
 UBlueprint* GetOrCreateJukeboxStub(FString& OutErr);
 UBlueprint* GetOrCreatePlayerControllerSpaceRigStub(FString& OutErr);
 UWidgetBlueprint* GetOrCreateUISubtitleStub(FString& OutErr);
 UWidgetBlueprint* GetOrCreateHUDSubtitlesStub(UWidgetBlueprint* UISubtitleStub, FString& OutErr);
+UWidgetBlueprint* GetOrCreateHUDSpaceRigStub(FString& OutErr);
 UBlueprint* GetOrCreateNativeHoldStub(FString& OutErr);
 UBlueprint* GetOrCreateLibIntoxicationStub(FString& OutErr);
 UBlueprint* GetOrCreateBarGlassPhysicsBaseStub(FString& OutErr);

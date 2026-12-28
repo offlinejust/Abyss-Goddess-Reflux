@@ -12,6 +12,33 @@
 
 namespace DGRK2 {
 
+namespace {
+
+struct FBeerMappingRow {
+    int32 Id;
+    const TCHAR* Icon;
+    const TCHAR* Asset;
+    const TCHAR* MatchSubStr;
+    int32 SpecialSkillID;
+};
+
+static const FBeerMappingRow kDGRBeers[12] = {
+    { 10,  TEXT("Icons_OilyOafBrew_Label"),      TEXT("Drink_1st_OilyOafBrew"),       TEXT("OilyOaf"),        0  },
+    { 20,  TEXT("Icons_GlyphidSlammer_Label"),   TEXT("Drink_1st_GlyphidSlammer"),    TEXT("GlyphidSlammer"), 0  },
+    { 30,  TEXT("Icons_LeafLoverSpecial_Label"), TEXT("Drink_1st_LeafloversSpecial"), TEXT("Leaflover"),      0  },
+    { 40,  TEXT("Icons_Blackout_Stout_Label"),   TEXT("Drink_2nd_BlackoutStout"),     TEXT("BlackoutStout"),  0  },
+    { 50,  TEXT("Icons_WormholeSpecial_Label"),  TEXT("Drink_2nd_WormholeSpecial"),   TEXT("Wormhole"),       8  },
+    { 60,  TEXT("Icons_BlackreachBlonde_Label"), TEXT("Drink_2nd_BlackreachBlonde"),  TEXT("Blackreach"),     5  },
+    { 70,  TEXT("Icons_MacteraBrew_Label"),      TEXT("Drink_2nd_MacteraBrew"),       TEXT("Mactera"),        9  },
+    { 80,  TEXT("Icons_FlintlockeDelight_Label"),TEXT("Drink_2nd_FlintlockesDelight"),TEXT("Flintlocke"),     6  },
+    { 90,  TEXT("Icons_BurningLove_Label"),      TEXT("Drink_2nd_BurningLove"),       TEXT("BurningLove"),    4  },
+    { 100, TEXT("Icons_RandoWeisser_Label"),     TEXT("Drink_2nd_RandoWeisser"),      TEXT("RandoWeisser"),   10 },
+    { 110, TEXT("Icons_Malt_Rockbearer_Label"),  TEXT("Drink_2nd_MaltRockbearer"),    TEXT("MaltRockbearer"), 7  },
+    { 120, TEXT("Icons_BlacklockLager_Label"),   TEXT("Drink_2nd_BlacklockLager"),    TEXT("BlacklockLager"), 0  },
+};
+
+} // namespace
+
 UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
     UDataTable* LocBarFemmeDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Bar_Femme.DT_DGR_Loc_Bar_Femme"), OutErr);
     UDataTable* LocBattleDT   = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Loc_Battle.DT_DGR_Loc_Battle"), OutErr);
@@ -151,6 +178,19 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                 F.Set(TEXT("LocalizedText"), Txt);
             });
         }
+        // Normalize CJK/Unicode Roman numeral glyphs (U+2160..U+2164) unsupported by Amarante/Oswald fonts to ASCII
+        F.If(F.Var(TEXT("bFound")), [&] {
+            struct FRomanFix { const TCHAR* Uni; const TCHAR* Ascii; };
+            static const FRomanFix Fixes[] = {
+                { TEXT("\u2160"), TEXT("I") }, { TEXT("\u2161"), TEXT("II") }, { TEXT("\u2162"), TEXT("III") },
+                { TEXT("\u2163"), TEXT("IV") }, { TEXT("\u2164"), TEXT("V") },
+            };
+            for (const FRomanFix& RF : Fixes) {
+                F.Set(TEXT("LocalizedText"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Replace"), {
+                    F.Var(TEXT("LocalizedText")), F.Str(RF.Uni), F.Str(RF.Ascii),
+                }));
+            }
+        });
         F.End();
     }
 
@@ -190,40 +230,27 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         F.End();
     }
 
-    // 5. GetDrinkDisplayInfo(DrinkID, CultureOverride) -> (Name, IconPath, Alcohol)
+    // 5. GetDrinkDisplayInfo(DrinkID, CultureOverride) -> (Name, Description, IconPath, Alcohol)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetDrinkDisplayInfo"), Diag, {
             FK2ParamSpec::In(TEXT("DrinkID"),         IntT),
             FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
             FK2ParamSpec::Out(TEXT("Name"),           StrT),
+            FK2ParamSpec::Out(TEXT("Description"),    StrT),
             FK2ParamSpec::Out(TEXT("IconPath"),       StrT),
             FK2ParamSpec::Out(TEXT("Alcohol"),        IntT),
         });
-        F.Set(TEXT("Name"),     TEXT(""));
-        F.Set(TEXT("IconPath"), TEXT(""));
-        F.Set(TEXT("Alcohol"),  0);
+        F.Set(TEXT("Name"),        TEXT(""));
+        F.Set(TEXT("Description"), TEXT(""));
+        F.Set(TEXT("IconPath"),    TEXT(""));
+        F.Set(TEXT("Alcohol"),     0);
         F.If(F.Param(TEXT("DrinkID")) > 0, [&] {
             F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Param(TEXT("DrinkID"))), [&](const FK2Val& Row) {
                 F.Set(TEXT("Name"),    Row.Field(TEXT("DRGBeerName")));
                 F.Set(TEXT("Alcohol"), Row.Field(TEXT("Alcohol")));
 
-                struct FBeerAssetMap { int32 Id; const TCHAR* Icon; const TCHAR* Asset; };
-                static const FBeerAssetMap Beers[12] = {
-                    { 10,  TEXT("Icons_OilyOafBrew_Label"),      TEXT("Drink_1st_OilyOafBrew") },
-                    { 20,  TEXT("Icons_GlyphidSlammer_Label"),   TEXT("Drink_1st_GlyphidSlammer") },
-                    { 30,  TEXT("Icons_LeafLoverSpecial_Label"), TEXT("Drink_1st_LeafloversSpecial") },
-                    { 40,  TEXT("Icons_Blackout_Stout_Label"),   TEXT("Drink_2nd_BlackoutStout") },
-                    { 50,  TEXT("Icons_WormholeSpecial_Label"),  TEXT("Drink_2nd_WormholeSpecial") },
-                    { 60,  TEXT("Icons_BlackreachBlonde_Label"), TEXT("Drink_2nd_BlackreachBlonde") },
-                    { 70,  TEXT("Icons_MacteraBrew_Label"),      TEXT("Drink_2nd_MacteraBrew") },
-                    { 80,  TEXT("Icons_FlintlockeDelight_Label"),TEXT("Drink_2nd_FlintlockesDelight") },
-                    { 90,  TEXT("Icons_BurningLove_Label"),      TEXT("Drink_2nd_BurningLove") },
-                    { 100, TEXT("Icons_RandoWeisser_Label"),     TEXT("Drink_2nd_RandoWeisser") },
-                    { 110, TEXT("Icons_Malt_Rockbearer_Label"),  TEXT("Drink_2nd_MaltRockbearer") },
-                    { 120, TEXT("Icons_BlacklockLager_Label"),   TEXT("Drink_2nd_BlacklockLager") },
-                };
                 F.Local(TEXT("DrPath"), F.Str(TEXT("")));
-                for (const FBeerAssetMap& B : Beers) {
+                for (const FBeerMappingRow& B : kDGRBeers) {
                     F.If(F.Param(TEXT("DrinkID")) == B.Id, [&] {
                         F.Set(TEXT("IconPath"), F.Str(FString::Printf(TEXT("/Game/GameElements/Bar/Assets/%s.%s"), B.Icon, B.Icon)));
                         F.Set(TEXT("DrPath"),   F.Str(FString::Printf(TEXT("/Game/GameElements/Bar/Drinkables/%s.%s"), B.Asset, B.Asset)));
@@ -234,6 +261,8 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
                     F.If(DA.IsValidObj(), [&] {
                         FK2Val LocS = K2Ops::TextToString(F, F.ExtGet(DA, UDrinkableDataAsset::StaticClass(), TEXT("DrinkableName")));
                         F.If(K2Ops::StringLength(F, LocS) > 0, [&] { F.Set(TEXT("Name"), LocS); });
+                        FK2Val DescS = K2Ops::TextToString(F, F.ExtGet(DA, UDrinkableDataAsset::StaticClass(), TEXT("DrinkableDescription")));
+                        F.If(K2Ops::StringLength(F, DescS) > 0, [&] { F.Set(TEXT("Description"), DescS); });
                     });
                 });
             });
@@ -418,6 +447,202 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
         { TEXT("SoulCapLabel"),   TEXT("Вместимость душ: "),  TEXT("Soul Capacity: ") },
     };
     EmitLocalizedBundle(TEXT("GetLevelUpToastStrings"), ToastStrs, UE_ARRAY_COUNT(ToastStrs));
+
+    // 10. GetV11UIStrings(CultureOverride) -> localized RU/EN strings for bar menu extensions, resource tooltip & help drawer
+    static const FLocalizedPair V11Strs[] = {
+        { TEXT("SpaceRigResetWarning"),  TEXT("Внимание: пересоздание Space Rig сбрасывает прогресс и монеты мода"), TEXT("Note: Reloading Space Rig resets mod progress and Hell Coins") },
+        { TEXT("TopBarCoinsTooltip"),    TEXT("Монеты ада DGR (сбрасываются при пересоздании Space Rig)"),           TEXT("DGR Hell Coins (reset on Space Rig reload)") },
+        { TEXT("DrinkCardHeader"),       TEXT("В РУЛЕТКЕ DGR"),                                                      TEXT("IN DGR ROULETTE") },
+        { TEXT("DrinkCardAlcPrefix"),    TEXT("Опьянение: "),                                                        TEXT("Intoxication: ") },
+        { TEXT("DrinkCardFollowFemme"),  TEXT("как у Фамм"),                                                         TEXT("matches Femme") },
+        { TEXT("BasePoolCardsTitle"),    TEXT("Базовые карты трюков"),                                               TEXT("Core Trick Cards") },
+        { TEXT("BasePoolCardsDesc"),     TEXT("70% Проверка (открыть стопку) · 20% В две руки (2 стопки) · 10% Охлаждение (-2)"), TEXT("70% Check (reveal shot) · 20% Two Hands (2 shots) · 10% Cool Off (-2)") },
+        { TEXT("SpecialCardPrefix"),     TEXT("Особая карта: "),                                                     TEXT("Special Card: ") },
+        { TEXT("HelpDrawerTitle"),       TEXT("СПРАВКА И ПРАВИЛА DGR"),                                              TEXT("DGR HELP & RULES") },
+        { TEXT("HelpCloseLabel"),        TEXT("Закрыть [ESC]"),                                                      TEXT("Close [ESC]") },
+        { TEXT("HelpResetSectionTitle"), TEXT("Прогресс, монеты и Space Rig"),                                       TEXT("Progress, Coins & Space Rig") },
+        { TEXT("HelpResetSectionBody"),     TEXT("Прогресс, уровень печени, души и монеты ада хранятся в текущем Space Rig и сбрасываются при его пересоздании. Обналичивайте монеты ада в кредиты DRG в меню бара!"), TEXT("Progress, liver level, souls, and Hell Coins persist only in the current Space Rig and reset when it reloads. Cash out Hell Coins into DRG credits at the bar menu!") },
+        { TEXT("CardCostPrefix"),           TEXT("\nСтоимость: "),                                                       TEXT("\nCost: ") },
+        { TEXT("CardNotEnoughCoinsPrefix"), TEXT("\nНе хватает монет: "),                                                TEXT("\nNot enough coins: ") },
+        { TEXT("SurrenderPrompt"),          TEXT("СДАТЬСЯ"),                                                             TEXT("SURRENDER RUN") },
+        { TEXT("SurrenderBtn"),             TEXT("СДАТЬСЯ"),                                                             TEXT("SURRENDER") },
+    };
+    EmitLocalizedBundle(TEXT("GetV11UIStrings"), V11Strs, UE_ARRAY_COUNT(V11Strs));
+
+    // 10b. LocalizeSystemNotice(InNotice, CultureOverride) -> translates Russian runtime bar notices for non-RU clients
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("LocalizeSystemNotice"), Diag, {
+            FK2ParamSpec::In(TEXT("InNotice"),        StrT),
+            FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
+            FK2ParamSpec::Out(TEXT("LocalizedNotice"), StrT),
+        });
+        F.Set(TEXT("LocalizedNotice"), F.Param(TEXT("InNotice")));
+        FK2Val Col;
+        F.SelfCall(TEXT("ResolveDGRLocale"), {
+            FK2Arg::Named(TEXT("InCulture"), F.Param(TEXT("CultureOverride"))),
+            FK2Arg::Out(Col, TEXT("LocaleColumn")),
+        });
+        F.If(!K2Ops::StringEqualsIgnoreCase(F, Col, F.Str(TEXT("ru"))), [&] {
+            FK2Val S = F.Param(TEXT("InNotice"));
+            struct FNoticeMap { const TCHAR* RuSub; const TCHAR* EnFull; };
+            static const FNoticeMap Maps[] = {
+                { TEXT("Дождитесь окончания разлива"),  TEXT("Wait for beer pouring to finish") },
+                { TEXT("Инициализация профиля"),        TEXT("Initializing profile, please try again") },
+                { TEXT("Профиль ещё не зарегистрирован"), TEXT("Profile not registered yet, please retry") },
+                { TEXT("Менеджер игры недоступен"),     TEXT("Game manager unavailable — entry fee refunded") },
+                { TEXT("Ошибка регистрации профиля"),   TEXT("Profile registration error — entry fee refunded") },
+                { TEXT("Ошибка оплаты входа"),          TEXT("Entry payment error (SaveGame unavailable)") },
+                { TEXT("Ошибка начисления кредитов"),   TEXT("Credits payout error") },
+            };
+            F.If(K2Ops::StringContains(F, S, F.Str(TEXT("Недостаточно кредитов (нужно "))), [&] {
+                F.Set(TEXT("LocalizedNotice"), F.Call(UKismetStringLibrary::StaticClass(), TEXT("Replace"), {
+                    FK2Arg::Named(TEXT("SourceString"), S),
+                    FK2Arg::Named(TEXT("From"), F.Str(TEXT("Недостаточно кредитов (нужно "))),
+                    FK2Arg::Named(TEXT("To"),   F.Str(TEXT("Not enough credits (need "))),
+                }));
+            });
+            for (const FNoticeMap& M : Maps) {
+                F.If(K2Ops::StringContains(F, S, F.Str(M.RuSub)), [&] {
+                    F.Set(TEXT("LocalizedNotice"), F.Str(M.EnFull));
+                });
+            }
+        });
+        F.End();
+    }
+
+    // 11. GetBarDrinkCardMapping(DrinkAssetName, CultureOverride) -> DGR roulette drink & trick card mapping for DRG bar menu
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetBarDrinkCardMapping"), Diag, {
+            FK2ParamSpec::In(TEXT("DrinkAssetName"),  StrT),
+            FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
+            FK2ParamSpec::Out(TEXT("bIsDGRDrink"),    BoolT),
+            FK2ParamSpec::Out(TEXT("DrinkID"),        IntT),
+            FK2ParamSpec::Out(TEXT("AlcoholText"),    StrT),
+            FK2ParamSpec::Out(TEXT("SpecialSkillID"), IntT),
+            FK2ParamSpec::Out(TEXT("CardName"),       StrT),
+            FK2ParamSpec::Out(TEXT("CardDesc"),       StrT),
+            FK2ParamSpec::Out(TEXT("CardIconPath"),   StrT),
+        });
+        F.Set(TEXT("bIsDGRDrink"),    false);
+        F.Set(TEXT("DrinkID"),        0);
+        F.Set(TEXT("AlcoholText"),    TEXT(""));
+        F.Set(TEXT("SpecialSkillID"), 0);
+        F.Set(TEXT("CardName"),       TEXT(""));
+        F.Set(TEXT("CardDesc"),       TEXT(""));
+        F.Set(TEXT("CardIconPath"),   TEXT(""));
+
+        FK2Val InName = F.Param(TEXT("DrinkAssetName"));
+        F.If(K2Ops::StringLength(F, InName) > 0, [&] {
+            F.Local(TEXT("L_DID"), F.Int(0));
+            F.Local(TEXT("L_SID"), F.Int(0));
+            for (const FBeerMappingRow& S : kDGRBeers) {
+                F.If(K2Ops::StringContains(F, InName, F.Str(S.MatchSubStr)), [&] {
+                    F.Set(TEXT("L_DID"), S.Id);
+                    F.Set(TEXT("L_SID"), S.SpecialSkillID);
+                });
+            }
+            F.If(F.Var(TEXT("L_DID")) > 0, [&] {
+                F.Set(TEXT("bIsDGRDrink"),    true);
+                F.Set(TEXT("DrinkID"),        F.Var(TEXT("L_DID")));
+                F.Set(TEXT("SpecialSkillID"), F.Var(TEXT("L_SID")));
+
+                FK2Val FollowStr, BaseTitle, BaseDesc, SpecPref;
+                F.SelfCall(TEXT("GetV11UIStrings"), {
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                    FK2Arg::Out(FollowStr, TEXT("DrinkCardFollowFemme")),
+                    FK2Arg::Out(BaseTitle, TEXT("BasePoolCardsTitle")),
+                    FK2Arg::Out(BaseDesc,  TEXT("BasePoolCardsDesc")),
+                    FK2Arg::Out(SpecPref,  TEXT("SpecialCardPrefix")),
+                });
+
+                F.TryRow(DrinksDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_Drink_"), F.Var(TEXT("L_DID"))), [&](const FK2Val& Row) {
+                    FK2Val Alc = Row.Field(TEXT("Alcohol"));
+                    FK2Val AlcSigned = K2Ops::SelectString(F, Alc >= 0, F.Str(TEXT("+")) + K2Ops::IntToString(F, Alc), K2Ops::IntToString(F, Alc));
+                    F.Set(TEXT("AlcoholText"), K2Ops::SelectString(F, F.Var(TEXT("L_DID")) == 120, FollowStr, AlcSigned));
+                });
+
+                F.IfElse(F.Var(TEXT("L_SID")) > 0, [&] {
+                    FK2Val CN, CD, CI;
+                    F.SelfCall(TEXT("GetSkillCardDisplayInfo"), {
+                        FK2Arg::Named(TEXT("SkillID"),         F.Var(TEXT("L_SID"))),
+                        FK2Arg::Named(TEXT("Rank"),            F.Int(1)),
+                        FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                        FK2Arg::Out(CN, TEXT("Name")),
+                        FK2Arg::Out(CD, TEXT("Desc")),
+                        FK2Arg::Out(CI, TEXT("IconPath")),
+                    });
+                    F.Set(TEXT("CardName"),     SpecPref + CN);
+                    F.Set(TEXT("CardDesc"),     CD);
+                    F.Set(TEXT("CardIconPath"), CI);
+                }, [&] {
+                    FK2Val CI1;
+                    F.SelfCall(TEXT("GetSkillCardDisplayInfo"), {
+                        FK2Arg::Named(TEXT("SkillID"),         F.Int(1)),
+                        FK2Arg::Named(TEXT("Rank"),            F.Int(1)),
+                        FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                        FK2Arg::Out(CI1, TEXT("IconPath")),
+                    });
+                    F.Set(TEXT("CardName"),     BaseTitle);
+                    F.Set(TEXT("CardDesc"),     BaseDesc);
+                    F.Set(TEXT("CardIconPath"), CI1);
+                });
+            });
+        });
+        F.End();
+    }
+
+    // 12. GetDrinkCardTooltipByID(DrinkID, CultureOverride) -> SSOT beer description + mapped card for HUD glass hover
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("GetDrinkCardTooltipByID"), Diag, {
+            FK2ParamSpec::In(TEXT("DrinkID"),         IntT),
+            FK2ParamSpec::In(TEXT("CultureOverride"), StrT),
+            FK2ParamSpec::Out(TEXT("bFound"),         BoolT),
+            FK2ParamSpec::Out(TEXT("DrinkName"),      StrT),
+            FK2ParamSpec::Out(TEXT("DrinkDesc"),      StrT),
+            FK2ParamSpec::Out(TEXT("AlcoholText"),    StrT),
+            FK2ParamSpec::Out(TEXT("CardName"),       StrT),
+            FK2ParamSpec::Out(TEXT("CardDesc"),       StrT),
+        });
+        F.Set(TEXT("bFound"),      false);
+        F.Set(TEXT("DrinkName"),   TEXT(""));
+        F.Set(TEXT("DrinkDesc"),   TEXT(""));
+        F.Set(TEXT("AlcoholText"), TEXT(""));
+        F.Set(TEXT("CardName"),    TEXT(""));
+        F.Set(TEXT("CardDesc"),    TEXT(""));
+
+        FK2Val InID = F.Param(TEXT("DrinkID"));
+        F.If(InID > 0, [&] {
+            F.Local(TEXT("L_MatchAsset"), F.Str(TEXT("")));
+            for (const FBeerMappingRow& B : kDGRBeers) {
+                F.If(InID == B.Id, [&] { F.Set(TEXT("L_MatchAsset"), B.Asset); });
+            }
+            F.If(K2Ops::StringLength(F, F.Var(TEXT("L_MatchAsset"))) > 0, [&] {
+                FK2Val DN, DD;
+                F.SelfCall(TEXT("GetDrinkDisplayInfo"), {
+                    FK2Arg::Named(TEXT("DrinkID"),         InID),
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                    FK2Arg::Out(DN, TEXT("Name")),
+                    FK2Arg::Out(DD, TEXT("Description")),
+                });
+                FK2Val IsDGR, AlcT, CN, CD;
+                F.SelfCall(TEXT("GetBarDrinkCardMapping"), {
+                    FK2Arg::Named(TEXT("DrinkAssetName"),  F.Var(TEXT("L_MatchAsset"))),
+                    FK2Arg::Named(TEXT("CultureOverride"), F.Param(TEXT("CultureOverride"))),
+                    FK2Arg::Out(IsDGR, TEXT("bIsDGRDrink")),
+                    FK2Arg::Out(AlcT,  TEXT("AlcoholText")),
+                    FK2Arg::Out(CN,    TEXT("CardName")),
+                    FK2Arg::Out(CD,    TEXT("CardDesc")),
+                });
+                F.Set(TEXT("bFound"),      IsDGR);
+                F.Set(TEXT("DrinkName"),   DN);
+                F.Set(TEXT("DrinkDesc"),   DD);
+                F.Set(TEXT("AlcoholText"), AlcT);
+                F.Set(TEXT("CardName"),    CN);
+                F.Set(TEXT("CardDesc"),    CD);
+            });
+        });
+        F.End();
+    }
 
     if (Diag.HasErrors() || !FK2Emitter::CompileBlueprint(BP, Diag) || !FK2Emitter::SaveBlueprint(BP, Diag)) {
         OutErr = Diag.FormatSummary();

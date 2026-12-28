@@ -1951,8 +1951,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(HasCoinBox && HasIWBox && HasIWIcon, TEXT("W_DGR_ScreenRight has sized BoxCoinIcon, BoxIronWillIcon, ImgIronWillIcon"));
                 Check(CoinClipOk && CoinScaleOk, TEXT("W_DGR_ScreenRight BoxCoinIcon clips and scales ImgCoinIcon >= 1.8x"));
                 Check(IWBlueOk, TEXT("W_DGR_ScreenRight ImgIronWillIcon is canonical DRG cyan-blue (B > R)"));
-                Check(CoinBoxW >= 107.0f && IWBoxW >= 107.0f && CoinFontSz >= 78 && IWFontSz >= 78,
-                      FString::Printf(TEXT("W_DGR_ScreenRight +50%% sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
+                Check(CoinBoxW >= 70.0f && IWBoxW >= 62.0f && CoinFontSz >= 54 && IWFontSz >= 54,
+                      FString::Printf(TEXT("W_DGR_ScreenRight fixed-band sizes: CoinBox=%.0f IWBox=%.0f CoinFont=%d IWFont=%d"),
                                       CoinBoxW, IWBoxW, CoinFontSz, IWFontSz));
             }
 
@@ -2050,12 +2050,12 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AActor* Cr23 = World->SpawnActor<AActor>(CoreCls23, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
                 AActor* Fm23 = World->SpawnActor<AActor>(FemCls23, FVector(2323.0f, -775.4f, -693.0f), FRotator(0.0f, 90.0f, 0.0f), SpawnParams);
 
-                // Validate Candelabra moved closer to dwarf (Y <= -20.0)
+                // Validate Candelabra positioned near left monitor clear of 1P choice hands (Y >= 20.0 in Side-B tray space)
                 if (BC23) {
                     TArray<UStaticMeshComponent*> SMCs;
                     BC23->GetComponents<UStaticMeshComponent>(SMCs);
                     bool FoundCand = false;
-                    float CandY = 999.0f;
+                    float CandY = -999.0f;
                     for (UStaticMeshComponent* SMC : SMCs) {
                         if (SMC && SMC->GetName() == TEXT("Candelabra")) {
                             FoundCand = true;
@@ -2063,8 +2063,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                             break;
                         }
                     }
-                    Check(FoundCand && CandY <= -20.0f,
-                          FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned close to dwarf (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
+                    Check(FoundCand && CandY >= 20.0f,
+                          FString::Printf(TEXT("BP_DGR_BarCounter Candelabra positioned near left monitor (found=%d Y=%.1f)"), FoundCand ? 1 : 0, CandY));
                 }
 
                 // Validate WidgetComponent templates on BarCounter (2 side screens + 3 floating GlassBadges; 3D cards moved to ITM_DGR_ShotGlass_Item)
@@ -2075,10 +2075,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     const FString WName = WC->GetName();
                     if (WName.StartsWith(TEXT("GlassBadge"))) {
                         Check(WC->GetWidgetSpace() == EWidgetSpace::World &&
-                              WC->GetDrawSize().Equals(FVector2D(256.0f, 256.0f), 0.1f) &&
+                              WC->GetDrawSize().Equals(FVector2D(320.0f, 320.0f), 0.1f) &&
                               WC->GetManuallyRedraw() &&
                               FMath::IsNearlyEqual(WC->GetRelativeRotation().Yaw, -90.0f, 1.0f),
-                              FString::Printf(TEXT("%s config World/256x256/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
+                              FString::Printf(TEXT("%s config World/320x320/manualRedraw/Yaw=-90 (space=%d draw=%.0fx%.0f yaw=%.1f)"),
                                               *WName, (int32)WC->GetWidgetSpace(), WC->GetDrawSize().X, WC->GetDrawSize().Y,
                                               WC->GetRelativeRotation().Yaw));
                     } else {
