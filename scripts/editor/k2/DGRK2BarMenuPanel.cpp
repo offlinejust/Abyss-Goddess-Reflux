@@ -330,6 +330,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         F.End();
     }
 
+    FK2Builder::BeginFunction(WBP, TEXT("SetDevModeVisible"), Diag, { FK2ParamSpec::In(TEXT("bEnabled"), BoolT) }).End();
+
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }

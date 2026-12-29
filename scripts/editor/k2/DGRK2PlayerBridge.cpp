@@ -101,6 +101,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepHandCanUse"),           BoolArrT, TEXT(""),      true, false);
     AddV(TEXT("RepPlayerHandLimit"),      IntT,     TEXT("4"),     true, false);
     AddV(TEXT("RepCombatHudRevision"),    IntT,     TEXT("0"),     true, true);
+    AddV(TEXT("bRepDevModeEnabled"),      BoolT,    TEXT("false"), true, true);
     AddV(TEXT("bHelpDrawerOpen"),         BoolT,    TEXT("false"), false, false);
 
     // Pre-declare Client RPCs & helper events
@@ -599,10 +600,28 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                     FK2Arg::Named(TEXT("CurrentLP"),       Ev.Var(TEXT("RepCurrentLP"))),
                     FK2Arg::Named(TEXT("AlcPenalty"),      Ev.Var(TEXT("RepAlcPenalty"))),
                 });
+                Ev.CallOn(Ev.Var(TEXT("InjectedBarMenuPanel")), PanelClass, TEXT("SetDevModeVisible"), {
+                    FK2Arg::Named(TEXT("bEnabled"), Ev.Var(TEXT("bRepDevModeEnabled"))),
+                });
             });
         });
         Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         Ev.End();
+    }
+    {
+        FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bRepDevModeEnabled"), Diag);
+        FK2Val DevOn = R.Var(TEXT("bRepDevModeEnabled"));
+        R.If(R.Var(TEXT("PlayerHUDWidget")).IsValidObj(), [&] {
+            R.CallOn(R.Var(TEXT("PlayerHUDWidget")), PHUDClass, TEXT("SetDevModeVisible"), {
+                FK2Arg::Named(TEXT("bEnabled"), DevOn),
+            });
+        });
+        R.If(R.Var(TEXT("InjectedBarMenuPanel")).IsValidObj(), [&] {
+            R.CallOn(R.Var(TEXT("InjectedBarMenuPanel")), PanelClass, TEXT("SetDevModeVisible"), {
+                FK2Arg::Named(TEXT("bEnabled"), DevOn),
+            });
+        });
+        R.End();
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"), Diag);

@@ -53,6 +53,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         FK2Val PS  = F.Param(TEXT("RequesterPS"));
         FK2Val SID = F.Param(TEXT("SkillID"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return F.BoolAnd(SID >= 1, SID <= 10); },
             [&] { return PS.IsValidObj(); },
@@ -87,6 +88,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return PS.IsValidObj(); },
             [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
@@ -116,6 +118,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return PS.IsValidObj(); },
             [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
@@ -149,6 +152,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return PS.IsValidObj(); },
             [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
@@ -189,7 +193,11 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
             FK2ParamSpec::In(TEXT("RequesterPS"), PST),
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
-        F.IfAnd({ [&] { return !F.Var(TEXT("bRoundActive")); }, [&] { return PS.IsValidObj(); } }, [&] {
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
+            [&] { return !F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+        }, [&] {
             FK2Val RegK;
             F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
                 F.SelfCall(TEXT("AddPlayerLiverXP"), {
@@ -264,6 +272,7 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
 
     UButton* BtnDev = UI.AddStandardButton(TEXT("BtnDevCardsToggle"), TEXT("TxtDevCardsToggle"), TEXT("DEV"), 13, FMargin(8.0f, 3.0f));
     BtnDev->IsFocusable = false;
+    BtnDev->SetVisibility(ESlateVisibility::Collapsed);
     if (UHorizontalBoxSlot* HS = RowActions->AddChildToHorizontalBox(BtnDev)) {
         HS->SetPadding(FMargin(6.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
@@ -343,6 +352,18 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
 
 void AddDevCheatEventsOnPlayerHUD(UWidgetBlueprint* WBP, UClass* BridgeClass, FK2Diag& Diag) {
     {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SetDevModeVisible"), Diag, {
+            FK2ParamSpec::In(TEXT("bEnabled"), FK2Emitter::PinBool()),
+        });
+        FK2Val En = F.Param(TEXT("bEnabled"));
+        SetWidgetVisibilityIf(F, TEXT("BtnDevCardsToggle"), En, ESlateVisibility::Visible);
+        F.If(!En, [&] {
+            F.Set(TEXT("bDevCardsOpen"), false);
+            SetWidgetVisibility(F, TEXT("BoxDevCards"), ESlateVisibility::Collapsed);
+        });
+        F.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevCardsToggle"), Diag);
         Ev.Set(TEXT("bDevCardsOpen"), !Ev.Var(TEXT("bDevCardsOpen")));
         SetWidgetVisibilityIf(Ev, TEXT("BoxDevCards"), Ev.Var(TEXT("bDevCardsOpen")), ESlateVisibility::Visible);
@@ -397,6 +418,7 @@ void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) 
     if (!MainVBox) return;
     UButton* BtnMax = UI.AddStandardButton(TEXT("BtnDevMaxLiver"), TEXT("TxtDevMaxLiver"), TEXT("DEV: Макс. печень"), 11, FMargin(10.0f, 3.0f));
     BtnMax->IsFocusable = false;
+    BtnMax->SetVisibility(ESlateVisibility::Collapsed);
     if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(BtnMax)) {
         VS->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 0.0f));
         VS->SetHorizontalAlignment(HAlign_Center);
@@ -404,6 +426,13 @@ void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) 
 }
 
 void AddDevCheatEventsOnBarMenu(UWidgetBlueprint* PanelWBP, UClass* BridgeClass, FK2Diag& Diag) {
+    {
+        FK2Builder F = FK2Builder::BeginFunction(PanelWBP, TEXT("SetDevModeVisible"), Diag, {
+            FK2ParamSpec::In(TEXT("bEnabled"), FK2Emitter::PinBool()),
+        });
+        SetWidgetVisibilityIf(F, TEXT("BtnDevMaxLiver"), F.Param(TEXT("bEnabled")), ESlateVisibility::Visible);
+        F.End();
+    }
     FK2Builder Ev = FK2Builder::BeginCustomEvent(PanelWBP, TEXT("HandleDevMaxLiverClicked"), Diag);
     Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
         Ev.CallOn(Br, BridgeClass, TEXT("Server_DevMaxLiver"));

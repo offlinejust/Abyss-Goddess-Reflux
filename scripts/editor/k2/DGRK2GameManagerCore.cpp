@@ -168,6 +168,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     F.TryCast(F.CallOn(PS, AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
                         FK2Val Br = F.SpawnActor(C.Bridge, K2Ops::MakeTransform(F, FVector::ZeroVector), { FK2Arg::Named(TEXT("Owner"), PC) });
                         F.ExtSet(Br, C.Bridge, TEXT("OwnerPlayerState"), PS);
+                        F.ExtSet(Br, C.Bridge, TEXT("bRepDevModeEnabled"), F.Var(TEXT("bDevModeEnabled")));
                         FK2Val RegK;
                         F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
                             F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), RegK);
@@ -443,6 +444,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2Arg::Named(TEXT("InGM"), Ev.Self()), FK2Arg::Named(TEXT("InDeck"), Deck), FK2Arg::Named(TEXT("InCore"), Core),
         });
         Ev.Print(Ev.Str(TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController, CoinFlipActor and SoulAndRabbitManager spawned")), false);
+        Ev.SelfCall(TEXT("BindChatCommandsOnServer"));
         K2Ops::SetSelfTimer(Ev, TEXT("TickFemmeIdleSoberingTimer"), Ev.Float(0.25f), true);
         Ev.End();
     }

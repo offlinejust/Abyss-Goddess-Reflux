@@ -474,6 +474,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     StubFn(TEXT("UpdateHandVisualState"), { FK2ParamSpec::In(TEXT("bIsLeft"), BoolT) });
     StubFn(TEXT("SyncChoiceModeUI"));
     StubFn(TEXT("SyncShotGlassCardHighlights"));
+    StubFn(TEXT("SetDevModeVisible"), { FK2ParamSpec::In(TEXT("bEnabled"), BoolT) });
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
@@ -561,6 +562,11 @@ bool FinalizePlayerHUD(
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
                         });
+#if DGR_ENABLE_DEV_CHEATS
+                        F.SelfCall(TEXT("SetDevModeVisible"), {
+                            FK2Arg::Named(TEXT("bEnabled"), F.ExtGet(Br, C.Bridge, TEXT("bRepDevModeEnabled"))),
+                        });
+#endif
                         F.SelfCall(TEXT("RebindDwarfSubtitles"));
 
                         F.Set(TEXT("L_Phase"), F.ExtGet(Cr, C.Core, TEXT("BattlePhase")));

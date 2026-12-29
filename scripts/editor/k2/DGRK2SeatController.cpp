@@ -160,7 +160,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     AddV(TEXT("bShotGlassHeld"),            BoolT,   TEXT("false"),                true, false);
     AddV(TEXT("bLocalInputLocked"),         BoolT,   TEXT("false"));
     AddV(TEXT("LastPlayedGestureName"),     StrT,    TEXT(""),                     true, false);
-    AddV(TEXT("SeatLocation"),              VecT,    TEXT("2312.6,-603.0,-625.0"));
+    AddV(TEXT("SeatLocation"),              VecT,    TEXT("2312.6,-603.0,-612.6"));
     AddV(TEXT("BystanderDisplaceLocation"), VecT,    TEXT("2312.6,-485.0,-625.0"));
     AddV(TEXT("SeatRotation"),              RotT,    TEXT("0.0,-90.0,0.0"));
     AddV(TEXT("BaseControlRotation"),       RotT,    TEXT("-15.8,-90.0,0.0"));
@@ -439,11 +439,11 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
 
         F.SelfCall(TEXT("ClearConflictingDrinkEffectsAndMug"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
         F.SelfCall(TEXT("DisplaceBystandersFromSeat"),         { FK2Arg::Named(TEXT("SeatedChar"), Ch) });
+        F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), { FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))) });
         F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocationAndRotation"), {
             FK2Arg::Named(TEXT("NewLocation"), F.Var(TEXT("SeatLocation"))), FK2Arg::Named(TEXT("NewRotation"), F.Var(TEXT("SeatRotation"))),
             FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
         });
-        F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), { FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))) });
         F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("SetCameraMode"), { FK2Arg::Named(TEXT("NewCameraMode"), F.Enum(StaticEnum<ECharacterCameraMode>(), static_cast<int64>(ECharacterCameraMode::FirstPerson))) });
         F.Set(TEXT("SeatedCharacter"),   Ch);
         F.Set(TEXT("SeatedPlayerState"), F.ExtGet(Ch, APawn::StaticClass(), TEXT("PlayerState")));

@@ -326,6 +326,60 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             }
         }
         Check(bHoverExpandOk, TEXT("v1.2 W_DGR_DrinkCardInfo: starts compact, expands to full R1..R4 on hover, collapses back on leave"));
+
+        // 8. Chat commands (/agr dev, /agr help, cheats) + default Collapsed DEV buttons
+        UClass* GMCls8 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+        UClass* BrCls8 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_PlayerBridge.BP_DGR_PlayerBridge_C"));
+        UClass* HudCls8 = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
+        UClass* BarCls8 = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_BarMenuPanel.W_DGR_BarMenuPanel_C"));
+        bool bChatCmdsOk = false;
+        if (GMCls8 && BrCls8) {
+            bool bGmDevDefFalse = false;
+            if (FBoolProperty* P = CastField<FBoolProperty>(GMCls8->FindPropertyByName(TEXT("bDevModeEnabled")))) {
+                bGmDevDefFalse = !P->GetPropertyValue_InContainer(GMCls8->GetDefaultObject());
+            }
+            bool bBrDevDefFalse = false;
+            if (FBoolProperty* P = CastField<FBoolProperty>(BrCls8->FindPropertyByName(TEXT("bRepDevModeEnabled")))) {
+                bBrDevDefFalse = !P->GetPropertyValue_InContainer(BrCls8->GetDefaultObject());
+            }
+            bChatCmdsOk = bGmDevDefFalse && bBrDevDefFalse &&
+                GMCls8->FindFunctionByName(TEXT("SendGreenChat")) != nullptr &&
+                GMCls8->FindFunctionByName(TEXT("SyncDevModeToAllBridges")) != nullptr &&
+                GMCls8->FindFunctionByName(TEXT("HandleAgrChatMessage")) != nullptr &&
+                GMCls8->FindFunctionByName(TEXT("BindChatCommandsOnServer")) != nullptr &&
+                BrCls8->FindFunctionByName(TEXT("OnRep_bRepDevModeEnabled")) != nullptr;
+        }
+        Check(bChatCmdsOk, TEXT("v1.2 ChatCommands: GM/Bridge bDevModeEnabled default=false + /agr chat functions exist"));
+
+        bool bDevUiCollapsedOk = false;
+        if (HudCls8 && BarCls8) {
+            UUserWidget* HW8 = CreateWidget<UUserWidget>(World, HudCls8);
+            UUserWidget* BW8 = CreateWidget<UUserWidget>(World, BarCls8);
+            if (HW8 && BW8) {
+                HW8->Initialize();
+                BW8->Initialize();
+                UWidget* BtnDev = Cast<UWidget>(GetObjProp(HW8, TEXT("BtnDevCardsToggle")));
+                UWidget* BoxDev = Cast<UWidget>(GetObjProp(HW8, TEXT("BoxDevCards")));
+                UWidget* BtnLiv = Cast<UWidget>(GetObjProp(BW8, TEXT("BtnDevMaxLiver")));
+                const bool bDefCol = BtnDev && BoxDev && BtnLiv &&
+                    BtnDev->GetVisibility() == ESlateVisibility::Collapsed &&
+                    BoxDev->GetVisibility() == ESlateVisibility::Collapsed &&
+                    BtnLiv->GetVisibility() == ESlateVisibility::Collapsed;
+                DGRK2::FDGRFunctionCall OnH(HW8, TEXT("SetDevModeVisible")); OnH.Set<bool>(TEXT("bEnabled"), true);  OnH.Exec();
+                DGRK2::FDGRFunctionCall OnB(BW8, TEXT("SetDevModeVisible")); OnB.Set<bool>(TEXT("bEnabled"), true);  OnB.Exec();
+                const bool bShown = BtnDev && BtnLiv &&
+                    BtnDev->GetVisibility() == ESlateVisibility::Visible &&
+                    BtnLiv->GetVisibility() == ESlateVisibility::Visible;
+                DGRK2::FDGRFunctionCall OffH(HW8, TEXT("SetDevModeVisible")); OffH.Set<bool>(TEXT("bEnabled"), false); OffH.Exec();
+                DGRK2::FDGRFunctionCall OffB(BW8, TEXT("SetDevModeVisible")); OffB.Set<bool>(TEXT("bEnabled"), false); OffB.Exec();
+                const bool bHiddenAgain = BtnDev && BoxDev && BtnLiv &&
+                    BtnDev->GetVisibility() == ESlateVisibility::Collapsed &&
+                    BoxDev->GetVisibility() == ESlateVisibility::Collapsed &&
+                    BtnLiv->GetVisibility() == ESlateVisibility::Collapsed;
+                bDevUiCollapsedOk = bDefCol && bShown && bHiddenAgain;
+            }
+        }
+        Check(bDevUiCollapsedOk, TEXT("v1.2 DevMode UI: DEV buttons Collapsed by default and toggle cleanly via SetDevModeVisible"));
     }
 
     return Failures;

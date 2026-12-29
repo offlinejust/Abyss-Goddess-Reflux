@@ -608,7 +608,7 @@ int32 RunSnap2Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 if (FStructProperty* PRot = CastField<FStructProperty>(SeatCls3->FindPropertyByName(TEXT("BaseControlRotation")))) {
                     BaseRot = *PRot->ContainerPtrToValuePtr<FRotator>(SC3);
                 }
-                const bool bSeatPosOk = SeatLoc.Equals(FVector(2312.6f, -603.0f, -625.0f), 0.5f) &&
+                const bool bSeatPosOk = SeatLoc.Equals(FVector(2312.6f, -603.0f, -612.6f), 0.5f) &&
                                         FMath::IsNearlyEqual(BaseRot.Pitch, -15.8f, 0.2f);
 
                 USceneComponent* Stool3 = Cast<USceneComponent>(GetObjS2(BC3, TEXT("RestraintStoolMesh")));
