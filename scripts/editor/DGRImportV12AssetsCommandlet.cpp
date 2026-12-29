@@ -25,6 +25,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRImportV12, Log, All);
@@ -599,6 +602,107 @@ int32 ImportPukeyKissHDPhase(const FString& RepoRoot) {
     return Errors;
 }
 
+int32 Sync3PSkeletonPhase(const FString& RepoRoot) {
+    USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
+    if (!Skel3P) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: missing /Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton"));
+        return 1;
+    }
+    const FString JsonPath = FPaths::Combine(RepoRoot, TEXT("drg_extracted/json/FSD/Content/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.json"));
+    FString JsonStr;
+    if (!FFileHelper::LoadFileToString(JsonStr, *JsonPath)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: failed to read %s"), *JsonPath);
+        return 1;
+    }
+    TArray<TSharedPtr<FJsonValue>> RootArr;
+    TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonStr);
+    if (!FJsonSerializer::Deserialize(Reader, RootArr)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: JSON parse failed for %s"), *JsonPath);
+        return 1;
+    }
+    TSharedPtr<FJsonObject> SkelObj;
+    for (const TSharedPtr<FJsonValue>& V : RootArr) {
+        TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+        if (O.IsValid() && O->GetStringField(TEXT("Type")) == TEXT("Skeleton")) {
+            SkelObj = O;
+            break;
+        }
+    }
+    if (!SkelObj.IsValid()) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: Skeleton object not found in JSON"));
+        return 1;
+    }
+    const TSharedPtr<FJsonObject>* RefObj = nullptr;
+    if (!SkelObj->TryGetObjectField(TEXT("ReferenceSkeleton"), RefObj) || !RefObj || !RefObj->IsValid()) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: ReferenceSkeleton missing in JSON"));
+        return 1;
+    }
+    const TArray<TSharedPtr<FJsonValue>>& InfoArr = (*RefObj)->GetArrayField(TEXT("FinalRefBoneInfo"));
+    const TArray<TSharedPtr<FJsonValue>>& PoseArr = (*RefObj)->GetArrayField(TEXT("FinalRefBonePose"));
+    if (InfoArr.Num() != 181 || PoseArr.Num() != 181) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: expected 181 bones, got info=%d pose=%d"), InfoArr.Num(), PoseArr.Num());
+        return 1;
+    }
+
+    USkeletalMesh* TempMesh = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+    {
+        FReferenceSkeletonModifier RefMod(TempMesh->RefSkeleton, nullptr);
+        for (int32 i = 0; i < InfoArr.Num(); ++i) {
+            const TSharedPtr<FJsonObject> B = InfoArr[i]->AsObject();
+            const TSharedPtr<FJsonObject> P = PoseArr[i]->AsObject();
+            const FString BName = B->GetStringField(TEXT("Name"));
+            const int32 ParentIdx = static_cast<int32>(B->GetNumberField(TEXT("ParentIndex")));
+            const TSharedPtr<FJsonObject> R = P->GetObjectField(TEXT("Rotation"));
+            const TSharedPtr<FJsonObject> T = P->GetObjectField(TEXT("Translation"));
+            const TSharedPtr<FJsonObject> S = P->GetObjectField(TEXT("Scale3D"));
+            FQuat Q(static_cast<float>(R->GetNumberField(TEXT("X"))),
+                    static_cast<float>(R->GetNumberField(TEXT("Y"))),
+                    static_cast<float>(R->GetNumberField(TEXT("Z"))),
+                    static_cast<float>(R->GetNumberField(TEXT("W"))));
+            Q.Normalize();
+            FVector Tr(static_cast<float>(T->GetNumberField(TEXT("X"))),
+                       static_cast<float>(T->GetNumberField(TEXT("Y"))),
+                       static_cast<float>(T->GetNumberField(TEXT("Z"))));
+            FVector Sc(static_cast<float>(S->GetNumberField(TEXT("X"))),
+                       static_cast<float>(S->GetNumberField(TEXT("Y"))),
+                       static_cast<float>(S->GetNumberField(TEXT("Z"))));
+            RefMod.Add(FMeshBoneInfo(FName(*BName), BName, ParentIdx), FTransform(Q, Tr, Sc));
+        }
+    }
+
+    if (!Skel3P->RecreateBoneTree(TempMesh)) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: RecreateBoneTree failed"));
+        return 1;
+    }
+    for (int32 i = 0; i < Skel3P->GetReferenceSkeleton().GetNum(); ++i) {
+        Skel3P->SetBoneTranslationRetargetingMode(i, EBoneTranslationRetargetingMode::Animation, false);
+    }
+    auto RegSlot = [&](const TCHAR* SlotName, const TCHAR* GroupName) {
+        Skel3P->RegisterSlotNode(FName(SlotName));
+        Skel3P->SetSlotGroupName(FName(SlotName), FName(GroupName));
+    };
+    RegSlot(TEXT("DefaultSlot"),          TEXT("DefaultGroup"));
+    RegSlot(TEXT("Idle"),                 TEXT("DefaultGroup"));
+    RegSlot(TEXT("Turning"),              TEXT("DefaultGroup"));
+    RegSlot(TEXT("Salute"),               TEXT("SaluteGroup"));
+    RegSlot(TEXT("UpperBody_WithAim"),    TEXT("UpperBodyGroup"));
+    RegSlot(TEXT("UpperBody_WithoutAim"), TEXT("UpperBodyGroup"));
+    RegSlot(TEXT("FullBody"),             TEXT("FullBodyOverride"));
+    RegSlot(TEXT("UpperBody_Aim"),        TEXT("Using"));
+    RegSlot(TEXT("Default_Using"),        TEXT("Using"));
+
+    const int32 LegL1 = Skel3P->GetReferenceSkeleton().FindBoneIndex(FName(TEXT("Dwarf_LegL1")));
+    const int32 LegRToe = Skel3P->GetReferenceSkeleton().FindBoneIndex(FName(TEXT("Dwarf_LegRToe")));
+    UE_LOG(LogDGRImportV12, Display, TEXT("Sync3PSkeleton: rebuilt bones=%d Dwarf_LegL1=%d Dwarf_LegRToe=%d"),
+           Skel3P->GetReferenceSkeleton().GetNum(), LegL1, LegRToe);
+    if (Skel3P->GetReferenceSkeleton().GetNum() != 181 || LegL1 != 81 || LegRToe != 88) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Sync3PSkeleton: bone index parity mismatch!"));
+        return 1;
+    }
+    Skel3P->PostEditChange();
+    return SavePkgV12(Skel3P) ? 0 : 1;
+}
+
 } // namespace
 
 UDGRImportV12AssetsCommandlet::UDGRImportV12AssetsCommandlet() {
@@ -614,6 +718,9 @@ int32 UDGRImportV12AssetsCommandlet::Main(const FString& Params) {
     FParse::Value(*Params, TEXT("Only="), Only);
 
     int32 Errors = 0;
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("Sync3PSkeleton"), ESearchCase::IgnoreCase)) {
+        Errors += Sync3PSkeletonPhase(RepoRoot);
+    }
     if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("Boris"), ESearchCase::IgnoreCase)) {
         Errors += ImportBorisMaskPhase(RepoRoot);
     }

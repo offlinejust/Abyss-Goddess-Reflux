@@ -3,6 +3,7 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -96,6 +97,31 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                               bStoolOk ? 1 : 0, bChainsOk ? 1 : 0,
                               ChainsSK ? ChainsSK->RefSkeleton.GetNum() : 0, ChainsMinZ,
                               bBindAnimOk ? 1 : 0, bSitOk ? 1 : 0));
+
+        // 1b. Guard against DLC14 bone-index shift: 3P_Dwarf_Rig_Skeleton MUST match live DRG 181-bone layout (Dwarf_LegL1=81..Dwarf_LegRToe=88)
+        USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
+        const int32 SkelBones = Skel3P ? Skel3P->GetReferenceSkeleton().GetNum() : 0;
+        const int32 LegL1Idx  = Skel3P ? Skel3P->GetReferenceSkeleton().FindBoneIndex(FName(TEXT("Dwarf_LegL1"))) : INDEX_NONE;
+        const int32 LegRToeIdx = Skel3P ? Skel3P->GetReferenceSkeleton().FindBoneIndex(FName(TEXT("Dwarf_LegRToe"))) : INDEX_NONE;
+        Check(SkelBones == 181 && LegL1Idx == 81 && LegRToeIdx == 88,
+              FString::Printf(TEXT("3P_Dwarf_Rig_Skeleton matches live DRG 181-bone layout (bones=%d LegL1=%d LegRToe=%d)"),
+                              SkelBones, LegL1Idx, LegRToeIdx));
+
+        auto HasAllLiveLegTracks = [](const TCHAR* AnimPath) -> bool {
+            UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, AnimPath);
+            if (!Seq) return false;
+            const TArray<FTrackToSkeletonMap>& Map = Seq->GetRawTrackToSkeletonMapTable();
+            TSet<int32> Mapped;
+            for (const FTrackToSkeletonMap& E : Map) Mapped.Add(E.BoneTreeIndex);
+            for (int32 Idx = 81; Idx <= 88; ++Idx) {
+                if (!Mapped.Contains(Idx)) return false;
+            }
+            return true;
+        };
+        Check(HasAllLiveLegTracks(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit.3P_DGR_Sit")),
+              TEXT("3P_DGR_Sit maps all 8 leg tracks to live DRG indices 81..88"));
+        Check(HasAllLiveLegTracks(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss.3P_DGR_ChainBreak_CountertopKiss")),
+              TEXT("3P_DGR_ChainBreak_CountertopKiss maps all 8 leg tracks to live DRG indices 81..88"));
     }
 
     // 2. BP_DGR_BarCounter Chair (active round only) & Chains (locked while seated && Phase != 1) + NoCollision
