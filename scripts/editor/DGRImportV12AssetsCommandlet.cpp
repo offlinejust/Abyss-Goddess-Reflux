@@ -521,7 +521,7 @@ int32 ImportCoinPhase(const FString& RepoRoot) {
     UI->StaticMeshImportData->bCombineMeshes = true;
     UI->StaticMeshImportData->bConvertScene = true;
     UI->StaticMeshImportData->bAutoGenerateCollision = false;
-    UI->StaticMeshImportData->ImportRotation = FRotator(0.0f, 90.0f, 0.0f);
+    UI->StaticMeshImportData->ImportRotation = FRotator::ZeroRotator;
 
     UAssetImportTask* Task = NewObject<UAssetImportTask>();
     Task->AddToRoot();
