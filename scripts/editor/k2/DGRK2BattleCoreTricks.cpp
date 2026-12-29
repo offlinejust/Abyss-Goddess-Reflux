@@ -47,15 +47,13 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             F.If(F.BoolAnd(Row.Field(TEXT("bRequiresUnopenedGlass")), AllOpen), [&] { Fail(4); });
         });
 
-        // 5. PlayerCurrentAlcohol >= GetEffectiveCardRequirement
-        FK2Val Rank, ReqAlc;
-        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), SID), FK2Arg::Out(Rank, TEXT("Rank")) });
-        F.SelfCall(TEXT("GetEffectiveCardRequirement"), {
+        // 5. PlayerCurrentAlcohol >= GetEffectiveCardRequirement (falls back to lower rank <= UnlockedRank, matching original DGR)
+        FK2Val HasUsableRk;
+        F.SelfCall(TEXT("ResolveUsableSkillRank"), {
             FK2Arg::Named(TEXT("SkillID"), SID),
-            FK2Arg::Named(TEXT("Rank"),    Rank),
-            FK2Arg::Out(ReqAlc, TEXT("RequiredAlcohol")),
+            FK2Arg::Out(HasUsableRk, TEXT("bHasUsableRank")),
         });
-        F.If(!(F.Var(TEXT("PlayerCurrentAlcohol")) >= ReqAlc), [&] { Fail(5); });
+        F.If(!HasUsableRk, [&] { Fail(5); });
 
         // 6. FamRestriction
         F.If(F.BoolAnd(F.Var(TEXT("bFamRestrictionActive")), F.Var(TEXT("PlayerCurrentAlcohol")) < F.Var(TEXT("FamCurrentAlcohol"))), [&] { Fail(6); });
@@ -389,7 +387,10 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         F.SelfCall(TEXT("SSOT_SetCoins"), { FK2Arg::Named(TEXT("NewCoins"), K2Ops::MaxInt(F, CurC - TaxC, F.Int(0))) });
 
         FK2Val GotRk;
-        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), F.Var(TEXT("SkillID"))), FK2Arg::Out(GotRk, TEXT("Rank")) });
+        F.SelfCall(TEXT("ResolveUsableSkillRank"), {
+            FK2Arg::Named(TEXT("SkillID"), F.Var(TEXT("SkillID"))),
+            FK2Arg::Out(GotRk, TEXT("UsableRank")),
+        });
         F.Local(TEXT("Rank"), GotRk);
 
         F.ArrRemoveAt(F.Var(TEXT("Cards")),  F.Param(TEXT("HandIndex")));

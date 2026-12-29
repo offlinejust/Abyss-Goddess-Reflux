@@ -420,7 +420,11 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
     // 8. EndRoundToSideA()
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("EndRoundToSideA"), Diag);
-        K2Ops::ClearSelfTimer(F, TEXT("TriggerDelayedPukeyKiss"));
+        for (const TCHAR* TN : { TEXT("TriggerDelayedPukeyKiss"), TEXT("PlayDelayedDrawSpeech"), TEXT("TriggerDelayedTrickCutIn"),
+                                 TEXT("TriggerEngineerScannerReveal"), TEXT("TriggerScoutTakeAndFly"), TEXT("TriggerBreakthroughShatter"),
+                                 TEXT("TriggerBellSecondGlassTake"), TEXT("PlayDrinkReactionSpeech") }) {
+            K2Ops::ClearSelfTimer(F, TN);
+        }
         F.Set(TEXT("bInDGRGame"), false);
         F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("SeatController")), C.Seat, TEXT("UnseatCurrentPlayer")); });
         F.Set(TEXT("bRoundActive"), false);

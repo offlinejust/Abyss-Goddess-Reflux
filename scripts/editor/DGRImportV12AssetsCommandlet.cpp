@@ -336,6 +336,25 @@ int32 ImportClassTricksPhase(const FString& RepoRoot) {
     return Errors;
 }
 
+int32 ImportPukeyKiss3PPhase(const FString& RepoRoot) {
+    USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
+    if (!Skel3P) {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing 3P dwarf rig skeleton for PukeyKiss3P"));
+        return 1;
+    }
+    const FString FbxPath = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/chainbreak_kiss/3P_DGR_ChainBreak_CountertopKiss.fbx"));
+    UAnimSequence* Seq = ImportAnimFbxV12(FbxPath, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss"), Skel3P, 30);
+    if (!Seq) return 1;
+    Seq->bEnableRootMotion = false;
+    Seq->bForceRootLock = false;
+    Seq->PostEditChange();
+    SavePkgV12(Seq);
+    if (!CreateClassTrickMontage(Seq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss_Montage"), FName(TEXT("DefaultSlot")))) {
+        return 1;
+    }
+    return 0;
+}
+
 UTexture2D* ImportTextureV12(const FString& PngPath, const FString& DestPath, const FString& AssetName) {
     if (!FPaths::FileExists(PngPath)) {
         UE_LOG(LogDGRImportV12, Error, TEXT("Missing Texture PNG: %s"), *PngPath);
@@ -484,6 +503,9 @@ int32 UDGRImportV12AssetsCommandlet::Main(const FString& Params) {
     }
     if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("Coin"), ESearchCase::IgnoreCase)) {
         Errors += ImportCoinPhase(RepoRoot);
+    }
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("PukeyKiss3P"), ESearchCase::IgnoreCase)) {
+        Errors += ImportPukeyKiss3PPhase(RepoRoot);
     }
     UE_LOG(LogDGRImportV12, Display, TEXT("DGRImportV12Assets finished: Only=%s Errors=%d"), *Only, Errors);
     return Errors == 0 ? 0 : 1;

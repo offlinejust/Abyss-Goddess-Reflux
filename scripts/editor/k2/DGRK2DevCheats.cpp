@@ -163,11 +163,12 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
                     FK2Val BC = F.Var(TEXT("BattleCore"));
                     F.ExtSet(BC, CoreClass, TEXT("ActivePlayerKey"), RegK);
                     F.CallOn(BC, CoreClass, TEXT("SSOT_MarkParticipated"));
-                    FK2Val CurA = F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"));
-                    FK2Val NewA = ClampInt(F, CurA + 5, F.Int(0), F.Int(99));
-                    F.ExtSet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"), NewA);
                     FK2Val MaxA;
                     F.CallOn(BC, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(MaxA, TEXT("MaxAlc")) });
+                    FK2Val CurA = F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"));
+                    FK2Val SafeCap = MaxInt(F, MaxA - 1, F.Int(0));
+                    FK2Val NewA = ClampInt(F, CurA + 5, F.Int(0), SafeCap);
+                    F.ExtSet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"), NewA);
                     F.CallOn(BC, CoreClass, TEXT("SSOT_SyncIntox"), {
                         FK2Arg::Named(TEXT("CurrentAlcohol"), NewA),
                         FK2Arg::Named(TEXT("AlcoholMax"),     MaxA),
@@ -176,9 +177,6 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
                     F.CallOn(BC, CoreClass, TEXT("BumpTableStateRevision"));
                     F.SelfCall(TEXT("SyncActivePlayerHUDState"));
                     F.SelfCall(TEXT("SyncDiegeticScreenState"));
-                    F.If(NewA >= MaxA, [&] {
-                        F.CallOn(BC, CoreClass, TEXT("RunPostCheerPhases"));
-                    });
                 });
             });
         });

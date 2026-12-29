@@ -105,7 +105,20 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
         FK2Val BC = Ev.Var(TEXT("BattleCore"));
         Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); } }, [&] {
             Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] {
-                FK2Val PP0 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+                FK2Val CanScout1 = Ev.BoolAnd(!Ev.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")),
+                                              Ev.BoolAnd(Ev.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkCount")) == 1,
+                                                         Ev.Var(TEXT("SeatController")).IsValidObj()));
+                FK2Val IsScout1 = Ev.Select(CanScout1, BoolT, [&] {
+                    FK2Val SCh = Ev.ExtGet(Ev.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+                    return Ev.Select(SCh.IsValidObj(), BoolT, [&] {
+                        FK2Val CID = Ev.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
+                        return Ev.Select(CID.IsValidObj(), BoolT, [&] {
+                            return K2Ops::StringContains(Ev, Ev.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), Ev.Str(TEXT("Scout")));
+                        }, [&] { return Ev.Bool(false); });
+                    }, [&] { return Ev.Bool(false); });
+                }, [&] { return Ev.Bool(false); });
+                FK2Val PP0 = Ev.Select(IsScout1, IntT, [&] { return Ev.Int(-1); }, [&] { return Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")); });
+                FK2Val PP1 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
                 FK2Val FP0 = Ev.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")),    FP1 = Ev.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
                 auto TakenAll = [&](int32 Idx) { return Ev.BoolOr(Ev.BoolOr(PP0 == Idx, PP1 == Idx), Ev.BoolOr(FP0 == Idx, FP1 == Idx)); };
                 Ev.CallOn(Ev.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
@@ -194,7 +207,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
             });
             FemmeSpeakV12(F, Row, 3.0f);
         });
-        F.If(BC.IsValidObj(), [&] {
+        F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return !F.ExtGet(BC, CoreClass, TEXT("bPukeyKissActive")); } }, [&] {
             FK2Val EndDur; F.CallOn(BC, CoreClass, TEXT("GetFullDrinkSequenceDuration"), { FK2Arg::Out(EndDur, TEXT("DrinkEndDuration")) });
             K2Ops::SetSelfTimer(F, TEXT("PlayDrinkReactionSpeech"), EndDur);
         });
@@ -206,7 +219,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag);
         FK2Val BC = Ev.Var(TEXT("BattleCore"));
         FK2Val SC = Ev.Var(TEXT("SeatController"));
-        Ev.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
             FK2Val SGI = Ev.ExtGet(SC, SeatClass, TEXT("ShotGlassItem"));
             Ev.If(SGI.IsValidObj(), [&] {
                 FK2Val Op = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassOpened"));
@@ -247,7 +260,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag);
         FK2Val BC = Ev.Var(TEXT("BattleCore"));
         FK2Val SC = Ev.Var(TEXT("SeatController"));
-        Ev.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
             FK2Val PP0 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0"));
             FK2Val PP1 = Ev.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
             FK2Val FP0 = Ev.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0"));

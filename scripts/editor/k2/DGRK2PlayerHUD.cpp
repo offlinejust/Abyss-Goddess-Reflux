@@ -333,23 +333,27 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
                 S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
                 S->SetAlignment(FVector2D(0.5f, 1.0f));
                 S->SetAutoSize(true);
+                S->SetZOrder(600);
             }
         }
     }
 
-    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (MD_UI SubUV material, ScaleToFit, NEVER captures focus)
+    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (native Slate texture in 8x8 anchored CanvasPanel with ClipToBounds — works reliably in shipping DRG at any resolution!)
     {
-        UScaleBox* PkScale = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("PukeyKissOverlay"));
-        PkScale->SetStretch(EStretch::ScaleToFit);
-        PkScale->SetVisibility(ESlateVisibility::Collapsed);
-        if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkScale)) {
+        UCanvasPanel* PkOv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissOverlay"));
+        PkOv->SetClipping(EWidgetClipping::ClipToBounds);
+        PkOv->SetVisibility(ESlateVisibility::Collapsed);
+        if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkOv)) {
             PS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
             PS->SetOffsets(FMargin(0.0f));
             PS->SetZOrder(500);
         }
-        UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(1920.0f, 1080.0f));
+        UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(4096.0f, 2304.0f));
         PkImg->SetVisibility(ESlateVisibility::HitTestInvisible);
-        PkScale->SetContent(PkImg);
+        if (UCanvasPanelSlot* IS = PkOv->AddChildToCanvas(PkImg)) {
+            IS->SetAnchors(FAnchors(0.0f, 0.0f, 8.0f, 8.0f));
+            IS->SetOffsets(FMargin(0.0f));
+        }
     }
 
     TArray<UWidget*> AllWidgets;
@@ -441,7 +445,6 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("PukeyKissCurPage"),       IntT,  TEXT("-1"));
     AddV(TEXT("CachedPukeyTex0"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
     AddV(TEXT("CachedPukeyTex1"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
-    AddV(TEXT("PukeyKissMID"),           FK2Emitter::PinObject(UMaterialInstanceDynamic::StaticClass()));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {

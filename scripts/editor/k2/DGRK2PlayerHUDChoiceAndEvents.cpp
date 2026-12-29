@@ -90,7 +90,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
 
         const FName Digits[4] = { TEXT("One"), TEXT("Two"), TEXT("Three"), TEXT("Four") };
         for (int32 d = 0; d < 4; ++d) {
-            F.If(IsKey(Digits[d]), [&] {
+            F.If(F.BoolAnd(IsKey(Digits[d]), !F.Var(TEXT("bHandChoicePending"))), [&] {
                 FK2Val Ph  = F.Var(TEXT("CachedBattlePhase"));
                 FK2Val Sel = F.Var(TEXT("SelectedCardIdx"));
                 if (d < 3) {

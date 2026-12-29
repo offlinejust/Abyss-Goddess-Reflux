@@ -157,12 +157,14 @@ bool FinalizeDiegeticSyncOnGM(
                     F.Local(TEXT("Ranks"), IntArrT);
                     F.ArrClear(F.Var(TEXT("Ranks")));
                     F.ForEach(Cards, [&](const FK2Val&, const FK2Val& CID) {
-                        FK2Val Rk;
-                        F.CallOn(Cr, CoreClass, TEXT("GetSkillRank"), {
+                        FK2Val UsableRk, bHasUsable;
+                        F.CallOn(Cr, CoreClass, TEXT("ResolveUsableSkillRank"), {
                             FK2Arg::Named(TEXT("SkillID"), CID),
-                            FK2Arg::Out(Rk, TEXT("Rank")),
+                            FK2Arg::Out(UsableRk,   TEXT("UsableRank")),
+                            FK2Arg::Out(bHasUsable, TEXT("bHasUsableRank")),
                         });
-                        F.ArrAdd(F.Var(TEXT("Ranks")), Rk + 1);
+                        FK2Val DispRk = SelectInt(F, bHasUsable, UsableRk, F.Int(0));
+                        F.ArrAdd(F.Var(TEXT("Ranks")), DispRk + 1);
                     });
                     F.Set(TEXT("RepActiveHandCards"), Cards);
                     F.Set(TEXT("RepActiveHandRanks"), F.Var(TEXT("Ranks")));

@@ -146,8 +146,21 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     RepHdr->SetAutoWrapText(true);
     RepHdr->SetJustification(ETextJustify::Center);
     if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(RepHdr)) {
-        VS->SetPadding(FMargin(0, 0, 0, 6));
+        VS->SetPadding(FMargin(0, 0, 0, 3));
         VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+    UHorizontalBox* RepPriceRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BoxReplacePrice"));
+    if (UHorizontalBoxSlot* IS = RepPriceRow->AddChildToHorizontalBox(UI.AddImage(TEXT("ImgReplaceCoin"), FVector2D(20.0f, 20.0f), CoinTex))) {
+        IS->SetPadding(FMargin(0, 0, 6, 0));
+        IS->SetVerticalAlignment(VAlign_Center);
+    }
+    UTextBlock* RepPriceTB = UI.AddTextBlock(TEXT("TxtReplacePrice"), TEXT("50"), 15, FLinearColor(1.0f, 0.86f, 0.42f, 1.0f), true);
+    if (UHorizontalBoxSlot* PS = RepPriceRow->AddChildToHorizontalBox(RepPriceTB)) {
+        PS->SetVerticalAlignment(VAlign_Center);
+    }
+    if (UVerticalBoxSlot* VS = RepVBox->AddChildToVerticalBox(RepPriceRow)) {
+        VS->SetPadding(FMargin(0, 0, 0, 6));
+        VS->SetHorizontalAlignment(HAlign_Center);
     }
     for (int32 i = 0; i < 7; ++i) {
         UButton* Btn = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), *FString::Printf(TEXT("BtnSlot%d"), i));
@@ -368,8 +381,9 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
         SetTextBlockString(F, TEXT("TxtCoinsInfo"), CoinsLine);
         SetTextBlockString(F, TEXT("TxtCancel"),        LocRefuse);
         FK2Val CanAfford = F.Param(TEXT("PlayerCoins")) >= F.Param(TEXT("IncomingPrice"));
-        FK2Val RepHdrStr = LocRepTitle + TEXT(" (") + PriceStr + SelectString(F, CanAfford, F.Str(TEXT(")")), F.Str(TEXT(" - ")) + LocNoCoins + TEXT(")"));
-        SetTextBlockString(F, TEXT("TxtReplaceHeader"), RepHdrStr);
+        SetTextBlockString(F, TEXT("TxtReplaceHeader"), LocRepTitle);
+        SetWidgetVisibilityIf(F, TEXT("ImgReplaceCoin"), F.Param(TEXT("IncomingPrice")) > 0, ESlateVisibility::Visible);
+        SetTextBlockString(F, TEXT("TxtReplacePrice"), SelectString(F, CanAfford, PriceStr, PriceStr + TEXT(" - ") + LocNoCoins));
         if (ObiNormL) F.CallOn(F.Var(TEXT("ImgObiLeft")),  UImage::StaticClass(), TEXT("SetBrushFromTexture"), { F.Obj(ObiNormL, UTexture2D::StaticClass()), F.Bool(false) });
         if (ObiNormR) F.CallOn(F.Var(TEXT("ImgObiRight")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), { F.Obj(ObiNormR, UTexture2D::StaticClass()), F.Bool(false) });
 
@@ -744,7 +758,7 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
             { TEXT("TxtTitle"), 24 }, { TEXT("TxtSoulDesc"), 17 },
             { TEXT("TxtShortEffect"), 19 }, { TEXT("TxtIncomingSoul"), 15 }, { TEXT("TxtCoinsInfo"), 15 },
             { TEXT("TxtCancel"), 26 }, { TEXT("TxtConfirmAbsorb"), 26 }, { TEXT("TxtAbsorbPrice"), 22 },
-            { TEXT("TxtReplaceHeader"), 16 },
+            { TEXT("TxtReplaceHeader"), 16 }, { TEXT("TxtReplacePrice"), 16 },
             { TEXT("TxtSlot0"), 16 }, { TEXT("TxtSlot1"), 16 }, { TEXT("TxtSlot2"), 16 },
             { TEXT("TxtSlot3"), 16 }, { TEXT("TxtSlot4"), 16 }, { TEXT("TxtSlot5"), 16 }, { TEXT("TxtSlot6"), 16 },
         }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));

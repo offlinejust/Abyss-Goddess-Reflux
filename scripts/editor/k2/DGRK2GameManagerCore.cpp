@@ -299,13 +299,16 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder Ev = FK2Builder::BeginEvent(GMBP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         Ev.SelfCall(TEXT("HideLloydVisuals"));
         K2Ops::SetSelfTimer(Ev, TEXT("EnforceLloydHidden"), Ev.Float(1.0f), true);
-        Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+        Ev.IfElse(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
             Ev.Set(TEXT("FemmeBillboard"), Ev.SpawnActor(C.Femme, K2Ops::MakeTransform(Ev, FVector(2312.6f, -775.4f, -693.0f))));
             Ev.SelfCall(TEXT("BindBarInteractions"));
             Ev.SelfCall(TEXT("PollPlayerArray"));
             K2Ops::SetSelfTimer(Ev, TEXT("PollPlayerArray"), Ev.Float(0.25f), true);
             Ev.Print(Ev.Str(TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized")), false);
             Ev.SelfCall(TEXT("InitSession5Systems"));
+        }, [&] {
+            // Late-joining mid-round clients: refresh 3D diegetic monitors once BarCounter has replicated
+            K2Ops::SetSelfTimer(Ev, TEXT("OnRep_RepDiegeticScreenRevision"), Ev.Float(1.0f), false);
         });
         Ev.End();
     }

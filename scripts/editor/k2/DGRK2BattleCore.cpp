@@ -439,6 +439,35 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         }));
         F.End();
     }
+    // ResolveUsableSkillRank(SkillID) -> (UsableRank, bHasUsableRank): matches original DGR — falls back to highest rank <= UnlockedRank that PlayerCurrentAlcohol meets
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveUsableSkillRank"), Diag, {
+            FK2ParamSpec::In(TEXT("SkillID"),         IntT),
+            FK2ParamSpec::Out(TEXT("UsableRank"),     IntT),
+            FK2ParamSpec::Out(TEXT("bHasUsableRank"), BoolT),
+        });
+        F.Set(TEXT("UsableRank"),     0);
+        F.Set(TEXT("bHasUsableRank"), false);
+        FK2Val MaxRk;
+        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))), FK2Arg::Out(MaxRk, TEXT("Rank")) });
+        F.Local(TEXT("L_Found"), F.Bool(false));
+        for (int32 r = 3; r >= 0; --r) {
+            F.If(F.BoolAnd(!F.Var(TEXT("L_Found")), MaxRk >= r), [&] {
+                FK2Val ReqR;
+                F.SelfCall(TEXT("GetEffectiveCardRequirement"), {
+                    FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))),
+                    FK2Arg::Named(TEXT("Rank"),    F.Int(r)),
+                    FK2Arg::Out(ReqR, TEXT("RequiredAlcohol")),
+                });
+                F.If(F.Var(TEXT("PlayerCurrentAlcohol")) >= ReqR, [&] {
+                    F.Set(TEXT("UsableRank"),     r);
+                    F.Set(TEXT("bHasUsableRank"), true);
+                    F.Set(TEXT("L_Found"),        true);
+                });
+            });
+        }
+        F.End();
+    }
 
     // 6. Hand manipulation: CountActiveSkillCopies, SumPassiveOffsets, AddCardToHandOrCoins, DiscardCardsFromHand, ReplaceActiveCardsInHand
     {

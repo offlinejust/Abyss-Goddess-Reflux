@@ -115,17 +115,23 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
               TEXT("v1.2 Doping: 1P_DGR_Trick_Doping_Montage loaded"));
     }
 
-    // 4. Pukey Kiss MD_UI SubUV material & PlayerHUD Discard counter properties
+    // 4. Pukey Kiss 3P CountertopKiss montage, native-texture CanvasPanel overlay & PlayerHUD Discard counter
     {
-        UMaterial* SubUV = LoadObject<UMaterial>(nullptr, TEXT("/Game/DGR_Mod/Media/Materials/M_DGR_UI_SubUV.M_DGR_UI_SubUV"));
-        Check(SubUV != nullptr && SubUV->MaterialDomain == MD_UI, TEXT("v1.2 PukeyKiss: M_DGR_UI_SubUV exists with MaterialDomain=MD_UI"));
+        UAnimMontage* Pk3PM = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage"));
+        const bool bPk3POk = Pk3PM != nullptr && Pk3PM->SlotAnimTracks.Num() > 0 &&
+                             Pk3PM->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot"));
+        Check(bPk3POk, TEXT("v1.2 PukeyKiss: 3P_DGR_ChainBreak_CountertopKiss_Montage loaded on DefaultSlot"));
 
         UClass* HUDCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
         Check(HUDCls != nullptr, TEXT("v1.2 HUD: W_DGR_PlayerHUD class loaded"));
         if (HUDCls) {
-            Check(HUDCls->FindPropertyByName(TEXT("PukeyKissMID")) != nullptr, TEXT("v1.2 PukeyKiss: W_DGR_PlayerHUD has PukeyKissMID"));
+            Check(HUDCls->FindPropertyByName(TEXT("PukeyKissOverlay")) != nullptr && HUDCls->FindPropertyByName(TEXT("ImgPukeyKissFrame")) != nullptr,
+                  TEXT("v1.2 PukeyKiss: W_DGR_PlayerHUD has PukeyKissOverlay & ImgPukeyKissFrame"));
             Check(HUDCls->FindPropertyByName(TEXT("CachedDiscardBaseLabel")) != nullptr, TEXT("v1.2 Discard: W_DGR_PlayerHUD has CachedDiscardBaseLabel"));
         }
+        UClass* CoreCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
+        Check(CoreCls && CoreCls->FindFunctionByName(TEXT("ResolveUsableSkillRank")) != nullptr,
+              TEXT("v1.2 Cards: BP_DGR_BattleCore has ResolveUsableSkillRank (lower-rank fallback)"));
     }
 
     // 5. SeatController, ShotGlass, Bridge & GameManager v1.2 functions

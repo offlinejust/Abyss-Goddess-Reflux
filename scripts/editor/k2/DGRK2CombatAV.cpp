@@ -201,8 +201,11 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("PlayDelayedDrawSpeech"), Diag);
-        FK2Val Row; Ev.SelfCall(TEXT("PickDrawLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
-        FemmeSpeak(Ev, Row, 4.0f);
+        FK2Val BC = Ev.Var(TEXT("BattleCore"));
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); }, [&] { return Ev.ExtGet(BC, CoreClass, TEXT("BattlePhase")) == 13; } }, [&] {
+            FK2Val Row; Ev.SelfCall(TEXT("PickDrawLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
+            FemmeSpeak(Ev, Row, 4.0f);
+        });
         Ev.End();
     }
     {
@@ -546,9 +549,20 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                             F.BoolAnd(F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1")) >= 0,
                                       F.ExtGet(BC, CoreClass, TEXT("CheerHoldSeconds")) > 0.0f))));
             });
+            F.Local(TEXT("L_IsScout1"), F.Bool(false));
+            F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return !F.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkCount")) == 1; }, [&] { return F.Var(TEXT("SeatController")).IsValidObj(); } }, [&] {
+                FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+                F.If(SCh.IsValidObj(), [&] {
+                    FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
+                    F.If(CID.IsValidObj(), [&] {
+                        F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Scout"))), [&] { F.Set(TEXT("L_IsScout1"), true); });
+                    });
+                });
+            });
             F.IfElse(F.Var(TEXT("L_IsBell2")), [&] {
                 F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] {
-                    FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")), PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
+                    FK2Val PP0 = F.Select(F.Var(TEXT("L_IsScout1")), IntT, [&] { return F.Int(-1); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")); });
+                    FK2Val PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
                     FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0"));
                     auto Taken1 = [&](int32 Idx) { return F.BoolOr(F.BoolOr(PP0 == Idx, PP1 == Idx), FP0 == Idx); };
                     F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("SetGlassesTaken"), {
@@ -558,16 +572,6 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                 K2Ops::SetSelfTimer(F, TEXT("TriggerBellSecondGlassTake"), F.Float(1.0f));
             }, [&] {
                 F.IfAnd({ [&] { return F.Var(TEXT("BarCounter")).IsValidObj(); }, [&] { return BC.IsValidObj(); } }, [&] {
-                    F.Local(TEXT("L_IsScout1"), F.Bool(false));
-                    F.IfAnd({ [&] { return !F.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("LastPlayerDrinkCount")) == 1; }, [&] { return F.Var(TEXT("SeatController")).IsValidObj(); } }, [&] {
-                        FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
-                        F.If(SCh.IsValidObj(), [&] {
-                            FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), { FK2Arg::Named(TEXT("Character"), SCh) });
-                            F.If(CID.IsValidObj(), [&] {
-                                F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Scout"))), [&] { F.Set(TEXT("L_IsScout1"), true); });
-                            });
-                        });
-                    });
                     FK2Val PP0 = F.Select(F.Var(TEXT("L_IsScout1")), IntT, [&] { return F.Int(-1); }, [&] { return F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0")); });
                     FK2Val PP1 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass1"));
                     FK2Val FP0 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass0")), FP1 = F.ExtGet(BC, CoreClass, TEXT("FamPickedGlass1"));
@@ -726,13 +730,18 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                         F.DeclareLocal(TEXT("CanU"),  BoolArrT); F.ArrClear(F.Var(TEXT("CanU")));
                         F.DeclareLocal(TEXT("ReqA"),  IntArrT);  F.ArrClear(F.Var(TEXT("ReqA")));
                         F.ForEach(Cards, [&](const FK2Val& Idx, const FK2Val& CID) {
-                            FK2Val Rk, CU, Req;
-                            F.CallOn(BC, CoreClass, TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), CID), FK2Arg::Out(Rk, TEXT("Rank")) });
-                            F.ArrAdd(F.Var(TEXT("Ranks")), Rk + 1);
+                            FK2Val UsableRk, bHasUsable, CU, Req;
+                            F.CallOn(BC, CoreClass, TEXT("ResolveUsableSkillRank"), {
+                                FK2Arg::Named(TEXT("SkillID"), CID),
+                                FK2Arg::Out(UsableRk,   TEXT("UsableRank")),
+                                FK2Arg::Out(bHasUsable, TEXT("bHasUsableRank")),
+                            });
+                            FK2Val DispRk = K2Ops::SelectInt(F, bHasUsable, UsableRk, F.Int(0));
+                            F.ArrAdd(F.Var(TEXT("Ranks")), DispRk + 1);
                             F.CallOn(BC, CoreClass, TEXT("CanUseTrick"), { FK2Arg::Named(TEXT("HandIndex"), Idx), FK2Arg::Out(CU, TEXT("bCanUse")) });
                             F.ArrAdd(F.Var(TEXT("CanU")), CU);
                             F.CallOn(BC, CoreClass, TEXT("GetEffectiveCardRequirement"), {
-                                FK2Arg::Named(TEXT("SkillID"), CID), FK2Arg::Named(TEXT("Rank"), Rk), FK2Arg::Out(Req, TEXT("RequiredAlcohol")),
+                                FK2Arg::Named(TEXT("SkillID"), CID), FK2Arg::Named(TEXT("Rank"), DispRk), FK2Arg::Out(Req, TEXT("RequiredAlcohol")),
                             });
                             F.ArrAdd(F.Var(TEXT("ReqA")), Req);
                         });

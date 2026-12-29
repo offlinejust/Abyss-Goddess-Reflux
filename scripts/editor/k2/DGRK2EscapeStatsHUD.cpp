@@ -345,6 +345,11 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         C.BindDelegate(C.Var(TEXT("BtnToggleDGRStats")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnToggleClicked"));
         EmitConstructFonts(C, {
             { TEXT("TxtToggleLabel"), 15, 1 },
+            { TEXT("TxtRunLine"),     14, 0 },
+            { TEXT("TxtStatsBody"),   13, 0 },
+            { TEXT("TxtCardsBody"),   13, 0 },
+            { TEXT("TxtSoulsBody"),   13, 0 },
+            { TEXT("TxtBuffsBody"),   13, 0 },
         });
         EmitConstructFonts(C, {
             { TEXT("TxtHeader"),      20, 2 },
