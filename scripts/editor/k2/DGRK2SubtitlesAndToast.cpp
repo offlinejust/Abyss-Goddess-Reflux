@@ -220,11 +220,11 @@ UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& OutErr) {
 
         auto StatLine = [&](const FK2Val& Lbl, const FK2Val& OldV, const FK2Val& NewV) {
             return SelectString(F, NewV > OldV,
-                Lbl + IntToString(F, OldV) + TEXT(" → ") + IntToString(F, NewV),
+                Lbl + IntToString(F, OldV) + TEXT(" -> ") + IntToString(F, NewV),
                 F.Str(TEXT("")));
         };
 
-        FK2Val Payload = (HdrPref + IntToString(F, F.Param(TEXT("OldLevel"))) + TEXT(" → ") + IntToString(F, F.Param(TEXT("NewLevel"))))
+        FK2Val Payload = (HdrPref + IntToString(F, F.Param(TEXT("OldLevel"))) + TEXT(" -> ") + IntToString(F, F.Param(TEXT("NewLevel"))))
             + TEXT("\t") + StatLine(LblAlc, F.Param(TEXT("OldAlcMax")),  F.Param(TEXT("NewAlcMax")))
             + TEXT("\t") + StatLine(LblHnd, F.Param(TEXT("OldHandLim")), F.Param(TEXT("NewHandLim")))
             + TEXT("\t") + StatLine(LblTrk, F.Param(TEXT("OldTricks")),  F.Param(TEXT("NewTricks")))
@@ -239,9 +239,9 @@ UWidgetBlueprint* BuildLevelUpToastWidget(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         EmitConstructFonts(Ev, {
-            { TEXT("Line0"), 30 }, { TEXT("Line1"), 24 }, { TEXT("Line2"), 24 },
-            { TEXT("Line3"), 24 }, { TEXT("Line4"), 24 }, { TEXT("Line5"), 24 },
-        });
+            { TEXT("Line0"), 30, 3 }, { TEXT("Line1"), 24, 2 }, { TEXT("Line2"), 24, 2 },
+            { TEXT("Line3"), 24, 2 }, { TEXT("Line4"), 24, 2 }, { TEXT("Line5"), 24, 2 },
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         Ev.End();
     }
     {

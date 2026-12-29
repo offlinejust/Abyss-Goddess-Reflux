@@ -226,8 +226,14 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
 
     // Shot-glass beer & card hover tooltip docked directly below top-left finish menu
     UBorder* GlassTipB = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("GlassTooltipBox"));
-    GlassTipB->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
-    GlassTipB->SetPadding(FMargin(14.0f, 10.0f));
+    if (Theme.DialogueBox) {
+        GlassTipB->SetBrushFromTexture(Theme.DialogueBox);
+        GlassTipB->SetBrushColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.96f));
+        GlassTipB->SetPadding(FMargin(20.0f, 14.0f));
+    } else {
+        GlassTipB->SetBrushColor(FLinearColor(0.055f, 0.048f, 0.080f, 0.94f));
+        GlassTipB->SetPadding(FMargin(14.0f, 10.0f));
+    }
     GlassTipB->SetVisibility(ESlateVisibility::Collapsed);
     USizeBox* GlassTipSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("GlassTooltipSizeBox"));
     GlassTipSB->SetWidthOverride(370.0f);
@@ -327,37 +333,26 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
                 S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
                 S->SetAlignment(FVector2D(0.5f, 1.0f));
                 S->SetAutoSize(true);
+                S->SetZOrder(600);
             }
         }
     }
 
-    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (above all HUD layers, NEVER captures mouse/keyboard focus)
+    // Fullscreen HitTestInvisible 1P Pukey Kiss HD video overlay (native Slate texture in 4x4 anchored CanvasPanel, 8 pages @ 1024x576 per frame)
     {
-        UScaleBox* PkScale = UI.Tree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("PukeyKissOverlay"));
-        PkScale->SetStretch(EStretch::Fill);
-        PkScale->SetVisibility(ESlateVisibility::Collapsed);
-        if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkScale)) {
+        UCanvasPanel* PkOv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissOverlay"));
+        PkOv->SetClipping(EWidgetClipping::ClipToBounds);
+        PkOv->SetVisibility(ESlateVisibility::Collapsed);
+        if (UCanvasPanelSlot* PS = Root->AddChildToCanvas(PkOv)) {
             PS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
             PS->SetOffsets(FMargin(0.0f));
             PS->SetZOrder(500);
         }
-        USizeBox* PkClip = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PukeyKissClipBox"));
-        PkClip->SetWidthOverride(512.0f);
-        PkClip->SetHeightOverride(288.0f);
-        PkClip->SetClipping(EWidgetClipping::ClipToBounds);
-        PkClip->SetVisibility(ESlateVisibility::HitTestInvisible);
-        PkScale->SetContent(PkClip);
-
-        UCanvasPanel* PkCanv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissCanvas"));
-        PkCanv->SetVisibility(ESlateVisibility::HitTestInvisible);
-        PkClip->SetContent(PkCanv);
-
         UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(4096.0f, 2304.0f));
         PkImg->SetVisibility(ESlateVisibility::HitTestInvisible);
-        if (UCanvasPanelSlot* IS = PkCanv->AddChildToCanvas(PkImg)) {
-            IS->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
-            IS->SetAlignment(FVector2D(0.0f, 0.0f));
-            IS->SetOffsets(FMargin(0.0f, 0.0f, 4096.0f, 2304.0f));
+        if (UCanvasPanelSlot* IS = PkOv->AddChildToCanvas(PkImg)) {
+            IS->SetAnchors(FAnchors(0.0f, 0.0f, 4.0f, 4.0f));
+            IS->SetOffsets(FMargin(0.0f));
         }
     }
 
@@ -430,12 +425,13 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("CachedAcceptRuleLabel"), StrT, TEXT("Принять"));
     AddV(TEXT("CachedRerollRuleLabel"), StrT, TEXT("Заменить"));
     AddV(TEXT("CachedPickShotLabel"), StrT, TEXT("Сыграть"));
-    AddV(TEXT("CachedDiscardLabel"), StrT, TEXT("Сбросить"));
+    AddV(TEXT("CachedDiscardBaseLabel"), StrT, TEXT("Сбросить"));
+    AddV(TEXT("CachedDiscardLabel"), StrT, TEXT("Сбросить (0/1)"));
     AddV(TEXT("CachedConfirmYesLabel"), StrT, TEXT("Да"));
     AddV(TEXT("CachedConfirmNoLabel"), StrT, TEXT("Нет"));
     AddV(TEXT("CachedDrawRestartLabel"), StrT, TEXT("Начать заново"));
     AddV(TEXT("CachedDrawContinueLaterLabel"), StrT, TEXT("Продолжить позже"));
-    AddV(TEXT("CachedRerollCost"), IntT, TEXT("10"));
+    AddV(TEXT("CachedRerollCost"), IntT, TEXT("0"));
     AddV(TEXT("CachedRuleChangeCost"), IntT, TEXT("10"));
     AddV(TEXT("bCachedCanAffordBoardRR"), BoolT, TEXT("true"));
     AddV(TEXT("bCachedCanAffordRuleRR"), BoolT, TEXT("true"));
@@ -447,8 +443,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("bPukeyKissVideoPlaying"), BoolT, TEXT("false"));
     AddV(TEXT("PukeyKissElapsed"),       FltT,  TEXT("0.0"));
     AddV(TEXT("PukeyKissCurPage"),       IntT,  TEXT("-1"));
-    AddV(TEXT("CachedPukeyTex0"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
-    AddV(TEXT("CachedPukeyTex1"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
+    AddV(TEXT("CachedPukeyTex"),         FK2Emitter::PinObject(UTexture2D::StaticClass()));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {
@@ -479,6 +474,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     StubFn(TEXT("UpdateHandVisualState"), { FK2ParamSpec::In(TEXT("bIsLeft"), BoolT) });
     StubFn(TEXT("SyncChoiceModeUI"));
     StubFn(TEXT("SyncShotGlassCardHighlights"));
+    StubFn(TEXT("SetDevModeVisible"), { FK2ParamSpec::In(TEXT("bEnabled"), BoolT) });
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     if (!DGRBP::CompileAndSaveBlueprint(WBP, OutErr)) return nullptr;
@@ -566,6 +562,11 @@ bool FinalizePlayerHUD(
                         F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                             F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
                         });
+#if DGR_ENABLE_DEV_CHEATS
+                        F.SelfCall(TEXT("SetDevModeVisible"), {
+                            FK2Arg::Named(TEXT("bEnabled"), F.ExtGet(Br, C.Bridge, TEXT("bRepDevModeEnabled"))),
+                        });
+#endif
                         F.SelfCall(TEXT("RebindDwarfSubtitles"));
 
                         F.Set(TEXT("L_Phase"), F.ExtGet(Cr, C.Core, TEXT("BattlePhase")));
@@ -677,7 +678,8 @@ bool FinalizePlayerHUD(
                         F.Set(TEXT("CachedAcceptRuleLabel"),        SAccRule);
                         F.Set(TEXT("CachedRerollRuleLabel"),        SRrRule);
                         F.Set(TEXT("CachedPickShotLabel"),          SPick);
-                        F.Set(TEXT("CachedDiscardLabel"),           SDiscBtn);
+                        F.Set(TEXT("CachedDiscardBaseLabel"),       SDiscBtn);
+                        F.Set(TEXT("CachedDiscardLabel"),           SDiscBtn + TEXT(" (") + IntToString(F, DiscLen) + TEXT("/") + IntToString(F, F.Var(TEXT("L_Overflow"))) + TEXT(")"));
                         F.Set(TEXT("CachedConfirmYesLabel"),        SConfYes);
                         F.Set(TEXT("CachedConfirmNoLabel"),         SConfNo);
                         F.Set(TEXT("CachedDrawRestartLabel"),       SDrawRest);

@@ -50,6 +50,8 @@ UBlueprint* GetOrCreateNativeHoldStub(FString& OutErr);
 UBlueprint* GetOrCreateLibIntoxicationStub(FString& OutErr);
 UBlueprint* GetOrCreateBarGlassPhysicsBaseStub(FString& OutErr);
 UBlueprint* GetOrCreateIJukeboxStub(FString& OutErr);
+UWidgetBlueprint* GetOrCreateClaimableRewardsViewStub(FString& OutErr);
+UWidgetBlueprint* GetOrCreateWNDClaimableRewardsStub(FString& OutErr);
 
 // Mod asset packaged into .pak (/Game/DGR_Mod/Data/DA_DGR_SyncAlcohol)
 UDrinkableDataAsset* CreateOrUpdateDGRSyncAlcoholAsset(FString& OutErr);

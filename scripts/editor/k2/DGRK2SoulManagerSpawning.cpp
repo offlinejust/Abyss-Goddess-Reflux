@@ -371,14 +371,19 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.ArrRemoveAt(F.Var(TEXT("FreeSpots")), F.Var(TEXT("CachedSpArrIdx")));
 
                 F.Set(TEXT("PickIdx"), -1);
-                // Reserve up to first 2 slots so both Silver01 (for a co-op teammate) and Gold01 remain guaranteed when eligible
-                F.If(Iter <= 1, [&] {
-                    FK2Val SilIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Silver01")));
-                    F.IfElse(SilIdx >= 0, [&] {
-                        F.Set(TEXT("PickIdx"), SilIdx);
+                // Reserve guaranteed slots in priority order: Lust01 (after Overkill) > Silver01 > Gold01
+                F.If(Iter <= 2, [&] {
+                    FK2Val LustIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Unique_Lust01")));
+                    F.IfElse(LustIdx >= 0, [&] {
+                        F.Set(TEXT("PickIdx"), LustIdx);
                     }, [&] {
-                        FK2Val GldIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Gold01")));
-                        F.If(GldIdx >= 0, [&] { F.Set(TEXT("PickIdx"), GldIdx); });
+                        FK2Val SilIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Silver01")));
+                        F.IfElse(SilIdx >= 0, [&] {
+                            F.Set(TEXT("PickIdx"), SilIdx);
+                        }, [&] {
+                            FK2Val GldIdx = F.ArrFind(F.Var(TEXT("PoolRows")), F.Name(TEXT("DA_Soul_Special_Gold01")));
+                            F.If(GldIdx >= 0, [&] { F.Set(TEXT("PickIdx"), GldIdx); });
+                        });
                     });
                 });
                 F.If(F.Var(TEXT("PickIdx")) < 0, [&] {
@@ -512,6 +517,7 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                     F.ExtSet(Br, Cls.Bridge, TEXT("RepPendingSoulRowsCsv"), F.Str(TEXT("")));
                     F.ExtSet(Br, Cls.Bridge, TEXT("RepActiveBuffRowsCsv"),  F.Str(TEXT("")));
                     F.ExtSet(Br, Cls.Bridge, TEXT("RepCardRanksCsv"),       F.Str(TEXT("")));
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepUnlockedDrinkIDsCsv"), F.Str(TEXT("10,20")));
                     if (Cls.Bridge->FindFunctionByName(TEXT("Client_CloseSoulReplaceModal"))) {
                         F.CallOn(Br, Cls.Bridge, TEXT("Client_CloseSoulReplaceModal"));
                     }
@@ -634,8 +640,22 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                 F.Set(TEXT("RanksCsv"), K2Ops::SelectString(F, Sk == 1, Tok, F.Var(TEXT("RanksCsv")) + TEXT(",") + Tok));
             });
 
+            F.Local(TEXT("UnlockedCsv"), F.Str(TEXT("10,20")));
+            FK2Val DeckObj = F.ExtGet(GM, Cls.GM, TEXT("DeckAndRules"));
+            F.If(DeckObj.IsValidObj(), [&] {
+                FK2Val UArr = F.ExtGet(DeckObj, Cls.Deck, TEXT("UnlockedDrinkIDs"));
+                F.If(F.ArrLen(UArr) > 0, [&] {
+                    F.Set(TEXT("UnlockedCsv"), F.Str(TEXT("")));
+                    F.ForEach(UArr, [&](const FK2Val& Idx, const FK2Val& DID) {
+                        FK2Val Tok = K2Ops::IntToString(F, DID);
+                        F.Set(TEXT("UnlockedCsv"), K2Ops::SelectString(F, Idx == 0, Tok, F.Var(TEXT("UnlockedCsv")) + TEXT(",") + Tok));
+                    });
+                });
+            });
+
             F.ForEach(F.MapValues(F.ExtGet(GM, Cls.GM, TEXT("PlayerBridges"))), [&](const FK2Val&, const FK2Val& BrRaw) {
                 F.TryCast(BrRaw, Cls.Bridge, [&](const FK2Val& Br) {
+                    F.ExtSet(Br, Cls.Bridge, TEXT("RepUnlockedDrinkIDsCsv"), F.Var(TEXT("UnlockedCsv")));
                     F.Local(TEXT("BrKey"), F.ExtGet(Br, Cls.Bridge, TEXT("RegisteredPlayerKey")));
                     F.If(K2Ops::StringLength(F, F.Var(TEXT("BrKey"))) == 0, [&] {
                         FK2Val ResK;

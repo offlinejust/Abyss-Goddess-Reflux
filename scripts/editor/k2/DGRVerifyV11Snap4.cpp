@@ -6,6 +6,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
@@ -134,7 +135,7 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 UTextBlock* AlcT = Cast<UTextBlock>(GetObjS4(DCW, TEXT("TxtDGRAlcohol")));
                 FBoolProperty* WrapP = FindFProperty<FBoolProperty>(UTextLayoutWidget::StaticClass(), TEXT("AutoWrapText"));
                 const bool bNoAlcWrap = AlcT && WrapP && !WrapP->GetPropertyValue_InContainer(AlcT);
-                bBarCardOk = RootSB && FMath::IsNearlyEqual(RootSB->WidthOverride, 390.0f, 1.0f) &&
+                bBarCardOk = RootSB && FMath::IsNearlyEqual(RootSB->WidthOverride, 460.0f, 1.0f) &&
                              PadB && FMath::IsNearlyZero(PadB->Padding.Bottom) && bNoAlcWrap;
             }
         }
@@ -142,11 +143,11 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
         if (UClass* EscCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"))) {
             if (UUserWidget* EW = CreateWidget<UUserWidget>(World, EscCls)) {
                 EW->Initialize();
-                UBorder* Frame = Cast<UBorder>(GetObjS4(EW, TEXT("BtnToggleFrame")));
+                UButton* Btn   = Cast<UButton>(GetObjS4(EW, TEXT("BtnToggleDGRStats")));
                 UWidget* Drw   = Cast<UWidget>(GetObjS4(EW, TEXT("StatsDrawer")));
                 UCanvasPanelSlot* DS = Drw ? Cast<UCanvasPanelSlot>(Drw->Slot) : nullptr;
                 USizeBox* DSB  = Cast<USizeBox>(GetObjS4(EW, TEXT("DrawerSizeBox")));
-                bEscAutoOk = Frame && FMath::IsNearlyEqual(Frame->Padding.Left, 1.0f, 0.05f) &&
+                bEscAutoOk = Btn && !Btn->IsFocusable &&
                              DS && DS->GetAutoSize() &&
                              DSB && FMath::IsNearlyEqual(DSB->WidthOverride, 760.0f, 1.0f);
             }
@@ -320,13 +321,38 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                     Fn.Exec();
                     return Fn.Get<FName>(TEXT("LocRowName")).ToString();
                 };
-                const FString ChoiceS  = CallPick(TEXT("PickChoiceShotLine"));
+                FString ChoiceFirst, ChoiceLater, RetDefL1, RetDefL4;
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickChoiceShotLine"));
+                    if (Fn.IsValid()) { Fn.Set<bool>(TEXT("bIsFirstTurn"), true); Fn.Exec(); ChoiceFirst = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickChoiceShotLine"));
+                    if (Fn.IsValid()) { Fn.Set<bool>(TEXT("bIsFirstTurn"), false); Fn.Exec(); ChoiceLater = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickReturnAfterDefeatLine"));
+                    if (Fn.IsValid()) { Fn.Set<int32>(TEXT("Level"), 1); Fn.Exec(); RetDefL1 = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickReturnAfterDefeatLine"));
+                    if (Fn.IsValid()) { Fn.Set<int32>(TEXT("Level"), 4); Fn.Exec(); RetDefL4 = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
                 const FString TrickW   = CallPick(TEXT("PickPlayerTrickWaitLine"), true);
-                const FString RetDef   = CallPick(TEXT("PickReturnAfterDefeatLine"));
                 const FString PkCard   = CallPick(TEXT("PickPukeyKissCardLine"));
-                bVoiceHelpersOk = ChoiceS.StartsWith(TEXT("BATTLE_B-CHOICE_PHASE000_")) &&
+                const bool bL4RetValid = (RetDefL4 == TEXT("BAR_F_START010_PHASE000_030") ||
+                                          RetDefL4 == TEXT("BAR_F_START010_PHASE000_040") ||
+                                          RetDefL4 == TEXT("BAR_F_START010_PHASE000_050"));
+                bVoiceHelpersOk = (ChoiceFirst == TEXT("BATTLE_B-CHOICE_PHASE000_000")) &&
+                                  ChoiceLater.StartsWith(TEXT("BATTLE_B-CHOICE_PHASE000_")) &&
+                                  (ChoiceLater != TEXT("BATTLE_B-CHOICE_PHASE000_000")) &&
                                   TrickW.StartsWith(TEXT("BATTLE_D-TRICK_PHASE020_")) &&
-                                  RetDef.StartsWith(TEXT("BAR_F_START010_PHASE000_")) &&
+                                  RetDefL1.StartsWith(TEXT("BAR_F_START010_PHASE000_")) &&
+                                  bL4RetValid &&
                                   PkCard.StartsWith(TEXT("BATTLE_TRICK_PUKEYKISS_")) &&
                                   PkCard.EndsWith(TEXT("1"));
                 GM->Destroy();
@@ -364,9 +390,9 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 PlayPk.Exec();
                 const bool bStartHitInv = bBlockedHidden && PkOv && PkOv->GetVisibility() == ESlateVisibility::HitTestInvisible &&
                                           GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 0;
-                TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame 67 -> Page 1
+                TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame 67 -> HD Page 4 (67 / 16)
                 TickPk.Exec();
-                const bool bPage1Ok = GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 1;
+                const bool bPage1Ok = GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 4;
                 TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame >= 128 -> auto-stop & collapse
                 TickPk.Exec();
                 const bool bAutoStopOk = !GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) &&

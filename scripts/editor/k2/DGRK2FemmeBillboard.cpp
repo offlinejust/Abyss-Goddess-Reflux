@@ -53,7 +53,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     UDataTable* FamAnimChooserDT = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_FamAnimChooser.DT_DGR_FamAnimChooser"), OutErr);
     UDataTable* FlipbooksDT      = DGRBP::RequireAsset<UDataTable>(TEXT("/Game/DGR_Mod/Data/Tables/DT_DGR_Flipbooks.DT_DGR_Flipbooks"), OutErr);
     UTexture2D* StandTex         = DGRBP::RequireAsset<UTexture2D>(TEXT("/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND1_I_TYPEA.T_FAM_STAND1_I_TYPEA"), OutErr);
-    if (!FamAnimsDT || !FamMouthDT || !FamAnimChooserDT || !FlipbooksDT || !FlipbooksDT->RowStruct || !StandTex) {
+    UTexture2D* StandTex2        = DGRBP::RequireAsset<UTexture2D>(TEXT("/Game/DGR_Mod/Media/Sprites/FamStand/T_FAM_STAND2_I_TYPEA.T_FAM_STAND2_I_TYPEA"), OutErr);
+    if (!FamAnimsDT || !FamMouthDT || !FamAnimChooserDT || !FlipbooksDT || !FlipbooksDT->RowStruct || !StandTex || !StandTex2) {
         OutErr = TEXT("Missing required FemmeBillboard DataTables or StandTex");
         return nullptr;
     }
@@ -116,6 +117,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("CurrentClipRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"), true, true);
     AddV(TEXT("LastAppliedClipRowName"), NmT,   TEXT("None"));
     AddV(TEXT("bCombatMode"),            BoolT, TEXT("false"), true, true);
+    AddV(TEXT("bUseDarkStandPose"),      BoolT, TEXT("false"), true, true);
     AddV(TEXT("bJukeboxDanceMode"),      BoolT, TEXT("false"), true, true);
     AddV(TEXT("JukeboxDanceClipRow"),    NmT,   TEXT("DA_FamAnim_Idle_B_00"), true, true);
     AddV(TEXT("DefaultIdleRowName"),     NmT,   TEXT("DA_FamAnim_Idle_A_00"));
@@ -151,6 +153,8 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("bCurrentLooping"), BoolT, TEXT("true"));
     AddV(TEXT("AnimElapsed"),     FltT,  TEXT("0.0"));
     AddV(TEXT("CurrentFrameIdx"), IntT,  TEXT("0"));
+    AddV(TEXT("BarSwayElapsed"),  FltT,  TEXT("0.0"));
+    AddV(TEXT("bBarSwayActive"),  BoolT, TEXT("false"));
 
     AddV(TEXT("bHasMouthData"),         BoolT, TEXT("false"));
     AddV(TEXT("MouthSmallTex"),         TexT);
@@ -327,7 +331,10 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.Set(TEXT("bHasMouthData"), false);
         F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
             FK2Val MID = F.Var(TEXT("BillboardMID"));
-            K2Ops::SetMIDTexture(F, MID, TEXT("SubUVTex"),    F.Obj(StandTex, UTexture2D::StaticClass()));
+            FK2Val ChosenStand = F.Select(F.Var(TEXT("bUseDarkStandPose")), FK2Emitter::PinObject(UTexture2D::StaticClass()),
+                [&] { return F.Obj(StandTex2, UTexture2D::StaticClass()); },
+                [&] { return F.Obj(StandTex,  UTexture2D::StaticClass()); });
+            K2Ops::SetMIDTexture(F, MID, TEXT("SubUVTex"),    ChosenStand);
             K2Ops::SetMIDScalar(F,  MID, TEXT("Cols"),        F.Float(1.0f));
             K2Ops::SetMIDScalar(F,  MID, TEXT("Rows"),        F.Float(1.0f));
             K2Ops::SetMIDScalar(F,  MID, TEXT("FrameIndex"),  F.Float(0.0f));
@@ -368,10 +375,29 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                 K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatContrastGamma")), F.Float(1.0f)));
         });
         F.IfElse(InCmb, [&] {
-            F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
+            FK2Val UseIdle = F.BoolAnd(
+                F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
+                F.Var(TEXT("CurrentIdleRowName")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+            FK2Val StartRow = K2Ops::StringToName(F, K2Ops::SelectString(F, UseIdle,
+                K2Ops::NameToString(F, F.Var(TEXT("CurrentIdleRowName"))),
+                K2Ops::NameToString(F, F.Var(TEXT("CurrentClipRowName")))));
+            F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), StartRow) });
         }, [&] {
             F.Set(TEXT("QueuedClipRowName"),    F.Name(NAME_None));
             F.Set(TEXT("bExitCombatOnClipEnd"), false);
+            F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        });
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bUseDarkStandPose"), Diag);
+        F.SelfCall(TEXT("RefreshNonCombatVisualState"));
+        F.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetDarkStandPose"), Diag, { FK2ParamSpec::In(TEXT("bDark"), BoolT) });
+        F.If(F.Var(TEXT("bUseDarkStandPose")) != F.Param(TEXT("bDark")), [&] {
+            F.Set(TEXT("bUseDarkStandPose"), F.Param(TEXT("bDark")));
             F.SelfCall(TEXT("RefreshNonCombatVisualState"));
         });
         F.End();
@@ -509,7 +535,10 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ReleaseHoldAndSetIdle"), Diag, { FK2ParamSpec::In(TEXT("NewIdleClip"), NmT) });
         F.Set(TEXT("CurrentIdleRowName"), F.Param(TEXT("NewIdleClip")));
-        F.If(F.Var(TEXT("bHoldLastFrame")), [&] {
+        FK2Val SnapFromCalm = F.BoolAnd(
+            F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
+            F.Param(TEXT("NewIdleClip")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+        F.If(F.BoolOr(F.Var(TEXT("bHoldLastFrame")), SnapFromCalm), [&] {
             F.Set(TEXT("bHoldLastFrame"),     false);
             F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
             F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));

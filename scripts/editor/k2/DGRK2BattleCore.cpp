@@ -73,6 +73,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("BoardDrinkIDs"),           IntArrT,   TEXT(""),      true, true);
     AddV(TEXT("BoardDrinkAlcohols"),      IntArrT,   TEXT(""),      true, true);
     AddV(TEXT("BoardGlassOpened"),        BoolArrT,  TEXT(""),      true, true);
+    AddV(TEXT("PendingEngineerRevealGlasses"), BoolArrT, TEXT(""));
     AddV(TEXT("BoardGlassMultipliers"),   FloatArrT, TEXT(""),      true, true);
     AddV(TEXT("BoardGlassBroken"),        BoolArrT,  TEXT(""),      true, true);
     AddV(TEXT("CurrentTurnRerolls"),      IntT,      TEXT("0"),     true, true);
@@ -94,7 +95,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("bFamRestrictionActive"),    BoolT,  TEXT("false"));
 
     // Per-turn & outcome state
-    AddV(TEXT("AllowedTrickID"),                IntT,    TEXT("0"),     true);
+    AddV(TEXT("AllowedTrickID"),                IntT,    TEXT("0"),     true, true);
     AddV(TEXT("bTwoHandsActive"),               BoolT,   TEXT("false"), true);
     AddV(TEXT("bTwoHandsHalfProc"),             BoolT,   TEXT("false"));
     AddV(TEXT("bMadnessBellProc"),              BoolT,   TEXT("false"), true);
@@ -115,7 +116,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("LastFamDrinkCount"),             IntT,    TEXT("0"));
     AddV(TEXT("LastFamAlcBeforeDrink"),         IntT,    TEXT("0"),     true);
     AddV(TEXT("LastPlayerAlcBeforeDrink"),      IntT,    TEXT("0"),     true);
-    AddV(TEXT("bHoldPreDrinkScreenValues"),     BoolT,   TEXT("false"), true);
+    AddV(TEXT("bHoldPreDrinkScreenValues"),     BoolT,   TEXT("false"), true, true);
     AddV(TEXT("LastFamDrinkID0"),               IntT,    TEXT("0"));
     AddV(TEXT("LastFamDrinkID1"),               IntT,    TEXT("0"));
     AddV(TEXT("LastPlayerDrinkID0"),            IntT,    TEXT("0"));
@@ -133,12 +134,20 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("OnTableStateUpdated"), Diag);
         F.Set(TEXT("ClientRepSyncCount"), F.Var(TEXT("ClientRepSyncCount")) + 1);
+        // Re-sync diegetic screens & observer card fan on remote clients whenever BattleCore arrives after GM revision
+        F.If(!F.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+            F.TryCast(K2Ops::GetActorOfClass(F, GMClass), GMClass, [&](const FK2Val& GM) {
+                F.CallOn(GM, GMClass, TEXT("OnRep_RepDiegeticScreenRevision"));
+            });
+        });
         F.End();
     }
     for (const TCHAR* VarNm : {
         TEXT("TableStateRevision"), TEXT("BattlePhase"), TEXT("FamCurrentAlcohol"),
         TEXT("FamAlcoholMax"), TEXT("FamRuleGauge"), TEXT("ActiveFamTrickA"),
         TEXT("ActiveFamTrickB"), TEXT("BoardDrinkIDs"), TEXT("BoardGlassOpened"),
+        TEXT("BoardGlassBroken"), TEXT("BoardGlassMultipliers"),
+        TEXT("AllowedTrickID"), TEXT("bHoldPreDrinkScreenValues"),
     }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, VarNm, Diag);
         R.SelfCall(TEXT("OnTableStateUpdated"));
@@ -158,12 +167,14 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CleanupRoundVisuals"), Diag);
         F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
+        F.ArrClear(F.Var(TEXT("PendingEngineerRevealGlasses")));
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
         K2Ops::ClearSelfTimer(F, TEXT("TriggerIntoxGainAnimation"));
         K2Ops::ClearSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"));
         K2Ops::ClearSelfTimer(F, TEXT("DelayedEnterPlayDrinkToBoard"));
         K2Ops::ClearSelfTimer(F, TEXT("CompleteAcceptSuggestedRule"));
         K2Ops::ClearSelfTimer(F, TEXT("CompletePendingBustPlayer"));
+        K2Ops::ClearSelfTimer(F, TEXT("RunBartenderSelectAndCheer"));
         F.If(F.Var(TEXT("DrinkVFXController")).IsValidObj(), [&] {
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("ResetMaltRockbearerScale"));
             F.CallOn(F.Var(TEXT("DrinkVFXController")), VFXClass, TEXT("Multicast_ClearShotVFX"));
@@ -430,6 +441,35 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         }));
         F.End();
     }
+    // ResolveUsableSkillRank(SkillID) -> (UsableRank, bHasUsableRank): matches original DGR — falls back to highest rank <= UnlockedRank that PlayerCurrentAlcohol meets
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveUsableSkillRank"), Diag, {
+            FK2ParamSpec::In(TEXT("SkillID"),         IntT),
+            FK2ParamSpec::Out(TEXT("UsableRank"),     IntT),
+            FK2ParamSpec::Out(TEXT("bHasUsableRank"), BoolT),
+        });
+        F.Set(TEXT("UsableRank"),     0);
+        F.Set(TEXT("bHasUsableRank"), false);
+        FK2Val MaxRk;
+        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))), FK2Arg::Out(MaxRk, TEXT("Rank")) });
+        F.Local(TEXT("L_Found"), F.Bool(false));
+        for (int32 r = 3; r >= 0; --r) {
+            F.If(F.BoolAnd(!F.Var(TEXT("L_Found")), MaxRk >= r), [&] {
+                FK2Val ReqR;
+                F.SelfCall(TEXT("GetEffectiveCardRequirement"), {
+                    FK2Arg::Named(TEXT("SkillID"), F.Param(TEXT("SkillID"))),
+                    FK2Arg::Named(TEXT("Rank"),    F.Int(r)),
+                    FK2Arg::Out(ReqR, TEXT("RequiredAlcohol")),
+                });
+                F.If(F.Var(TEXT("PlayerCurrentAlcohol")) >= ReqR, [&] {
+                    F.Set(TEXT("UsableRank"),     r);
+                    F.Set(TEXT("bHasUsableRank"), true);
+                    F.Set(TEXT("L_Found"),        true);
+                });
+            });
+        }
+        F.End();
+    }
 
     // 6. Hand manipulation: CountActiveSkillCopies, SumPassiveOffsets, AddCardToHandOrCoins, DiscardCardsFromHand, ReplaceActiveCardsInHand
     {
@@ -570,8 +610,9 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         F.End();
     }
 
-    // Forward-declare cross-TU function called by BuildBattleCoreTricksAndBoard (defined in BuildBattleCoreTurnsAndCheer)
+    // Forward-declare functions called before their definition in BuildBattleCoreTricksAndBoard / BuildBattleCoreTurnsAndCheer
     FK2Builder::BeginFunction(BP, TEXT("ResolvePlayerBustOutcome"), Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("CommitPendingEngineerReveal"), Diag).End();
 
     FBattleCoreCtx Ctx{ BP, SkillCardsDT, MathClass, DeckClass, VFXClass, CoinClass, GMClass, &Diag };
     BuildBattleCoreTricksAndBoard(Ctx);

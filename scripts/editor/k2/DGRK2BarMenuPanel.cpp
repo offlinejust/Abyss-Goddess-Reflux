@@ -65,7 +65,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
 
     // 1. Header row: Title + Hard Mode checkbox
     UHorizontalBox* HeaderRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
-    UTextBlock* TitleText = UI.AddTextBlock(TEXT("TitleText"), TEXT("DRUNKEN GODDESS REFLUX"), 17, FLinearColor(0.95f, 0.72f, 0.25f, 1.0f));
+    UTextBlock* TitleText = UI.AddTextBlock(TEXT("TitleText"), TEXT("ABYSS GODDESS REFLUX"), 17, FLinearColor(0.95f, 0.72f, 0.25f, 1.0f));
     if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(TitleText)) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetHorizontalAlignment(HAlign_Left);
@@ -133,9 +133,9 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         BtnCash->SetStyle(St);
     }
     UTextBlock* CashTxt = UI.AddTextBlock(TEXT("CashOutText"), TEXT("Обналичить монеты ада"), 13, FLinearColor(0.92f, 0.88f, 0.82f, 1.0f));
-    CashTxt->SetAutoWrapText(true);
+    CashTxt->SetAutoWrapText(false);
     CashTxt->SetJustification(ETextJustify::Center);
-    BtnCash->SetContent(CashTxt);
+    BtnCash->SetContent(UI.WrapScaleDown(CashTxt, TEXT("SB_BtnCashOut")));
     if (UHorizontalBoxSlot* HS = ButtonsRow->AddChildToHorizontalBox(BtnCash)) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetHorizontalAlignment(HAlign_Fill);
@@ -330,6 +330,8 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
         F.End();
     }
 
+    FK2Builder::BeginFunction(WBP, TEXT("SetDevModeVisible"), Diag, { FK2ParamSpec::In(TEXT("bEnabled"), BoolT) }).End();
+
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
     return DGRBP::CompileAndSaveBlueprint(WBP, OutErr) ? WBP : nullptr;
 }
@@ -375,8 +377,11 @@ bool FinalizeBarMenuPanel(UWidgetBlueprint* PanelWBP, UBlueprint* BridgeBP, UBlu
         Ev.BindDelegate(Ev.Var(TEXT("BtnHelpInfo")),      UButton::StaticClass(), TEXT("OnClicked"), TEXT("HandleHelpInfoClicked"));
         BindDevCheatInBarMenuConstruct(Ev);
         EmitConstructFonts(Ev, {
-            { TEXT("TitleText"), 17 }, { TEXT("StartContinueText"), 15 }, { TEXT("HardModeLabel"), 14 },
-            { TEXT("CashOutText"), 13 }, { TEXT("TxtLiverLevel"), 13 }, { TEXT("TxtLiverXP"), 13 },
+            { TEXT("TitleText"), 17, 2 }, { TEXT("StartContinueText"), 15, 1 },
+            { TEXT("CashOutText"), 13, 1 }, { TEXT("TxtLiverLevel"), 13, 1 }, { TEXT("TxtLiverXP"), 13, 1 },
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
+        EmitConstructFonts(Ev, {
+            { TEXT("HardModeLabel"), 14 },
             { TEXT("TxtMetaStatsLine1"), 12 }, { TEXT("TxtMetaStatsLine2"), 12 },
             { TEXT("StatusNoticeText"), 12 }, { TEXT("TxtSpaceRigResetWarn"), 11 },
         });

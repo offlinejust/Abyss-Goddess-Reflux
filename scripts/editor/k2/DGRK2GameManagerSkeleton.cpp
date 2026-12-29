@@ -1,6 +1,7 @@
 #include "DGRK2GameManager.h"
 #include "DGRK2GameManagerInternal.h"
 #include "DGRK2CombatAV.h"
+#include "DGRK2ChatCommands.h"
 #include "DGRK2DevCheats.h"
 #include "DGRK2DiegeticScreens.h"
 #include "DGRK2PlayerProgressSSOT.h"
@@ -103,6 +104,7 @@ UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FStr
     AddVar(TEXT("BarCounter"),             FK2Emitter::PinObject(CounterClass), TEXT(""), true);
     AddVar(TEXT("JukeboxController"),      FK2Emitter::PinObject(JukeboxClass), TEXT(""), true);
     AddVar(TEXT("bRoundActive"),           BoolT, TEXT("false"), true);
+    AddVar(TEXT("bDevModeEnabled"),        BoolT, TEXT("false"), true);
     AddVar(TEXT("bRunInProgress"),         BoolT, TEXT("false"), true);
     AddVar(TEXT("bInIntermission"),        BoolT, TEXT("false"), true);
     AddVar(TEXT("bHardMode"),              BoolT, TEXT("false"), true);
@@ -311,6 +313,7 @@ bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
     }).End();
     FK2Builder::BeginFunction(GMBP, TEXT("TriggerRunDefeat"), Diag, { FK2ParamSpec::In(TEXT("bUseMedBay"), BoolT) }).End();
     FK2Builder::BeginFunction(GMBP, TEXT("TrySpawnOrQueueCursedSoul"), Diag, { FK2ParamSpec::Out(TEXT("AssignedSpot"), FK2Emitter::PinInt()) }).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("BindChatCommandsOnServer"), Diag).End();
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GMBP);
 
@@ -320,6 +323,7 @@ bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
     AddGMRoundAndBarFunctions(GMBP, C, Diag);
     AddGMCoreAndEventGraph(GMBP, C, Diag);
     DGRK2::AddDevCheatServerHandlersOnGM(GMBP, C.Core, C.Seat, C.Bridge, Diag);
+    DGRK2::AddChatCommandsOnGM(GMBP, C.Core, C.Seat, C.Bridge, Diag);
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
 
     if (!DGRK2::AddCombatAndEconomyServerHandlers(GMBP, C.Core, C.Seat, C.Bridge, C.Math, C.Counter, OutErr)) return false;

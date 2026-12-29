@@ -494,6 +494,9 @@ UAnimMontage* CreateTrimmedMontage(
     if (!Seq || !Seq->GetSkeleton()) return nullptr;
     USkeleton* Skel = Seq->GetSkeleton();
     Skel->RegisterSlotNode(SlotName);
+    if (SlotName == FName(TEXT("UpperBody_WithAim"))) {
+        Skel->SetSlotGroupName(SlotName, FName(TEXT("UpperBodyGroup")));
+    }
     SaveAssetPkg(Skel);
 
     const float SafeStart = FMath::Clamp(StartTimeSec, 0.0f, FMath::Max(0.0f, Seq->GetPlayLength() - 0.1f));
@@ -540,7 +543,14 @@ UAnimMontage* CreateTrimmedMontage(
 UAnimMontage* CreateHoldLastFrameMontage(
     UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
     const FName& SlotName, float BlendInSec, float BlendOutSec) {
-    return CreateTrimmedMontage(Seq, DestPkgPath, MontageName, SlotName, 0.0f, BlendInSec, BlendOutSec, false);
+    UAnimMontage* M = CreateTrimmedMontage(Seq, DestPkgPath, MontageName, SlotName, 0.0f, BlendInSec, BlendOutSec, false);
+    if (M && M->CompositeSections.Num() > 0) {
+        // Pure single-section Default -> Default loop (matches CreateGestureMontage bLoop=true; zero 0.08s wrap jitter!)
+        M->CompositeSections[0].NextSectionName = FName(TEXT("Default"));
+        M->PostEditChange();
+        SaveAssetPkg(M);
+    }
+    return M;
 }
 
 int32 ImportPrayPhase(const FString& RepoRoot, const FString& PraySrc) {
@@ -623,7 +633,8 @@ int32 ImportChairPhase(const FString& RepoRoot) {
         }
     } else { ++Errors; }
 
-    // 3. 3P Dwarf Sit AnimSequence (30fps on vanilla 3P_Dwarf_Rig_Skeleton) + DefaultSlot hold-last-frame Montage
+    // 3. 3P Dwarf Sit AnimSequence (30fps on vanilla 3P_Dwarf_Rig_Skeleton) + Idle-slot hold-last-frame Montage
+    //    (Slot "Idle" is upstream of LayeredBoneBlend(Dwarf_Spine2) in ABP_TP_Dwarf, so legs stay seated while UpperBody_WithAim gestures play on top!)
     USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
     if (!Skel3P) {
         UE_LOG(LogDGRImportV11, Error, TEXT("Missing vanilla 3P_Dwarf_Rig_Skeleton"));
@@ -633,7 +644,7 @@ int32 ImportChairPhase(const FString& RepoRoot) {
                                                       TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit"),
                                                       Skel3P, 30)) {
         if (!CreateHoldLastFrameMontage(SitSeq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit_Montage"),
-                                        FName(TEXT("DefaultSlot")), 0.15f, 0.22f)) {
+                                        FName(TEXT("Idle")), 0.15f, 0.22f)) {
             ++Errors;
         }
     } else { ++Errors; }

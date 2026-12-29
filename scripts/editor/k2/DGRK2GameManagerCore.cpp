@@ -168,6 +168,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                     F.TryCast(F.CallOn(PS, AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
                         FK2Val Br = F.SpawnActor(C.Bridge, K2Ops::MakeTransform(F, FVector::ZeroVector), { FK2Arg::Named(TEXT("Owner"), PC) });
                         F.ExtSet(Br, C.Bridge, TEXT("OwnerPlayerState"), PS);
+                        F.ExtSet(Br, C.Bridge, TEXT("bRepDevModeEnabled"), F.Var(TEXT("bDevModeEnabled")));
                         FK2Val RegK;
                         F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
                             F.ExtSet(Br, C.Bridge, TEXT("RegisteredPlayerKey"), RegK);
@@ -299,13 +300,16 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder Ev = FK2Builder::BeginEvent(GMBP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
         Ev.SelfCall(TEXT("HideLloydVisuals"));
         K2Ops::SetSelfTimer(Ev, TEXT("EnforceLloydHidden"), Ev.Float(1.0f), true);
-        Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
+        Ev.IfElse(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
             Ev.Set(TEXT("FemmeBillboard"), Ev.SpawnActor(C.Femme, K2Ops::MakeTransform(Ev, FVector(2312.6f, -775.4f, -693.0f))));
             Ev.SelfCall(TEXT("BindBarInteractions"));
             Ev.SelfCall(TEXT("PollPlayerArray"));
             K2Ops::SetSelfTimer(Ev, TEXT("PollPlayerArray"), Ev.Float(0.25f), true);
             Ev.Print(Ev.Str(TEXT("[DGR_MOD] BP_DGR_GameManager Authority initialized")), false);
             Ev.SelfCall(TEXT("InitSession5Systems"));
+        }, [&] {
+            // Late-joining mid-round clients: refresh 3D diegetic monitors once BarCounter has replicated
+            K2Ops::SetSelfTimer(Ev, TEXT("OnRep_RepDiegeticScreenRevision"), Ev.Float(1.0f), false);
         });
         Ev.End();
     }
@@ -329,9 +333,13 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                                 FK2Arg::Named(TEXT("InActor"), User),
                             });
                         });
-                        Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), { FK2Arg::Named(TEXT("TargetChar"), User) });
+                        FK2Val SeatOk;
+                        Ev.CallOn(Ev.Var(TEXT("SeatController")), C.Seat, TEXT("SeatPlayerAtCounter"), {
+                            FK2Arg::Named(TEXT("TargetChar"), User),
+                            FK2Arg::Out(SeatOk, TEXT("bSuccess")),
+                        });
                         FK2Val BC = Ev.Var(TEXT("BattleCore"));
-                        Ev.If(BC.IsValidObj(), [&] {
+                        Ev.If(Ev.BoolAnd(SeatOk, BC.IsValidObj()), [&] {
                             Ev.ExtSet(BC, C.Core, TEXT("ActiveDrinkerChar"), User);
                             Ev.SelfCall(TEXT("InitPlayerHandIfEmpty"),        { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
                             Ev.SelfCall(TEXT("SnapshotSinglePlayerPreRound"), { FK2Arg::Named(TEXT("PlayerKey"), RegK) });
@@ -436,6 +444,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2Arg::Named(TEXT("InGM"), Ev.Self()), FK2Arg::Named(TEXT("InDeck"), Deck), FK2Arg::Named(TEXT("InCore"), Core),
         });
         Ev.Print(Ev.Str(TEXT("[DGR_MOD] Session 6 BattleCore, DeckAndRules, DrinkVFXController, CoinFlipActor and SoulAndRabbitManager spawned")), false);
+        Ev.SelfCall(TEXT("BindChatCommandsOnServer"));
         K2Ops::SetSelfTimer(Ev, TEXT("TickFemmeIdleSoberingTimer"), Ev.Float(0.25f), true);
         Ev.End();
     }
@@ -464,9 +473,25 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             FK2Val BaseR = Ev.ExtGet(BC, C.Core, TEXT("LastBaseVictoryReward"));
             FK2Val Rew   = K2Ops::SelectInt(Ev, BaseR > 0, BaseR, Ev.ExtGet(BC, C.Core, TEXT("LastVictoryReward")));
             Ev.SelfCall(TEXT("AwardVictoryToParticipants"), { FK2Arg::Named(TEXT("RewardCoins"), Rew), FK2Arg::Named(TEXT("WonLevel"), WonL) });
+            // Grant permanent Boris headwear mask to all participating dwarves upon winning round 4-3 (reaching Level 5)
+            Ev.If(Ev.BoolAnd(WonL == 4, Ev.Var(TEXT("CurrentLevel")) >= 5), [&] {
+                FK2Val Keys = Ev.MapKeys(Ev.Var(TEXT("PlayerBridges")));
+                Ev.ForEach(Keys, [&](const FK2Val&, const FK2Val& PSObj) {
+                    FK2Val BrRaw;
+                    Ev.If(Ev.MapTryGet(Ev.Var(TEXT("PlayerBridges")), PSObj, BrRaw), [&] {
+                        Ev.TryCast(BrRaw, C.Bridge, [&](const FK2Val& Br) {
+                            Ev.If(Ev.ExtGet(Br, C.Bridge, TEXT("bParticipatedInWonRound")), [&] {
+                                Ev.CallOn(Br, C.Bridge, TEXT("Client_GrantBorisMaskReward"));
+                            });
+                        });
+                    });
+                });
+            });
             FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
-            Ev.IfElse(Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill")), [&] {
-                Ev.Set(TEXT("bLustSoulUnlocked"), true);
+            FK2Val IsOK = Ev.ExtGet(BC, C.Core, TEXT("bLastIsOverkill"));
+            FK2Val IsL4Final = Ev.BoolAnd(WonL == 4, Ev.Var(TEXT("SavedWonRound")) >= 3);
+            Ev.If(IsOK, [&] { Ev.Set(TEXT("bLustSoulUnlocked"), true); });
+            Ev.IfElse(Ev.BoolOr(IsOK, IsL4Final), [&] {
                 Ev.If(FB.IsValidObj(), [&] { Ev.CallOn(FB, C.Femme, TEXT("StartOverkillPukeAndDepart"), { FK2Arg::Named(TEXT("WonLevel"), WonL) }); });
             }, [&] {
                 Ev.If(FB.IsValidObj(), [&] {

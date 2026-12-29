@@ -451,14 +451,14 @@ UBlueprint* BuildLocalizationLibrary(FString& OutErr) {
     // 10. GetV11UIStrings(CultureOverride) -> localized RU/EN strings for bar menu extensions, resource tooltip & help drawer
     static const FLocalizedPair V11Strs[] = {
         { TEXT("SpaceRigResetWarning"),  TEXT("Внимание: пересоздание Space Rig сбрасывает прогресс и монеты мода"), TEXT("Note: Reloading Space Rig resets mod progress and Hell Coins") },
-        { TEXT("TopBarCoinsTooltip"),    TEXT("Монеты ада DGR (сбрасываются при пересоздании Space Rig)"),           TEXT("DGR Hell Coins (reset on Space Rig reload)") },
-        { TEXT("DrinkCardHeader"),       TEXT("В РУЛЕТКЕ DGR"),                                                      TEXT("IN DGR ROULETTE") },
+        { TEXT("TopBarCoinsTooltip"),    TEXT("Монеты ада AGR (сбрасываются при пересоздании Space Rig)"),           TEXT("AGR Hell Coins (reset on Space Rig reload)") },
+        { TEXT("DrinkCardHeader"),       TEXT("В РУЛЕТКЕ AGR"),                                                      TEXT("IN AGR ROULETTE") },
         { TEXT("DrinkCardAlcPrefix"),    TEXT("Опьянение: "),                                                        TEXT("Intoxication: ") },
         { TEXT("DrinkCardFollowFemme"),  TEXT("как у Фамм"),                                                         TEXT("matches Femme") },
         { TEXT("BasePoolCardsTitle"),    TEXT("Базовые карты трюков"),                                               TEXT("Core Trick Cards") },
         { TEXT("BasePoolCardsDesc"),     TEXT("70% Проверка (открыть стопку) · 20% В две руки (2 стопки) · 10% Охлаждение (-2)"), TEXT("70% Check (reveal shot) · 20% Two Hands (2 shots) · 10% Cool Off (-2)") },
         { TEXT("SpecialCardPrefix"),     TEXT("Особая карта: "),                                                     TEXT("Special Card: ") },
-        { TEXT("HelpDrawerTitle"),       TEXT("СПРАВКА И ПРАВИЛА DGR"),                                              TEXT("DGR HELP & RULES") },
+        { TEXT("HelpDrawerTitle"),       TEXT("СПРАВКА И ПРАВИЛА AGR"),                                              TEXT("AGR HELP & RULES") },
         { TEXT("HelpCloseLabel"),        TEXT("Закрыть [ESC]"),                                                      TEXT("Close [ESC]") },
         { TEXT("HelpResetSectionTitle"), TEXT("Прогресс, монеты и Space Rig"),                                       TEXT("Progress, Coins & Space Rig") },
         { TEXT("HelpResetSectionBody"),     TEXT("Прогресс, уровень печени, души и монеты ада хранятся в текущем Space Rig и сбрасываются при его пересоздании. Обналичивайте монеты ада в кредиты DRG в меню бара!"), TEXT("Progress, liver level, souls, and Hell Coins persist only in the current Space Rig and reset when it reloads. Cash out Hell Coins into DRG credits at the bar menu!") },

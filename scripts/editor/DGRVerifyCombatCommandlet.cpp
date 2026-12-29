@@ -1,6 +1,7 @@
 #include "DGRVerifyCombatCommandlet.h"
 #include "DGRVerifyStep2Souls.h"
 #include "DGRVerifyV1Fixes.h"
+#include "DGRVerifyV12.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -460,9 +461,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
         SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 0);
         SetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), 12.0f);
 
+        SetObjProp<int32>(Core, TEXT("CurrentTurnRerolls"), 1);
         FBPFuncCall BadRR(Core, TEXT("RerollBoard"));
         BadRR.Execute();
-        Check(!BadRR.GetBool(TEXT("bSuccess")), TEXT("RerollBoard with 0 coins rejected"));
+        Check(!BadRR.GetBool(TEXT("bSuccess")), TEXT("Paid 2nd RerollBoard with 0 coins rejected"));
         const float IdleAfterBad = GetObjProp<float>(GM, TEXT("IdleElapsedSeconds"), -1.0f);
         Check(FMath::IsNearlyEqual(IdleAfterBad, 12.0f, 0.01f),
               FString::Printf(TEXT("Rejected RerollBoard preserves IdleElapsedSeconds=12.0 (got %.2f)"), IdleAfterBad));
@@ -1599,13 +1601,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           FString::Printf(TEXT("SyncActivePlayerHUDState Phase1: seated=%d hand=%d canUse=%d canStand=%d"),
                                           GetObjBool(Br, TEXT("RepIsSeatedAtCounter")), HCN, CUN, GetObjBool(Br, TEXT("RepCanStandUp"))));
                     const int32 RC0 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
-                    Check(RC0 == 10, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 0->1 cost == 10 (got %d)"), RC0));
+                    Check(RC0 == 0, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 0->1 cost == 0 (free, got %d)"), RC0));
 
                     SetObjProp<int32>(AVCore, TEXT("CurrentTurnRerolls"), 1);
                     FBPFuncCall S2(AVGM, TEXT("SyncActivePlayerHUDState"));
                     S2.Execute();
                     const int32 RC1 = GetObjProp<int32>(Br, TEXT("RepRerollCost"), -1);
-                    Check(RC1 == 20, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 1->2 cost == 20 (got %d)"), RC1));
+                    Check(RC1 == 10, FString::Printf(TEXT("SyncActivePlayerHUDState L1 reroll 1->2 cost == 10 (got %d)"), RC1));
 
                     // Live W_DGR_PlayerHUD::RefreshFromBattleState runtime check (catches severed exec links!)
                     if (UClass* LiveHUDCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"))) {
@@ -1642,8 +1644,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                             }
                             UTextBlock* RrCostTB = LiveHUD->WidgetTree ? Cast<UTextBlock>(LiveHUD->WidgetTree->FindWidget(TEXT("TxtCoinLeft"))) : nullptr;
                             const FString RrCostStr = RrCostTB ? RrCostTB->GetText().ToString() : TEXT("<null>");
-                            Check(RrCostStr == TEXT("20"),
-                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '20' (got '%s')"), *RrCostStr));
+                            Check(RrCostStr == TEXT("10"),
+                                  FString::Printf(TEXT("W_DGR_PlayerHUD Phase1 TxtCoinLeft == '10' (got '%s')"), *RrCostStr));
 
                             SetObjProp<int32>(AVCore, TEXT("BattlePhase"), SavedPh);
                         }
@@ -2331,10 +2333,10 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                       !GetObjProp<bool>(FmT, TEXT("bCurrentLooping")) &&
                       GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Puke_00")) &&
-                      GetObjProp<FName>(FmT, TEXT("DefeatHoldClipRow")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
+                      GetObjProp<FName>(FmT, TEXT("DefeatHoldClipRow")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")) &&
                       GetObjProp<float>(FmT, TEXT("PukeHoldRemaining"), 0.0f) >= 2.4f &&
                       GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining"), 0.0f) >= 4.4f,
-                      TEXT("v0.24 snap8: StartNormalDefeatPuke activates non-looping Puke_00 + 2.5s down-hold + 4.5s Idle_A_03 hold"));
+                      TEXT("v1.2: StartNormalDefeatPuke activates non-looping Puke_00 + 2.5s down-hold + 4.5s STANDBY_A_TYPEA_04 hold"));
 
                 auto TickFemme = [&](float Delta) {
                     FBPFuncCall Tick(FmT, TEXT("ReceiveTick"));
@@ -2359,9 +2361,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           TEXT("Defeat puke holds final down-behind-counter frame while sparks play"));
                     TickFemme(2.6f);
                     TickFemme(0.05f);
-                    Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")) &&
+                    Check(GetObjProp<FName>(FmT, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")) &&
                           GetObjProp<bool>(FmT, TEXT("bCurrentLooping")),
-                          TEXT("Full defeat clip + down hold transitions into exhausted Idle_A_03"));
+                          TEXT("Full defeat clip + down hold transitions into exhausted STANDBY_A_TYPEA_04"));
                     TickFemme(3.5f);
                     Check(GetObjProp<bool>(FmT, TEXT("bDefeatSequenceActive")) &&
                           FMath::IsNearlyEqual(GetObjProp<float>(FmT, TEXT("DefeatHoldRemaining")), 1.0f, 0.05f),
@@ -2950,8 +2952,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                           TEXT("v24s8: Puke_02 spawns sparks at 0.96s and holds last frame after 1.0s clip end"));
                     Tick.SetParam<float>(TEXT("DeltaSeconds"), 2.60f); Tick.Execute();
                     Tick.SetParam<float>(TEXT("DeltaSeconds"), 0.10f); Tick.Execute();
-                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_Idle_A_03")),
-                          TEXT("v24s8: Puke_02 transitions to exhausted Idle_A_03 after 2.5s hold"));
+                    Check(GetObjProp<FName>(Reaction, TEXT("CurrentClipRowName")) == FName(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04")),
+                          TEXT("v1.2: Puke_02 transitions to exhausted STANDBY_A_TYPEA_04 after 2.5s hold"));
                 }
             }
 
@@ -3434,6 +3436,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // Phase 2 (v1.0.0): All 14 bugfixes (#1-#14) + canonical RU "Фамм"
     Failures += DGRVerifyV1Fixes::RunAll(World, GMissingFuncCalls);
+
+    // v1.2.0: Boris mask, Class Tricks, 3P SlotGroups, PukeyKiss SubUV, Discard counter, Breakthrough/Bell/Lust
+    Failures += DGRVerifyV12::RunAll(World, GMissingFuncCalls);
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));

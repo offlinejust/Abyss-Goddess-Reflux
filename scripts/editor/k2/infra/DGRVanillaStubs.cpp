@@ -5,6 +5,9 @@
 
 #include "BarMenuWidget.h"
 #include "Blueprint/UserWidget.h"
+#include "ClaimableRewardView.h"
+#include "ClaimableRewardViewWidget.h"
+#include "WindowWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommunicationComponent.h"
@@ -516,6 +519,54 @@ UBlueprint* GetOrCreateIJukeboxStub(FString& OutErr) {
     }
 
     return CompileSave(BP, Diag, OutErr) ? BP : nullptr;
+}
+
+UWidgetBlueprint* GetOrCreateClaimableRewardsViewStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/ClaimableRewards/UI_ClaimableRewards_View.UI_ClaimableRewards_View");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass && Existing->GeneratedClass->IsChildOf(UClaimableRewardViewWidget::StaticClass())) {
+            return Existing;
+        }
+    }
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/UI/ClaimableRewards"), TEXT("UI_ClaimableRewards_View"),
+        UClaimableRewardViewWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    if (!WBP->WidgetTree->RootWidget) {
+        UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+        WBP->WidgetTree->RootWidget = Root;
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+    }
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
+}
+
+UWidgetBlueprint* GetOrCreateWNDClaimableRewardsStub(FString& OutErr) {
+    const FString FullPath = TEXT("/Game/UI/ClaimableRewards/WND_ClaimableRewards.WND_ClaimableRewards");
+    if (UWidgetBlueprint* Existing = LoadObject<UWidgetBlueprint>(nullptr, *FullPath)) {
+        if (Existing->GeneratedClass &&
+            Existing->GeneratedClass->IsChildOf(UWindowWidget::StaticClass()) &&
+            Existing->GeneratedClass->FindPropertyByName(TEXT("Data"))) {
+            return Existing;
+        }
+    }
+    FK2Diag Diag;
+    UBlueprint* BaseBP = FK2Emitter::CreateFreshBlueprint(
+        TEXT("/Game/UI/ClaimableRewards"), TEXT("WND_ClaimableRewards"),
+        UWindowWidget::StaticClass(), Diag, BPTYPE_Normal,
+        UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass());
+    UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BaseBP);
+    if (!WBP || !WBP->WidgetTree || Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return nullptr; }
+    if (!WBP->WidgetTree->RootWidget) {
+        UCanvasPanel* Root = WBP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+        WBP->WidgetTree->RootWidget = Root;
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+    }
+    FK2Emitter::AddVariable(WBP, TEXT("Data"), FK2Emitter::PinStruct(FClaimableRewardView::StaticStruct()), {}, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("RewardView"), FK2Emitter::PinObject(UClaimableRewardViewWidget::StaticClass()), {}, Diag);
+    return CompileSave(WBP, Diag, OutErr) ? WBP : nullptr;
 }
 
 } // namespace DGRStubs

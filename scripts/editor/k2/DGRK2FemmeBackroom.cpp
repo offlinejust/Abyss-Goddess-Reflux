@@ -135,7 +135,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.Set(TEXT("bExitCombatOnClipEnd"), E.Param(TEXT("bExitAfterEnd")));
         E.Set(TEXT("QueuedClipRowName2"),   E.Name(NAME_None));
         E.Set(TEXT("bHoldLastFrame"),       false);
-        E.If(E.BoolAnd(E.Var(TEXT("bCombatMode")), E.Param(TEXT("FirstClip")) != E.Name(NAME_None)), [&] {
+        E.If(E.Param(TEXT("FirstClip")) != E.Name(NAME_None), [&] {
+            E.Set(TEXT("bCombatMode"), true);
             E.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), E.Param(TEXT("FirstClip"))) });
         });
         E.End();
@@ -155,7 +156,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.Set(TEXT("QueuedClipRowName2"),   E.Param(TEXT("QueuedClip2")));
         E.Set(TEXT("bExitCombatOnClipEnd"), false);
         E.Set(TEXT("bHoldLastFrame"),       E.Param(TEXT("bHoldFinal")));
-        E.If(E.BoolAnd(E.Var(TEXT("bCombatMode")), E.Param(TEXT("FirstClip")) != E.Name(NAME_None)), [&] {
+        E.If(E.Param(TEXT("FirstClip")) != E.Name(NAME_None), [&] {
+            E.Set(TEXT("bCombatMode"), true);
             E.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), E.Param(TEXT("FirstClip"))) });
         });
         E.End();
@@ -227,7 +229,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         });
         F.SelfCall(TEXT("Multicast_StartDefeatSequence"), {
             FK2Arg::Named(TEXT("PukeRow"),          PukeClip),
-            FK2Arg::Named(TEXT("DrunkHoldRow"),     F.Name(TEXT("DA_FamAnim_Idle_A_03"))),
+            FK2Arg::Named(TEXT("DrunkHoldRow"),     F.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_04"))),
             FK2Arg::Named(TEXT("HoldSeconds"),      F.Float(4.5f)),
             FK2Arg::Named(TEXT("bGoBackroomAfter"), F.Bool(false)),
             FK2Arg::Named(TEXT("PukeHoldSec"),      F.Float(2.5f)),
@@ -670,7 +672,56 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.SelfCall(TEXT("TickLipsyncMouth"));
         E.SelfCall(TEXT("TickVfxOverlay"),       { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
         E.SelfCall(TEXT("TickBackroomMovement"), { FK2Arg::Named(TEXT("DeltaSeconds"), Dt) });
+        // Original DGR Idle_C_01 (L4 >= 36 alcohol) glides horizontally along the bar counter (CurveVector_FamAnim_Idle_C_01)
+        FK2Val WantSway = E.BoolAnd(E.Var(TEXT("bCombatMode")),
+            E.BoolAnd(E.Var(TEXT("BackroomState")) == 0,
+                E.BoolAnd(!E.Var(TEXT("bDefeatSequenceActive")),
+                    E.Var(TEXT("CurrentClipRowName")) == E.Name(TEXT("DA_FamAnim_Idle_C_01")))));
+        E.IfElse(WantSway, [&] {
+            E.Set(TEXT("bBarSwayActive"), true);
+            E.Set(TEXT("BarSwayElapsed"), E.Var(TEXT("BarSwayElapsed")) + Dt);
+            // Constant-speed linear ping-pong along the bar counter + horizontal flip on direction reversal
+            FK2Val PhaseT = E.Var(TEXT("BarSwayElapsed")) * 0.45f;
+            FK2Val Cyc2   = PhaseT - (K2Ops::IntToFloat(E, K2Ops::FloorFloat(E, PhaseT / 2.0f)) * 2.0f);
+            FK2Val GoingR = Cyc2 <= 1.0f;
+            FK2Val Frac01 = K2Ops::SelectFloat(E, GoingR, Cyc2, E.Float(2.0f) - Cyc2);
+            FK2Val OffX   = ((Frac01 * 2.0f) - 1.0f) * 52.0f;
+            FK2Val FlipX  = K2Ops::SelectFloat(E, GoingR, E.Float(2.24f), E.Float(-2.24f));
+            K2Ops::SetComponentRelScale(E, E.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(E, FlipX, E.Float(1.26f), E.Float(1.0f)));
+            E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
+                FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, E.Float(CounterHomeX) + OffX, E.Float(CounterHomeY), E.Float(CounterHomeZ))),
+                FK2Arg::Named(TEXT("bSweep"),      E.Bool(false)),
+                FK2Arg::Named(TEXT("bTeleport"),   E.Bool(true)),
+            });
+        }, [&] {
+            E.If(E.Var(TEXT("bBarSwayActive")), [&] {
+                E.Set(TEXT("bBarSwayActive"), false);
+                E.Set(TEXT("BarSwayElapsed"), 0.0f);
+                E.If(E.BoolOr(E.Var(TEXT("bCombatMode")), E.BoolAnd(E.Var(TEXT("bJukeboxDanceMode")), E.Var(TEXT("BackroomState")) == 0)), [&] {
+                    K2Ops::SetComponentRelScale(E, E.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(E, 2.24f, 1.26f, 1.0f));
+                });
+                E.If(E.Var(TEXT("BackroomState")) == 0, [&] {
+                    E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
+                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, CounterHomeX, CounterHomeY, CounterHomeZ)),
+                        FK2Arg::Named(TEXT("bSweep"),      E.Bool(false)),
+                        FK2Arg::Named(TEXT("bTeleport"),   E.Bool(true)),
+                    });
+                });
+            });
+        });
         E.End();
+    }
+    {
+        // Exact Codex 154cm Y-contact alignment during 3P ChainBreak CountertopKiss (CounterHomeY -775.4 -> -757.0 = 154.0cm from stool -603.0)
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(
+            BP, TEXT("Multicast_SetKissContactOffset"), Diag,
+            { FK2ParamSpec::In(TEXT("bActive"), FK2Emitter::PinBool()) },
+            FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
+        Ev.If(Ev.Var(TEXT("BackroomState")) == 0, [&] {
+            FK2Val TargetY = K2Ops::SelectFloat(Ev, Ev.Param(TEXT("bActive")), Ev.Float(-757.0f), Ev.Float(CounterHomeY));
+            SetActorLocTeleport(Ev, K2Ops::MakeVector(Ev, Ev.Float(CounterHomeX), TargetY, Ev.Float(CounterHomeZ)));
+        });
+        Ev.End();
     }
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);

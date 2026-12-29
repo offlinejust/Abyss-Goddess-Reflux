@@ -53,6 +53,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         FK2Val PS  = F.Param(TEXT("RequesterPS"));
         FK2Val SID = F.Param(TEXT("SkillID"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return F.BoolAnd(SID >= 1, SID <= 10); },
             [&] { return PS.IsValidObj(); },
@@ -87,6 +88,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
         F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
             [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return PS.IsValidObj(); },
             [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
@@ -109,13 +111,93 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         F.End();
     }
 
+    // 3b. Server_HandleDevAddFamAlcohol99(RequesterPS) — adds +99 alcohol to Femme and runs natural RunPostCheerPhases defeat flow
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevAddFamAlcohol99"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+        });
+        FK2Val PS = F.Param(TEXT("RequesterPS"));
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
+            [&] { return F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+            [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
+            [&] { return F.Var(TEXT("BattleCore")).IsValidObj(); },
+        }, [&] {
+            FK2Val Seated = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+            F.If(Seated.IsValidObj(), [&] {
+                FK2Val SeatPS = F.ExtGet(Seated, APawn::StaticClass(), TEXT("PlayerState"));
+                FK2Val RegK;
+                FK2Val HasK = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK);
+                F.IfAnd({ [&] { return SeatPS == PS; }, [&] { return HasK; } }, [&] {
+                    FK2Val BC = F.Var(TEXT("BattleCore"));
+                    F.ExtSet(BC, CoreClass, TEXT("ActivePlayerKey"), RegK);
+                    F.CallOn(BC, CoreClass, TEXT("SSOT_MarkParticipated"));
+                    FK2Val CurA = F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"));
+                    F.ExtSet(BC, CoreClass, TEXT("FamCurrentAlcohol"), CurA + 99);
+                    F.CallOn(BC, CoreClass, TEXT("BumpTableStateRevision"));
+                    F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    F.SelfCall(TEXT("SyncDiegeticScreenState"));
+                    F.CallOn(BC, CoreClass, TEXT("RunPostCheerPhases"));
+                });
+            });
+        });
+        F.End();
+    }
+
+    // 3c. Server_HandleDevAddPlayerAlcohol5(RequesterPS) — adds +5 alcohol to seated player for quick card testing
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevAddPlayerAlcohol5"), Diag, {
+            FK2ParamSpec::In(TEXT("RequesterPS"), PST),
+        });
+        FK2Val PS = F.Param(TEXT("RequesterPS"));
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
+            [&] { return F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+            [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
+            [&] { return F.Var(TEXT("BattleCore")).IsValidObj(); },
+        }, [&] {
+            FK2Val Seated = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
+            F.If(Seated.IsValidObj(), [&] {
+                FK2Val SeatPS = F.ExtGet(Seated, APawn::StaticClass(), TEXT("PlayerState"));
+                FK2Val RegK;
+                FK2Val HasK = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK);
+                F.IfAnd({ [&] { return SeatPS == PS; }, [&] { return HasK; } }, [&] {
+                    FK2Val BC = F.Var(TEXT("BattleCore"));
+                    F.ExtSet(BC, CoreClass, TEXT("ActivePlayerKey"), RegK);
+                    F.CallOn(BC, CoreClass, TEXT("SSOT_MarkParticipated"));
+                    FK2Val MaxA;
+                    F.CallOn(BC, CoreClass, TEXT("GetEffectivePlayerAlcoholMax"), { FK2Arg::Out(MaxA, TEXT("MaxAlc")) });
+                    FK2Val CurA = F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"));
+                    FK2Val SafeCap = MaxInt(F, MaxA - 1, F.Int(0));
+                    FK2Val NewA = ClampInt(F, CurA + 5, F.Int(0), SafeCap);
+                    F.ExtSet(BC, CoreClass, TEXT("PlayerCurrentAlcohol"), NewA);
+                    F.CallOn(BC, CoreClass, TEXT("SSOT_SyncIntox"), {
+                        FK2Arg::Named(TEXT("CurrentAlcohol"), NewA),
+                        FK2Arg::Named(TEXT("AlcoholMax"),     MaxA),
+                        FK2Arg::Named(TEXT("bIsBust"),        F.Bool(false)),
+                    });
+                    F.CallOn(BC, CoreClass, TEXT("BumpTableStateRevision"));
+                    F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                    F.SelfCall(TEXT("SyncDiegeticScreenState"));
+                });
+            });
+        });
+        F.End();
+    }
+
     // 3. Server_HandleDevMaxLiver(RequesterPS) — raises requester's Liver XP to max level (out-of-round) via SSOT AddPlayerLiverXP
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevMaxLiver"), Diag, {
             FK2ParamSpec::In(TEXT("RequesterPS"), PST),
         });
         FK2Val PS = F.Param(TEXT("RequesterPS"));
-        F.IfAnd({ [&] { return !F.Var(TEXT("bRoundActive")); }, [&] { return PS.IsValidObj(); } }, [&] {
+        F.IfAnd({
+            [&] { return F.Var(TEXT("bDevModeEnabled")); },
+            [&] { return !F.Var(TEXT("bRoundActive")); },
+            [&] { return PS.IsValidObj(); },
+        }, [&] {
             FK2Val RegK;
             F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
                 F.SelfCall(TEXT("AddPlayerLiverXP"), {
@@ -157,6 +239,24 @@ void AddDevCheatRPCsOnBridge(UBlueprint* BP, UClass* GMClass, FK2Diag& Diag) {
         Ev.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevAddFamAlcohol99"), Diag, {}, kDevServerRel);
+        Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
+            Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevAddFamAlcohol99"), {
+                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
+            });
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevAddPlayerAlcohol5"), Diag, {}, kDevServerRel);
+        Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
+            Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevAddPlayerAlcohol5"), {
+                FK2Arg::Named(TEXT("RequesterPS"), Ev.Var(TEXT("OwnerPlayerState"))),
+            });
+        });
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Server_DevMaxLiver"), Diag, {}, kDevServerRel);
         Ev.TryCast(GetActorOfClass(Ev, GMClass), GMClass, [&](const FK2Val& GM) {
             Ev.CallOn(GM, GMClass, TEXT("Server_HandleDevMaxLiver"), {
@@ -172,6 +272,7 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
 
     UButton* BtnDev = UI.AddStandardButton(TEXT("BtnDevCardsToggle"), TEXT("TxtDevCardsToggle"), TEXT("DEV"), 13, FMargin(8.0f, 3.0f));
     BtnDev->IsFocusable = false;
+    BtnDev->SetVisibility(ESlateVisibility::Collapsed);
     if (UHorizontalBoxSlot* HS = RowActions->AddChildToHorizontalBox(BtnDev)) {
         HS->SetPadding(FMargin(6.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
@@ -222,6 +323,23 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
         VS->SetHorizontalAlignment(HAlign_Fill);
     }
 
+    UHorizontalBox* AlcCheatRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DevAlcCheatRow"));
+    UButton* BtnFam99 = UI.AddStandardButton(TEXT("BtnDevFam99"), TEXT("TxtDevFam99"), UTF8_TO_TCHAR(u8"DEV: Фамм +99"), 11, FMargin(6.0f, 4.0f));
+    BtnFam99->IsFocusable = false;
+    if (UHorizontalBoxSlot* HS = AlcCheatRow->AddChildToHorizontalBox(BtnFam99)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    }
+    UButton* BtnPl5 = UI.AddStandardButton(TEXT("BtnDevPlayer5"), TEXT("TxtDevPlayer5"), UTF8_TO_TCHAR(u8"DEV: Игрок +5"), 11, FMargin(6.0f, 4.0f));
+    BtnPl5->IsFocusable = false;
+    if (UHorizontalBoxSlot* HS = AlcCheatRow->AddChildToHorizontalBox(BtnPl5)) {
+        HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HS->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+    }
+    if (UVerticalBoxSlot* VS = DevV->AddChildToVerticalBox(AlcCheatRow)) {
+        VS->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+        VS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
     if (UVerticalBoxSlot* DS = TopLeftVBox->AddChildToVerticalBox(DevBox)) {
         DS->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
         DS->SetHorizontalAlignment(HAlign_Left);
@@ -233,6 +351,18 @@ void AddDevCheatWidgetsOnPlayerHUD(FWidgetTreeBuilder& UI, UHorizontalBox* RowAc
 }
 
 void AddDevCheatEventsOnPlayerHUD(UWidgetBlueprint* WBP, UClass* BridgeClass, FK2Diag& Diag) {
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("SetDevModeVisible"), Diag, {
+            FK2ParamSpec::In(TEXT("bEnabled"), FK2Emitter::PinBool()),
+        });
+        FK2Val En = F.Param(TEXT("bEnabled"));
+        SetWidgetVisibilityIf(F, TEXT("BtnDevCardsToggle"), En, ESlateVisibility::Visible);
+        F.If(!En, [&] {
+            F.Set(TEXT("bDevCardsOpen"), false);
+            SetWidgetVisibility(F, TEXT("BoxDevCards"), ESlateVisibility::Collapsed);
+        });
+        F.End();
+    }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevCardsToggle"), Diag);
         Ev.Set(TEXT("bDevCardsOpen"), !Ev.Var(TEXT("bDevCardsOpen")));
@@ -255,6 +385,20 @@ void AddDevCheatEventsOnPlayerHUD(UWidgetBlueprint* WBP, UClass* BridgeClass, FK
         });
         Ev.End();
     }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevFam99"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("Server_DevAddFamAlcohol99"));
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnClick_DevPlayer5"), Diag);
+        Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
+            Ev.CallOn(Br, BridgeClass, TEXT("Server_DevAddPlayerAlcohol5"));
+        });
+        Ev.End();
+    }
 }
 
 void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
@@ -266,12 +410,15 @@ void BindDevCheatEventsInHUDConstruct(FK2Builder& Ev) {
             *FString::Printf(TEXT("OnClick_DevCard%d"), SkillId));
     }
     Ev.BindDelegate(Ev.Var(TEXT("BtnDevCoins999")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevCoins999"));
+    Ev.BindDelegate(Ev.Var(TEXT("BtnDevFam99")),    UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevFam99"));
+    Ev.BindDelegate(Ev.Var(TEXT("BtnDevPlayer5")),  UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnClick_DevPlayer5"));
 }
 
 void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) {
     if (!MainVBox) return;
     UButton* BtnMax = UI.AddStandardButton(TEXT("BtnDevMaxLiver"), TEXT("TxtDevMaxLiver"), TEXT("DEV: Макс. печень"), 11, FMargin(10.0f, 3.0f));
     BtnMax->IsFocusable = false;
+    BtnMax->SetVisibility(ESlateVisibility::Collapsed);
     if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(BtnMax)) {
         VS->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 0.0f));
         VS->SetHorizontalAlignment(HAlign_Center);
@@ -279,6 +426,13 @@ void AddDevCheatWidgetOnBarMenu(FWidgetTreeBuilder& UI, UVerticalBox* MainVBox) 
 }
 
 void AddDevCheatEventsOnBarMenu(UWidgetBlueprint* PanelWBP, UClass* BridgeClass, FK2Diag& Diag) {
+    {
+        FK2Builder F = FK2Builder::BeginFunction(PanelWBP, TEXT("SetDevModeVisible"), Diag, {
+            FK2ParamSpec::In(TEXT("bEnabled"), FK2Emitter::PinBool()),
+        });
+        SetWidgetVisibilityIf(F, TEXT("BtnDevMaxLiver"), F.Param(TEXT("bEnabled")), ESlateVisibility::Visible);
+        F.End();
+    }
     FK2Builder Ev = FK2Builder::BeginCustomEvent(PanelWBP, TEXT("HandleDevMaxLiverClicked"), Diag);
     Ev.TryCast(Ev.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
         Ev.CallOn(Br, BridgeClass, TEXT("Server_DevMaxLiver"));

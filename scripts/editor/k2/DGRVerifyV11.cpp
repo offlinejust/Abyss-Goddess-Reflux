@@ -350,13 +350,13 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             if (DCW) {
                 DCW->Initialize();
                 const bool bRootVis = DCW->GetRootWidget() != nullptr &&
-                                      DCW->GetRootWidget()->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
+                                      DCW->GetRootWidget()->GetVisibility() == ESlateVisibility::Visible;
                 DGRK2::FDGRFunctionCall Ref1(DCW, TEXT("RefreshFromDrinkAsset"));
                 if (!Ref1.IsValid()) ++OutMissingFuncCalls;
                 Ref1.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_WormholeSpecial"));
                 Ref1.Exec();
                 const bool bShown = GetBool(DCW, TEXT("bShowingCard")) && GetInt(DCW, TEXT("LastDrinkID")) == 50 &&
-                                    DCW->GetVisibility() == ESlateVisibility::SelfHitTestInvisible;
+                                    DCW->GetVisibility() == ESlateVisibility::Visible;
 
                 DGRK2::FDGRFunctionCall Ref2(DCW, TEXT("RefreshFromDrinkAsset"));
                 Ref2.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_UnknownEvent"));

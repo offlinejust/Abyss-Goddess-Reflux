@@ -149,7 +149,7 @@ bool AddDialogueHelperFunctions(UBlueprint* GMBP, UClass* MathClass, FString& Ou
         FK2Val OkOut = K2Ops::SelectString(F, Ge4, F.Str(TEXT("None")), PickList(F, { TEXT("BATTLE_WIN_PHASE010_010"), TEXT("BATTLE_WIN_PHASE010_030") }));
         FK2Val NP0   = PickList(F, { TEXT("BATTLE_WIN_PHASE000_000"), TEXT("BATTLE_WIN_PHASE000_010"), TEXT("BATTLE_WIN_PHASE000_020") });
         FK2Val NP13  = PickList(F, { TEXT("BATTLE_WIN_PHASE010_000"), TEXT("BATTLE_WIN_PHASE010_020"), TEXT("BATTLE_WIN_PHASE010_040") });
-        FK2Val NP4   = PickList(F, { TEXT("BATTLE_WIN_PHASE040_000"), TEXT("BATTLE_WIN_PHASE040_010") });
+        FK2Val NP4   = PickList(F, { TEXT("BATTLE_WIN_PHASE000_010"), TEXT("BATTLE_WIN_PHASE000_020") });
         FK2Val NormOut = K2Ops::SelectString(F, F.BoolOr(Ge4, F.Param(TEXT("Phase")) >= 4), NP4,
                          K2Ops::SelectString(F, F.Param(TEXT("Phase")) == 0, NP0, NP13));
         F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, K2Ops::SelectString(F, F.Param(TEXT("bIsOverkill")), OkOut, NormOut)));
@@ -178,13 +178,16 @@ bool AddDialogueHelperFunctions(UBlueprint* GMBP, UClass* MathClass, FString& Ou
         F.End();
     }
 
-    // 9. PickChoiceShotLine (6 lines: BATTLE_B-CHOICE_PHASE000_000..050)
+    // 9. PickChoiceShotLine(bIsFirstTurn) — Turn 1: _000; Turn 2+: _010..050 (matches original DGR CS_Battle_Glass_Wait_Select)
     {
-        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickChoiceShotLine"), Diag, { FK2ParamSpec::Out(TEXT("LocRowName"), NameT) });
-        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, PickList(F, {
-            TEXT("BATTLE_B-CHOICE_PHASE000_000"), TEXT("BATTLE_B-CHOICE_PHASE000_010"), TEXT("BATTLE_B-CHOICE_PHASE000_020"),
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickChoiceShotLine"), Diag, {
+            FK2ParamSpec::In(TEXT("bIsFirstTurn"), BoolT), FK2ParamSpec::Out(TEXT("LocRowName"), NameT),
+        });
+        FK2Val Rest = PickList(F, {
+            TEXT("BATTLE_B-CHOICE_PHASE000_010"), TEXT("BATTLE_B-CHOICE_PHASE000_020"),
             TEXT("BATTLE_B-CHOICE_PHASE000_030"), TEXT("BATTLE_B-CHOICE_PHASE000_040"), TEXT("BATTLE_B-CHOICE_PHASE000_050"),
-        })));
+        });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, K2Ops::SelectString(F, F.Param(TEXT("bIsFirstTurn")), F.Str(TEXT("BATTLE_B-CHOICE_PHASE000_000")), Rest)));
         F.End();
     }
 
@@ -201,14 +204,17 @@ bool AddDialogueHelperFunctions(UBlueprint* GMBP, UClass* MathClass, FString& Ou
         F.End();
     }
 
-    // 11. PickReturnAfterDefeatLine (7 lines: BAR_F_START010_PHASE000_000..060)
+    // 11. PickReturnAfterDefeatLine(Level) — L4 ONLY: _030/_040/_050; L1-L3: _000/_010/_020/_040/_060 (original DGR CS_Battle_Win)
     {
-        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickReturnAfterDefeatLine"), Diag, { FK2ParamSpec::Out(TEXT("LocRowName"), NameT) });
-        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, PickList(F, {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("PickReturnAfterDefeatLine"), Diag, {
+            FK2ParamSpec::In(TEXT("Level"), IntT), FK2ParamSpec::Out(TEXT("LocRowName"), NameT),
+        });
+        FK2Val Hi = PickList(F, { TEXT("BAR_F_START010_PHASE000_030"), TEXT("BAR_F_START010_PHASE000_040"), TEXT("BAR_F_START010_PHASE000_050") });
+        FK2Val Lo = PickList(F, {
             TEXT("BAR_F_START010_PHASE000_000"), TEXT("BAR_F_START010_PHASE000_010"), TEXT("BAR_F_START010_PHASE000_020"),
-            TEXT("BAR_F_START010_PHASE000_030"), TEXT("BAR_F_START010_PHASE000_040"), TEXT("BAR_F_START010_PHASE000_050"),
-            TEXT("BAR_F_START010_PHASE000_060"),
-        })));
+            TEXT("BAR_F_START010_PHASE000_040"), TEXT("BAR_F_START010_PHASE000_060"),
+        });
+        F.Set(TEXT("LocRowName"), K2Ops::StringToName(F, K2Ops::SelectString(F, F.Param(TEXT("Level")) >= 4, Hi, Lo)));
         F.End();
     }
 

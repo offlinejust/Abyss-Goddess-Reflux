@@ -426,6 +426,9 @@ UAnimMontage* CreateGestureMontage(
     if (!Seq || !Seq->GetSkeleton()) return nullptr;
     USkeleton* Skel = Seq->GetSkeleton();
     Skel->RegisterSlotNode(SlotName);
+    if (SlotName == FName(TEXT("UpperBody_WithAim"))) {
+        Skel->SetSlotGroupName(SlotName, FName(TEXT("UpperBodyGroup")));
+    }
     SaveAssetPackage(Skel);
 
     const FString FullPkg = DestPkgPath / MontageName;

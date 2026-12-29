@@ -6,6 +6,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -17,7 +18,11 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "GameFunctionLibrary.h"
+#include "Kismet/KismetInputLibrary.h"
 #include "WidgetBlueprint.h"
+#include "WindowManager.h"
+#include "WindowWidget.h"
 
 namespace DGRK2 {
 
@@ -54,43 +59,23 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         return TB;
     };
 
-    // Toggle button styled 1:1 like vanilla DRG ESC "ВЫЙТИ" button (crisp 1px white-steel outline, pure dark fill, shadowless white uppercase)
-    UBorder* BtnFrame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BtnToggleFrame"));
-    BtnFrame->SetBrushColor(FLinearColor(0.84f, 0.86f, 0.90f, 0.92f));
-    BtnFrame->SetPadding(FMargin(1.0f));
+    // Toggle button styled with original DGR button texture (T_DGR_UI_Btn_*) and non-focusable so ESC always closes ESC menu
     UButton* BtnToggle = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnToggleDGRStats"));
-    BtnToggle->SetBackgroundColor(FLinearColor::White);
-    {
-        FButtonStyle St = BtnToggle->WidgetStyle;
-        auto SetFlat = [](FSlateBrush& B, const FLinearColor& Col) {
-            B.SetResourceObject(nullptr);
-            B.DrawAs = ESlateBrushDrawType::Box;
-            B.TintColor = FSlateColor(Col);
-        };
-        SetFlat(St.Normal,   FLinearColor(0.015f, 0.018f, 0.022f, 0.86f));
-        SetFlat(St.Hovered,  FLinearColor(0.14f,  0.16f,  0.20f,  0.94f));
-        SetFlat(St.Pressed,  FLinearColor(0.24f,  0.27f,  0.32f,  0.98f));
-        SetFlat(St.Disabled, FLinearColor(0.02f,  0.025f, 0.03f,  0.60f));
-        St.NormalPadding  = FMargin(10.0f, 4.0f);
-        St.PressedPadding = FMargin(10.0f, 5.0f, 10.0f, 3.0f);
-        BtnToggle->WidgetStyle = St;
-    }
-    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 14, FLinearColor(0.96f, 0.97f, 0.99f, 1.0f), false);
+    BtnToggle->IsFocusable = false;
+    UI.ApplyStandardButtonStyle(BtnToggle, FMargin(14.0f, 6.0f));
+    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("AGR СТАТУС"), 15, FLinearColor(0.98f, 0.96f, 0.92f, 1.0f), true);
     ToggleLbl->SetJustification(ETextJustify::Center);
-    ToggleLbl->SetShadowOffset(FVector2D::ZeroVector);
-    ToggleLbl->SetShadowColorAndOpacity(FLinearColor::Transparent);
-    BtnToggle->SetContent(ToggleLbl);
-    BtnFrame->SetContent(BtnToggle);
-    if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnFrame)) {
+    BtnToggle->SetContent(UI.WrapScaleDown(ToggleLbl, TEXT("SB_BtnToggleDGRStats")));
+    if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnToggle)) {
         BS->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f));
         BS->SetAlignment(FVector2D(1.0f, 1.0f));
-        BS->SetOffsets(FMargin(-32.0f, -26.0f, 160.0f, 32.0f));
+        BS->SetOffsets(FMargin(-32.0f, -24.0f, 184.0f, 40.0f));
     }
 
-    // Auto-sized collapsible stats drawer anchored above bottom-right toggle button (never clips long card/soul lists)
+    // Auto-sized collapsible stats drawer styled with original DGR DialogueBox texture
     UBorder* Drawer = UI.AddCanvasBorder(Root, TEXT("StatsDrawer"),
-        FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-32.0f, -68.0f, 0.0f, 0.0f),
-        FVector2D(1.0f, 1.0f), FLinearColor(0.035f, 0.038f, 0.055f, 0.94f), false, FMargin(22.0f, 16.0f), true);
+        FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-32.0f, -72.0f, 0.0f, 0.0f),
+        FVector2D(1.0f, 1.0f), FLinearColor(1.0f, 1.0f, 1.0f, 0.97f), true, FMargin(28.0f, 22.0f), true);
     Drawer->SetVisibility(ESlateVisibility::Collapsed);
 
     USizeBox* DrawerSizeBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DrawerSizeBox"));
@@ -100,7 +85,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     UVerticalBox* MainVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerVBox"));
     DrawerSizeBox->SetContent(MainVBox);
 
-    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("DRUNKEN GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f), 700.0f))) {
+    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("ABYSS GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f), 700.0f))) {
         VS->SetPadding(FMargin(0, 0, 0, 8));
     }
     if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtRunLine"), TEXT(""), 15, FLinearColor(0.95f, 0.92f, 0.85f, 1.0f), 700.0f))) {
@@ -160,9 +145,10 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
             FK2ParamSpec::In(TEXT("AlcoholMax"),     IntT),
             FK2ParamSpec::In(TEXT("AlcPenalty"),     IntT),
             FK2ParamSpec::In(TEXT("CurrentLP"),      IntT),
-            FK2ParamSpec::In(TEXT("ActiveSoulsCsv"), StrT),
-            FK2ParamSpec::In(TEXT("RoundBuffsCsv"),  StrT),
-            FK2ParamSpec::In(TEXT("CardRanksCsv"),   StrT),
+            FK2ParamSpec::In(TEXT("ActiveSoulsCsv"),    StrT),
+            FK2ParamSpec::In(TEXT("RoundBuffsCsv"),     StrT),
+            FK2ParamSpec::In(TEXT("CardRanksCsv"),      StrT),
+            FK2ParamSpec::In(TEXT("UnlockedDrinksCsv"), StrT),
         });
 
         FK2Val Col;
@@ -175,7 +161,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
             return SelectString(F, IsRu, F.Str(Ru), F.Str(En));
         };
 
-        SetTextBlockString(F, TEXT("TxtToggleLabel"), LocPick(TEXT("DGR СТАТУС"),    TEXT("DGR STATUS")));
+        SetTextBlockString(F, TEXT("TxtToggleLabel"), LocPick(TEXT("AGR СТАТУС"),    TEXT("AGR STATUS")));
         SetTextBlockString(F, TEXT("TxtStatsTitle"),  LocPick(TEXT("ПЕЧЕНЬ И СТАТЫ"), TEXT("LIVER & STATS")));
         SetTextBlockString(F, TEXT("TxtCardsTitle"),  LocPick(TEXT("РАНГИ КАРТ"),     TEXT("CARD RANKS")));
         SetTextBlockString(F, TEXT("TxtBuffsTitle"),  LocPick(TEXT("ДУШИ НА РАУНД"),  TEXT("ROUND SOULS")));
@@ -209,14 +195,15 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
         F.If(StringLength(F, F.Param(TEXT("ActiveSoulsCsv"))) > 0, [&] {
             F.ForEach(ParseIntoArray(F, F.Param(TEXT("ActiveSoulsCsv")), TEXT(",")), [&](const FK2Val&, const FK2Val& Tok) {
                 F.If(StringLength(F, Tok) > 0, [&] {
-                    F.Set(TEXT("PassCnt"), F.Var(TEXT("PassCnt")) + 1);
                     FK2Val RN = StringToName(F, Tok);
-                    FK2Val HB, FB;
+                    FK2Val HB, FB, bSG;
                     F.Call(CatCls, TEXT("GetSoulSpec"), {
                         FK2Arg::Named(TEXT("SoulRowName"), RN),
-                        FK2Arg::Out(HB, TEXT("HandLimitBonus")),
-                        FK2Arg::Out(FB, TEXT("FreeChangeBonus")),
+                        FK2Arg::Out(HB,  TEXT("HandLimitBonus")),
+                        FK2Arg::Out(FB,  TEXT("FreeChangeBonus")),
+                        FK2Arg::Out(bSG, TEXT("bIsSilverOrGold")),
                     });
+                    F.If(!bSG, [&] { F.Set(TEXT("PassCnt"), F.Var(TEXT("PassCnt")) + 1); });
                     F.Set(TEXT("PassHandB"), F.Var(TEXT("PassHandB")) + HB);
                     F.Set(TEXT("PassFreeB"), F.Var(TEXT("PassFreeB")) + FB);
                     FK2Val SN, SE;
@@ -230,11 +217,12 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
                         FK2Arg::Named(TEXT("CultureOverride"), F.Str(TEXT(""))),
                         FK2Arg::Out(SE, TEXT("ShortEffect")),
                     });
-                    F.Set(TEXT("SoulsOut"), F.Var(TEXT("SoulsOut")) + TEXT("• ") + SN + TEXT(" — ") + SE + TEXT("\n"));
+                    FK2Val SlotNote = SelectString(F, bSG, LocPick(TEXT(" [без слота]"), TEXT(" [no slot]")), F.Str(TEXT("")));
+                    F.Set(TEXT("SoulsOut"), F.Var(TEXT("SoulsOut")) + TEXT("• ") + SN + TEXT(" — ") + SE + SlotNote + TEXT("\n"));
                 });
             });
         });
-        F.If(F.Var(TEXT("PassCnt")) == 0, [&] {
+        F.If(StringLength(F, F.Var(TEXT("SoulsOut"))) == 0, [&] {
             F.Set(TEXT("SoulsOut"), LocPick(TEXT("Нет пассивных душ"), TEXT("No passive souls")));
         });
         SetTextBlockString(F, TEXT("TxtSoulsTitle"),
@@ -281,9 +269,10 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
             + LocPick(TEXT("  |  Железная воля: "), TEXT("  |  Iron Will: ")) + IntToString(F, F.Param(TEXT("CurrentLP"))) + TEXT("/") + IntToString(F, MaxLP);
         SetTextBlockString(F, TEXT("TxtStatsBody"), StatsBody);
 
-        // Card ranks CSV
+        // Card ranks CSV (marks locked special cards 5..11 using UnlockedDrinksCsv)
         F.Local(TEXT("CardsOut"), F.Str(TEXT("")));
         FK2Val RankParts = ParseIntoArray(F, F.Param(TEXT("CardRanksCsv")), TEXT(","));
+        FK2Val UnlWrap   = F.Str(TEXT(",")) + F.Param(TEXT("UnlockedDrinksCsv")) + TEXT(",");
         F.ForRange(F.Int(1), F.Int(11), [&](const FK2Val& SkId) {
             FK2Val CName;
             F.Call(LocCls, TEXT("GetSkillCardDisplayInfo"), {
@@ -298,23 +287,77 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
                 FK2Val Tok = F.ArrGet(RankParts, ArrI);
                 F.If(StringLength(F, Tok) > 0, [&] { F.Set(TEXT("RkStr"), Tok); });
             });
+            // Exact special SkillID -> DrinkID unlock map (DGRK2Localization.cpp): 4->90, 5->60, 6->80, 7->110, 8->50, 9->70, 10->100
+            struct FSpecUnlock { int32 SkillId; const TCHAR* DrinkNeedle; };
+            static const FSpecUnlock SpecUnlocks[7] = {
+                { 4, TEXT(",90,") }, { 5, TEXT(",60,") }, { 6, TEXT(",80,") },
+                { 7, TEXT(",110,") }, { 8, TEXT(",50,") }, { 9, TEXT(",70,") }, { 10, TEXT(",100,") },
+            };
+            for (const FSpecUnlock& SU : SpecUnlocks) {
+                F.If(F.BoolAnd(SkId == SU.SkillId, !StringContains(F, UnlWrap, F.Str(SU.DrinkNeedle))), [&] {
+                    F.Set(TEXT("RkStr"), LocPick(TEXT("Закрыта"), TEXT("Locked")));
+                });
+            }
             F.Set(TEXT("CardsOut"), F.Var(TEXT("CardsOut")) + CName + TEXT(": ") + F.Var(TEXT("RkStr")) + TEXT("\n"));
         });
         SetTextBlockString(F, TEXT("TxtCardsBody"), F.Var(TEXT("CardsOut")));
         F.End();
     }
 
-    // Toggle click & Construct
+    // Toggle click, OnKeyDown (ESC closes BOTH DGR Status AND ESC menu), & Construct (DGR fonts)
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnToggleClicked"), Diag);
         Ev.Set(TEXT("bDrawerOpen"), !Ev.Var(TEXT("bDrawerOpen")));
         SetWidgetVisibilityIf(Ev, TEXT("StatsDrawer"), Ev.Var(TEXT("bDrawerOpen")),
                               ESlateVisibility::Visible, ESlateVisibility::Collapsed);
+        FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+        Ev.If(WM.IsValidObj(), [&] {
+            FK2Val CurWin = Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("GetCurrentWindow"));
+            Ev.If(CurWin.IsValidObj(), [&] {
+                Ev.CallOn(CurWin, UWidget::StaticClass(), TEXT("SetKeyboardFocus"));
+            });
+        });
         Ev.End();
+    }
+    {
+        FK2Builder F = FK2Builder::BeginOverrideFunction(WBP, UUserWidget::StaticClass(), TEXT("OnKeyDown"), Diag);
+        FK2Val KeyVal = F.Call(UKismetInputLibrary::StaticClass(), TEXT("GetKey"), {
+            FK2Arg::Named(TEXT("Input"), F.Param(TEXT("InKeyEvent"))),
+        });
+        FK2Val IsEsc = F.Call(UKismetInputLibrary::StaticClass(), TEXT("EqualEqual_KeyKey"), { KeyVal, F.Key(TEXT("Escape")) });
+        F.If(IsEsc, [&] {
+            F.Set(TEXT("bDrawerOpen"), false);
+            SetWidgetVisibility(F, TEXT("StatsDrawer"), ESlateVisibility::Collapsed);
+            F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
+                F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
+            });
+            FK2Val WM = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"));
+            F.If(WM.IsValidObj(), [&] {
+                F.CallOn(WM, UWindowManager::StaticClass(), TEXT("CloseTopWindow"));
+            });
+            F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Handled")));
+        });
+        F.Return(F.Call(UWidgetBlueprintLibrary::StaticClass(), TEXT("Unhandled")));
+        F.End();
     }
     {
         FK2Builder C = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         C.BindDelegate(C.Var(TEXT("BtnToggleDGRStats")), UButton::StaticClass(), TEXT("OnClicked"), TEXT("OnToggleClicked"));
+        EmitConstructFonts(C, {
+            { TEXT("TxtToggleLabel"), 15, 1 },
+            { TEXT("TxtRunLine"),     14, 0 },
+            { TEXT("TxtStatsBody"),   13, 0 },
+            { TEXT("TxtCardsBody"),   13, 0 },
+            { TEXT("TxtSoulsBody"),   13, 0 },
+            { TEXT("TxtBuffsBody"),   13, 0 },
+        });
+        EmitConstructFonts(C, {
+            { TEXT("TxtHeader"),      20, 2 },
+            { TEXT("TxtStatsTitle"),  15, 1 },
+            { TEXT("TxtCardsTitle"),  15, 1 },
+            { TEXT("TxtSoulsTitle"),  15, 1 },
+            { TEXT("TxtBuffsTitle"),  15, 1 },
+        }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         C.End();
     }
 

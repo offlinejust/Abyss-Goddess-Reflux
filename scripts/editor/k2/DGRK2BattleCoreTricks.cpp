@@ -1,6 +1,9 @@
 #include "DGRK2BattleCoreInternal.h"
 
+#include "ActorFunctionLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "PlayerCharacter.h"
+#include "PlayerCharacterID.h"
 
 namespace DGRK2 {
 namespace BattleCoreDetail {
@@ -40,22 +43,25 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         // 3. !bIsSealed
         F.If(F.BoolAnd(Idx < F.ArrLen(Sealed), F.ArrGet(Sealed, Idx)), [&] { Fail(3); });
 
-        // 4. bRequiresUnopenedGlass live from DT_DGR_SkillCards
+        // 4. bRequiresUnopenedGlass live from DT_DGR_SkillCards (counts both opened & pending Engineer-scanned glasses)
         F.TryRow(C.SkillCardsDT, K2Ops::MakeZeroPaddedRowName(F, TEXT("DA_SkillItemV2_"), SID), [&](const FK2Val& Row) {
             FK2Val Op = F.Var(TEXT("BoardGlassOpened"));
-            FK2Val AllOpen = F.BoolAnd(F.BoolAnd(F.ArrGet(Op, 0), F.ArrGet(Op, 1)), F.ArrGet(Op, 2));
+            FK2Val Pe = F.Var(TEXT("PendingEngineerRevealGlasses"));
+            auto EffOpen = [&](int32 gi) {
+                FK2Val IsP = F.Select(F.ArrLen(Pe) > gi, BoolT, [&] { return F.ArrGet(Pe, gi); }, [&] { return F.Bool(false); });
+                return F.BoolOr(F.ArrGet(Op, gi), IsP);
+            };
+            FK2Val AllOpen = F.BoolAnd(F.BoolAnd(EffOpen(0), EffOpen(1)), EffOpen(2));
             F.If(F.BoolAnd(Row.Field(TEXT("bRequiresUnopenedGlass")), AllOpen), [&] { Fail(4); });
         });
 
-        // 5. PlayerCurrentAlcohol >= GetEffectiveCardRequirement
-        FK2Val Rank, ReqAlc;
-        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), SID), FK2Arg::Out(Rank, TEXT("Rank")) });
-        F.SelfCall(TEXT("GetEffectiveCardRequirement"), {
+        // 5. PlayerCurrentAlcohol >= GetEffectiveCardRequirement (falls back to lower rank <= UnlockedRank, matching original DGR)
+        FK2Val HasUsableRk;
+        F.SelfCall(TEXT("ResolveUsableSkillRank"), {
             FK2Arg::Named(TEXT("SkillID"), SID),
-            FK2Arg::Named(TEXT("Rank"),    Rank),
-            FK2Arg::Out(ReqAlc, TEXT("RequiredAlcohol")),
+            FK2Arg::Out(HasUsableRk, TEXT("bHasUsableRank")),
         });
-        F.If(!(F.Var(TEXT("PlayerCurrentAlcohol")) >= ReqAlc), [&] { Fail(5); });
+        F.If(!HasUsableRk, [&] { Fail(5); });
 
         // 6. FamRestriction
         F.If(F.BoolAnd(F.Var(TEXT("bFamRestrictionActive")), F.Var(TEXT("PlayerCurrentAlcohol")) < F.Var(TEXT("FamCurrentAlcohol"))), [&] { Fail(6); });
@@ -119,12 +125,14 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             F.ArrAdd(F.Var(TEXT("BoardDrinkAlcohols")), A1);
             F.ArrAdd(F.Var(TEXT("BoardDrinkAlcohols")), A2);
             F.ArrClear(F.Var(TEXT("BoardGlassOpened")));
+            F.ArrClear(F.Var(TEXT("PendingEngineerRevealGlasses")));
             F.ArrClear(F.Var(TEXT("BoardGlassMultipliers")));
             F.ArrClear(F.Var(TEXT("BoardGlassBroken")));
             for (int32 i = 0; i < 3; ++i) {
-                F.ArrAdd(F.Var(TEXT("BoardGlassOpened")),      F.Bool(false));
-                F.ArrAdd(F.Var(TEXT("BoardGlassMultipliers")), F.Float(1.0f));
-                F.ArrAdd(F.Var(TEXT("BoardGlassBroken")),      F.Bool(false));
+                F.ArrAdd(F.Var(TEXT("BoardGlassOpened")),             F.Bool(false));
+                F.ArrAdd(F.Var(TEXT("PendingEngineerRevealGlasses")), F.Bool(false));
+                F.ArrAdd(F.Var(TEXT("BoardGlassMultipliers")),        F.Float(1.0f));
+                F.ArrAdd(F.Var(TEXT("BoardGlassBroken")),             F.Bool(false));
             }
             F.Set(TEXT("LastDeckBonus"), Bonus);
         });
@@ -240,7 +248,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             FK2Val CM    = GetCoinMult(F);
             FK2Val NextR = F.Var(TEXT("CurrentTurnRerolls")) + 1;
             FK2Val Cost  = F.Call(C.MathClass, TEXT("GetRerollCost"), {
-                FK2Arg::Named(TEXT("TurnRerolls"),            NextR),
+                FK2Arg::Named(TEXT("TurnRerolls"),            F.Var(TEXT("CurrentTurnRerolls"))),
                 FK2Arg::Named(TEXT("FreeChangeCountPerTurn"), F.Var(TEXT("PlayerFreeChangeCount"))),
                 FK2Arg::Named(TEXT("RerollCostBase"),         Base),
                 FK2Arg::Named(TEXT("CostCoinMultiplier"),     CM),
@@ -373,8 +381,11 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         F.Local(TEXT("SkillID"), F.ArrGet(F.Var(TEXT("Cards")), F.Param(TEXT("HandIndex"))));
         F.Local(TEXT("GIdx"),    K2Ops::ClampInt(F, F.Param(TEXT("TargetGlassIdx")), F.Int(0), F.Int(2)));
 
-        // Check(0001) must target an unopened glass
-        F.If(F.BoolAnd(F.Var(TEXT("SkillID")) == 1, F.ArrGet(F.Var(TEXT("BoardGlassOpened")), F.Var(TEXT("GIdx")))), [&] {
+        // Check(0001) must target an unopened (and not currently pending-scan) glass
+        FK2Val PeG = F.Var(TEXT("PendingEngineerRevealGlasses"));
+        FK2Val IsPendTarget = F.Select(F.Var(TEXT("GIdx")) < F.ArrLen(PeG), BoolT,
+            [&] { return F.ArrGet(PeG, F.Var(TEXT("GIdx"))); }, [&] { return F.Bool(false); });
+        F.If(F.BoolAnd(F.Var(TEXT("SkillID")) == 1, F.BoolOr(F.ArrGet(F.Var(TEXT("BoardGlassOpened")), F.Var(TEXT("GIdx"))), IsPendTarget)), [&] {
             F.Set(TEXT("FailReason"), 4);
             F.Return();
         });
@@ -389,7 +400,10 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         F.SelfCall(TEXT("SSOT_SetCoins"), { FK2Arg::Named(TEXT("NewCoins"), K2Ops::MaxInt(F, CurC - TaxC, F.Int(0))) });
 
         FK2Val GotRk;
-        F.SelfCall(TEXT("GetSkillRank"), { FK2Arg::Named(TEXT("SkillID"), F.Var(TEXT("SkillID"))), FK2Arg::Out(GotRk, TEXT("Rank")) });
+        F.SelfCall(TEXT("ResolveUsableSkillRank"), {
+            FK2Arg::Named(TEXT("SkillID"), F.Var(TEXT("SkillID"))),
+            FK2Arg::Out(GotRk, TEXT("UsableRank")),
+        });
         F.Local(TEXT("Rank"), GotRk);
 
         F.ArrRemoveAt(F.Var(TEXT("Cards")),  F.Param(TEXT("HandIndex")));
@@ -400,22 +414,53 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         F.Set(TEXT("FailReason"), 0);
 
         FK2Val SID = F.Var(TEXT("SkillID")), Rk = F.Var(TEXT("Rank"));
-        // Card 0001: Check
+        // Card 0001: Check (for live Engineer, hold reveal in PendingEngineerRevealGlasses until scanner screen finishes its 1.55s hold)
         F.If(SID == 1, [&] {
-            F.ArrSet(F.Var(TEXT("BoardGlassOpened")), F.Var(TEXT("GIdx")), F.Bool(true), true);
-            F.If(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)) < (Rk * 30), [&] {
-                F.DeclareLocal(TEXT("Unopen"), IntArrT);
-                for (int32 gi = 0; gi < 3; ++gi) {
-                    F.If(!F.ArrGet(F.Var(TEXT("BoardGlassOpened")), gi), [&] { F.ArrAdd(F.Var(TEXT("Unopen")), F.Int(gi)); });
-                }
-                F.If(F.ArrLen(F.Var(TEXT("Unopen"))) > 0, [&] {
-                    FK2Val G2 = F.ArrGet(F.Var(TEXT("Unopen")), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("Unopen"))) - 1));
-                    F.ArrSet(F.Var(TEXT("BoardGlassOpened")), G2, F.Bool(true), true);
+            F.Local(TEXT("L_DeferEng"), F.Bool(false));
+            F.IfAnd({ [&] { return F.Var(TEXT("CheerHoldSeconds")) > 0.0f; }, [&] { return F.Var(TEXT("ActiveDrinkerChar")).IsValidObj(); } }, [&] {
+                FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
+                    FK2Arg::Named(TEXT("Character"), F.Var(TEXT("ActiveDrinkerChar"))),
+                });
+                F.If(CID.IsValidObj(), [&] {
+                    F.If(K2Ops::StringContains(F, F.ExtGet(CID, UPlayerCharacterID::StaticClass(), TEXT("AnalyticsID")), F.Str(TEXT("Engineer"))), [&] {
+                        F.Set(TEXT("L_DeferEng"), true);
+                    });
+                });
+            });
+            F.IfElse(F.Var(TEXT("L_DeferEng")), [&] {
+                F.SelfCall(TEXT("CommitPendingEngineerReveal"));
+                F.ArrClear(F.Var(TEXT("PendingEngineerRevealGlasses")));
+                for (int32 gi = 0; gi < 3; ++gi) F.ArrAdd(F.Var(TEXT("PendingEngineerRevealGlasses")), F.Bool(false));
+                F.ArrSet(F.Var(TEXT("PendingEngineerRevealGlasses")), F.Var(TEXT("GIdx")), F.Bool(true), true);
+                F.If(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)) < (Rk * 30), [&] {
+                    F.DeclareLocal(TEXT("UnopenEng"), IntArrT);
+                    for (int32 gi = 0; gi < 3; ++gi) {
+                        F.If(F.BoolAnd(!F.ArrGet(F.Var(TEXT("BoardGlassOpened")), gi), !F.ArrGet(F.Var(TEXT("PendingEngineerRevealGlasses")), gi)), [&] {
+                            F.ArrAdd(F.Var(TEXT("UnopenEng")), F.Int(gi));
+                        });
+                    }
+                    F.If(F.ArrLen(F.Var(TEXT("UnopenEng"))) > 0, [&] {
+                        FK2Val G2 = F.ArrGet(F.Var(TEXT("UnopenEng")), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("UnopenEng"))) - 1));
+                        F.ArrSet(F.Var(TEXT("PendingEngineerRevealGlasses")), G2, F.Bool(true), true);
+                    });
+                });
+            }, [&] {
+                F.ArrSet(F.Var(TEXT("BoardGlassOpened")), F.Var(TEXT("GIdx")), F.Bool(true), true);
+                F.If(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)) < (Rk * 30), [&] {
+                    F.DeclareLocal(TEXT("Unopen"), IntArrT);
+                    for (int32 gi = 0; gi < 3; ++gi) {
+                        F.If(!F.ArrGet(F.Var(TEXT("BoardGlassOpened")), gi), [&] { F.ArrAdd(F.Var(TEXT("Unopen")), F.Int(gi)); });
+                    }
+                    F.If(F.ArrLen(F.Var(TEXT("Unopen"))) > 0, [&] {
+                        FK2Val G2 = F.ArrGet(F.Var(TEXT("Unopen")), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("Unopen"))) - 1));
+                        F.ArrSet(F.Var(TEXT("BoardGlassOpened")), G2, F.Bool(true), true);
+                    });
                 });
             });
         });
         // Card 0002: Two Hands
         F.If(SID == 2, [&] {
+            F.SelfCall(TEXT("CommitPendingEngineerReveal"));
             F.Set(TEXT("bTwoHandsActive"), true);
             FK2Val Ch = K2Ops::SelectInt(F, Rk >= 3, F.Int(50),
                 K2Ops::SelectInt(F, Rk == 2, F.Int(25), K2Ops::SelectInt(F, Rk == 1, F.Int(10), F.Int(0))));
@@ -483,12 +528,14 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         });
         // Card 0005: Madness Bell
         F.If(SID == 5, [&] {
+            F.SelfCall(TEXT("CommitPendingEngineerReveal"));
             FK2Val Thr = K2Ops::ClampInt(F, (Rk * 20) + 50, F.Int(50), F.Int(100));
             F.Set(TEXT("bMadnessBellProc"), K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)) < Thr);
             F.Set(TEXT("BattlePhase"), 5);
         });
         // Card 0006: Breakthrough
         F.If(SID == 6, [&] {
+            F.SelfCall(TEXT("CommitPendingEngineerReveal"));
             F.Set(TEXT("bBreakthroughActive"), true);
             FK2Val R2C = K2Ops::SelectInt(F, K2Ops::RandomIntInRange(F, F.Int(0), F.Int(99)) < 50, F.Int(1), F.Int(0));
             FK2Val Chk = K2Ops::SelectInt(F, Rk >= 3, F.Int(2),
@@ -508,6 +555,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         });
         // Card 0009: Pukey Kiss
         F.If(SID == 9, [&] {
+            F.SelfCall(TEXT("CommitPendingEngineerReveal"));
             F.Set(TEXT("bPukeyKissActive"), true);
             F.Set(TEXT("PendingPukeyKissReplaceChecks"), Rk);
             F.Set(TEXT("BattlePhase"), 5);
@@ -526,7 +574,27 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
         });
 
         F.SelfCall(TEXT("BumpTableStateRevision"));
-        NotifyAV(F, C.GMClass, TEXT("UseTrickCard"), SID, F.Int(0));
+        NotifyAV(F, C.GMClass, TEXT("UseTrickCard"), SID, F.Var(TEXT("GIdx")));
+        F.End();
+    }
+
+    // 12b. CommitPendingEngineerReveal() — reveals Engineer-scanned glasses on the tray/HUD after the 1.55s scanner screen hold
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CommitPendingEngineerReveal"), Diag);
+        F.Local(TEXT("L_Any"), F.Bool(false));
+        FK2Val Pend = F.Var(TEXT("PendingEngineerRevealGlasses"));
+        F.If(F.BoolAnd(F.ArrLen(Pend) >= 3, F.ArrLen(F.Var(TEXT("BoardGlassOpened"))) >= 3), [&] {
+            for (int32 gi = 0; gi < 3; ++gi) {
+                F.If(F.ArrGet(Pend, gi), [&] {
+                    F.ArrSet(F.Var(TEXT("BoardGlassOpened")),             F.Int(gi), F.Bool(true),  true);
+                    F.ArrSet(F.Var(TEXT("PendingEngineerRevealGlasses")), F.Int(gi), F.Bool(false), true);
+                    F.Set(TEXT("L_Any"), true);
+                });
+            }
+        });
+        F.If(F.Var(TEXT("L_Any")), [&] {
+            F.SelfCall(TEXT("BumpTableStateRevision"));
+        });
         F.End();
     }
 
@@ -575,6 +643,7 @@ void BuildBattleCoreTricksAndBoard(const FBattleCoreCtx& C) {
             FK2Val C0;
             F.SelfCall(TEXT("SSOT_GetHand"), { FK2Arg::Out(C0, TEXT("Cards")) });
             F.If(F.ArrLen(C0) <= F.Var(TEXT("PlayerHandLimit")), [&] {
+                F.SelfCall(TEXT("CommitPendingEngineerReveal"));
                 NotifyCounterAction(F, C.GMClass);
                 F.Set(TEXT("BattlePhase"), 5);
                 F.SelfCall(TEXT("BumpTableStateRevision"));

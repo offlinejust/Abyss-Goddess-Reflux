@@ -79,6 +79,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepPendingSoulRowsCsv"),   StrT,  TEXT(""),      true,  true);
     AddV(TEXT("RepActiveBuffRowsCsv"),    StrT,  TEXT(""),      true,  true);
     AddV(TEXT("RepCardRanksCsv"),         StrT,  TEXT(""),      true,  true);
+    AddV(TEXT("RepUnlockedDrinkIDsCsv"),  StrT,  TEXT("10,20"), true,  true);
     AddV(TEXT("LastNotifiedLiverLevel"),  IntT,  TEXT("0"));
     AddV(TEXT("RepLiverXP"),              IntT,  TEXT("0"),     true,  true);
     AddV(TEXT("RepAlcPenalty"),           IntT,  TEXT("0"),     true,  true);
@@ -100,6 +101,7 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     AddV(TEXT("RepHandCanUse"),           BoolArrT, TEXT(""),      true, false);
     AddV(TEXT("RepPlayerHandLimit"),      IntT,     TEXT("4"),     true, false);
     AddV(TEXT("RepCombatHudRevision"),    IntT,     TEXT("0"),     true, true);
+    AddV(TEXT("bRepDevModeEnabled"),      BoolT,    TEXT("false"), true, true);
     AddV(TEXT("bHelpDrawerOpen"),         BoolT,    TEXT("false"), false, false);
 
     // Pre-declare Client RPCs & helper events
@@ -124,7 +126,9 @@ UBlueprint* CreatePlayerBridgeSkeleton(FString& OutErr) {
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_CloseSoulReplaceModal"), Diag, {}, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulAbsorbed"),    Diag, { FK2ParamSpec::In(TEXT("SoulRowName"), NameT) }, kNetClientRel).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("Client_NotifySoulsEjected"),    Diag, { FK2ParamSpec::In(TEXT("SoulCount"), IntT) }, kNetClientRel).End();
-    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"),    Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_PlayPukeyKissVideo"),     Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("Client_GrantBorisMaskReward"),   Diag, {}, kNetClientRel).End();
+    FK2Builder::BeginCustomEvent(BP, TEXT("OpenDeferredBorisRewardPopup"),  Diag).End();
     FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"),        Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("ToggleHelpDrawer"),                Diag).End();
     FK2Builder::BeginFunction(BP, TEXT("CloseHelpDrawer"),                 Diag).End();
@@ -294,9 +298,10 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                     FK2Arg::Named(TEXT("AlcoholMax"),     F.Var(TEXT("RepAlcoholMax"))),
                     FK2Arg::Named(TEXT("AlcPenalty"),     F.Var(TEXT("RepAlcPenalty"))),
                     FK2Arg::Named(TEXT("CurrentLP"),      F.Var(TEXT("RepCurrentLP"))),
-                    FK2Arg::Named(TEXT("ActiveSoulsCsv"), F.Var(TEXT("RepActiveSoulRowsCsv"))),
-                    FK2Arg::Named(TEXT("RoundBuffsCsv"),  F.Var(TEXT("RoundCsv"))),
-                    FK2Arg::Named(TEXT("CardRanksCsv"),   F.Var(TEXT("RepCardRanksCsv"))),
+                    FK2Arg::Named(TEXT("ActiveSoulsCsv"),    F.Var(TEXT("RepActiveSoulRowsCsv"))),
+                    FK2Arg::Named(TEXT("RoundBuffsCsv"),     F.Var(TEXT("RoundCsv"))),
+                    FK2Arg::Named(TEXT("CardRanksCsv"),      F.Var(TEXT("RepCardRanksCsv"))),
+                    FK2Arg::Named(TEXT("UnlockedDrinksCsv"), F.Var(TEXT("RepUnlockedDrinkIDsCsv"))),
                 });
             });
         });
@@ -595,10 +600,28 @@ bool FinalizePlayerBridge(const FPlayerBridgeBuildContext& Ctx, FString& OutErr)
                     FK2Arg::Named(TEXT("CurrentLP"),       Ev.Var(TEXT("RepCurrentLP"))),
                     FK2Arg::Named(TEXT("AlcPenalty"),      Ev.Var(TEXT("RepAlcPenalty"))),
                 });
+                Ev.CallOn(Ev.Var(TEXT("InjectedBarMenuPanel")), PanelClass, TEXT("SetDevModeVisible"), {
+                    FK2Arg::Named(TEXT("bEnabled"), Ev.Var(TEXT("bRepDevModeEnabled"))),
+                });
             });
         });
         Ev.SelfCall(TEXT("TryInjectSpaceRigExtensions"));
         Ev.End();
+    }
+    {
+        FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("bRepDevModeEnabled"), Diag);
+        FK2Val DevOn = R.Var(TEXT("bRepDevModeEnabled"));
+        R.If(R.Var(TEXT("PlayerHUDWidget")).IsValidObj(), [&] {
+            R.CallOn(R.Var(TEXT("PlayerHUDWidget")), PHUDClass, TEXT("SetDevModeVisible"), {
+                FK2Arg::Named(TEXT("bEnabled"), DevOn),
+            });
+        });
+        R.If(R.Var(TEXT("InjectedBarMenuPanel")).IsValidObj(), [&] {
+            R.CallOn(R.Var(TEXT("InjectedBarMenuPanel")), PanelClass, TEXT("SetDevModeVisible"), {
+                FK2Arg::Named(TEXT("bEnabled"), DevOn),
+            });
+        });
+        R.End();
     }
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("TryInjectBarMenuPanel"), Diag);

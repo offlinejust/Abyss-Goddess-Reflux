@@ -4,16 +4,30 @@
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 
+#include "ActorFunctionLibrary.h"
 #include "Blueprint/UserWidget.h"
+#include "CharacterSettings.h"
+#include "ClaimableRewardEntry.h"
+#include "ClaimableRewardView.h"
+#include "ClaimableRewardViewWidget.h"
 #include "Components/Widget.h"
 #include "FSDGameInstance.h"
 #include "FSDSaveGame.h"
+#include "GameData.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
+#include "PlayerCharacter.h"
+#include "PlayerCharacterID.h"
+#include "Reward.h"
+#include "VanityItem.h"
+#include "WidgetBlueprint.h"
 #include "WindowManager.h"
+#include "WindowWidget.h"
+#include "infra/DGRVanillaStubs.h"
 
 namespace DGRK2 {
 namespace {
@@ -291,6 +305,115 @@ bool AddPlayerBridgeRPCsAndOnReps(
         Ev.End();
     }
 
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("Client_GrantBorisMaskReward"), Diag, {}, kNetClientRel);
+        Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+            Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
+                FK2Val Boris = Ev.LoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/Data/Vanity/VAN_DGR_Headwear_Boris.VAN_DGR_Headwear_Boris")), UVanityItem::StaticClass());
+                FK2Val GD    = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetFSDGameData"));
+                Ev.IfAnd({ [&] { return Boris.IsValidObj(); }, [&] { return GD.IsValidObj(); } }, [&] {
+                    FK2Val CS = Ev.ExtGet(GD, UGameData::StaticClass(), TEXT("CharacterSettings"));
+                    Ev.If(CS.IsValidObj(), [&] {
+                        FK2Val IDs = Ev.ExtGet(CS, UCharacterSettings::StaticClass(), TEXT("PlayerCharacterIDs"));
+                        Ev.Local(TEXT("L_Granted"), Ev.Bool(false));
+                        Ev.ForEach(IDs, [&](const FK2Val&, const FK2Val& CID) {
+                            Ev.If(CID.IsValidObj(), [&] {
+                                FK2Val Owned = Ev.CallOn(Boris, UVanityItem::StaticClass(), TEXT("IsOwned"), {
+                                    FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+                                    FK2Arg::Named(TEXT("characterID"), CID),
+                                });
+                                Ev.If(!Owned, [&] {
+                                    Ev.CallOn(Boris, UVanityItem::StaticClass(), TEXT("GiftItem"), {
+                                        FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+                                        FK2Arg::Named(TEXT("characterID"), CID),
+                                    });
+                                    Ev.Set(TEXT("L_Granted"), true);
+                                });
+                            });
+                        });
+                        Ev.If(Ev.Var(TEXT("L_Granted")), [&] {
+                            FK2Val SG = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetFSDSaveGame"), {
+                                FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+                            });
+                            Ev.If(SG.IsValidObj(), [&] {
+                                Ev.CallOn(SG, UFSDSaveGame::StaticClass(), TEXT("SaveToDisk"));
+                            });
+                            K2Ops::SetSelfTimer(Ev, TEXT("OpenDeferredBorisRewardPopup"), Ev.Float(0.85f));
+                        });
+                    });
+                });
+            });
+        });
+        Ev.End();
+    }
+    {
+        FString StubErr;
+        UWidgetBlueprint* WndClaimStub = DGRStubs::GetOrCreateWNDClaimableRewardsStub(StubErr);
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(BP, TEXT("OpenDeferredBorisRewardPopup"), Diag);
+        FK2Val Cult = Ev.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentCulture"));
+        FK2Val IsRu = K2Ops::StringContains(Ev, Cult, Ev.Str(TEXT("ru")));
+        FK2Val TitleStr = K2Ops::SelectString(Ev, IsRu, Ev.Str(UTF8_TO_TCHAR(u8"Борис")), Ev.Str(TEXT("Boris")));
+        FK2Val DescStr  = K2Ops::SelectString(Ev, IsRu,
+            Ev.Str(UTF8_TO_TCHAR(
+                u8"Отдел разработок понятия не имеет, откуда в каталоге взялась эта маска президентского калибра, "
+                u8"но печень её прототипа заставила медотсек переписать все нормы по алкоголю. "
+                u8"Предупреждение: наводит ужас на барменов и вызывает внезапные порывы дирижировать музыкальным автоматом.")),
+            Ev.Str(TEXT(
+                "R&D has no idea how this presidential-caliber mask ended up in the catalog, "
+                "though its namesake's liver forced Medbay to rewrite every intoxication chart. "
+                "Warning: terrifies bartenders and may trigger sudden urges to conduct the jukebox.")));
+        FK2Val ClaimBtnStr = K2Ops::SelectString(Ev, IsRu, Ev.Str(UTF8_TO_TCHAR(u8"ЗАБРАТЬ")), Ev.Str(TEXT("CLAIM")));
+
+        if (WndClaimStub && WndClaimStub->GeneratedClass) {
+            UClass* WndClaimCls = WndClaimStub->GeneratedClass;
+            Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+                Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
+                    FK2Val WM = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetWindowManager"), {
+                        FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+                    });
+                    FK2Val WndW = Ev.CreateWidget(WndClaimCls, PC);
+                    Ev.IfAnd({ [&] { return WM.IsValidObj(); }, [&] { return WndW.IsValidObj(); } }, [&] {
+                        Ev.DeclareLocal(TEXT("L_Rews"), FK2Emitter::PinArray(FK2Emitter::PinObject(UReward::StaticClass())));
+                        Ev.ArrClear(Ev.Var(TEXT("L_Rews")));
+                        FK2Val BorisRew = Ev.LoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/Data/Vanity/REW_DGR_Headwear_Boris.REW_DGR_Headwear_Boris")), UReward::StaticClass());
+                        Ev.If(BorisRew.IsValidObj(), [&] {
+                            Ev.ArrAdd(Ev.Var(TEXT("L_Rews")), BorisRew);
+                        });
+                        FK2Val Entry = Ev.MakeStruct(FClaimableRewardEntry::StaticStruct(), {
+                            { TEXT("Title"),   K2Ops::StringToText(Ev, TitleStr) },
+                            { TEXT("Text"),    K2Ops::StringToText(Ev, DescStr) },
+                            { TEXT("Rewards"), Ev.Var(TEXT("L_Rews")) },
+                        });
+                        Ev.DeclareLocal(TEXT("L_Entries"), FK2Emitter::PinArray(FK2Emitter::PinStruct(FClaimableRewardEntry::StaticStruct())));
+                        Ev.ArrClear(Ev.Var(TEXT("L_Entries")));
+                        Ev.ArrAdd(Ev.Var(TEXT("L_Entries")), Entry);
+                        FK2Val ViewData = Ev.MakeStruct(FClaimableRewardView::StaticStruct(), {
+                            { TEXT("MoveInRewardsDelay"), Ev.Float(0.20f) },
+                            { TEXT("RewardDisplays"),     Ev.Var(TEXT("L_Entries")) },
+                            { TEXT("ClaimButtonText"),    K2Ops::StringToText(Ev, ClaimBtnStr) },
+                        });
+                        Ev.ExtSet(WndW, WndClaimCls, TEXT("Data"), ViewData);
+                        Ev.CallOn(WM, UWindowManager::StaticClass(), TEXT("OpenWindow"), {
+                            FK2Arg::Named(TEXT("Window"),     WndW),
+                            FK2Arg::Named(TEXT("PlayAudio"),  Ev.Bool(true)),
+                            FK2Arg::Named(TEXT("ShowCursor"), Ev.Bool(true)),
+                        });
+                    });
+                });
+            });
+        }
+        Ev.If(Ev.SelfCall(TEXT("EnsureToastWidgetReady")), [&] {
+            Ev.CallOn(Ev.Var(TEXT("LevelUpToastWidget")), ToastClass, TEXT("EnqueueCustomToast"), {
+                FK2Arg::Named(TEXT("Header"), TitleStr),
+                FK2Arg::Named(TEXT("Line1"),  K2Ops::SelectString(Ev, IsRu, Ev.Str(UTF8_TO_TCHAR(u8"Шлем добавлен в гардероб! (Победа в 4-3)")), Ev.Str(TEXT("Headwear added to Wardrobe! (Round 4-3 Victory)")))),
+                FK2Arg::Named(TEXT("Line2"),  Ev.Str(TEXT(""))),
+                FK2Arg::Named(TEXT("Line3"),  Ev.Str(TEXT(""))),
+                FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("levelup"))),
+            });
+        });
+        Ev.End();
+    }
+
     // --- All OnRep handlers ---
     { FK2Builder R = FK2Builder::BeginOnRep(BP, TEXT("RepCombatHudRevision"), Diag); R.SelfCall(TEXT("RefreshLocalCombatHUD")); R.End(); }
     for (const TCHAR* V : { TEXT("bRepCanActivateIronWill"), TEXT("RepCurrentLP"), TEXT("bRepCanSurrender") }) {
@@ -312,7 +435,7 @@ bool AddPlayerBridgeRPCsAndOnReps(
         R.SelfCall(TEXT("RefreshEscapeStatsPanel"));
         R.End();
     }
-    for (const TCHAR* V : { TEXT("RepAlcoholMax"), TEXT("RepActiveSoulRowsCsv"), TEXT("RepPendingSoulRowsCsv"), TEXT("RepActiveBuffRowsCsv"), TEXT("RepCardRanksCsv") }) {
+    for (const TCHAR* V : { TEXT("RepAlcoholMax"), TEXT("RepActiveSoulRowsCsv"), TEXT("RepPendingSoulRowsCsv"), TEXT("RepActiveBuffRowsCsv"), TEXT("RepCardRanksCsv"), TEXT("RepUnlockedDrinkIDsCsv") }) {
         FK2Builder R = FK2Builder::BeginOnRep(BP, V, Diag); R.SelfCall(TEXT("RefreshEscapeStatsPanel")); R.End();
     }
 

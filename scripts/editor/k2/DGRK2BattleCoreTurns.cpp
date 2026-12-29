@@ -36,6 +36,9 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         });
         EmitCommitHandLocals(F);
         F.SelfCall(TEXT("EnterPlayDrinkToBoard"));
+        F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("AutoUnseatIfMultipleDwarvesInBar"));
+        });
         F.End();
     }
     {
@@ -385,6 +388,9 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.ForRange(F.Int(0), K2Ops::MinInt(F, F.ArrLen(F.Var(TEXT("BoardGlassOpened"))), F.Int(3)), [&](const FK2Val& Idx) {
             F.ArrSet(F.Var(TEXT("BoardGlassOpened")), Idx, F.Bool(false), true);
         });
+        F.ForRange(F.Int(0), K2Ops::MinInt(F, F.ArrLen(F.Var(TEXT("PendingEngineerRevealGlasses"))), F.Int(3)), [&](const FK2Val& Idx) {
+            F.ArrSet(F.Var(TEXT("PendingEngineerRevealGlasses")), Idx, F.Bool(false), true);
+        });
         NotifyAV(F, C.GMClass, TEXT("ClearTray"), F.Int(0), F.Int(0));
         F.Local(TEXT("Mult"), GetCoinMult(F));
         FK2Val MaxAlc;
@@ -600,17 +606,25 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
             FK2Arg::Out(DurBase,     TEXT("Duration")),
             FK2Arg::Out(DrinkEndDur, TEXT("DrinkEndDuration")),
         });
-        FK2Val DurFinal = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(15.35f), DurBase);
-        FK2Val IntoxDel = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), K2Ops::FMax(F, DrinkEndDur, F.Float(0.10f)));
-        FK2Val VfxDel   = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), F.Float(2.45f));
-        FK2Val HoldGt0  = F.Var(TEXT("CheerHoldSeconds")) > 0.0f;
+        FK2Val DurFinalBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(15.35f), DurBase);
+        FK2Val IntoxDelBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), K2Ops::FMax(F, DrinkEndDur, F.Float(0.10f)));
+        FK2Val VfxDelBase   = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), F.Float(2.45f));
+        FK2Val HoldGt0      = F.Var(TEXT("CheerHoldSeconds")) > 0.0f;
+        FK2Val BellDelay    = K2Ops::SelectFloat(F, F.BoolAnd(HoldGt0, F.Var(TEXT("LastFamDrinkCount")) == 2), F.Float(1.0f), F.Float(0.0f));
+        FK2Val DurFinal     = DurFinalBase + BellDelay;
+        FK2Val IntoxDel     = IntoxDelBase + BellDelay;
+        FK2Val VfxDel       = VfxDelBase   + BellDelay;
         F.Set(TEXT("LastComputedCheerHoldSec"), K2Ops::SelectFloat(F, HoldGt0, DurFinal, F.Float(0.0f)));
         F.IfElse(HoldGt0, [&] {
-            K2Ops::SetSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"), VfxDel);
+            F.If(F.Var(TEXT("LastPlayerDrinkCount")) > 0, [&] {
+                K2Ops::SetSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"), VfxDel);
+            });
             K2Ops::SetSelfTimer(F, TEXT("TriggerIntoxGainAnimation"), IntoxDel);
             K2Ops::SetSelfTimer(F, TEXT("RunPostCheerPhases"), DurFinal);
         }, [&] {
-            F.SelfCall(TEXT("TriggerDeferredPlayerDrinkVFX"));
+            F.If(F.Var(TEXT("LastPlayerDrinkCount")) > 0, [&] {
+                F.SelfCall(TEXT("TriggerDeferredPlayerDrinkVFX"));
+            });
             F.SelfCall(TEXT("TriggerIntoxGainAnimation"));
             F.SelfCall(TEXT("RunPostCheerPhases"));
         });
@@ -632,6 +646,22 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
                 F.ArrSet(F.Var(TEXT("BoardGlassBroken")), F.Var(TEXT("G0")), F.Bool(true), true);
                 F.Set(TEXT("PlayerPickedGlass0"), -1);
                 F.Set(TEXT("PlayerPickedGlass1"), -1);
+                F.Set(TEXT("bSuccess"), true);
+                NotifyAV(F, C.GMClass, TEXT("BreakthroughStrike"), F.Var(TEXT("G0")), F.Int(0));
+                F.IfElse(F.Var(TEXT("CheerHoldSeconds")) > 0.0f, [&] {
+                    F.Local(TEXT("L_StrikeDelay"), F.Float(1.15f));
+                    F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
+                        FK2Val SD;
+                        F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("GetSeatedBreakthroughDelay"), {
+                            FK2Arg::Out(SD, TEXT("DelaySeconds")),
+                        });
+                        F.Set(TEXT("L_StrikeDelay"), SD);
+                    });
+                    F.Set(TEXT("BattlePhase"), 6);
+                    K2Ops::SetSelfTimer(F, TEXT("RunBartenderSelectAndCheer"), F.Var(TEXT("L_StrikeDelay")) + 0.35f);
+                }, [&] {
+                    F.SelfCall(TEXT("RunBartenderSelectAndCheer"));
+                });
             }, [&] {
                 F.Set(TEXT("PlayerPickedGlass0"), F.Var(TEXT("G0")));
                 F.IfElse(F.Var(TEXT("bTwoHandsActive")), [&] {
@@ -641,10 +671,10 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
                 }, [&] {
                     F.Set(TEXT("PlayerPickedGlass1"), -1);
                 });
+                F.Set(TEXT("bSuccess"), true);
+                NotifyAV(F, C.GMClass, TEXT("SelectGlass"), F.Var(TEXT("PlayerPickedGlass0")), F.Var(TEXT("PlayerPickedGlass1")));
+                F.SelfCall(TEXT("RunBartenderSelectAndCheer"));
             });
-            F.Set(TEXT("bSuccess"), true);
-            NotifyAV(F, C.GMClass, TEXT("SelectGlass"), F.Var(TEXT("PlayerPickedGlass0")), F.Var(TEXT("PlayerPickedGlass1")));
-            F.SelfCall(TEXT("RunBartenderSelectAndCheer"));
         });
         F.End();
     }

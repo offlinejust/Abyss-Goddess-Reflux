@@ -13,6 +13,7 @@
 #include "DGRK2DiegeticScreens.h"
 #include "DGRK2EscapeStatsHUD.h"
 #include "DGRK2FemmeBillboard.h"
+#include "DGRK2ScannerScreen.h"
 #include "DGRK2GameManager.h"
 #include "DGRK2Intoxication.h"
 #include "DGRK2Jukebox.h"
@@ -29,12 +30,22 @@
 #include "DGRK2VFXAndCoin.h"
 
 #include "AssetRegistryModule.h"
+#include "CharacterSettings.h"
+#include "EVanitySlot.h"
 #include "FindInBlueprintManager.h"
+#include "GameData.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
+#include "GameFunctionLibrary.h"
+#include "Kismet/BlueprintSetLibrary.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundWave.h"
 #include "UObject/SavePackage.h"
+#include "VanityItem.h"
+#include "VanitySettings.h"
+#include "VanitySlotCharacter.h"
+#include "VanitySlotStore.h"
 #include "WidgetBlueprint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDGRBuildMod, Log, All);
@@ -61,6 +72,7 @@ struct FModBuildContext {
     UBlueprint* JukeboxCtrlBP = nullptr;
     UBlueprint* LocBP = nullptr;
     UBlueprint* SoulCatalogBP = nullptr;
+    UWidgetBlueprint* ScannerScreenWBP = nullptr;
     UBlueprint* ShotGlassBP = nullptr;
     UBlueprint* BattleMathBP = nullptr;
     UBlueprint* SoulActorBP = nullptr;
@@ -123,19 +135,70 @@ UBlueprint* BuildInitSpacerig(UBlueprint* GameManagerBP, FString& OutErr) {
 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveBeginPlay"), Diag);
-        FK2Val HasAuth = Ev.Call(AActor::StaticClass(), TEXT("HasAuthority"));
-        Ev.IfElse(HasAuth, [&] {
+        // Register Boris permanent headwear mask into DRG VanitySettings on EVERY client so Wardrobe & SaveGame resolve it
+        FK2Val Boris = Ev.LoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/Data/Vanity/VAN_DGR_Headwear_Boris.VAN_DGR_Headwear_Boris")), UVanityItem::StaticClass());
+        FK2Val GD    = Ev.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetFSDGameData"));
+        Ev.IfAnd({ [&] { return Boris.IsValidObj(); }, [&] { return GD.IsValidObj(); } }, [&] {
+            // Apply EN localization for Boris headwear on non-RU DRG clients (RU Variant B is baked in asset)
+            FK2Val Cult = Ev.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentCulture"));
+            Ev.If(!DGRK2::K2Ops::StringContains(Ev, Cult, Ev.Str(TEXT("ru"))), [&] {
+                Ev.ExtSet(Boris, UVanityItem::StaticClass(), TEXT("ItemName"), DGRK2::K2Ops::StringToText(Ev, Ev.Str(TEXT("Boris"))));
+                Ev.ExtSet(Boris, UVanityItem::StaticClass(), TEXT("ItemDescription"), DGRK2::K2Ops::StringToText(Ev, Ev.Str(TEXT(
+                    "R&D has no idea how this presidential-caliber mask ended up in the catalog, "
+                    "though its namesake's liver forced Medbay to rewrite every intoxication chart. "
+                    "Warning: terrifies bartenders and may trigger sudden urges to conduct the jukebox."))));
+            });
+            FK2Val VS = Ev.ExtGet(GD, UGameData::StaticClass(), TEXT("VanitySettings"));
+            FK2Val CS = Ev.ExtGet(GD, UGameData::StaticClass(), TEXT("CharacterSettings"));
+            Ev.IfAnd({ [&] { return VS.IsValidObj(); }, [&] { return CS.IsValidObj(); } }, [&] {
+                FK2Val Guid = Ev.ExtGet(Boris, USavablePrimaryDataAsset::StaticClass(), TEXT("SavegameID"));
+                Ev.Call(UBlueprintSetLibrary::StaticClass(), TEXT("Set_Add"), {
+                    FK2Arg::Ref(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("ValidIDs")), TEXT("TargetSet")),
+                    FK2Arg::Named(TEXT("NewItem"), Guid),
+                });
+                Ev.MapAdd(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("ItemMap")), Guid, Boris);
+                FK2Val HeadSlot = Ev.Enum(StaticEnum<EVanitySlot>(), static_cast<int64>(EVanitySlot::Head));
+                FK2Val SlotChar;
+                Ev.If(Ev.MapTryGet(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("GlobalItems")), HeadSlot, SlotChar), [&] {
+                    Ev.Local(TEXT("L_CharMap"), SlotChar.Field(TEXT("Characters")));
+                    FK2Val IDs = Ev.ExtGet(CS, UCharacterSettings::StaticClass(), TEXT("PlayerCharacterIDs"));
+                    Ev.ForEach(IDs, [&](const FK2Val&, const FK2Val& CID) {
+                        FK2Val Store;
+                        Ev.If(Ev.MapTryGet(Ev.Var(TEXT("L_CharMap")), CID, Store), [&] {
+                            Ev.Local(TEXT("L_Items"), Store.Field(TEXT("VanityItems")));
+                            Ev.If(!Ev.ArrContains(Ev.Var(TEXT("L_Items")), Boris), [&] {
+                                Ev.ArrAdd(Ev.Var(TEXT("L_Items")), Boris);
+                                FK2Val UpdatedStore = Ev.MakeStruct(FVanitySlotStore::StaticStruct(), {
+                                    { TEXT("VanityItems"), Ev.Var(TEXT("L_Items")) },
+                                });
+                                Ev.MapAdd(Ev.Var(TEXT("L_CharMap")), CID, UpdatedStore);
+                            });
+                        });
+                    });
+                    FK2Val UpdatedSlot = Ev.MakeStruct(FVanitySlotCharacter::StaticStruct(), {
+                        { TEXT("Characters"), Ev.Var(TEXT("L_CharMap")) },
+                    });
+                    Ev.MapAdd(Ev.ExtGet(VS, UVanitySettings::StaticClass(), TEXT("GlobalItems")), HeadSlot, UpdatedSlot);
+                });
+            });
+        });
+
+        // MUST use IsServer (NetMode != NM_Client), NOT HasAuthority(): InitSpacerig is spawned locally on every client!
+        FK2Val IsSrv = Ev.Call(UKismetSystemLibrary::StaticClass(), TEXT("IsServer"), {
+            FK2Arg::Named(TEXT("WorldContextObject"), Ev.Self()),
+        });
+        Ev.IfElse(IsSrv, [&] {
             FK2Val ExistingGM = DGRK2::K2Ops::GetActorOfClass(Ev, GMClass);
             Ev.IfElse(ExistingGM.IsValidObj(), [&] {
-                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority skipped duplicate BP_DGR_GameManager")), false);
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Server skipped duplicate BP_DGR_GameManager")), false);
             }, [&] {
                 // Spawn directly at Abyss Bar counter so 3D combat SFX are centered on the game.
                 FK2Val SpawnTr = DGRK2::K2Ops::MakeTransform(Ev, FVector(2312.6f, -565.0f, -530.0f));
                 Ev.SpawnActor(GMClass, SpawnTr);
-                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Authority spawned BP_DGR_GameManager")), false);
+                Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Server spawned BP_DGR_GameManager")), false);
             });
         }, [&] {
-            Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Remote client active")), false);
+            Ev.Print(Ev.Str(TEXT("[DGR_MOD] InitSpacerig Remote client active (no local GM spawn)")), false);
         });
         Ev.End();
     }
@@ -215,8 +278,9 @@ int32 UDGRBuildModCommandlet::Main(const FString& Params) {
     if (!AssignOrFail(Ctx.BeerTapsBP,      DGRK2::BuildBeerTaps(Ctx.DrinksBoxStub, Err), TEXT("BuildBeerTaps"))) return 1;
     if (!AssignOrFail(Ctx.JukeboxCtrlBP,   DGRK2::BuildJukeboxController(Ctx.JukeboxStub, Err), TEXT("BuildJukeboxController"))) return 1;
     if (!AssignOrFail(Ctx.LocBP,           DGRK2::BuildLocalizationLibrary(Err), TEXT("BuildLocalizationLibrary"))) return 1;
-    if (!AssignOrFail(Ctx.SoulCatalogBP,   DGRK2::BuildSoulCatalogLibrary(Ctx.LocBP, Err), TEXT("BuildSoulCatalogLibrary"))) return 1;
-    if (!AssignOrFail(Ctx.ShotGlassBP,     DGRK2::BuildShotGlassItemBlueprint(Ctx.LocBP, Err), TEXT("BuildShotGlassItemBlueprint"))) return 1;
+    if (!AssignOrFail(Ctx.SoulCatalogBP,    DGRK2::BuildSoulCatalogLibrary(Ctx.LocBP, Err), TEXT("BuildSoulCatalogLibrary"))) return 1;
+    if (!AssignOrFail(Ctx.ScannerScreenWBP, DGRK2::BuildScannerScreenWidget(Ctx.LocBP, Err), TEXT("BuildScannerScreenWidget"))) return 1;
+    if (!AssignOrFail(Ctx.ShotGlassBP,      DGRK2::BuildShotGlassItemBlueprint(Ctx.LocBP, Ctx.ScannerScreenWBP, Err), TEXT("BuildShotGlassItemBlueprint"))) return 1;
     if (!AssignOrFail(Ctx.BattleMathBP,    DGRK2::BuildBattleMathLibrary(Err), TEXT("BuildBattleMathLibrary"))) return 1;
     if (!AssignOrFail(Ctx.SoulActorBP,     DGRK2::BuildSoulActorBlueprint(Ctx.SoulCatalogBP, Ctx.BattleMathBP, Err), TEXT("BuildSoulActorBlueprint"))) return 1;
     if (!AssignOrFail(Ctx.RabbitActorBP,   DGRK2::BuildRabbitActorBlueprint(Ctx.SoulCatalogBP, Err), TEXT("BuildRabbitActorBlueprint"))) return 1;
