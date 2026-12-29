@@ -77,7 +77,7 @@ void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVa
                         FK2Arg::Named(TEXT("MontageToPlay"),          Montage),
                         FK2Arg::Named(TEXT("InPlayRate"),             PlayRate),
                         FK2Arg::Named(TEXT("InTimeToStartMontageAt"), StartTimeOpt ? *StartTimeOpt : B.Float(0.0f)),
-                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(false)),
+                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(true)),
                     });
                     if (RecordLengthVar != NAME_None) {
                         B.Set(RecordLengthVar, Len);
@@ -203,18 +203,17 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 FK2Val SitM = F.LoadAsset(F.Var(TEXT("SitMontagePath")), UAnimMontage::StaticClass());
                 F.IfAnd({ [&] { return Anim.IsValidObj(); }, [&] { return SitM.IsValidObj(); } }, [&] {
                     F.IfElse(F.Param(TEXT("bSitDown")), [&] {
-                        // Keep 3P_DGR_Sit_Montage (DefaultGroup) active alongside UpperBodyGroup gestures so seated legs NEVER straighten!
-                        // Yield ONLY to full-body CountertopKiss montage (also DefaultGroup).
-                        FK2Val SitPlaying = F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { SitM });
+                        // Use Montage_IsActive (NOT Montage_IsPlaying!) so hold-last-frame 3P_DGR_Sit_Montage stays held at 0.8s instead of restarting from standing frame 0!
+                        FK2Val SitActive = F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsActive"), { SitM });
                         FK2Val Pk3PM = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage")), UAnimMontage::StaticClass());
                         FK2Val PkPlaying = F.Select(Pk3PM.IsValidObj(), BoolT,
                             [&] { return F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { Pk3PM }); },
                             [&] { return F.Bool(false); });
-                        F.If(!F.BoolOr(SitPlaying, PkPlaying), [&] {
+                        F.If(!F.BoolOr(SitActive, PkPlaying), [&] {
                             F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                                 FK2Arg::Named(TEXT("MontageToPlay"),    SitM),
                                 FK2Arg::Named(TEXT("InPlayRate"),       F.Float(1.0f)),
-                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(false)),
+                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(true)),
                             });
                             F.Set(TEXT("SitPoseApplyCount"), F.Var(TEXT("SitPoseApplyCount")) + 1);
                         });

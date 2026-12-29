@@ -626,7 +626,8 @@ int32 ImportChairPhase(const FString& RepoRoot) {
         }
     } else { ++Errors; }
 
-    // 3. 3P Dwarf Sit AnimSequence (30fps on vanilla 3P_Dwarf_Rig_Skeleton) + DefaultSlot hold-last-frame Montage
+    // 3. 3P Dwarf Sit AnimSequence (30fps on vanilla 3P_Dwarf_Rig_Skeleton) + Idle-slot hold-last-frame Montage
+    //    (Slot "Idle" is upstream of LayeredBoneBlend(Dwarf_Spine2) in ABP_TP_Dwarf, so legs stay seated while UpperBody_WithAim gestures play on top!)
     USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
     if (!Skel3P) {
         UE_LOG(LogDGRImportV11, Error, TEXT("Missing vanilla 3P_Dwarf_Rig_Skeleton"));
@@ -636,7 +637,7 @@ int32 ImportChairPhase(const FString& RepoRoot) {
                                                       TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit"),
                                                       Skel3P, 30)) {
         if (!CreateHoldLastFrameMontage(SitSeq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_Sit_Montage"),
-                                        FName(TEXT("DefaultSlot")), 0.15f, 0.22f)) {
+                                        FName(TEXT("Idle")), 0.15f, 0.22f)) {
             ++Errors;
         }
     } else { ++Errors; }

@@ -87,8 +87,8 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     // 2. 4 Class Trick montages + 3P SlotGroup separation (UpperBodyGroup vs DefaultGroup)
     {
         UAnimMontage* SitM = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit_Montage.3P_DGR_Sit_Montage"));
-        Check(SitM != nullptr && SitM->SlotAnimTracks.Num() > 0 && SitM->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot")),
-              TEXT("v1.2 3P: 3P_DGR_Sit_Montage uses DefaultSlot"));
+        Check(SitM != nullptr && SitM->SlotAnimTracks.Num() > 0 && SitM->SlotAnimTracks[0].SlotName == FName(TEXT("Idle")),
+              TEXT("v1.2 3P: 3P_DGR_Sit_Montage uses Idle slot (upstream of LayeredBoneBlend)"));
         if (SitM && SitM->GetSkeleton()) {
             const FName UpperGrp = SitM->GetSkeleton()->GetSlotGroupName(FName(TEXT("UpperBody_WithAim")));
             Check(UpperGrp == FName(TEXT("UpperBodyGroup")),

@@ -87,7 +87,7 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                             FMath::IsNearlyEqual(SitMontage->SequenceLength, 0.8f, 0.15f) &&
                             !SitMontage->bEnableAutoBlendOut &&
                             SitMontage->SlotAnimTracks.Num() >= 1 &&
-                            SitMontage->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot"));
+                            SitMontage->SlotAnimTracks[0].SlotName == FName(TEXT("Idle"));
 
         Check(bStoolOk && bChainsOk && bBindAnimOk && bSitOk,
               FString::Printf(TEXT("V11 Chair/Chains/Sit assets (stool=%d chains=%d[bones=%d minZ=%.0f] bindAnim=%d sitMontage=%d)"),
