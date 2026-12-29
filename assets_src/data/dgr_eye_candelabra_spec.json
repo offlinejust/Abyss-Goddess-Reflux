@@ -1,0 +1,101 @@
+{
+  "eye_radius_cm": 2.8,
+  "cornea_bulge_cm": 0.12,
+  "lid_upper_radius_cm": [
+    3.08,
+    3.19
+  ],
+  "lid_lower_radius_cm": [
+    2.95,
+    3.06
+  ],
+  "ue_upper_lid_open_roll_deg": 72.0,
+  "ue_lower_lid_open_roll_deg": -46.0,
+  "eye_sockets_blender_cm": [
+    [
+      10.0,
+      0.0,
+      14.0
+    ],
+    [
+      0.0,
+      0.0,
+      18.5
+    ],
+    [
+      -10.0,
+      0.0,
+      14.0
+    ]
+  ],
+  "eye_sockets_ue_cm": [
+    [
+      10.0,
+      -0.0,
+      14.0
+    ],
+    [
+      0.0,
+      -0.0,
+      18.5
+    ],
+    [
+      -10.0,
+      -0.0,
+      14.0
+    ]
+  ],
+  "meshes": {
+    "SM_DGR_Eye_Ball": {
+      "verts": 3962,
+      "tris": 7920,
+      "size_cm": [
+        5.599,
+        5.72,
+        5.599
+      ],
+      "materials": [
+        "M_DGR_Eye_Ball"
+      ]
+    },
+    "SM_DGR_Eye_LidUpper": {
+      "verts": 4146,
+      "tris": 8288,
+      "size_cm": [
+        6.38,
+        6.38,
+        3.477
+      ],
+      "materials": [
+        "M_DGR_Eye_Lid"
+      ]
+    },
+    "SM_DGR_Eye_LidLower": {
+      "verts": 4146,
+      "tris": 8288,
+      "size_cm": [
+        6.12,
+        6.12,
+        3.338
+      ],
+      "materials": [
+        "M_DGR_Eye_Lid"
+      ]
+    },
+    "SM_DGR_Candelabra": {
+      "verts": 6993,
+      "tris": 13848,
+      "size_cm": [
+        26.8,
+        11.7,
+        18.205
+      ],
+      "materials": [
+        "M_DGR_Candelabra_Iron",
+        "M_DGR_Candelabra_Gold",
+        "M_DGR_Candelabra_Amethyst"
+      ]
+    }
+  },
+  "texture": "assets_src/textures/T_DGR_Eye_BaseColor.png"
+}

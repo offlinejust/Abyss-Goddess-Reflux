@@ -1,0 +1,122 @@
+{
+  "DT_DGR_FamAnims": {
+    "file": "assets_src/data/tables/DT_DGR_FamAnims.json",
+    "row_count": 69,
+    "is_localization": false
+  },
+  "DT_DGR_FamAnimChooser": {
+    "file": "assets_src/data/tables/DT_DGR_FamAnimChooser.json",
+    "row_count": 127,
+    "is_localization": false
+  },
+  "DT_DGR_FamMouthTable": {
+    "file": "assets_src/data/tables/DT_DGR_FamMouthTable.json",
+    "row_count": 11,
+    "is_localization": false
+  },
+  "DT_DGR_Flipbooks": {
+    "file": "assets_src/data/tables/DT_DGR_Flipbooks.json",
+    "row_count": 28,
+    "is_localization": false
+  },
+  "DT_DGR_Drinks": {
+    "file": "assets_src/data/tables/DT_DGR_Drinks.json",
+    "row_count": 12,
+    "is_localization": false
+  },
+  "DT_DGR_SkillCards": {
+    "file": "assets_src/data/tables/DT_DGR_SkillCards.json",
+    "row_count": 18,
+    "is_localization": false
+  },
+  "DT_DGR_FamTricks": {
+    "file": "assets_src/data/tables/DT_DGR_FamTricks.json",
+    "row_count": 19,
+    "is_localization": false
+  },
+  "DT_DGR_Souls": {
+    "file": "assets_src/data/tables/DT_DGR_Souls.json",
+    "row_count": 54,
+    "is_localization": false
+  },
+  "DT_DGR_PlayerLevelStatus": {
+    "file": "assets_src/data/tables/DT_DGR_PlayerLevelStatus.json",
+    "row_count": 20,
+    "is_localization": false
+  },
+  "DT_DGR_GameLevels": {
+    "file": "assets_src/data/tables/DT_DGR_GameLevels.json",
+    "row_count": 5,
+    "is_localization": false
+  },
+  "DT_DGR_DeckTemplates": {
+    "file": "assets_src/data/tables/DT_DGR_DeckTemplates.json",
+    "row_count": 4,
+    "is_localization": false
+  },
+  "DT_DGR_MainGameRule": {
+    "file": "assets_src/data/tables/DT_DGR_MainGameRule.json",
+    "row_count": 1,
+    "is_localization": false
+  },
+  "DT_DGR_Loc_BarTalk": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_BarTalk.json",
+    "row_count": 200,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Bar_Femme": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Bar_Femme.json",
+    "row_count": 36,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Bar_Souls": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Bar_Souls.json",
+    "row_count": 162,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Battle": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Battle.json",
+    "row_count": 235,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Drink": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Drink.json",
+    "row_count": 12,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_FamRule": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_FamRule.json",
+    "row_count": 38,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Help": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Help.json",
+    "row_count": 14,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Item": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Item.json",
+    "row_count": 38,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_SoulsSkill": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_SoulsSkill.json",
+    "row_count": 108,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_System": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_System.json",
+    "row_count": 33,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_Trick": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_Trick.json",
+    "row_count": 72,
+    "is_localization": true
+  },
+  "DT_DGR_Loc_UI": {
+    "file": "assets_src/data/tables/DT_DGR_Loc_UI.json",
+    "row_count": 172,
+    "is_localization": true
+  }
+}

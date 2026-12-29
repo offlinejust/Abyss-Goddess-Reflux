@@ -1,0 +1,26 @@
+[
+  {
+    "Name": "DA_DeckTemplate00",
+    "Rate": 60,
+    "StrongDrinkCount": 3,
+    "WeakDrinkCount": 3
+  },
+  {
+    "Name": "DA_DeckTemplate01",
+    "Rate": 40,
+    "StrongDrinkCount": 4,
+    "WeakDrinkCount": 2
+  },
+  {
+    "Name": "DA_DeckTemplate02",
+    "Rate": 0,
+    "StrongDrinkCount": 5,
+    "WeakDrinkCount": 1
+  },
+  {
+    "Name": "DA_DeckTemplate03",
+    "Rate": 0,
+    "StrongDrinkCount": 6,
+    "WeakDrinkCount": 0
+  }
+]

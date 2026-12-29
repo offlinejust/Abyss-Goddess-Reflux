@@ -1,0 +1,1018 @@
+[
+  {
+    "Name": "CT_MovieSource_Fam_V3_00",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_C_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.FinalCheers\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_01",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Final_C_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.FinalDrink\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_02",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_Final_C_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.FinalResult\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_03",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 3,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Idle",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\", \"Bacchus.Anim.Fam.MainGame.Idle.Default\", \"Bacchus.Anim.Fam.MainGame.Idle.Smile\", \"Bacchus.Anim.Fam.MainGame.Idle.Grin\", \"Bacchus.Anim.Fam.MainGame.Idle.Yami.Smile\", \"Bacchus.Anim.Fam.MainGame.Idle.Happy\", \"Bacchus.Anim.Fam.MainGame.Idle.EyesClosed\", \"Bacchus.Anim.Fam.MainGame.Idle.Surprised\", \"Bacchus.Anim.Fam.MainGame.Idle.Sad\", \"Bacchus.Anim.Fam.MainGame.Idle.Serious\", \"Bacchus.Anim.Fam.MainGame.Idle.Yami.Serious\", \"Bacchus.Anim.Fam.MainGame.Idle.LookAway\", \"Bacchus.Anim.Fam.MainGame.Idle.Shy\", \"Bacchus.Anim.Fam.MainGame.Idle.Tears\", \"Bacchus.Anim.Fam.MainGame.Idle.Comical.RoundEyes\", \"Bacchus.Anim.Fam.MainGame.Idle.Comical.SquintEyes\", \"Bacchus.Anim.Fam.MainGame.Idle.Blink\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_04",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 4,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Result.Weak",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Result.Weak\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_05",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 5,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Result.Strong",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Result.Strong\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_06",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 6,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Drink.Weak",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Drink.Weak\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_07",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 7,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Drink.Strong",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Drink.Strong\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_08",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 8,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Cheers",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Cheers\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_09",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 9,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Puke",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Puke\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_10",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 10,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Suggest",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Suggest\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_11",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 11,
+    "ResultType": "NestedChooser",
+    "ResultAsset": "Suggest.Yes",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Suggest.Yes\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_12",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 12,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Win_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Win.A\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_13",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 13,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Win_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Win.B\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_14",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 14,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Bow_A_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Bow\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_15",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 15,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Shuffle_A_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Shuffle\"]}]"
+  },
+  {
+    "Name": "CT_MovieSource_Fam_V3_16",
+    "TableName": "CT_MovieSource_Fam_V3",
+    "RowIndex": 16,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_A_00_1frame",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::All\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::InputInRowValue\", \"bMatchExact\": false, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Cheers.1frame\"]}]"
+  },
+  {
+    "Name": "Cheers_00",
+    "TableName": "Cheers",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_01",
+    "TableName": "Cheers",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_02",
+    "TableName": "Cheers",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_03",
+    "TableName": "Cheers",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_04",
+    "TableName": "Cheers",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_05",
+    "TableName": "Cheers",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Cheers_06",
+    "TableName": "Cheers",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Cheers_07",
+    "TableName": "Cheers",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Cheers_08",
+    "TableName": "Cheers",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Cheer_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Drink_Strong_00",
+    "TableName": "Drink.Strong",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_01",
+    "TableName": "Drink.Strong",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_02",
+    "TableName": "Drink.Strong",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_03",
+    "TableName": "Drink.Strong",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_04",
+    "TableName": "Drink.Strong",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_05",
+    "TableName": "Drink.Strong",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Strong_06",
+    "TableName": "Drink.Strong",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Drink_Strong_07",
+    "TableName": "Drink.Strong",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Drink_Strong_08",
+    "TableName": "Drink.Strong",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Strong_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Drink_Weak_00",
+    "TableName": "Drink.Weak",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_01",
+    "TableName": "Drink.Weak",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_02",
+    "TableName": "Drink.Weak",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_03",
+    "TableName": "Drink.Weak",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_04",
+    "TableName": "Drink.Weak",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_05",
+    "TableName": "Drink.Weak",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Drink_Weak_06",
+    "TableName": "Drink.Weak",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Drink_Weak_07",
+    "TableName": "Drink.Weak",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Drink_Weak_08",
+    "TableName": "Drink.Weak",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Drink_Weak_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Idle_00",
+    "TableName": "Idle",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 8.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_01",
+    "TableName": "Idle",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_02",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 9.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 1.0}]"
+  },
+  {
+    "Name": "Idle_02",
+    "TableName": "Idle",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 8.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_03",
+    "TableName": "Idle",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_02",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 9.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 1.0}]"
+  },
+  {
+    "Name": "Idle_04",
+    "TableName": "Idle",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_B_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 2.0}]"
+  },
+  {
+    "Name": "Idle_05",
+    "TableName": "Idle",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 13.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_06",
+    "TableName": "Idle",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_02",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 14.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 1.0}]"
+  },
+  {
+    "Name": "Idle_07",
+    "TableName": "Idle",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_B_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 40.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 2.0}]"
+  },
+  {
+    "Name": "Idle_08",
+    "TableName": "Idle",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_B_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 41.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 3.0}]"
+  },
+  {
+    "Name": "Idle_09",
+    "TableName": "Idle",
+    "RowIndex": 9,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_03",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 4.0}]"
+  },
+  {
+    "Name": "Idle_10",
+    "TableName": "Idle",
+    "RowIndex": 10,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 4.0}]"
+  },
+  {
+    "Name": "Idle_11",
+    "TableName": "Idle",
+    "RowIndex": 11,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 18.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_12",
+    "TableName": "Idle",
+    "RowIndex": 12,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_A_02",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 19.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 1.0}]"
+  },
+  {
+    "Name": "Idle_13",
+    "TableName": "Idle",
+    "RowIndex": 13,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_B_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 54.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 2.0}]"
+  },
+  {
+    "Name": "Idle_14",
+    "TableName": "Idle",
+    "RowIndex": 14,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_B_00",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 55.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 3.0}]"
+  },
+  {
+    "Name": "Idle_15",
+    "TableName": "Idle",
+    "RowIndex": 15,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_03",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 4.0}]"
+  },
+  {
+    "Name": "Idle_16",
+    "TableName": "Idle",
+    "RowIndex": 16,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 4.0}]"
+  },
+  {
+    "Name": "Idle_17",
+    "TableName": "Idle",
+    "RowIndex": 17,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_01",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Default\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_18",
+    "TableName": "Idle",
+    "RowIndex": 18,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_02",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Smile\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_19",
+    "TableName": "Idle",
+    "RowIndex": 19,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_03",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Grin\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_20",
+    "TableName": "Idle",
+    "RowIndex": 20,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_04",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Yami.Smile\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_21",
+    "TableName": "Idle",
+    "RowIndex": 21,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_05",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Happy\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_22",
+    "TableName": "Idle",
+    "RowIndex": 22,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_06",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.EyesClosed\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_23",
+    "TableName": "Idle",
+    "RowIndex": 23,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_07",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Surprised\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_24",
+    "TableName": "Idle",
+    "RowIndex": 24,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_08",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Sad\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_25",
+    "TableName": "Idle",
+    "RowIndex": 25,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_09",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Serious\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_26",
+    "TableName": "Idle",
+    "RowIndex": 26,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_10",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Yami.Serious\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_27",
+    "TableName": "Idle",
+    "RowIndex": 27,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_11",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.LookAway\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_28",
+    "TableName": "Idle",
+    "RowIndex": 28,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_12",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Shy\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_29",
+    "TableName": "Idle",
+    "RowIndex": 29,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_13",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Tears\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_30",
+    "TableName": "Idle",
+    "RowIndex": 30,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_14",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Comical.RoundEyes\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_31",
+    "TableName": "Idle",
+    "RowIndex": 31,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_15",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Comical.SquintEyes\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Idle_32",
+    "TableName": "Idle",
+    "RowIndex": 32,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_STANDBY_A_TYPEA_MABATAKI",
+    "ConditionsJSON": "[{\"binding\": \"GameplayTag\", \"context_index\": 0, \"match_params\": {\"TagMatchType\": \"EGameplayContainerMatchType::Any\", \"TagMatchDirection\": \"EGameplayTagMatchDirection::RowValueInInput\", \"bMatchExact\": true, \"bInvertMatchingLogic\": false}, \"value\": [\"Bacchus.Anim.Fam.MainGame.Idle.Blink\"]}, {\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}, {\"binding\": \"CurrentPhase\", \"context_index\": 3, \"match_params\": {\"FallbackValue\": 0.0}, \"value\": 0.0}]"
+  },
+  {
+    "Name": "Puke_00",
+    "TableName": "Puke",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Puke_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Puke_01",
+    "TableName": "Puke",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Puke_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Puke_02",
+    "TableName": "Puke",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Puke_02",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Puke_03",
+    "TableName": "Puke",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Puke_04",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Puke_04",
+    "TableName": "Puke",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Puke_02",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Puke_05",
+    "TableName": "Puke",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_04",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Result_Strong_00",
+    "TableName": "Result.Strong",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 11.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_01",
+    "TableName": "Result.Strong",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_02",
+    "TableName": "Result.Strong",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 32.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_03",
+    "TableName": "Result.Strong",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_04",
+    "TableName": "Result.Strong",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 40.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_05",
+    "TableName": "Result.Strong",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 41.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_06",
+    "TableName": "Result.Strong",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_07",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 31.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Strong_07",
+    "TableName": "Result.Strong",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Strong_08",
+    "TableName": "Result.Strong",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 54.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Strong_09",
+    "TableName": "Result.Strong",
+    "RowIndex": 9,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 55.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Strong_10",
+    "TableName": "Result.Strong",
+    "RowIndex": 10,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_07",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 31.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Result_Weak_00",
+    "TableName": "Result.Weak",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 11.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_01",
+    "TableName": "Result.Weak",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_02",
+    "TableName": "Result.Weak",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 32.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_03",
+    "TableName": "Result.Weak",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_04",
+    "TableName": "Result.Weak",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 40.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_05",
+    "TableName": "Result.Weak",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_C_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 41.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_06",
+    "TableName": "Result.Weak",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_02",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 31.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Result_Weak_07",
+    "TableName": "Result.Weak",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_A_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Weak_08",
+    "TableName": "Result.Weak",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_B_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 54.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Weak_09",
+    "TableName": "Result.Weak",
+    "RowIndex": 9,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Result_C_01",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 55.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Result_Weak_10",
+    "TableName": "Result.Weak",
+    "RowIndex": 10,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_02",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 31.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Suggest_00",
+    "TableName": "Suggest",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_01",
+    "TableName": "Suggest",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_02",
+    "TableName": "Suggest",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_03",
+    "TableName": "Suggest",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_04",
+    "TableName": "Suggest",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 40.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_05",
+    "TableName": "Suggest",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 41.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_06",
+    "TableName": "Suggest",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_05",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_07",
+    "TableName": "Suggest",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_08",
+    "TableName": "Suggest",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 54.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_09",
+    "TableName": "Suggest",
+    "RowIndex": 9,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 55.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_10",
+    "TableName": "Suggest",
+    "RowIndex": 10,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_05",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_00",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 0,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 1.0, \"max\": 1.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_01",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 1,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_02",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 2,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 2.0, \"max\": 2.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_03",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 3,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 26.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_04",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 4,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 40.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_05",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 5,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 41.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 3.0, \"max\": 3.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_06",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 6,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_06",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 4.0, \"max\": 4.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchAny\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_07",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 7,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_A_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 0.0, \"max\": 35.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_08",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 8,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_B_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 36.0, \"max\": 54.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_09",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 9,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Suggest_Yes_C_00",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 55.0, \"max\": 0.0, \"bNoMin\": false, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchFalse\"}]"
+  },
+  {
+    "Name": "Suggest_Yes_10",
+    "TableName": "Suggest.Yes",
+    "RowIndex": 10,
+    "ResultType": "Asset",
+    "ResultAsset": "DA_FamAnim_Idle_C_06",
+    "ConditionsJSON": "[{\"binding\": \"AlcoholCurrent\", \"context_index\": 1, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 27.0, \"max\": 0.0, \"bNoMin\": true, \"bNoMax\": true}}, {\"binding\": \"CurrentGameLevel\", \"context_index\": 2, \"match_params\": {\"bWrapInput\": false, \"MinValue\": -180.0, \"MaxValue\": 180.0}, \"value\": {\"min\": 5.0, \"max\": 5.0, \"bNoMin\": false, \"bNoMax\": false}}, {\"binding\": \"bIsMultipleOfTenRound\", \"context_index\": 2, \"match_params\": {}, \"value\": \"EBoolColumnCellValue::MatchTrue\"}]"
+  }
+]
