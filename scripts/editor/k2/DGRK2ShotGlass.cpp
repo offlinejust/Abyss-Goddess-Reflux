@@ -457,10 +457,14 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
             FK2ParamSpec::In(TEXT("PropId"),  NameT),
             FK2ParamSpec::In(TEXT("bActive"), BoolT),
         });
-        auto ClearPSCs = [&] {
+        auto ClearPSCs = [&](bool bSoftDeactivate) {
             for (const TCHAR* PV : { TEXT("ActiveFPClassPSC"), TEXT("ActiveTPClassPSC") }) {
                 F.If(F.Var(PV).IsValidObj(), [&] {
-                    F.CallOn(F.Var(PV), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), { FK2Arg::Named(TEXT("Object"), F.Self()) });
+                    if (bSoftDeactivate) {
+                        F.CallOn(F.Var(PV), UActorComponent::StaticClass(), TEXT("Deactivate"));
+                    } else {
+                        F.CallOn(F.Var(PV), UActorComponent::StaticClass(), TEXT("K2_DestroyComponent"), { FK2Arg::Named(TEXT("Object"), F.Self()) });
+                    }
                     F.Set(PV, F.NullObj(UParticleSystemComponent::StaticClass()));
                 });
             }
@@ -500,12 +504,12 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
             });
         };
         F.IfElse(F.Param(TEXT("bActive")), [&] {
-            ClearPSCs();
+            ClearPSCs(false);
             FK2Val PID = F.Param(TEXT("PropId"));
             F.If(PID == F.Name(TEXT("Class_Driller")), [&] {
-                SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_FP.P_WPN_Blowtorch_FP"),
-                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"),
-                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 2.4f);
+                SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Flamethrower_Plume_1stPerson.P_WPN_Flamethrower_Plume_1stPerson"),
+                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Flamethrower_Plume_1stPerson.P_WPN_Flamethrower_Plume_1stPerson"),
+                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 0.55f);
             });
             F.If(PID == F.Name(TEXT("Class_Gunner")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),
@@ -532,7 +536,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
                         F.CallOn(Cab, UPrimitiveComponent::StaticClass(), TEXT("SetMaterial"), { F.Int(0), CabMat });
                     });
                     F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, -65.0f, 13.0f)),
+                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, 65.0f, 13.0f)),
                         FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, 0.0f, 0.0f, 90.0f)),
                         FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
                     });
@@ -541,7 +545,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
                 }
             });
         }, [&] {
-            ClearPSCs();
+            ClearPSCs(true);
             K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPSkelCable")), F.Bool(false));
             K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPSkelCable")), F.Bool(false));
         });

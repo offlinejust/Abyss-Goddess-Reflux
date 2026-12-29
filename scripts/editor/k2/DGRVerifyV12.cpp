@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HeadVanityItem.h"
@@ -130,8 +131,19 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             Check(HUDCls->FindPropertyByName(TEXT("CachedDiscardBaseLabel")) != nullptr, TEXT("v1.2 Discard: W_DGR_PlayerHUD has CachedDiscardBaseLabel"));
         }
         UClass* CoreCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_BattleCore.BP_DGR_BattleCore_C"));
-        Check(CoreCls && CoreCls->FindFunctionByName(TEXT("ResolveUsableSkillRank")) != nullptr,
-              TEXT("v1.2 Cards: BP_DGR_BattleCore has ResolveUsableSkillRank (lower-rank fallback)"));
+        Check(CoreCls && CoreCls->FindFunctionByName(TEXT("ResolveUsableSkillRank")) != nullptr &&
+              CoreCls->FindFunctionByName(TEXT("CommitPendingEngineerReveal")) != nullptr,
+              TEXT("v1.2 Cards: BP_DGR_BattleCore has ResolveUsableSkillRank & CommitPendingEngineerReveal"));
+        int32 PkHDLoaded = 0;
+        for (int32 p = 0; p < 8; ++p) {
+            const FString Path = FString::Printf(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_HD_%d.T_DGR_PukeyKiss_HD_%d"), p, p);
+            if (UTexture2D* T = LoadObject<UTexture2D>(nullptr, *Path)) {
+                const int32 TW = T->Source.IsValid() ? T->Source.GetSizeX() : T->GetSizeX();
+                const int32 TH = T->Source.IsValid() ? T->Source.GetSizeY() : T->GetSizeY();
+                if (TW >= 4096 && TH >= 2304) ++PkHDLoaded;
+            }
+        }
+        Check(PkHDLoaded == 8, FString::Printf(TEXT("v1.2 PukeyKiss HD: all 8 4x4 4096x2304 atlas pages loaded (%d/8)"), PkHDLoaded));
     }
 
     // 5. SeatController, ShotGlass, Bridge & GameManager v1.2 functions
@@ -154,8 +166,9 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         Check(GMCls && GMCls->FindFunctionByName(TEXT("TriggerBreakthroughShatter")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("TriggerBellSecondGlassTake")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("TriggerEngineerScannerReveal")) != nullptr &&
+              GMCls->FindFunctionByName(TEXT("TriggerEngineerRevealCommit")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("TriggerScoutTakeAndFly")) != nullptr,
-              TEXT("v1.2 GM: Breakthrough, Bell, EngineerScanner & ScoutFlight events exist"));
+              TEXT("v1.2 GM: Breakthrough, Bell, EngineerScanner/Commit & ScoutFlight events exist"));
         UClass* FemCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
         Check(FemCls && FemCls->FindFunctionByName(TEXT("SetDarkStandPose")) != nullptr &&
               FemCls->FindPropertyByName(TEXT("bUseDarkStandPose")) != nullptr &&

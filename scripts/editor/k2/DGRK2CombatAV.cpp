@@ -474,7 +474,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                                 });
                             });
                         });
-                        K2Ops::SetSelfTimer(F, TEXT("TriggerEngineerScannerReveal"), F.Float(1.13f));
+                        K2Ops::ClearSelfTimer(F, TEXT("TriggerEngineerRevealCommit")); K2Ops::SetSelfTimer(F, TEXT("TriggerEngineerScannerReveal"), F.Float(0.73f));
                     } else if (FCString::Strcmp(C.Gest, TEXT("None")) != 0) {
                         PlaySeatGesture(F, SeatClass, C.Gest, false);
                     }

@@ -73,6 +73,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     AddV(TEXT("BoardDrinkIDs"),           IntArrT,   TEXT(""),      true, true);
     AddV(TEXT("BoardDrinkAlcohols"),      IntArrT,   TEXT(""),      true, true);
     AddV(TEXT("BoardGlassOpened"),        BoolArrT,  TEXT(""),      true, true);
+    AddV(TEXT("PendingEngineerRevealGlasses"), BoolArrT, TEXT(""));
     AddV(TEXT("BoardGlassMultipliers"),   FloatArrT, TEXT(""),      true, true);
     AddV(TEXT("BoardGlassBroken"),        BoolArrT,  TEXT(""),      true, true);
     AddV(TEXT("CurrentTurnRerolls"),      IntT,      TEXT("0"),     true, true);
@@ -166,6 +167,7 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("CleanupRoundVisuals"), Diag);
         F.Set(TEXT("bHoldPreDrinkScreenValues"), false);
+        F.ArrClear(F.Var(TEXT("PendingEngineerRevealGlasses")));
         K2Ops::ClearSelfTimer(F, TEXT("RunPostCheerPhases"));
         K2Ops::ClearSelfTimer(F, TEXT("TriggerIntoxGainAnimation"));
         K2Ops::ClearSelfTimer(F, TEXT("TriggerDeferredPlayerDrinkVFX"));
@@ -608,8 +610,9 @@ UBlueprint* BuildBattleCoreBlueprint(UBlueprint* BattleMathBP, UBlueprint* DeckR
         F.End();
     }
 
-    // Forward-declare cross-TU function called by BuildBattleCoreTricksAndBoard (defined in BuildBattleCoreTurnsAndCheer)
+    // Forward-declare functions called before their definition in BuildBattleCoreTricksAndBoard / BuildBattleCoreTurnsAndCheer
     FK2Builder::BeginFunction(BP, TEXT("ResolvePlayerBustOutcome"), Diag).End();
+    FK2Builder::BeginFunction(BP, TEXT("CommitPendingEngineerReveal"), Diag).End();
 
     FBattleCoreCtx Ctx{ BP, SkillCardsDT, MathClass, DeckClass, VFXClass, CoinClass, GMClass, &Diag };
     BuildBattleCoreTricksAndBoard(Ctx);

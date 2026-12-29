@@ -22,6 +22,7 @@
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/SavePackage.h"
@@ -480,6 +481,49 @@ int32 ImportCoinPhase(const FString& RepoRoot) {
     return Errors;
 }
 
+int32 ImportPukeyKissHDPhase(const FString& RepoRoot) {
+    int32 Errors = 0;
+    const FString UiSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/v11"));
+    const FString UiDst = TEXT("/Game/DGR_Mod/UI/Common");
+    for (int32 Page = 0; Page < 8; ++Page) {
+        const FString Name = FString::Printf(TEXT("T_DGR_PukeyKiss_HD_%d"), Page);
+        const FString DiskPath = FPaths::Combine(UiSrc, Name + TEXT(".png"));
+        TArray<uint8> Bytes;
+        if (!FFileHelper::LoadFileToArray(Bytes, *DiskPath)) {
+            UE_LOG(LogDGRImportV12, Error, TEXT("Missing PukeyKiss HD PNG: %s"), *DiskPath);
+            ++Errors;
+            continue;
+        }
+        UPackage* Pkg = CreatePackage(*(UiDst / Name));
+        if (!Pkg) { ++Errors; continue; }
+        Pkg->FullyLoad();
+        UTextureFactory* Factory = NewObject<UTextureFactory>();
+        Factory->AddToRoot();
+        Factory->SuppressImportOverwriteDialog();
+        Factory->NoCompression = false;
+        Factory->MipGenSettings = TMGS_NoMipmaps;
+        Factory->LODGroup = TEXTUREGROUP_UI;
+        const uint8* Ptr = Bytes.GetData();
+        UTexture2D* Tex = Cast<UTexture2D>(Factory->FactoryCreateBinary(
+            UTexture2D::StaticClass(), Pkg, FName(*Name), RF_Public | RF_Standalone,
+            nullptr, TEXT("png"), Ptr, Ptr + Bytes.Num(), GWarn));
+        Factory->RemoveFromRoot();
+        if (!Tex) {
+            UE_LOG(LogDGRImportV12, Error, TEXT("Failed to import %s"), *Name);
+            ++Errors;
+            continue;
+        }
+        Tex->MipGenSettings = TMGS_NoMipmaps;
+        Tex->LODGroup = TEXTUREGROUP_UI;
+        Tex->NeverStream = true;
+        Tex->SRGB = true;
+        Tex->PostEditChange();
+        if (!SavePkgV12(Tex)) ++Errors;
+        UE_LOG(LogDGRImportV12, Display, TEXT("Imported %s (%dx%d)"), *Name, Tex->GetSizeX(), Tex->GetSizeY());
+    }
+    return Errors;
+}
+
 } // namespace
 
 UDGRImportV12AssetsCommandlet::UDGRImportV12AssetsCommandlet() {
@@ -506,6 +550,9 @@ int32 UDGRImportV12AssetsCommandlet::Main(const FString& Params) {
     }
     if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("PukeyKiss3P"), ESearchCase::IgnoreCase)) {
         Errors += ImportPukeyKiss3PPhase(RepoRoot);
+    }
+    if (Only.Equals(TEXT("All"), ESearchCase::IgnoreCase) || Only.Equals(TEXT("PukeyKissHD"), ESearchCase::IgnoreCase)) {
+        Errors += ImportPukeyKissHDPhase(RepoRoot);
     }
     UE_LOG(LogDGRImportV12, Display, TEXT("DGRImportV12Assets finished: Only=%s Errors=%d"), *Only, Errors);
     return Errors == 0 ? 0 : 1;

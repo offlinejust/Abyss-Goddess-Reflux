@@ -211,7 +211,7 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
         F.End();
     }
 
-    // 4. Fullscreen 1P Pukey Kiss Video (native Slate texture in 8x8 anchored CanvasPanel with ClipToBounds @ 11.25fps = 11.38s)
+    // 4. Fullscreen 1P Pukey Kiss HD Video (native Slate texture in 4x4 anchored CanvasPanel, 8 pages x 16 frames @ 1024x576, 11.25fps = 11.38s)
     auto EmitSetPukeyCellAnchors = [](FK2Builder& F, const FK2Val& ColF, const FK2Val& RowF) {
         FK2Val Slot = F.Call(UWidgetLayoutLibrary::StaticClass(), TEXT("SlotAsCanvasSlot"), {
             FK2Arg::Named(TEXT("Widget"), F.Var(TEXT("ImgPukeyKissFrame"))),
@@ -219,10 +219,22 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
         F.If(Slot.IsValidObj(), [&] {
             FK2Val Anch = F.MakeStruct(FAnchors::StaticStruct(), {
                 { TEXT("Minimum"), MakeVector2D(F, F.Float(0.0f) - ColF, F.Float(0.0f) - RowF) },
-                { TEXT("Maximum"), MakeVector2D(F, F.Float(8.0f) - ColF, F.Float(8.0f) - RowF) },
+                { TEXT("Maximum"), MakeVector2D(F, F.Float(4.0f) - ColF, F.Float(4.0f) - RowF) },
             });
             F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"), {
                 FK2Arg::Named(TEXT("InAnchors"), Anch),
+            });
+        });
+    };
+    auto EmitLoadPukeyHDPage = [](FK2Builder& F, const FK2Val& PageIdx) {
+        FK2Val PStr = IntToString(F, PageIdx);
+        FK2Val Path = F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_HD_")) + PStr + F.Str(TEXT(".T_DGR_PukeyKiss_HD_")) + PStr;
+        FK2Val Tex = F.LoadAsset(Path, UTexture2D::StaticClass());
+        F.If(Tex.IsValidObj(), [&] {
+            F.Set(TEXT("CachedPukeyTex"), Tex);
+            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
+                FK2Arg::Named(TEXT("Texture"),    Tex),
+                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
             });
         });
     };
@@ -232,15 +244,7 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
             F.Set(TEXT("bPukeyKissVideoPlaying"), true);
             F.Set(TEXT("PukeyKissElapsed"),       0.0f);
             F.Set(TEXT("PukeyKissCurPage"),       0);
-            F.If(!F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                F.Set(TEXT("CachedPukeyTex0"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), UTexture2D::StaticClass()));
-            });
-            F.If(F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                    FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex0"))),
-                    FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
-                });
-            });
+            EmitLoadPukeyHDPage(F, F.Int(0));
             EmitSetPukeyCellAnchors(F, F.Float(0.0f), F.Float(0.0f));
             SetWidgetVisibility(F, TEXT("PukeyKissOverlay"), ESlateVisibility::HitTestInvisible);
         });
@@ -264,34 +268,14 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
             F.IfElse(F.Var(TEXT("L_Frame")) >= 128, [&] {
                 F.SelfCall(TEXT("StopPukeyKissVideo"));
             }, [&] {
-                F.Local(TEXT("L_Page"), F.Var(TEXT("L_Frame")) / 64);
+                F.Local(TEXT("L_Page"), F.Var(TEXT("L_Frame")) / 16);
                 F.If(F.Var(TEXT("L_Page")) != F.Var(TEXT("PukeyKissCurPage")), [&] {
                     F.Set(TEXT("PukeyKissCurPage"), F.Var(TEXT("L_Page")));
-                    F.IfElse(F.Var(TEXT("L_Page")) == 0, [&] {
-                        F.If(!F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                            F.Set(TEXT("CachedPukeyTex0"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), UTexture2D::StaticClass()));
-                        });
-                        F.If(F.Var(TEXT("CachedPukeyTex0")).IsValidObj(), [&] {
-                            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                                FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex0"))),
-                                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
-                            });
-                        });
-                    }, [&] {
-                        F.If(!F.Var(TEXT("CachedPukeyTex1")).IsValidObj(), [&] {
-                            F.Set(TEXT("CachedPukeyTex1"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page1.T_DGR_PukeyKiss_Page1")), UTexture2D::StaticClass()));
-                        });
-                        F.If(F.Var(TEXT("CachedPukeyTex1")).IsValidObj(), [&] {
-                            F.CallOn(F.Var(TEXT("ImgPukeyKissFrame")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                                FK2Arg::Named(TEXT("Texture"),    F.Var(TEXT("CachedPukeyTex1"))),
-                                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
-                            });
-                        });
-                    });
+                    EmitLoadPukeyHDPage(F, F.Var(TEXT("L_Page")));
                 });
-                FK2Val LocalF = F.Var(TEXT("L_Frame")) % 64;
-                FK2Val ColF   = IntToFloat(F, LocalF % 8);
-                FK2Val RowF   = IntToFloat(F, LocalF / 8);
+                FK2Val LocalF = F.Var(TEXT("L_Frame")) % 16;
+                FK2Val ColF   = IntToFloat(F, LocalF % 4);
+                FK2Val RowF   = IntToFloat(F, LocalF / 4);
                 EmitSetPukeyCellAnchors(F, ColF, RowF);
             });
         });

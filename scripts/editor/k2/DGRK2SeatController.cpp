@@ -461,11 +461,15 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("UnseatCurrentPlayer"), Diag);
-        K2Ops::ClearSelfTimer(F, TEXT("TriggerLocalFastDrinkStep"));
-        K2Ops::ClearSelfTimer(F, TEXT("HideShotGlassAfterDrink"));
+        for (const TCHAR* TN : { TEXT("TriggerLocalFastDrinkStep"), TEXT("HideShotGlassAfterDrink"), TEXT("HideTrickPropAfterAnim"),
+                                 TEXT("TriggerClassTrickVFXStart"), TEXT("TriggerClassTrickVFXStop"), TEXT("TriggerScoutCatchGlass") }) {
+            K2Ops::ClearSelfTimer(F, TN);
+        }
         FK2Val Ch = F.Var(TEXT("SeatedCharacter"));
         F.If(Ch.IsValidObj(), [&] {
             F.If(F.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
+                F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), { FK2Arg::Named(TEXT("PropId"), F.Name(NAME_None)), FK2Arg::Named(TEXT("bActive"), F.Bool(false)) });
+                F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("StopScoutGlassFlight"));
                 F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("AttachToCharacter"), { FK2Arg::Named(TEXT("TargetChar"), F.NullObj(APlayerCharacter::StaticClass())), FK2Arg::Named(TEXT("bVisible"), F.Bool(false)) });
             });
             StopCharMontages(F, Ch, 0.15f);
@@ -586,8 +590,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             K2Ops::ClearSelfTimer(E, TEXT("TriggerScoutCatchGlass"));
             E.If(EffGest == E.Name(TEXT("Class_Driller")), [&] {
                 E.Set(TEXT("PendingClassVFXProp"), EffGest);
-                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(1.00f));
-                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(1.38f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStart"), E.Float(0.85f));
+                K2Ops::SetSelfTimer(E, TEXT("TriggerClassTrickVFXStop"),  E.Float(1.65f));
             });
             E.If(EffGest == E.Name(TEXT("Class_Gunner")), [&] {
                 E.Set(TEXT("PendingClassVFXProp"), EffGest);
@@ -609,7 +613,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                                     E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer_C")), EffGest == E.Name(TEXT("Class_Engineer_R"))));
             FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(11.40f),
                 K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")),            E.Float(2.40f),
-                K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.40f),
+                K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.80f),
                 K2Ops::SelectFloat(E, IsScout,                                            E.Float(1.87f),
                 K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Driller")),           E.Float(2.20f),
                 K2Ops::SelectFloat(E, Gest == E.Name(TEXT("CoinFlip")),                   E.Float(0.75f),

@@ -215,24 +215,34 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
         F.End();
     }
     {
-        // Live Engineer LaserPointer screen reveal (1, 2, or 3 revealed shots left-to-right at 1.13s)
+        // Live Engineer LaserPointer screen reveal (1, 2, or 3 revealed shots left-to-right at 0.73s, held 1.55s before tray glasses open)
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag);
         FK2Val BC = Ev.Var(TEXT("BattleCore"));
         FK2Val SC = Ev.Var(TEXT("SeatController"));
         Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); }, [&] { return SC.IsValidObj(); } }, [&] {
             FK2Val SGI = Ev.ExtGet(SC, SeatClass, TEXT("ShotGlassItem"));
             Ev.If(SGI.IsValidObj(), [&] {
-                FK2Val Op = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassOpened"));
-                FK2Val IDs = Ev.ExtGet(BC, CoreClass, TEXT("BoardDrinkIDs"));
+                FK2Val Pend = Ev.ExtGet(BC, CoreClass, TEXT("PendingEngineerRevealGlasses"));
+                FK2Val Op   = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassOpened"));
+                FK2Val IDs  = Ev.ExtGet(BC, CoreClass, TEXT("BoardDrinkIDs"));
                 FK2Val Alcs = Ev.ExtGet(BC, CoreClass, TEXT("BoardDrinkAlcohols"));
                 FK2Val Mults = Ev.ExtGet(BC, CoreClass, TEXT("BoardGlassMultipliers"));
+                Ev.Local(TEXT("L_HasPend"), Ev.Bool(false));
+                Ev.If(Ev.ArrLen(Pend) >= 3, [&] {
+                    for (int32 gi = 0; gi < 3; ++gi) {
+                        Ev.If(Ev.ArrGet(Pend, gi), [&] { Ev.Set(TEXT("L_HasPend"), true); });
+                    }
+                });
                 Ev.Local(TEXT("L_Cnt"), Ev.Int(0));
                 Ev.Local(TEXT("L_D0"), Ev.Int(0)); Ev.Local(TEXT("L_A0"), Ev.Int(0));
                 Ev.Local(TEXT("L_D1"), Ev.Int(0)); Ev.Local(TEXT("L_A1"), Ev.Int(0));
                 Ev.Local(TEXT("L_D2"), Ev.Int(0)); Ev.Local(TEXT("L_A2"), Ev.Int(0));
                 Ev.If(Ev.BoolAnd(Ev.ArrLen(Op) >= 3, Ev.BoolAnd(Ev.ArrLen(IDs) >= 3, Ev.ArrLen(Alcs) >= 3)), [&] {
                     for (int32 gi = 0; gi < 3; ++gi) {
-                        Ev.If(Ev.ArrGet(Op, gi), [&] {
+                        FK2Val ShowG = Ev.Select(Ev.Var(TEXT("L_HasPend")), BoolT,
+                            [&] { return Ev.ArrGet(Pend, gi); },
+                            [&] { return Ev.ArrGet(Op, gi); });
+                        Ev.If(ShowG, [&] {
                             FK2Val DVal = Ev.ArrGet(IDs, gi);
                             FK2Val MVal = Ev.Select(Ev.ArrLen(Mults) > gi, FK2Emitter::PinFloat(), [&] { return Ev.ArrGet(Mults, gi); }, [&] { return Ev.Float(1.0f); });
                             FK2Val AVal = Ev.Call(UKismetMathLibrary::StaticClass(), TEXT("Round"), {
@@ -251,7 +261,19 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                     FK2Arg::Named(TEXT("Drink1"), Ev.Var(TEXT("L_D1"))), FK2Arg::Named(TEXT("Alc1"), Ev.Var(TEXT("L_A1"))),
                     FK2Arg::Named(TEXT("Drink2"), Ev.Var(TEXT("L_D2"))), FK2Arg::Named(TEXT("Alc2"), Ev.Var(TEXT("L_A2"))),
                 });
+                Ev.If(Ev.Var(TEXT("L_HasPend")), [&] {
+                    K2Ops::SetSelfTimer(Ev, TEXT("TriggerEngineerRevealCommit"), Ev.Float(1.55f));
+                });
             });
+        });
+        Ev.End();
+    }
+    {
+        // Commits Engineer-scanned glasses to BoardGlassOpened after 1.55s scanner screen hold
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerRevealCommit"), Diag);
+        FK2Val BC = Ev.Var(TEXT("BattleCore"));
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); } }, [&] {
+            Ev.CallOn(BC, CoreClass, TEXT("CommitPendingEngineerReveal"));
         });
         Ev.End();
     }

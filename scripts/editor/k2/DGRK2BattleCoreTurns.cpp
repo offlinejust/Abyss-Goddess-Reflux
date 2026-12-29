@@ -385,6 +385,9 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         F.ForRange(F.Int(0), K2Ops::MinInt(F, F.ArrLen(F.Var(TEXT("BoardGlassOpened"))), F.Int(3)), [&](const FK2Val& Idx) {
             F.ArrSet(F.Var(TEXT("BoardGlassOpened")), Idx, F.Bool(false), true);
         });
+        F.ForRange(F.Int(0), K2Ops::MinInt(F, F.ArrLen(F.Var(TEXT("PendingEngineerRevealGlasses"))), F.Int(3)), [&](const FK2Val& Idx) {
+            F.ArrSet(F.Var(TEXT("PendingEngineerRevealGlasses")), Idx, F.Bool(false), true);
+        });
         NotifyAV(F, C.GMClass, TEXT("ClearTray"), F.Int(0), F.Int(0));
         F.Local(TEXT("Mult"), GetCoinMult(F));
         FK2Val MaxAlc;

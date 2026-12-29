@@ -365,9 +365,9 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                 PlayPk.Exec();
                 const bool bStartHitInv = bBlockedHidden && PkOv && PkOv->GetVisibility() == ESlateVisibility::HitTestInvisible &&
                                           GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 0;
-                TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame 67 -> Page 1
+                TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame 67 -> HD Page 4 (67 / 16)
                 TickPk.Exec();
-                const bool bPage1Ok = GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 1;
+                const bool bPage1Ok = GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) && GetIntS4(HW, TEXT("PukeyKissCurPage")) == 4;
                 TickPk.Set<float>(TEXT("DeltaSeconds"), 6.0f); // Frame >= 128 -> auto-stop & collapse
                 TickPk.Exec();
                 const bool bAutoStopOk = !GetBoolS4(HW, TEXT("bPukeyKissVideoPlaying")) &&

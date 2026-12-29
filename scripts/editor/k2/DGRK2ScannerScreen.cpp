@@ -25,6 +25,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "ActorFunctionLibrary.h"
+#include "FirstPersonWidgetComponent.h"
 #include "GameFramework/Character.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -50,25 +51,43 @@ UWidgetBlueprint* BuildScannerScreenWidget(UBlueprint* LocBP, FString& OutErr) {
 
     UCanvasPanel* Root = UI.MakeRootCanvas(TEXT("RootCanvas"), ESlateVisibility::HitTestInvisible);
 
-    // Outer scanner bezel + dark teal CRT background (768x448)
+    // Vanilla DRG LaserPointer holographic screen (500x300): bright cyan bezel + deep blue holographic CRT + top header bar
     UBorder* OuterFrame = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ScannerOuterFrame"));
-    OuterFrame->SetBrushColor(FLinearColor(0.08f, 0.55f, 0.42f, 1.0f));
-    OuterFrame->SetPadding(FMargin(6.0f));
+    OuterFrame->SetBrushColor(FLinearColor(0.06f, 0.72f, 0.96f, 1.0f));
+    OuterFrame->SetPadding(FMargin(5.0f));
     if (UCanvasPanelSlot* OS = Root->AddChildToCanvas(OuterFrame)) {
         OS->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
         OS->SetOffsets(FMargin(0.0f));
     }
 
     UBorder* InnerBg = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ScannerInnerBg"));
-    InnerBg->SetBrushColor(FLinearColor(0.012f, 0.043f, 0.039f, 1.0f));
-    InnerBg->SetPadding(FMargin(14.0f, 10.0f));
+    InnerBg->SetBrushColor(FLinearColor(0.012f, 0.055f, 0.105f, 0.96f));
+    InnerBg->SetPadding(FMargin(0.0f));
     OuterFrame->SetContent(InnerBg);
 
-    UCanvasPanel* ContentCanvas = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ScannerContentCanvas"));
-    InnerBg->SetContent(ContentCanvas);
+    UVerticalBox* ScreenVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ScannerScreenVBox"));
+    InnerBg->SetContent(ScreenVBox);
 
-    // Scan-in-progress "?" indicator (visible when Count <= 0)
-    UTextBlock* TxtUnknown = UI.AddTextBlock(TEXT("TxtScanUnknown"), TEXT("?"), 160, FLinearColor(0.40f, 1.0f, 0.78f, 1.0f), true);
+    UBorder* HeaderBar = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ScannerHeaderBar"));
+    HeaderBar->SetBrushColor(FLinearColor(0.05f, 0.30f, 0.45f, 0.95f));
+    HeaderBar->SetPadding(FMargin(10.0f, 4.0f));
+    UTextBlock* TxtHeader = UI.AddTextBlock(TEXT("TxtScanHeader"), TEXT("LASER POINTER // SCAN"), 18, FLinearColor(0.75f, 0.97f, 1.0f, 1.0f), true);
+    TxtHeader->SetJustification(ETextJustify::Center);
+    HeaderBar->SetContent(TxtHeader);
+    if (UVerticalBoxSlot* HS = ScreenVBox->AddChildToVerticalBox(HeaderBar)) {
+        HS->SetHorizontalAlignment(HAlign_Fill);
+    }
+
+    UCanvasPanel* ContentCanvas = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ScannerContentCanvas"));
+    if (UVerticalBoxSlot* CCS = ScreenVBox->AddChildToVerticalBox(ContentCanvas)) {
+        CCS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        CCS->SetHorizontalAlignment(HAlign_Fill);
+        CCS->SetVerticalAlignment(VAlign_Fill);
+        CCS->SetPadding(FMargin(8.0f, 6.0f));
+    }
+
+    // Scan-in-progress indicator (visible when Count <= 0)
+    UTextBlock* TxtUnknown = UI.AddTextBlock(TEXT("TxtScanUnknown"), TEXT("?"), 110, FLinearColor(0.45f, 0.95f, 1.0f, 1.0f), true);
     TxtUnknown->SetJustification(ETextJustify::Center);
     if (UCanvasPanelSlot* US = ContentCanvas->AddChildToCanvas(TxtUnknown)) {
         US->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
@@ -77,7 +96,7 @@ UWidgetBlueprint* BuildScannerScreenWidget(UBlueprint* LocBP, FString& OutErr) {
         US->SetAutoSize(true);
     }
 
-    // Revealed horizontal layout (1, 2, or 3 equal-width columns left-to-right with thin teal dividers)
+    // Revealed horizontal layout (1, 2, or 3 equal-width columns left-to-right with thin cyan dividers)
     UHorizontalBox* BoxRevealed = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BoxRevealed"));
     BoxRevealed->SetVisibility(ESlateVisibility::Collapsed);
     if (UCanvasPanelSlot* BS = ContentCanvas->AddChildToCanvas(BoxRevealed)) {
@@ -88,14 +107,14 @@ UWidgetBlueprint* BuildScannerScreenWidget(UBlueprint* LocBP, FString& OutErr) {
     for (int32 i = 0; i < 3; ++i) {
         if (i > 0) {
             UBorder* Div = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("ScanDiv%d"), i));
-            Div->SetBrushColor(FLinearColor(0.14f, 0.65f, 0.50f, 0.55f));
+            Div->SetBrushColor(FLinearColor(0.14f, 0.72f, 0.95f, 0.55f));
             Div->SetVisibility(ESlateVisibility::Collapsed);
             USizeBox* DivBox = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), *FString::Printf(TEXT("ScanDivBox%d"), i));
-            DivBox->SetWidthOverride(4.0f);
+            DivBox->SetWidthOverride(3.0f);
             DivBox->SetContent(Div);
             DivBox->SetVisibility(ESlateVisibility::Collapsed);
             if (UHorizontalBoxSlot* DS = BoxRevealed->AddChildToHorizontalBox(DivBox)) {
-                DS->SetPadding(FMargin(8.0f, 20.0f));
+                DS->SetPadding(FMargin(4.0f, 14.0f));
                 DS->SetVerticalAlignment(VAlign_Fill);
             }
         }
@@ -106,17 +125,17 @@ UWidgetBlueprint* BuildScannerScreenWidget(UBlueprint* LocBP, FString& OutErr) {
             CS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             CS->SetHorizontalAlignment(HAlign_Center);
             CS->SetVerticalAlignment(VAlign_Center);
-            CS->SetPadding(FMargin(6.0f, 4.0f));
+            CS->SetPadding(FMargin(4.0f, 2.0f));
         }
 
-        UImage* Img = UI.AddImage(*FString::Printf(TEXT("ImgScanBeer%d"), i), FVector2D(180.0f, 180.0f));
+        UImage* Img = UI.AddImage(*FString::Printf(TEXT("ImgScanBeer%d"), i), FVector2D(120.0f, 120.0f));
         if (UVerticalBoxSlot* IS = Col->AddChildToVerticalBox(Img)) {
             IS->SetHorizontalAlignment(HAlign_Center);
             IS->SetVerticalAlignment(VAlign_Center);
-            IS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+            IS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
         }
 
-        UTextBlock* Alc = UI.AddTextBlock(*FString::Printf(TEXT("TxtScanAlc%d"), i), TEXT("+0"), 64, FLinearColor::White, true);
+        UTextBlock* Alc = UI.AddTextBlock(*FString::Printf(TEXT("TxtScanAlc%d"), i), TEXT("+0"), 42, FLinearColor::White, true);
         Alc->SetJustification(ETextJustify::Center);
         if (UVerticalBoxSlot* AS = Col->AddChildToVerticalBox(Alc)) {
             AS->SetHorizontalAlignment(HAlign_Center);
@@ -135,10 +154,10 @@ UWidgetBlueprint* BuildScannerScreenWidget(UBlueprint* LocBP, FString& OutErr) {
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Infra::EmitConstructFonts(Ev, {
-            { TEXT("TxtScanUnknown"), 160, 4 },
-            { TEXT("TxtScanAlc0"),     64, 3 },
-            { TEXT("TxtScanAlc1"),     64, 3 },
-            { TEXT("TxtScanAlc2"),     64, 3 },
+            { TEXT("TxtScanUnknown"), 110, 3 },
+            { TEXT("TxtScanAlc0"),     42, 2 },
+            { TEXT("TxtScanAlc1"),     42, 2 },
+            { TEXT("TxtScanAlc2"),     42, 2 },
         }, TEXT("/Game/DGR_Mod/UI/Fonts/F_DGR_Digits.F_DGR_Digits"));
         Ev.End();
     }
@@ -205,13 +224,14 @@ void AddShotGlassV12SCSAndVars(UBlueprint* BP, UWidgetBlueprint* ScannerWBP, USk
     USCS_Node* TPSkelNode = BP->SimpleConstructionScript->FindSCSNode(TEXT("TPSkelPropMesh"));
 
     auto InitScannerWC = [&](const TCHAR* Name, USCS_Node* Parent, bool bFP) {
-        USCS_Node* N = DGRBP::AddSCSComponent(BP, UWidgetComponent::StaticClass(), Name, Parent ? Parent : RootNode);
+        UClass* WCClass = bFP ? UFirstPersonWidgetComponent::StaticClass() : UWidgetComponent::StaticClass();
+        USCS_Node* N = DGRBP::AddSCSComponent(BP, WCClass, Name, Parent ? Parent : RootNode);
         if (UWidgetComponent* WC = Cast<UWidgetComponent>(N->ComponentTemplate)) {
             if (ScannerWBP && ScannerWBP->GeneratedClass) {
                 WC->SetWidgetClass(TSubclassOf<UUserWidget>(ScannerWBP->GeneratedClass.Get()));
             }
             WC->SetWidgetSpace(EWidgetSpace::World);
-            WC->SetDrawSize(FVector2D(768.0f, 448.0f));
+            WC->SetDrawSize(FVector2D(500.0f, 300.0f));
             WC->SetPivot(FVector2D(0.5f, 0.5f));
             WC->SetTwoSided(true);
             WC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -219,9 +239,10 @@ void AddShotGlassV12SCSAndVars(UBlueprint* BP, UWidgetBlueprint* ScannerWBP, USk
             WC->SetCastShadow(false);
             WC->SetOnlyOwnerSee(bFP);
             WC->SetOwnerNoSee(!bFP);
-            WC->SetRelativeLocation(FVector(-0.14f, 10.75f, 21.71f));
-            WC->SetRelativeRotation(FRotator(11.0f, 90.0f, 0.0f));
-            WC->SetRelativeScale3D(FVector(0.015f, 0.015f, 0.015f));
+            // Exact vanilla DRG WPN_LaserPointer FirstPersonWidget_GEN_VARIABLE transform
+            WC->SetRelativeLocation(FVector(0.0001f, -10.1926f, 22.1394f));
+            WC->SetRelativeRotation(FRotator(11.9698f, -89.9991f, 0.0002f));
+            WC->SetRelativeScale3D(FVector(0.02f, 0.02f, 0.02f));
             WC->SetVisibility(false, true);
         }
     };

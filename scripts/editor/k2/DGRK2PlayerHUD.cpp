@@ -338,7 +338,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         }
     }
 
-    // Fullscreen HitTestInvisible 1P Pukey Kiss video overlay (native Slate texture in 8x8 anchored CanvasPanel with ClipToBounds — works reliably in shipping DRG at any resolution!)
+    // Fullscreen HitTestInvisible 1P Pukey Kiss HD video overlay (native Slate texture in 4x4 anchored CanvasPanel, 8 pages @ 1024x576 per frame)
     {
         UCanvasPanel* PkOv = UI.Tree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PukeyKissOverlay"));
         PkOv->SetClipping(EWidgetClipping::ClipToBounds);
@@ -351,7 +351,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
         UImage* PkImg = UI.AddImage(TEXT("ImgPukeyKissFrame"), FVector2D(4096.0f, 2304.0f));
         PkImg->SetVisibility(ESlateVisibility::HitTestInvisible);
         if (UCanvasPanelSlot* IS = PkOv->AddChildToCanvas(PkImg)) {
-            IS->SetAnchors(FAnchors(0.0f, 0.0f, 8.0f, 8.0f));
+            IS->SetAnchors(FAnchors(0.0f, 0.0f, 4.0f, 4.0f));
             IS->SetOffsets(FMargin(0.0f));
         }
     }
@@ -443,8 +443,7 @@ UWidgetBlueprint* BuildPlayerHUDSkeleton(
     AddV(TEXT("bPukeyKissVideoPlaying"), BoolT, TEXT("false"));
     AddV(TEXT("PukeyKissElapsed"),       FltT,  TEXT("0.0"));
     AddV(TEXT("PukeyKissCurPage"),       IntT,  TEXT("-1"));
-    AddV(TEXT("CachedPukeyTex0"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
-    AddV(TEXT("CachedPukeyTex1"),        FK2Emitter::PinObject(UTexture2D::StaticClass()));
+    AddV(TEXT("CachedPukeyTex"),         FK2Emitter::PinObject(UTexture2D::StaticClass()));
 
     // Forward-declare function signatures (zero call-order warnings across split files)
     auto StubFn = [&](FName N, const TArray<FK2ParamSpec>& Params = {}) {

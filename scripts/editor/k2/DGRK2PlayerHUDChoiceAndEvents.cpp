@@ -448,24 +448,14 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         Ev.End();
     }
 
-    // Async preload Pukey Kiss 4K SubUV pages on HUD Construct so playback never hitches mid-cutscene
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage1Loaded"), Diag, {
-            FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
-        });
-        Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
-            Ev.Set(TEXT("CachedPukeyTex1"), Tex);
-        });
-        Ev.End();
-    }
+    // Async preload Pukey Kiss HD page 0 on HUD Construct so playback starts immediately without hitching
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("HandlePukeyPage0Loaded"), Diag, {
             FK2ParamSpec::In(TEXT("Loaded"), FK2Emitter::PinObject(UObject::StaticClass())),
         });
         Ev.TryCast(Ev.Param(TEXT("Loaded")), UTexture2D::StaticClass(), [&](const FK2Val& Tex) {
-            Ev.Set(TEXT("CachedPukeyTex0"), Tex);
+            Ev.Set(TEXT("CachedPukeyTex"), Tex);
         });
-        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page1.T_DGR_PukeyKiss_Page1")), TEXT("HandlePukeyPage1Loaded"));
         Ev.End();
     }
 
@@ -494,7 +484,7 @@ bool BuildPlayerHUDChoiceAndEvents(UWidgetBlueprint* WBP, const FHUDClasses& C, 
         SetImageFromPath(Ev, TEXT("ImgCoinLeft"),    Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgCoinRight"),   Ev.Str(TEXT("/Game/DGR_Mod/UI/HandChoice/T_DGR_HandObi_Coin.T_DGR_HandObi_Coin")));
         SetImageFromPath(Ev, TEXT("ImgHelpBtnIcon"), Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_HelpIcon.T_DGR_HelpIcon")));
-        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_Page0.T_DGR_PukeyKiss_Page0")), TEXT("HandlePukeyPage0Loaded"));
+        Ev.AsyncLoadAsset(Ev.Str(TEXT("/Game/DGR_Mod/UI/Common/T_DGR_PukeyKiss_HD_0.T_DGR_PukeyKiss_HD_0")), TEXT("HandlePukeyPage0Loaded"));
         Ev.End();
     }
 

@@ -421,7 +421,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("EndRoundToSideA"), Diag);
         for (const TCHAR* TN : { TEXT("TriggerDelayedPukeyKiss"), TEXT("PlayDelayedDrawSpeech"), TEXT("TriggerDelayedTrickCutIn"),
-                                 TEXT("TriggerEngineerScannerReveal"), TEXT("TriggerScoutTakeAndFly"), TEXT("TriggerBreakthroughShatter"),
+                                 TEXT("TriggerEngineerScannerReveal"), TEXT("TriggerEngineerRevealCommit"), TEXT("TriggerScoutTakeAndFly"), TEXT("TriggerBreakthroughShatter"),
                                  TEXT("TriggerBellSecondGlassTake"), TEXT("PlayDrinkReactionSpeech") }) {
             K2Ops::ClearSelfTimer(F, TN);
         }
