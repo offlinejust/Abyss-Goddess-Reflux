@@ -309,7 +309,7 @@ UBlueprint* BuildBarCounter(
         PL->SetVisibility(false);
     }
     if (UStaticMeshComponent* KS = Infra::ConfigureStaticMesh(
-            KissStreamNode, CylinderSM, FVector(0.0f, 54.0f, 143.0f), FRotator(0.0f, 0.0f, 90.0f), FVector(0.045f, 0.045f, 0.16f), true, StreamMat)) {
+            KissStreamNode, CylinderSM, FVector(0.0f, 62.0f, 143.0f), FRotator(0.0f, 0.0f, 90.0f), FVector(0.045f, 0.045f, 0.16f), true, StreamMat)) {
         KS->SetCastShadow(false);
         KS->SetVisibility(false);
     }

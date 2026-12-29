@@ -36,6 +36,9 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
         });
         EmitCommitHandLocals(F);
         F.SelfCall(TEXT("EnterPlayDrinkToBoard"));
+        F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("AutoUnseatIfMultipleDwarvesInBar"));
+        });
         F.End();
     }
     {

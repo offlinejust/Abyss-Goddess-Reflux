@@ -712,6 +712,18 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.End();
     }
     {
+        // Exact Codex 154cm Y-contact alignment during 3P ChainBreak CountertopKiss (CounterHomeY -775.4 -> -757.0 = 154.0cm from stool -603.0)
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(
+            BP, TEXT("Multicast_SetKissContactOffset"), Diag,
+            { FK2ParamSpec::In(TEXT("bActive"), FK2Emitter::PinBool()) },
+            FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
+        Ev.If(Ev.Var(TEXT("BackroomState")) == 0, [&] {
+            FK2Val TargetY = K2Ops::SelectFloat(Ev, Ev.Param(TEXT("bActive")), Ev.Float(-757.0f), Ev.Float(CounterHomeY));
+            SetActorLocTeleport(Ev, K2Ops::MakeVector(Ev, Ev.Float(CounterHomeX), TargetY, Ev.Float(CounterHomeZ)));
+        });
+        Ev.End();
+    }
+    {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveEndPlay"), Diag);
         E.SelfCall(TEXT("StopPukeSparks"));
         E.End();

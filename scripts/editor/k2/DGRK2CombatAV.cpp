@@ -126,7 +126,7 @@ void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBreakthroughShatter"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBellSecondGlassTake"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerEngineerScannerReveal"), Diag).End(); FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerScoutTakeAndFly"), Diag).End();
-    FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, { FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT) }).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("GetSeatedBreakthroughDelay"), Diag, { FK2ParamSpec::Out(TEXT("DelaySeconds"), FltT) }).End(); FK2Builder::BeginFunction(GMBP, TEXT("AutoUnseatIfMultipleDwarvesInBar"), Diag).End();
     FK2Builder::BeginFunction(GMBP, TEXT("ExecuteCheerAVBody"), Diag, {
         FK2ParamSpec::In(TEXT("FamAlc"), IntT),
         FK2ParamSpec::In(TEXT("FamMax"), IntT),

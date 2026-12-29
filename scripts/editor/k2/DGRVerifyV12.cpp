@@ -127,6 +127,11 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
               TEXT("v1.2 PukeyKiss: A_DGR_FlowerChains_Break loaded"));
         Check(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_PowerLightning.SM_DGR_PowerLightning")) != nullptr,
               TEXT("v1.2 PukeyKiss: SM_DGR_PowerLightning loaded"));
+        UClass* GMClsV12 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"));
+        UClass* FBClsV12 = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"));
+        Check(GMClsV12 && GMClsV12->FindFunctionByName(TEXT("AutoUnseatIfMultipleDwarvesInBar")) != nullptr &&
+              FBClsV12 && FBClsV12->FindFunctionByName(TEXT("Multicast_SetKissContactOffset")) != nullptr,
+              TEXT("v1.2 Bar/Kiss: AutoUnseatIfMultipleDwarvesInBar & Multicast_SetKissContactOffset present"));
 
         UClass* HUDCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
         Check(HUDCls != nullptr, TEXT("v1.2 HUD: W_DGR_PlayerHUD class loaded"));

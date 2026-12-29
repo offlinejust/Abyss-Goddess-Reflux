@@ -308,6 +308,9 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
             FK2Val Lvl = Ev.ExtGet(BC, CoreClass, TEXT("CurrentLevel"));
             FK2Val Rnd = Ev.ExtGet(BC, CoreClass, TEXT("CurrentRound"));
             FK2Val Alc = Ev.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"));
+            Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_SetKissContactOffset"), {
+                FK2Arg::Named(TEXT("bActive"), Ev.Bool(true)),
+            });
             Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_PlayCombatClipSeqEx"), {
                 FK2Arg::Named(TEXT("FirstClip"),    Ev.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_14"))),
                 FK2Arg::Named(TEXT("QueuedClip"),   Ev.Name(TEXT("None"))),
@@ -315,8 +318,51 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                 FK2Arg::Named(TEXT("IdleFallback"), ResolveFemmeClipV12(Ev, FemmeClass, Ev.Name(TEXT("Idle")), Lvl, Alc, Rnd)),
                 FK2Arg::Named(TEXT("bHoldFinal"),   Ev.Bool(true)),
             });
+            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeRestore"), Ev.Float(6.95f));
         });
         Ev.End();
+    }
+    {
+        // Triggered at t=10.82s after PukeyKiss start (release/return jump): restore Femme to CounterHomeY (-775.4)
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerPukeyKissFemmeRestore"), Diag);
+        Ev.If(Ev.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
+            Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_SetKissContactOffset"), {
+                FK2Arg::Named(TEXT("bActive"), Ev.Bool(false)),
+            });
+        });
+        Ev.End();
+    }
+    {
+        // Auto-unseat seated dwarf after a completed drink turn if >1 dwarf is in the Abyss Bar zone (centered between counter & jukebox, radius 850cm)
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("AutoUnseatIfMultipleDwarvesInBar"), Diag);
+        FK2Val SC = F.Var(TEXT("SeatController"));
+        FK2Val BC = F.Var(TEXT("BattleCore"));
+        F.IfAnd({
+            [&] { return F.Call(AActor::StaticClass(), TEXT("HasAuthority")); },
+            [&] { return F.Var(TEXT("bRoundActive")); },
+            [&] { return SC.IsValidObj(); },
+            [&] { return F.ExtGet(SC, SeatClass, TEXT("SeatedCharacter")).IsValidObj(); },
+            [&] { return BC.IsValidObj(); },
+            [&] { return F.ExtGet(BC, CoreClass, TEXT("BattlePhase")) == 1; },
+        }, [&] {
+            F.Local(TEXT("L_BarDwarves"), F.Int(0));
+            FK2Val BarCenter = K2Ops::MakeVector(F, 2320.0f, -135.0f, -690.0f);
+            F.ForEach(K2Ops::GetAllActorsOfClass(F, APlayerCharacter::StaticClass()), [&](const FK2Val&, const FK2Val& Ch) {
+                F.If(Ch.IsValidObj(), [&] {
+                    FK2Val Diff = F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_GetActorLocation")) - BarCenter;
+                    FK2Val Dist = F.Call(UKismetMathLibrary::StaticClass(), TEXT("VSize"), { Diff });
+                    F.If(Dist <= 850.0f, [&] {
+                        F.Set(TEXT("L_BarDwarves"), F.Var(TEXT("L_BarDwarves")) + 1);
+                    });
+                });
+            });
+            F.If(F.Var(TEXT("L_BarDwarves")) > 1, [&] {
+                F.CallOn(SC, SeatClass, TEXT("UnseatCurrentPlayer"));
+                F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+                F.SelfCall(TEXT("SyncDiegeticScreenState"));
+            });
+        });
+        F.End();
     }
 
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
