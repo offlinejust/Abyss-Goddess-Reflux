@@ -121,7 +121,7 @@ void AddCombatAVSkeletonOnGameManager(UBlueprint* GMBP) {
     FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_SyncTrayGlasses"), Diag, {
         FK2ParamSpec::In(TEXT("bBroken0"), BoolT), FK2ParamSpec::In(TEXT("bBroken1"), BoolT), FK2ParamSpec::In(TEXT("bBroken2"), BoolT),
     }, kNetMulticastRel).End();
-    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"),    Diag).End();
+    FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"),    Diag).End(); FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerPukeyKissFemmeFright"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedTrickCutIn"),   Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBreakthroughShatter"), Diag).End();
     FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerBellSecondGlassTake"), Diag).End();
@@ -194,7 +194,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("PlayPostDefeatReturnSpeech"), Diag);
         Ev.If(!Ev.Var(TEXT("bRoundActive")), [&] {
             FK2Val Row;
-            Ev.SelfCall(TEXT("PickReturnAfterDefeatLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
+            Ev.SelfCall(TEXT("PickReturnAfterDefeatLine"), { FK2Arg::Named(TEXT("Level"), Ev.Var(TEXT("CurrentLevel"))), FK2Arg::Out(Row, TEXT("LocRowName")) });
             FemmeSpeak(Ev, Row, 4.0f);
         });
         Ev.End();
@@ -212,11 +212,10 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerDelayedPukeyKiss"), Diag);
         Ev.If(Ev.Var(TEXT("bRoundActive")), [&] {
             PlaySeatGesture(Ev, SeatClass, TEXT("PukeyKiss"), false);
+            Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] { Ev.CallOn(Ev.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_StartChainBreakSequence")); });
             PlayAudio(Ev, Ev.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_T_PLAYER_PUKEYKISS_A_SE.SW_DGR_T_PLAYER_PUKEYKISS_A_SE")), false);
-            // Femme switches to frightened round-eyes sprite (Comical.RoundEyes) while dwarf leaps onto the counter
-            FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(Ev, CoreClass, Lvl, Rnd, Alc, MaxA);
-            PlayFemmeSeqEx(Ev, FemmeClass, Ev.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_14")), Ev.Name(TEXT("None")), Ev.Name(TEXT("None")),
-                           ResolveFemmeClip(Ev, FemmeClass, Ev.Name(TEXT("Idle")), Lvl, Alc, Rnd), true);
+            // Switch Femme to frightened round-eyes sprite at t=3.87s (frame 204: exact moment dwarf lands on counter!)
+            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeFright"), Ev.Float(3.87f));
             // Play full 12.25s movie-synced voice line (000/010/020/030) and trigger fullscreen 1P video ONLY for the seated player
             FK2Val Row;
             Ev.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), Ev.Str(TEXT("BATTLE_TRICK_PUKEYKISS_"))), FK2Arg::Out(Row, TEXT("LocRowName")) });
@@ -437,8 +436,11 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
 
         // EnterSelectGlass (entering Phase 5 shot selection -> BATTLE_B-CHOICE_PHASE000_000..050)
         F.If(EvC == F.Name(TEXT("EnterSelectGlass")), [&] {
+            FK2Val Lvl, Rnd, FamA, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, FamA, MaxA);
+            FK2Val BC = F.Var(TEXT("BattleCore"));
+            FK2Val PlA = F.Select(BC.IsValidObj(), IntT, [&] { return F.ExtGet(BC, CoreClass, TEXT("PlayerCurrentAlcohol")); }, [&] { return F.Int(0); });
             FK2Val Row;
-            F.SelfCall(TEXT("PickChoiceShotLine"), { FK2Arg::Out(Row, TEXT("LocRowName")) });
+            F.SelfCall(TEXT("PickChoiceShotLine"), { FK2Arg::Named(TEXT("bIsFirstTurn"), F.BoolAnd(FamA == 0, PlA == 0)), FK2Arg::Out(Row, TEXT("LocRowName")) });
             FemmeSpeak(F, Row, 3.0f);
         });
 
@@ -589,7 +591,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
             PlayFemmeSeqEx(F, FemmeClass, ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Suggest")), Lvl, Alc, Rnd),
                            F.Name(TEXT("None")), F.Name(TEXT("None")), ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd), true);
-            F.IfElse(F.Var(TEXT("bFemmeSuggestedOnce")), [&] {
+            F.IfElse(F.BoolOr(F.Var(TEXT("bFemmeSuggestedOnce")), Lvl >= 4), [&] {
                 FK2Val Row; F.SelfCall(TEXT("PickSuggestTrickLine"), { FK2Arg::Named(TEXT("TrickA"), PA), FK2Arg::Named(TEXT("TrickB"), PB), FK2Arg::Out(Row, TEXT("LocRowName")) });
                 FemmeSpeak(F, Row, 3.5f);
             }, [&] {

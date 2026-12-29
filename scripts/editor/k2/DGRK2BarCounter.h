@@ -18,6 +18,6 @@ UBlueprint* BuildBarCounter(
 
 bool BuildBarCounterTick(UBlueprint* BP, UClass* BadgeWCls, FK2Diag& Diag);
 bool BuildBarCounterV11IntoxAnim(UBlueprint* BP, UClass* LeftWCls, UClass* RightWCls, UClass* LocClass, FK2Diag& Diag);
-bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim, FK2Diag& Diag);
+bool BuildBarCounterV11ChairAndChains(UBlueprint* BP, UAnimSequence* ChainsAnim, UAnimSequence* ChainsBreakAnim, FK2Diag& Diag);
 
 } // namespace DGRK2

@@ -62,7 +62,7 @@ void StopCharMontages(FK2Builder& B, const FK2Val& CharVal, float BlendOut, bool
 
 void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVar,
                            const FK2Val& GestVal, const FK2Val& PlayRate, FName RecordLengthVar,
-                           const FK2Val* StartTimeOpt = nullptr) {
+                           const FK2Val* StartTimeOpt = nullptr, bool bUpperBodyOnly = false) {
     FK2Val AssetPath;
     B.If(B.MapTryGet(B.Var(PathMapVar), GestVal, AssetPath), [&] {
         FK2Val Montage = B.LoadAsset(AssetPath, UAnimMontage::StaticClass());
@@ -73,15 +73,19 @@ void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVa
                     B.BoolOr(GestVal == B.Name(TEXT("ChoiceIdle_RightOnly")), GestVal == B.Name(TEXT("LeftHand_Cards"))));
                 FK2Val IsPlaying = B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { Montage });
                 B.If(!B.BoolAnd(IsLoopIdle, IsPlaying), [&] {
+                    if (bUpperBodyOnly) {
+                        B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_StopGroupByName"), {
+                            FK2Arg::Named(TEXT("InBlendOutTime"), B.Float(0.08f)),
+                            FK2Arg::Named(TEXT("GroupName"),      B.Name(TEXT("UpperBodyGroup"))),
+                        });
+                    }
                     FK2Val Len = B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                         FK2Arg::Named(TEXT("MontageToPlay"),          Montage),
                         FK2Arg::Named(TEXT("InPlayRate"),             PlayRate),
                         FK2Arg::Named(TEXT("InTimeToStartMontageAt"), StartTimeOpt ? *StartTimeOpt : B.Float(0.0f)),
-                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(true)),
+                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(!bUpperBodyOnly)),
                     });
-                    if (RecordLengthVar != NAME_None) {
-                        B.Set(RecordLengthVar, Len);
-                    }
+                    if (RecordLengthVar != NAME_None) { B.Set(RecordLengthVar, Len); }
                 });
             });
         });
@@ -94,12 +98,16 @@ void PlayPairedMontagesOnChar(FK2Builder& B, const FK2Val& CharVal, const FK2Val
     FK2Val TPMesh = B.ExtGet(CharVal, ACharacter::StaticClass(), TEXT("Mesh"));
     PlayMontageOnSkelMesh(B, FPMesh, TEXT("FPGesturePaths"), GestVal, PlayRate,
         bRecordLengths ? FName(TEXT("LastFPMontageLength")) : NAME_None);
-    // 3P CountertopKiss: start at 5.60s (skip intro drink/chains) @ 0.76x -> 11.35s synced to 11.38s 1P video!
-    FK2Val IsPk    = (GestVal == B.Name(TEXT("PukeyKiss")));
-    FK2Val TPRate  = K2Ops::SelectFloat(B, IsPk, B.Float(0.76f), PlayRate);
-    FK2Val TPStart = K2Ops::SelectFloat(B, IsPk, B.Float(5.60f), B.Float(0.0f));
-    PlayMontageOnSkelMesh(B, TPMesh, TEXT("TPGesturePaths"), GestVal, TPRate,
-        bRecordLengths ? FName(TEXT("LastTPMontageLength")) : NAME_None, &TPStart);
+    FK2Val IsPk = (GestVal == B.Name(TEXT("PukeyKiss")));
+    B.IfElse(IsPk, [&] {
+        // Start at frame 88 (2.93s: end of seated drink -> Super-Saiyan power-up, chain break, crouch-jump onto counter, kiss, return jump) at 1.0x native 30fps!
+        FK2Val TPStart = B.Float(2.93f);
+        PlayMontageOnSkelMesh(B, TPMesh, TEXT("TPGesturePaths"), GestVal, B.Float(1.0f),
+            bRecordLengths ? FName(TEXT("LastTPMontageLength")) : NAME_None, &TPStart, false);
+    }, [&] {
+        PlayMontageOnSkelMesh(B, TPMesh, TEXT("TPGesturePaths"), GestVal, PlayRate,
+            bRecordLengths ? FName(TEXT("LastTPMontageLength")) : NAME_None, nullptr, true);
+    });
 }
 
 } // namespace
@@ -213,7 +221,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                             F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                                 FK2Arg::Named(TEXT("MontageToPlay"),    SitM),
                                 FK2Arg::Named(TEXT("InPlayRate"),       F.Float(1.0f)),
-                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(true)),
+                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(false)),
                             });
                             F.Set(TEXT("SitPoseApplyCount"), F.Var(TEXT("SitPoseApplyCount")) + 1);
                         });
@@ -664,31 +672,15 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     {
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("HideShotGlassAfterDrink"), Diag);
         E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
-            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), {
-                FK2Arg::Named(TEXT("bRightVisible"), E.Bool(false)),
-                FK2Arg::Named(TEXT("bLeftVisible"),  E.Bool(false)),
-            });
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), { FK2Arg::Named(TEXT("bRightVisible"), E.Bool(false)), FK2Arg::Named(TEXT("bLeftVisible"), E.Bool(false)) });
         });
         E.Set(TEXT("bShotGlassHeld"), false);
         E.End();
     }
-    {
-        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerClassTrickVFXStart"), Diag);
+    for (int32 bOn = 1; bOn >= 0; --bOn) {
+        FK2Builder E = FK2Builder::BeginCustomEvent(BP, bOn ? TEXT("TriggerClassTrickVFXStart") : TEXT("TriggerClassTrickVFXStop"), Diag);
         E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
-            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), {
-                FK2Arg::Named(TEXT("PropId"),  E.Var(TEXT("PendingClassVFXProp"))),
-                FK2Arg::Named(TEXT("bActive"), E.Bool(true)),
-            });
-        });
-        E.End();
-    }
-    {
-        FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("TriggerClassTrickVFXStop"), Diag);
-        E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
-            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), {
-                FK2Arg::Named(TEXT("PropId"),  E.Var(TEXT("PendingClassVFXProp"))),
-                FK2Arg::Named(TEXT("bActive"), E.Bool(false)),
-            });
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), { FK2Arg::Named(TEXT("PropId"), E.Var(TEXT("PendingClassVFXProp"))), FK2Arg::Named(TEXT("bActive"), E.Bool(bOn != 0)) });
         });
         E.End();
     }
@@ -696,9 +688,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         FK2Builder E = FK2Builder::BeginCustomEvent(BP, TEXT("HideTrickPropAfterAnim"), Diag);
         E.Set(TEXT("bTrickAnimLocked"), false);
         E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
-            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), {
-                FK2Arg::Named(TEXT("PropId"), E.Name(NAME_None)),
-            });
+            E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), { FK2Arg::Named(TEXT("PropId"), E.Name(NAME_None)) });
             E.SelfCall(TEXT("RestorePhase3HandAfterTrick"));
         });
         E.End();

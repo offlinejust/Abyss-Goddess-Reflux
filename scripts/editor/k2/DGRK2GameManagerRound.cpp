@@ -335,6 +335,13 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                 FK2Val FB = F.Var(TEXT("FemmeBillboard"));
                                 F.If(FB.IsValidObj(), [&] {
                                     F.CallOn(FB, C.Femme, TEXT("Multicast_CancelDefeatSequence"));
+                                    FK2Val InitIdle = F.CallOn(FB, C.Femme, TEXT("ResolveDGRAnimClip"), {
+                                        FK2Arg::Named(TEXT("Category"),   F.Name(TEXT("Idle"))),
+                                        FK2Arg::Named(TEXT("Level"),      F.Var(TEXT("CurrentLevel"))),
+                                        FK2Arg::Named(TEXT("FamAlcohol"), F.Int(0)),
+                                        FK2Arg::Named(TEXT("Round"),      F.Var(TEXT("CurrentRound"))),
+                                    });
+                                    F.CallOn(FB, C.Femme, TEXT("SetIdleClipSoft"), { FK2Arg::Named(TEXT("NewIdleClip"), InitIdle) });
                                     F.IfElse(F.ExtGet(FB, C.Femme, TEXT("BackroomState")) == 0, [&] {
                                         F.CallOn(FB, C.Femme, TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(true)) });
                                     }, [&] {

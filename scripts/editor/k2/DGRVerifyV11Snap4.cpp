@@ -321,13 +321,38 @@ int32 RunSnap4Checks(UWorld* World, int32& OutMissingFuncCalls) {
                     Fn.Exec();
                     return Fn.Get<FName>(TEXT("LocRowName")).ToString();
                 };
-                const FString ChoiceS  = CallPick(TEXT("PickChoiceShotLine"));
+                FString ChoiceFirst, ChoiceLater, RetDefL1, RetDefL4;
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickChoiceShotLine"));
+                    if (Fn.IsValid()) { Fn.Set<bool>(TEXT("bIsFirstTurn"), true); Fn.Exec(); ChoiceFirst = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickChoiceShotLine"));
+                    if (Fn.IsValid()) { Fn.Set<bool>(TEXT("bIsFirstTurn"), false); Fn.Exec(); ChoiceLater = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickReturnAfterDefeatLine"));
+                    if (Fn.IsValid()) { Fn.Set<int32>(TEXT("Level"), 1); Fn.Exec(); RetDefL1 = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
+                {
+                    DGRK2::FDGRFunctionCall Fn(GM, TEXT("PickReturnAfterDefeatLine"));
+                    if (Fn.IsValid()) { Fn.Set<int32>(TEXT("Level"), 4); Fn.Exec(); RetDefL4 = Fn.Get<FName>(TEXT("LocRowName")).ToString(); }
+                    else ++OutMissingFuncCalls;
+                }
                 const FString TrickW   = CallPick(TEXT("PickPlayerTrickWaitLine"), true);
-                const FString RetDef   = CallPick(TEXT("PickReturnAfterDefeatLine"));
                 const FString PkCard   = CallPick(TEXT("PickPukeyKissCardLine"));
-                bVoiceHelpersOk = ChoiceS.StartsWith(TEXT("BATTLE_B-CHOICE_PHASE000_")) &&
+                const bool bL4RetValid = (RetDefL4 == TEXT("BAR_F_START010_PHASE000_030") ||
+                                          RetDefL4 == TEXT("BAR_F_START010_PHASE000_040") ||
+                                          RetDefL4 == TEXT("BAR_F_START010_PHASE000_050"));
+                bVoiceHelpersOk = (ChoiceFirst == TEXT("BATTLE_B-CHOICE_PHASE000_000")) &&
+                                  ChoiceLater.StartsWith(TEXT("BATTLE_B-CHOICE_PHASE000_")) &&
+                                  (ChoiceLater != TEXT("BATTLE_B-CHOICE_PHASE000_000")) &&
                                   TrickW.StartsWith(TEXT("BATTLE_D-TRICK_PHASE020_")) &&
-                                  RetDef.StartsWith(TEXT("BAR_F_START010_PHASE000_")) &&
+                                  RetDefL1.StartsWith(TEXT("BAR_F_START010_PHASE000_")) &&
+                                  bL4RetValid &&
                                   PkCard.StartsWith(TEXT("BATTLE_TRICK_PUKEYKISS_")) &&
                                   PkCard.EndsWith(TEXT("1"));
                 GM->Destroy();

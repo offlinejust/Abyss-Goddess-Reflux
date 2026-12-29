@@ -121,8 +121,12 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     {
         UAnimMontage* Pk3PM = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage"));
         const bool bPk3POk = Pk3PM != nullptr && Pk3PM->SlotAnimTracks.Num() > 0 &&
-                             Pk3PM->SlotAnimTracks[0].SlotName == FName(TEXT("DefaultSlot"));
-        Check(bPk3POk, TEXT("v1.2 PukeyKiss: 3P_DGR_ChainBreak_CountertopKiss_Montage loaded on DefaultSlot"));
+                             Pk3PM->SlotAnimTracks[0].SlotName == FName(TEXT("FullBody"));
+        Check(bPk3POk, TEXT("v1.2 PukeyKiss: 3P_DGR_ChainBreak_CountertopKiss_Montage loaded on FullBody"));
+        Check(LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Break.A_DGR_FlowerChains_Break")) != nullptr,
+              TEXT("v1.2 PukeyKiss: A_DGR_FlowerChains_Break loaded"));
+        Check(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_PowerLightning.SM_DGR_PowerLightning")) != nullptr,
+              TEXT("v1.2 PukeyKiss: SM_DGR_PowerLightning loaded"));
 
         UClass* HUDCls = LoadObject<UClass>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_PlayerHUD.W_DGR_PlayerHUD_C"));
         Check(HUDCls != nullptr, TEXT("v1.2 HUD: W_DGR_PlayerHUD class loaded"));

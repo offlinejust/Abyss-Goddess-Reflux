@@ -680,7 +680,14 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         E.IfElse(WantSway, [&] {
             E.Set(TEXT("bBarSwayActive"), true);
             E.Set(TEXT("BarSwayElapsed"), E.Var(TEXT("BarSwayElapsed")) + Dt);
-            FK2Val OffX = E.Call(UKismetMathLibrary::StaticClass(), TEXT("Sin"), { E.Var(TEXT("BarSwayElapsed")) * 0.65f }) * 52.0f;
+            // Constant-speed linear ping-pong along the bar counter + horizontal flip on direction reversal
+            FK2Val PhaseT = E.Var(TEXT("BarSwayElapsed")) * 0.45f;
+            FK2Val Cyc2   = PhaseT - (K2Ops::IntToFloat(E, K2Ops::FloorFloat(E, PhaseT / 2.0f)) * 2.0f);
+            FK2Val GoingR = Cyc2 <= 1.0f;
+            FK2Val Frac01 = K2Ops::SelectFloat(E, GoingR, Cyc2, E.Float(2.0f) - Cyc2);
+            FK2Val OffX   = ((Frac01 * 2.0f) - 1.0f) * 52.0f;
+            FK2Val FlipX  = K2Ops::SelectFloat(E, GoingR, E.Float(2.24f), E.Float(-2.24f));
+            K2Ops::SetComponentRelScale(E, E.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(E, FlipX, E.Float(1.26f), E.Float(1.0f)));
             E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
                 FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, E.Float(CounterHomeX) + OffX, E.Float(CounterHomeY), E.Float(CounterHomeZ))),
                 FK2Arg::Named(TEXT("bSweep"),      E.Bool(false)),
@@ -690,6 +697,9 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
             E.If(E.Var(TEXT("bBarSwayActive")), [&] {
                 E.Set(TEXT("bBarSwayActive"), false);
                 E.Set(TEXT("BarSwayElapsed"), 0.0f);
+                E.If(E.BoolOr(E.Var(TEXT("bCombatMode")), E.BoolAnd(E.Var(TEXT("bJukeboxDanceMode")), E.Var(TEXT("BackroomState")) == 0)), [&] {
+                    K2Ops::SetComponentRelScale(E, E.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(E, 2.24f, 1.26f, 1.0f));
+                });
                 E.If(E.Var(TEXT("BackroomState")) == 0, [&] {
                     E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
                         FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, CounterHomeX, CounterHomeY, CounterHomeZ)),

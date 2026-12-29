@@ -189,9 +189,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                             ResolveFemmeClipV12(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, PA, Rnd));
         });
         PlayAudioV12(F, F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_CheersReaction.SW_DGR_CheersReaction")), false);
-        FK2Val UseHardCheer = F.BoolAnd(F.BoolOr(Lvl >= 4, F.Var(TEXT("bHardMode"))),
-                                        F.Call(UKismetMathLibrary::StaticClass(), TEXT("RandomFloat")) < 0.25f);
-        F.IfElse(UseHardCheer, [&] {
+        F.IfElse(IsFinalC, [&] {
             FemmeSpeakV12(F, F.Name(TEXT("BATTLE_CHEERS_PHASE999_000")), 3.0f);
         }, [&] {
             FK2Val Ph;
@@ -298,6 +296,24 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                 Ev.CallOn(SGI, Ctx.ShotGlassBP->GeneratedClass, TEXT("StartScoutGlassFlight"), {
                     FK2Arg::Named(TEXT("SlotIdx"), PP0),
                 });
+            });
+        });
+        Ev.End();
+    }
+    {
+        // Triggered at t=3.87s after PukeyKiss start (frame 204): exact moment dwarf lands crouched on counter
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TriggerPukeyKissFemmeFright"), Diag);
+        FK2Val BC = Ev.Var(TEXT("BattleCore"));
+        Ev.IfAnd({ [&] { return Ev.Var(TEXT("bRoundActive")); }, [&] { return BC.IsValidObj(); }, [&] { return Ev.Var(TEXT("FemmeBillboard")).IsValidObj(); } }, [&] {
+            FK2Val Lvl = Ev.ExtGet(BC, CoreClass, TEXT("CurrentLevel"));
+            FK2Val Rnd = Ev.ExtGet(BC, CoreClass, TEXT("CurrentRound"));
+            FK2Val Alc = Ev.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol"));
+            Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_PlayCombatClipSeqEx"), {
+                FK2Arg::Named(TEXT("FirstClip"),    Ev.Name(TEXT("DA_FamAnim_STANDBY_A_TYPEA_14"))),
+                FK2Arg::Named(TEXT("QueuedClip"),   Ev.Name(TEXT("None"))),
+                FK2Arg::Named(TEXT("QueuedClip2"),  Ev.Name(TEXT("None"))),
+                FK2Arg::Named(TEXT("IdleFallback"), ResolveFemmeClipV12(Ev, FemmeClass, Ev.Name(TEXT("Idle")), Lvl, Alc, Rnd)),
+                FK2Arg::Named(TEXT("bHoldFinal"),   Ev.Bool(true)),
             });
         });
         Ev.End();

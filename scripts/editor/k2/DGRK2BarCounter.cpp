@@ -93,13 +93,17 @@ UBlueprint* BuildBarCounter(
     UStaticMesh* EyeLidLowerSM = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Eye_LidLower.SM_DGR_Eye_LidLower"), OutErr);
     UStaticMesh* CandelabraSM  = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_Candelabra.SM_DGR_Candelabra"), OutErr);
     UStaticMesh* StoolSM       = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_RestraintStool.SM_DGR_RestraintStool"), OutErr);
-    USkeletalMesh* ChainsSK    = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_FlowerChains.SK_DGR_FlowerChains"), OutErr);
-    UAnimSequence* ChainsAnim  = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Bind.A_DGR_FlowerChains_Bind"), OutErr);
+    USkeletalMesh* ChainsSK       = DGRBP::RequireAsset<USkeletalMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_FlowerChains.SK_DGR_FlowerChains"), OutErr);
+    UAnimSequence* ChainsAnim     = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Bind.A_DGR_FlowerChains_Bind"), OutErr);
+    UAnimSequence* ChainsBreakAn  = DGRBP::RequireAsset<UAnimSequence>(TEXT("/Game/DGR_Mod/Animations/Props/A_DGR_FlowerChains_Break.A_DGR_FlowerChains_Break"), OutErr);
+    UStaticMesh* PowerLightSM     = DGRBP::RequireAsset<UStaticMesh>(TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_PowerLightning.SM_DGR_PowerLightning"), OutErr);
     UMaterialInterface* ShotLiquidMat = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ShotGlass_Liquid.M_DGR_ShotGlass_Liquid"), OutErr);
     UMaterialInterface* CardMeshMat   = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_CardMesh.M_DGR_CardMesh"), OutErr);
+    UMaterialInterface* StreamMat     = DGRBP::RequireAsset<UMaterialInterface>(TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_PukeyKiss_Stream.M_DGR_PukeyKiss_Stream"), OutErr);
 
     if (!BaseSM || !LidSM || !TraySM || !ShotSM || !ScreenSM || !PlaneSM || !CylinderSM || !ShotLiquidMat || !CardMeshMat ||
-        !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM || !StoolSM || !ChainsSK || !ChainsAnim) {
+        !EyeBallSM || !EyeLidUpperSM || !EyeLidLowerSM || !CandelabraSM || !StoolSM || !ChainsSK || !ChainsAnim ||
+        !ChainsBreakAn || !PowerLightSM || !StreamMat) {
         OutErr = TEXT("Missing required BarCounter StaticMesh/SkeletalMesh/Anim assets");
         return nullptr;
     }
@@ -154,6 +158,8 @@ UBlueprint* BuildBarCounter(
     USCS_Node* UsableNode           = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("CounterUsable"));
     USCS_Node* StoolMeshNode        = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("RestraintStoolMesh"), RootNode);
     USCS_Node* ChainsMeshNode       = DGRBP::AddSCSComponent(BP, USkeletalMeshComponent::StaticClass(), TEXT("FlowerChainsMesh"), RootNode);
+    USCS_Node* PowerLightNode       = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("PowerLightningMesh"), RootNode);
+    USCS_Node* KissStreamNode       = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("PukeyKissStreamMesh"), RootNode);
 
     if (UStaticMeshComponent* BC = Infra::ConfigureStaticMesh(BaseNode, BaseSM, FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, false)) {
         BC->SetCollisionProfileName(TEXT("BlockAll"));
@@ -297,6 +303,16 @@ UBlueprint* BuildBarCounter(
         ChC->SetBoundsScale(2.0f);
         ChC->SetVisibility(false);
     }
+    if (UStaticMeshComponent* PL = Infra::ConfigureStaticMesh(
+            PowerLightNode, PowerLightSM, FVector(0.0f, -90.6f, 0.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector::OneVector, true)) {
+        PL->SetCastShadow(false);
+        PL->SetVisibility(false);
+    }
+    if (UStaticMeshComponent* KS = Infra::ConfigureStaticMesh(
+            KissStreamNode, CylinderSM, FVector(0.0f, 54.0f, 143.0f), FRotator(0.0f, 0.0f, 90.0f), FVector(0.045f, 0.045f, 0.16f), true, StreamMat)) {
+        KS->SetCastShadow(false);
+        KS->SetVisibility(false);
+    }
 
     UClass* TapsClass      = BeerTapsBP->GeneratedClass;
     UClass* DrinksBoxClass = DrinksBoxStub->GeneratedClass;
@@ -340,7 +356,7 @@ UBlueprint* BuildBarCounter(
     }
 
     if (!BuildBarCounterV11IntoxAnim(BP, LeftWCls, RightWCls, LocClass, Diag) ||
-        !BuildBarCounterV11ChairAndChains(BP, ChainsAnim, Diag)) {
+        !BuildBarCounterV11ChairAndChains(BP, ChainsAnim, ChainsBreakAn, Diag)) {
         OutErr = Diag.FormatSummary();
         return nullptr;
     }

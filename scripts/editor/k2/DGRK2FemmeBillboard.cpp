@@ -375,7 +375,13 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                 K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatContrastGamma")), F.Float(1.0f)));
         });
         F.IfElse(InCmb, [&] {
-            F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), F.Var(TEXT("CurrentClipRowName"))) });
+            FK2Val UseIdle = F.BoolAnd(
+                F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
+                F.Var(TEXT("CurrentIdleRowName")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+            FK2Val StartRow = K2Ops::StringToName(F, K2Ops::SelectString(F, UseIdle,
+                K2Ops::NameToString(F, F.Var(TEXT("CurrentIdleRowName"))),
+                K2Ops::NameToString(F, F.Var(TEXT("CurrentClipRowName")))));
+            F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), StartRow) });
         }, [&] {
             F.Set(TEXT("QueuedClipRowName"),    F.Name(NAME_None));
             F.Set(TEXT("bExitCombatOnClipEnd"), false);
@@ -529,7 +535,10 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ReleaseHoldAndSetIdle"), Diag, { FK2ParamSpec::In(TEXT("NewIdleClip"), NmT) });
         F.Set(TEXT("CurrentIdleRowName"), F.Param(TEXT("NewIdleClip")));
-        F.If(F.Var(TEXT("bHoldLastFrame")), [&] {
+        FK2Val SnapFromCalm = F.BoolAnd(
+            F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
+            F.Param(TEXT("NewIdleClip")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
+        F.If(F.BoolOr(F.Var(TEXT("bHoldLastFrame")), SnapFromCalm), [&] {
             F.Set(TEXT("bHoldLastFrame"),     false);
             F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
             F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));

@@ -338,22 +338,95 @@ int32 ImportClassTricksPhase(const FString& RepoRoot) {
 }
 
 int32 ImportPukeyKiss3PPhase(const FString& RepoRoot) {
+    int32 Errors = 0;
     USkeleton* Skel3P = LoadObject<USkeleton>(nullptr, TEXT("/Game/CharacterStructure/Rig/3P_Dwarf_Rig_Skeleton.3P_Dwarf_Rig_Skeleton"));
     if (!Skel3P) {
         UE_LOG(LogDGRImportV12, Error, TEXT("Missing 3P dwarf rig skeleton for PukeyKiss3P"));
         return 1;
     }
-    const FString FbxPath = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/chainbreak_kiss/3P_DGR_ChainBreak_CountertopKiss.fbx"));
+    const FString KissDir = FPaths::Combine(RepoRoot, TEXT("assets_src/animations/chainbreak_kiss"));
+    const FString FbxPath = FPaths::Combine(KissDir, TEXT("3P_DGR_ChainBreak_CountertopKiss.fbx"));
     UAnimSequence* Seq = ImportAnimFbxV12(FbxPath, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss"), Skel3P, 30);
     if (!Seq) return 1;
     Seq->bEnableRootMotion = false;
     Seq->bForceRootLock = false;
     Seq->PostEditChange();
     SavePkgV12(Seq);
-    if (!CreateClassTrickMontage(Seq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss_Montage"), FName(TEXT("DefaultSlot")))) {
-        return 1;
+    // Slot "FullBody" sits directly before AnimGraphNode_Root in ABP_TP_Dwarf so crouch legs & head contact are never overridden by LayeredBoneBlend/AimOffset!
+    if (!CreateClassTrickMontage(Seq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss_Montage"), FName(TEXT("FullBody")))) {
+        ++Errors;
     }
-    return 0;
+
+    // 2. Codex SK_DGR_FlowerChains_Break.fbx -> AnimSequence onto existing SK_DGR_FlowerChains_Skeleton (0 mesh duplication!)
+    const FString BreakFbx = FPaths::Combine(KissDir, TEXT("SK_DGR_FlowerChains_Break.fbx"));
+    USkeleton* ChainsSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SK_DGR_FlowerChains_Skeleton.SK_DGR_FlowerChains_Skeleton"));
+    if (ChainsSkel) {
+        if (!ImportAnimFbxV12(BreakFbx, TEXT("/Game/DGR_Mod/Animations/Props"), TEXT("A_DGR_FlowerChains_Break"), ChainsSkel, 30)) {
+            ++Errors;
+        }
+    } else {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing SK_DGR_FlowerChains_Skeleton for A_DGR_FlowerChains_Break"));
+        ++Errors;
+    }
+
+    // 3. Super-Saiyan electric arcs mesh SM_DGR_PowerLightning + emissive additive materials (lightning & purple kiss stream)
+    auto BuildEmissiveAdditiveMat = [](const FString& Name, const FLinearColor& Col, float Mult) -> UMaterialInterface* {
+        FString Err;
+        DGRK2::Infra::FMaterialGraphBuilder MB;
+        if (!MB.Begin(TEXT("/Game/DGR_Mod/Art/Materials"), Name, Err, true)) {
+            UE_LOG(LogDGRImportV12, Error, TEXT("BuildEmissiveAdditiveMat %s failed: %s"), *Name, *Err);
+            return nullptr;
+        }
+        MB.SetUnlit(BLEND_Additive, true);
+        MB.Mat->EmissiveColor.Expression = MB.Mul(MB.VectorParam(TEXT("GlowColor"), Col), MB.Const(Mult));
+        MB.Mat->Opacity.Expression       = MB.Const(1.0f);
+        return MB.FinalizeAndSave(Err);
+    };
+    UMaterialInterface* MatLightning = BuildEmissiveAdditiveMat(TEXT("M_DGR_PowerLightning"),   FLinearColor(0.35f, 0.78f, 1.0f, 1.0f), 14.0f);
+    UMaterialInterface* MatStream    = BuildEmissiveAdditiveMat(TEXT("M_DGR_PukeyKiss_Stream"), FLinearColor(0.58f, 0.08f, 0.85f, 1.0f), 4.5f);
+    if (!MatLightning || !MatStream) ++Errors;
+
+    const FString LightFbx = FPaths::Combine(KissDir, TEXT("SM_DGR_PowerLightning.fbx"));
+    if (FPaths::FileExists(LightFbx)) {
+        UFbxImportUI* UI = NewObject<UFbxImportUI>();
+        UI->AddToRoot();
+        UI->bAutomatedImportShouldDetectType = false;
+        UI->MeshTypeToImport = FBXIT_StaticMesh;
+        UI->bImportMesh = true;
+        UI->bImportAsSkeletal = false;
+        UI->bImportAnimations = false;
+        UI->bImportMaterials = false;
+        UI->bImportTextures = false;
+        UI->StaticMeshImportData->bCombineMeshes = true;
+        UI->StaticMeshImportData->bConvertScene = true;
+        UI->StaticMeshImportData->bAutoGenerateCollision = false;
+
+        UAssetImportTask* Task = NewObject<UAssetImportTask>();
+        Task->AddToRoot();
+        Task->Filename = LightFbx;
+        Task->DestinationPath = TEXT("/Game/DGR_Mod/Art/Meshes");
+        Task->DestinationName = TEXT("SM_DGR_PowerLightning");
+        Task->bReplaceExisting = true;
+        Task->bAutomated = true;
+        Task->bSave = false;
+        Task->Options = UI;
+        FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get().ImportAssetTasks({ Task });
+        if (UStaticMesh* LSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DGR_Mod/Art/Meshes/SM_DGR_PowerLightning.SM_DGR_PowerLightning"))) {
+            for (int32 i = 0; i < LSM->StaticMaterials.Num(); ++i) {
+                if (MatLightning) LSM->StaticMaterials[i].MaterialInterface = MatLightning;
+            }
+            LSM->PostEditChange();
+            if (!SavePkgV12(LSM)) ++Errors;
+        } else {
+            ++Errors;
+        }
+        Task->RemoveFromRoot();
+        UI->RemoveFromRoot();
+    } else {
+        UE_LOG(LogDGRImportV12, Error, TEXT("Missing SM_DGR_PowerLightning.fbx: %s"), *LightFbx);
+        ++Errors;
+    }
+    return Errors;
 }
 
 UTexture2D* ImportTextureV12(const FString& PngPath, const FString& DestPath, const FString& AssetName) {
