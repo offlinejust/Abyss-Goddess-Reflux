@@ -51,7 +51,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     USizeBox* RootSB = UI.Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RootSizeBox"));
     RootSB->SetWidthOverride(460.0f);
     RootSB->SetMaxDesiredWidth(460.0f);
-    RootSB->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    RootSB->SetVisibility(ESlateVisibility::Visible);
     UI.Tree->RootWidget = RootSB;
 
     UBorder* PadWrap = UI.Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("OuterPadBorder"));
@@ -73,7 +73,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     Frame->SetContent(VB);
 
     UHorizontalBox* TopRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
-    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDGRHeader"), TEXT("В РУЛЕТКЕ DGR"), 14, Theme.AccentPink, true))) {
+    if (UHorizontalBoxSlot* HS = TopRow->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDGRHeader"), TEXT("В РУЛЕТКЕ AGR"), 14, Theme.AccentPink, true))) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetVerticalAlignment(VAlign_Center);
     }
@@ -130,9 +130,31 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
     const FEdGraphPinType IntT  = FK2Emitter::PinInt();
     UClass* LocClass = LocBP->GeneratedClass;
 
-    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkAsset"), StrT,  { TEXT("__init__") }, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("bShowingCard"),   BoolT, { TEXT("false") },    Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkID"),    IntT,  { TEXT("0") },        Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkAsset"),  StrT,  { TEXT("__init__") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bShowingCard"),    BoolT, { TEXT("false") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("LastDrinkID"),     IntT,  { TEXT("0") },        Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bCardHovered"),    BoolT, { TEXT("false") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("CompactDescText"), StrT,  { TEXT("") },         Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("FullDescText"),    StrT,  { TEXT("") },         Diag);
+
+    {
+        FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("ApplyHoverDescState"), Diag);
+        SetTextBlockString(F, TEXT("TxtCardDesc"),
+            SelectString(F, F.Var(TEXT("bCardHovered")), F.Var(TEXT("FullDescText")), F.Var(TEXT("CompactDescText"))));
+        F.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("OnMouseEnter"), Diag);
+        Ev.Set(TEXT("bCardHovered"), true);
+        Ev.SelfCall(TEXT("ApplyHoverDescState"));
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("OnMouseLeave"), Diag);
+        Ev.Set(TEXT("bCardHovered"), false);
+        Ev.SelfCall(TEXT("ApplyHoverDescState"));
+        Ev.End();
+    }
 
     {
         FK2Builder Ev = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
@@ -187,9 +209,11 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                 FK2Val RankParts = ParseIntoArray(F, RnkCsv, TEXT(","));
                 FK2Val UnlWrap   = F.Str(TEXT(",")) + UnlCsv + TEXT(",");
 
-                F.Local(TEXT("L_StatusTxt"), F.Str(TEXT("")));
-                F.Local(TEXT("L_DescOut"),   CDesc);
-                F.Local(TEXT("L_Unlocked"),  F.Bool(true));
+                F.Local(TEXT("L_StatusTxt"),  F.Str(TEXT("")));
+                F.Local(TEXT("L_CompactOut"), CDesc);
+                F.Local(TEXT("L_DescOut"),    CDesc);
+                F.Local(TEXT("L_Unlocked"),   F.Bool(true));
+                FK2Val HoverHint = SelectString(F, IsRu, F.Str(TEXT("\n[Наведите для всех рангов]")), F.Str(TEXT("\n[Hover for all ranks]")));
 
                 F.IfElse(SpecSID > 0, [&] {
                     FK2Val Needle = F.Str(TEXT(",")) + IntToString(F, DID) + TEXT(",");
@@ -207,7 +231,7 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                             F.If(StringContains(F, Tok, F.Str(TEXT("4"))), [&] { F.Set(TEXT("L_RkInt"), F.Int(4)); });
                         });
                     });
-                    // Build per-level R1..R4 breakdown (just like original DGR) with active unlocked rank highlighted
+                    // Build per-level R1..R4 breakdown (expanded on hover) and single active-rank summary (compact default)
                     F.Local(TEXT("L_AllRanks"), F.Str(TEXT("")));
                     for (int32 r = 1; r <= 4; ++r) {
                         FK2Val RDesc;
@@ -221,6 +245,9 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                         FK2Val Mark  = SelectString(F, IsCur, F.Str(TEXT("> ")), F.Str(TEXT("  ")));
                         FK2Val Line  = Mark + F.Str(*FString::Printf(TEXT("R%d: "), r)) + RDesc;
                         F.Set(TEXT("L_AllRanks"), r == 1 ? Line : (F.Var(TEXT("L_AllRanks")) + TEXT("\n") + Line));
+                        F.If(F.BoolOr(IsCur, F.BoolAnd(!bUnl, F.Int(r) == 1)), [&] {
+                            F.Set(TEXT("L_CompactOut"), F.Str(*FString::Printf(TEXT("R%d: "), r)) + RDesc + HoverHint);
+                        });
                     }
                     F.Set(TEXT("L_DescOut"), F.Var(TEXT("L_AllRanks")));
                     F.IfElse(bUnl, [&] {
@@ -235,7 +262,8 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                         F.If(StringLength(F, Tok0) > 0, [&] { F.Set(TEXT("L_BaseRk"), Tok0); });
                     });
                     F.Set(TEXT("L_StatusTxt"), SelectString(F, IsRu, F.Str(TEXT("ОТКРЫТА | Уровень: ")), F.Str(TEXT("UNLOCKED | Rank: "))) + F.Var(TEXT("L_BaseRk")));
-                    // Show R1..R4 breakdown for all 3 base cards (1=Check 70%, 2=TwoHands 20%, 3=CoolOff 10%)
+                    F.Set(TEXT("L_CompactOut"), CDesc + HoverHint);
+                    // Show R1..R4 breakdown for all 3 base cards on hover (1=Check 70%, 2=TwoHands 20%, 3=CoolOff 10%)
                     static const TCHAR* kBasePct[3] = { TEXT(" (70%)"), TEXT(" (20%)"), TEXT(" (10%)") };
                     F.Local(TEXT("L_BaseAll"), F.Str(TEXT("")));
                     F.Local(TEXT("L_BRk"),     F.Int(1));
@@ -271,6 +299,8 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                     F.Set(TEXT("L_DescOut"), F.Var(TEXT("L_BaseAll")));
                 });
 
+                F.Set(TEXT("CompactDescText"), F.Var(TEXT("L_CompactOut")));
+                F.Set(TEXT("FullDescText"),    F.Var(TEXT("L_DescOut")));
                 SetTextBlockString(F, TEXT("TxtDGRHeader"),        Hdr);
                 SetTextBlockString(F, TEXT("TxtDGRAlcohol"),       AlcPref + AlcT);
                 SetTextBlockString(F, TEXT("TxtCardName"),         CName);
@@ -279,12 +309,13 @@ UWidgetBlueprint* BuildDrinkCardInfoWidget(UBlueprint* LocBP, FString& OutErr) {
                     F.Select(F.Var(TEXT("L_Unlocked")), FK2Emitter::PinStruct(TBaseStructure<FLinearColor>::Get()),
                         [&] { return MakeLinearColor(F, 0.42f, 0.95f, 0.56f, 1.0f); },
                         [&] { return MakeLinearColor(F, 1.00f, 0.36f, 0.42f, 1.0f); }));
-                SetTextBlockString(F, TEXT("TxtCardDesc"),         F.Var(TEXT("L_DescOut")));
+                F.SelfCall(TEXT("ApplyHoverDescState"));
                 SetImageFromPath(F, TEXT("ImgCardIcon"),           CIcon);
                 F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
-                    F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::SelfHitTestInvisible)),
+                    F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Visible)),
                 });
             }, [&] {
+                F.Set(TEXT("bCardHovered"), false);
                 F.Call(UWidget::StaticClass(), TEXT("SetVisibility"), {
                     F.Enum(StaticEnum<ESlateVisibility>(), static_cast<int64>(ESlateVisibility::Collapsed)),
                 });
@@ -445,7 +476,7 @@ UWidgetBlueprint* BuildInfoDrawerWidget(UBlueprint* LocBP, UBlueprint* BridgeBP,
         HS->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
         HS->SetVerticalAlignment(VAlign_Center);
     }
-    if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDrawerTitle"), TEXT("СПРАВКА И ПРАВИЛА DGR"), 20, Theme.Gold, true))) {
+    if (UHorizontalBoxSlot* HS = Header->AddChildToHorizontalBox(UI.AddTextBlock(TEXT("TxtDrawerTitle"), TEXT("СПРАВКА И ПРАВИЛА AGR"), 20, Theme.Gold, true))) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetVerticalAlignment(VAlign_Center);
     }

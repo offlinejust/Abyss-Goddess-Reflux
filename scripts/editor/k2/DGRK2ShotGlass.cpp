@@ -507,9 +507,9 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
             ClearPSCs(false);
             FK2Val PID = F.Param(TEXT("PropId"));
             F.If(PID == F.Name(TEXT("Class_Driller")), [&] {
-                SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Flamethrower_Plume_1stPerson.P_WPN_Flamethrower_Plume_1stPerson"),
-                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Flamethrower_Plume_1stPerson.P_WPN_Flamethrower_Plume_1stPerson"),
-                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 0.55f);
+                SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_FP.P_WPN_Blowtorch_FP"),
+                              TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"),
+                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 2.8f);
             });
             F.If(PID == F.Name(TEXT("Class_Gunner")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),

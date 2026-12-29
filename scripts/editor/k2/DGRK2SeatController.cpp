@@ -611,7 +611,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
 
             FK2Val IsEng = E.BoolOr(E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer")), EffGest == E.Name(TEXT("Class_Engineer_L"))),
                                     E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer_C")), EffGest == E.Name(TEXT("Class_Engineer_R"))));
-            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(11.40f),
+            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(10.70f),
                 K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")),            E.Float(2.40f),
                 K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.80f),
                 K2Ops::SelectFloat(E, IsScout,                                            E.Float(1.87f),

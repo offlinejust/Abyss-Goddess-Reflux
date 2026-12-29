@@ -5,6 +5,7 @@
 #include "Animation/Skeleton.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -251,6 +252,71 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
             }
             if (Deck) { Deck->Destroy(); }
         }
+    }
+
+    // 7. AGR rename + W_DGR_DrinkCardInfo hover-expand/collapse verification
+    if (World) {
+        auto GetObjProp = [](UObject* Obj, FName PropName) -> UObject* {
+            if (!Obj) return nullptr;
+            if (FObjectProperty* P = CastField<FObjectProperty>(Obj->GetClass()->FindPropertyByName(PropName))) {
+                return P->GetObjectPropertyValue_InContainer(Obj);
+            }
+            return nullptr;
+        };
+
+        bool bBarTitleAGR = false;
+        if (UClass* BarCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_BarMenuPanel.W_DGR_BarMenuPanel_C"))) {
+            if (UUserWidget* BW = CreateWidget<UUserWidget>(World, BarCls)) {
+                BW->Initialize();
+                if (UTextBlock* T = Cast<UTextBlock>(GetObjProp(BW, TEXT("TitleText")))) {
+                    bBarTitleAGR = T->GetText().ToString().Contains(TEXT("ABYSS GODDESS REFLUX"));
+                }
+            }
+        }
+        bool bEscTitleAGR = false;
+        if (UClass* EscCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_EscapeStatsPanel.W_DGR_EscapeStatsPanel_C"))) {
+            if (UUserWidget* EW = CreateWidget<UUserWidget>(World, EscCls)) {
+                EW->Initialize();
+                UTextBlock* H = Cast<UTextBlock>(GetObjProp(EW, TEXT("TxtHeader")));
+                UTextBlock* L = Cast<UTextBlock>(GetObjProp(EW, TEXT("TxtToggleLabel")));
+                bEscTitleAGR = H && H->GetText().ToString().Contains(TEXT("ABYSS GODDESS REFLUX")) &&
+                               L && L->GetText().ToString().Contains(TEXT("AGR"));
+            }
+        }
+        Check(bBarTitleAGR && bEscTitleAGR, TEXT("v1.2 AGR Rename: BarMenuPanel & EscapeStatsPanel show ABYSS GODDESS REFLUX / AGR"));
+
+        bool bHoverExpandOk = false;
+        if (UClass* DCCls = LoadClass<UUserWidget>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_DrinkCardInfo.W_DGR_DrinkCardInfo_C"))) {
+            if (UUserWidget* DCW = CreateWidget<UUserWidget>(World, DCCls)) {
+                DCW->Initialize();
+                DGRK2::FDGRFunctionCall Ref(DCW, TEXT("RefreshFromDrinkAsset"));
+                if (!Ref.IsValid()) ++OutMissingFuncCalls;
+                Ref.Set<FString>(TEXT("DrinkAssetName"), TEXT("DA_Drink_GlyphidSlammer"));
+                Ref.Set<FString>(TEXT("UnlockedDrinksCsv"), TEXT(""));
+                Ref.Set<FString>(TEXT("CardRanksCsv"), TEXT("R1,R1,R1"));
+                Ref.Exec();
+                UTextBlock* DescTB = Cast<UTextBlock>(GetObjProp(DCW, TEXT("TxtCardDesc")));
+                const FString CompactS = GetStrProp(DCW, TEXT("CompactDescText"));
+                const FString FullS    = GetStrProp(DCW, TEXT("FullDescText"));
+                const bool bInitCompact = DescTB && !CompactS.IsEmpty() && FullS.Len() > CompactS.Len() &&
+                                          DescTB->GetText().ToString() == CompactS;
+                if (FBoolProperty* HP = CastField<FBoolProperty>(DCCls->FindPropertyByName(TEXT("bCardHovered")))) {
+                    HP->SetPropertyValue_InContainer(DCW, true);
+                }
+                DGRK2::FDGRFunctionCall Ap1(DCW, TEXT("ApplyHoverDescState"));
+                if (!Ap1.IsValid()) ++OutMissingFuncCalls;
+                Ap1.Exec();
+                const bool bExpanded = DescTB && DescTB->GetText().ToString() == FullS;
+                if (FBoolProperty* HP = CastField<FBoolProperty>(DCCls->FindPropertyByName(TEXT("bCardHovered")))) {
+                    HP->SetPropertyValue_InContainer(DCW, false);
+                }
+                DGRK2::FDGRFunctionCall Ap2(DCW, TEXT("ApplyHoverDescState"));
+                Ap2.Exec();
+                const bool bCollapsed = DescTB && DescTB->GetText().ToString() == CompactS;
+                bHoverExpandOk = bInitCompact && bExpanded && bCollapsed;
+            }
+        }
+        Check(bHoverExpandOk, TEXT("v1.2 W_DGR_DrinkCardInfo: starts compact, expands to full R1..R4 on hover, collapses back on leave"));
     }
 
     return Failures;

@@ -65,7 +65,7 @@ UWidgetBlueprint* BuildBarMenuPanelSkeleton(UBlueprint* LocBP, UBlueprint* Battl
 
     // 1. Header row: Title + Hard Mode checkbox
     UHorizontalBox* HeaderRow = UI.Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
-    UTextBlock* TitleText = UI.AddTextBlock(TEXT("TitleText"), TEXT("DRUNKEN GODDESS REFLUX"), 17, FLinearColor(0.95f, 0.72f, 0.25f, 1.0f));
+    UTextBlock* TitleText = UI.AddTextBlock(TEXT("TitleText"), TEXT("ABYSS GODDESS REFLUX"), 17, FLinearColor(0.95f, 0.72f, 0.25f, 1.0f));
     if (UHorizontalBoxSlot* HS = HeaderRow->AddChildToHorizontalBox(TitleText)) {
         HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         HS->SetHorizontalAlignment(HAlign_Left);

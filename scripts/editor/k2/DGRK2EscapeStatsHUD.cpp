@@ -63,7 +63,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     UButton* BtnToggle = UI.Tree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnToggleDGRStats"));
     BtnToggle->IsFocusable = false;
     UI.ApplyStandardButtonStyle(BtnToggle, FMargin(14.0f, 6.0f));
-    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("DGR СТАТУС"), 15, FLinearColor(0.98f, 0.96f, 0.92f, 1.0f), true);
+    UTextBlock* ToggleLbl = UI.AddTextBlock(TEXT("TxtToggleLabel"), TEXT("AGR СТАТУС"), 15, FLinearColor(0.98f, 0.96f, 0.92f, 1.0f), true);
     ToggleLbl->SetJustification(ETextJustify::Center);
     BtnToggle->SetContent(UI.WrapScaleDown(ToggleLbl, TEXT("SB_BtnToggleDGRStats")));
     if (UCanvasPanelSlot* BS = Root->AddChildToCanvas(BtnToggle)) {
@@ -85,7 +85,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
     UVerticalBox* MainVBox = UI.Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DrawerVBox"));
     DrawerSizeBox->SetContent(MainVBox);
 
-    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("DRUNKEN GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f), 700.0f))) {
+    if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtHeader"), TEXT("ABYSS GODDESS REFLUX"), 20, FLinearColor(1.0f, 0.72f, 0.16f, 1.0f), 700.0f))) {
         VS->SetPadding(FMargin(0, 0, 0, 8));
     }
     if (UVerticalBoxSlot* VS = MainVBox->AddChildToVerticalBox(MakeWrapTxt(TEXT("TxtRunLine"), TEXT(""), 15, FLinearColor(0.95f, 0.92f, 0.85f, 1.0f), 700.0f))) {
@@ -161,7 +161,7 @@ UWidgetBlueprint* BuildEscapeStatsPanel(UBlueprint* BattleMathBP, UBlueprint* So
             return SelectString(F, IsRu, F.Str(Ru), F.Str(En));
         };
 
-        SetTextBlockString(F, TEXT("TxtToggleLabel"), LocPick(TEXT("DGR СТАТУС"),    TEXT("DGR STATUS")));
+        SetTextBlockString(F, TEXT("TxtToggleLabel"), LocPick(TEXT("AGR СТАТУС"),    TEXT("AGR STATUS")));
         SetTextBlockString(F, TEXT("TxtStatsTitle"),  LocPick(TEXT("ПЕЧЕНЬ И СТАТЫ"), TEXT("LIVER & STATS")));
         SetTextBlockString(F, TEXT("TxtCardsTitle"),  LocPick(TEXT("РАНГИ КАРТ"),     TEXT("CARD RANKS")));
         SetTextBlockString(F, TEXT("TxtBuffsTitle"),  LocPick(TEXT("ДУШИ НА РАУНД"),  TEXT("ROUND SOULS")));
