@@ -77,7 +77,7 @@ void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVa
                         FK2Arg::Named(TEXT("MontageToPlay"),          Montage),
                         FK2Arg::Named(TEXT("InPlayRate"),             PlayRate),
                         FK2Arg::Named(TEXT("InTimeToStartMontageAt"), StartTimeOpt ? *StartTimeOpt : B.Float(0.0f)),
-                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(true)),
+                        FK2Arg::Named(TEXT("bStopAllMontages"),       B.Bool(false)),
                     });
                     if (RecordLengthVar != NAME_None) {
                         B.Set(RecordLengthVar, Len);
@@ -214,7 +214,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                             F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                                 FK2Arg::Named(TEXT("MontageToPlay"),    SitM),
                                 FK2Arg::Named(TEXT("InPlayRate"),       F.Float(1.0f)),
-                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(true)),
+                                FK2Arg::Named(TEXT("bStopAllMontages"), F.Bool(false)),
                             });
                             F.Set(TEXT("SitPoseApplyCount"), F.Var(TEXT("SitPoseApplyCount")) + 1);
                         });

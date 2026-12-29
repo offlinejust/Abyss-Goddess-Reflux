@@ -509,7 +509,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
             F.If(PID == F.Name(TEXT("Class_Driller")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_FP.P_WPN_Blowtorch_FP"),
                               TEXT("/Game/WeaponsNTools/FlameThrower/Particles/P_WPN_Blowtorch_TP.P_WPN_Blowtorch_TP"),
-                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 2.8f);
+                              TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("Muzzle"), FVector::ZeroVector, 12.0f);
             });
             F.If(PID == F.Name(TEXT("Class_Gunner")), [&] {
                 SpawnPairedPS(TEXT("/Game/WeaponsNTools/Revolver/P_FP_Pistol_B_Muzzleflash.P_FP_Pistol_B_Muzzleflash"),
