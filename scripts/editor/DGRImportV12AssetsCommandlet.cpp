@@ -129,6 +129,8 @@ UAnimSequence* ImportAnimFbxV12(const FString& FbxPath, const FString& DestPath,
     UI->Skeleton = TargetSkel;
     UI->AnimSequenceImportData->bImportMeshesInBoneHierarchy = false;
     UI->AnimSequenceImportData->bConvertScene = true;
+    UI->AnimSequenceImportData->bConvertSceneUnit = true;
+    UI->AnimSequenceImportData->bImportBoneTracks = true;
     UI->AnimSequenceImportData->bForceFrontXAxis = false;
     UI->AnimSequenceImportData->bRemoveRedundantKeys = false;
     UI->AnimSequenceImportData->AnimationLength = FBXALIT_ExportedTime;
@@ -352,8 +354,8 @@ int32 ImportPukeyKiss3PPhase(const FString& RepoRoot) {
     Seq->bForceRootLock = false;
     Seq->PostEditChange();
     SavePkgV12(Seq);
-    // Slot "FullBody" sits directly before AnimGraphNode_Root in ABP_TP_Dwarf so crouch legs & head contact are never overridden by LayeredBoneBlend/AimOffset!
-    if (!CreateClassTrickMontage(Seq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss_Montage"), FName(TEXT("FullBody")))) {
+    // Slot "DefaultSlot" sits downstream of BlendListByBool_1 & LayeredBoneBlend directly before Root in ABP_TP_Dwarf (unlike FullBody which is gated by FullBodyAnimActive=false!)
+    if (!CreateClassTrickMontage(Seq, TEXT("/Game/DGR_Mod/Animations/TP"), TEXT("3P_DGR_ChainBreak_CountertopKiss_Montage"), FName(TEXT("DefaultSlot")))) {
         ++Errors;
     }
 

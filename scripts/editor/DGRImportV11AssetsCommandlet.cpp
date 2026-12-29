@@ -544,13 +544,9 @@ UAnimMontage* CreateHoldLastFrameMontage(
     UAnimSequence* Seq, const FString& DestPkgPath, const FString& MontageName,
     const FName& SlotName, float BlendInSec, float BlendOutSec) {
     UAnimMontage* M = CreateTrimmedMontage(Seq, DestPkgPath, MontageName, SlotName, 0.0f, BlendInSec, BlendOutSec, false);
-    if (M && M->CompositeSections.Num() > 0 && M->SequenceLength > 0.12f) {
-        M->CompositeSections[0].NextSectionName = FName(TEXT("SitHold"));
-        FCompositeSection HoldSec;
-        HoldSec.SectionName = FName(TEXT("SitHold"));
-        HoldSec.NextSectionName = FName(TEXT("SitHold"));
-        HoldSec.LinkMontage(M, FMath::Max(0.0f, M->SequenceLength - 0.08f));
-        M->CompositeSections.Add(HoldSec);
+    if (M && M->CompositeSections.Num() > 0) {
+        // Pure single-section Default -> Default loop (matches CreateGestureMontage bLoop=true; zero 0.08s wrap jitter!)
+        M->CompositeSections[0].NextSectionName = FName(TEXT("Default"));
         M->PostEditChange();
         SaveAssetPkg(M);
     }

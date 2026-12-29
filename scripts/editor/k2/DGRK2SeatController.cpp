@@ -215,7 +215,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                         FK2Val SitActive = F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsActive"), { SitM });
                         FK2Val Pk3PM = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage")), UAnimMontage::StaticClass());
                         FK2Val PkPlaying = F.Select(Pk3PM.IsValidObj(), BoolT,
-                            [&] { return F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsPlaying"), { Pk3PM }); },
+                            [&] { return F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsActive"), { Pk3PM }); },
                             [&] { return F.Bool(false); });
                         F.If(!F.BoolOr(SitActive, PkPlaying), [&] {
                             F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
@@ -618,7 +618,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
 
             FK2Val IsEng = E.BoolOr(E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer")), EffGest == E.Name(TEXT("Class_Engineer_L"))),
                                     E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer_C")), EffGest == E.Name(TEXT("Class_Engineer_R"))));
-            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(10.70f),
+            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(11.30f),
                 K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")),            E.Float(2.40f),
                 K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.80f),
                 K2Ops::SelectFloat(E, IsScout,                                            E.Float(1.87f),

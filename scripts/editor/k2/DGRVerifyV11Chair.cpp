@@ -84,10 +84,12 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                                ChainsMinZ <= -700.0f;
         const bool bBindAnimOk = ChainsAnim != nullptr && FMath::IsNearlyEqual(ChainsAnim->GetPlayLength(), 3.0f, 0.15f);
         const bool bSitOk = SitMontage != nullptr &&
-                            FMath::IsNearlyEqual(SitMontage->SequenceLength, 0.8f, 0.15f) &&
+                            FMath::IsNearlyEqual(SitMontage->SequenceLength, 1.0f, 0.15f) &&
                             !SitMontage->bEnableAutoBlendOut &&
                             SitMontage->SlotAnimTracks.Num() >= 1 &&
-                            SitMontage->SlotAnimTracks[0].SlotName == FName(TEXT("Idle"));
+                            SitMontage->SlotAnimTracks[0].SlotName == FName(TEXT("Idle")) &&
+                            SitMontage->CompositeSections.Num() == 1 &&
+                            SitMontage->CompositeSections[0].NextSectionName == FName(TEXT("Default"));
 
         Check(bStoolOk && bChainsOk && bBindAnimOk && bSitOk,
               FString::Printf(TEXT("V11 Chair/Chains/Sit assets (stool=%d chains=%d[bones=%d minZ=%.0f] bindAnim=%d sitMontage=%d)"),
