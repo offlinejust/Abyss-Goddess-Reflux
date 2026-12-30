@@ -329,29 +329,24 @@ int32 UDGRImportV13AssetsCommandlet::Main(const FString& Params) {
                 UE_LOG(LogDGRImportV13, Display, TEXT("DialogDataAsset %s saved (entries=%d)"), AssetName, DA->Entries.Num());
             };
             SaveMCDialog(TEXT("DA_DGR_MC_BackroomFlirt_RU"),
-                         FString(UTF8_TO_TCHAR(u8"Отставить, шахтёры! Руководство запрещает флирт и любые контакты с персоналом бара, особенно когда он без сознания в подсобке. Вернитесь к работе!")));
+                         FString(UTF8_TO_TCHAR(u8"Пожалуйста, не беспокойте выведенный из строя персонал бара. Управление строго запрещает флирт на станции. У отдела кадров и без вас хватает бумажной волокиты.")));
             SaveMCDialog(TEXT("DA_DGR_MC_BackroomFlirt_EN"),
-                         TEXT("Stand down, miners! Management strictly prohibits fraternizing with bar staff, especially while they are passed out in the backroom. Get back to work!"));
+                         TEXT("Please do not bother the incapacitated bar staff. Management strictly prohibits flirting on the Space Rig. We have enough HR paperwork as it is."));
         }
     }
 
-    // 6. Flashback artworks + mist masks + M_DGR_FlashbackMist & M_DGR_ScannerLaser
+    // 6. Pre-masked native Slate RGBA flashback artworks + smoke overlay & M_DGR_ScannerLaser (no MD_UI material!)
     {
         const FString FbDst = TEXT("/Game/DGR_Mod/UI/Flashback");
-        const FString ExtRoot = FPaths::Combine(RepoRoot, TEXT("extracted/textures/PUKEY_GODDESS_SHOT_TRICK/Content/Bacchus"));
-        UTexture2D* TexLust = ImportPngV13(FPaths::Combine(ExtRoot, TEXT("EventScript/Event/EVENT_090/T_EVENT_040_040.png")), FbDst, TEXT("T_DGR_Flashback_Lust"), false);
-        UTexture2D* TexSilv = ImportPngV13(FPaths::Combine(ExtRoot, TEXT("Art/Enviroment/Prop/Texture/T_SPECIALART_000.png")), FbDst, TEXT("T_DGR_Flashback_SilverKey"), false);
-        UTexture2D* TexGold = ImportPngV13(FPaths::Combine(ExtRoot, TEXT("Art/Enviroment/Prop/Texture/T_SPECIALART_010.png")), FbDst, TEXT("T_DGR_Flashback_GoldKey"), false);
-        UTexture2D* TexRose = ImportPngV13(FPaths::Combine(ExtRoot, TEXT("Art/Enviroment/Prop/Texture/T_SPECIALART_020.png")), FbDst, TEXT("T_DGR_Flashback_Rose"), false);
-        UTexture2D* TexShape = ImportPngV13(FPaths::Combine(RepoRoot, TEXT("assets_src/ui/T_DGR_MistShape.png")), FbDst, TEXT("T_DGR_MistShape"), false);
-        UTexture2D* TexNoise = ImportPngV13(FPaths::Combine(RepoRoot, TEXT("assets_src/ui/T_DGR_MistNoise.png")), FbDst, TEXT("T_DGR_MistNoise"), true);
-        if (!TexLust || !TexSilv || !TexGold || !TexRose || !TexShape || !TexNoise) ++Errors;
+        const FString FbSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/flashback_v133"));
+        UTexture2D* TexLust  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Lust.png")),      FbDst, TEXT("T_DGR_Flashback_Lust"), false);
+        UTexture2D* TexSilv  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_SilverKey.png")), FbDst, TEXT("T_DGR_Flashback_SilverKey"), false);
+        UTexture2D* TexGold  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_GoldKey.png")),   FbDst, TEXT("T_DGR_Flashback_GoldKey"), false);
+        UTexture2D* TexRose  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Rose.png")),      FbDst, TEXT("T_DGR_Flashback_Rose"), false);
+        UTexture2D* TexSmoke = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_MistSmoke.png")),           FbDst, TEXT("T_DGR_MistSmoke"), false);
+        if (!TexLust || !TexSilv || !TexGold || !TexRose || !TexSmoke) ++Errors;
 
         FString MatErr;
-        if (!DGRK2::BuildFlashbackMistMaterial(TexLust, TexShape, TexNoise, MatErr)) {
-            UE_LOG(LogDGRImportV13, Error, TEXT("BuildFlashbackMistMaterial failed: %s"), *MatErr);
-            ++Errors;
-        }
         if (!DGRK2::BuildScannerLaserMaterial(MatErr)) {
             UE_LOG(LogDGRImportV13, Error, TEXT("BuildScannerLaserMaterial failed: %s"), *MatErr);
             ++Errors;

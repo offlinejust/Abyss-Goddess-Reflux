@@ -602,7 +602,10 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         }, [&] {
             F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
                 FK2Val PKey = F.Param(TEXT("PlayerKey"));
-                F.If(F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)), [&] {
+                FK2Val bPaidOrDev = F.BoolOr(
+                    F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)),
+                    F.ExtGet(GM, Cls.GM, TEXT("bDevModeEnabled")));
+                F.If(bPaidOrDev, [&] {
                     F.Local(TEXT("EffRow"),   F.ArrGet(F.Var(TEXT("SpawnedSoulRows")), F.Var(TEXT("FoundIdx"))));
                     F.Local(TEXT("bAllowed"), F.Bool(true));
                     F.If(F.ArrGet(F.Var(TEXT("SpawnedSoulIsCursed")), F.Var(TEXT("FoundIdx"))), [&] {

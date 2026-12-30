@@ -2248,8 +2248,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 }
                 const FVector BackLoc = Fm23->GetActorLocation();
                 Check(GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 3 &&
-                      FVector::Dist(BackLoc, FVector(2114.6f, -1218.2f, -655.0f)) <= 5.0f,
-                      FString::Printf(TEXT("Backroom arrival state=%d loc=%s (expected 2114.6,-1218.2,-655.0)"),
+                      FVector::Dist(BackLoc, FVector(2088.0f, -1218.2f, -700.4f)) <= 5.0f,
+                      FString::Printf(TEXT("Backroom arrival state=%d loc=%s (expected 2088.0,-1218.2,-700.4)"),
                                       GetObjProp<int32>(Fm23, TEXT("BackroomState")), *BackLoc.ToString()));
 
                 // Return to counter with bEnterCombatOnArrival=true

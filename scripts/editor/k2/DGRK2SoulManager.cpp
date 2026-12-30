@@ -459,7 +459,9 @@ bool FinalizeSoulAndRabbitManager(
         F.If(F.Var(TEXT("FoundIdx")) >= 0, [&] {
             F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
                 FK2Val PKey = F.Param(TEXT("PlayerKey"));
-                FK2Val bPaid = F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false));
+                FK2Val bPaid = F.BoolOr(
+                    F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)),
+                    F.ExtGet(GM, Cls.GM, TEXT("bDevModeEnabled")));
                 F.IfElse(!bPaid, [&] {
                     F.Set(TEXT("FailCode"), 2);
                 }, [&] {
@@ -737,7 +739,10 @@ bool FinalizeSoulAndRabbitManager(
         }, [&] {
             F.TryCast(F.Var(TEXT("OwnerGameManager")), Cls.GM, [&](const FK2Val& GM) {
                 FK2Val PKey = F.Param(TEXT("PlayerKey"));
-                F.If(F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)), [&] {
+                FK2Val bPaidOrDev = F.BoolOr(
+                    F.MapGetOrDefault(F.ExtGet(GM, Cls.GM, TEXT("PlayerHasPaidEntryByKey")), PKey, F.Bool(false)),
+                    F.ExtGet(GM, Cls.GM, TEXT("bDevModeEnabled")));
+                F.If(bPaidOrDev, [&] {
                     F.Set(TEXT("bRabbitCollectedThisIntermission"), true);
                     F.ExtSet(GM, Cls.GM, TEXT("bRabbitSpawned"), F.Bool(false));
                     FK2Val CurCoins;
