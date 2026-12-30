@@ -282,8 +282,9 @@ UBlueprint* BuildBarCounter(
     // Seat pivot in BarCounter local space (BarCounter at 2312.6,-693.6,-687.6 Yaw=-180; Dwarf floor at 2312.6,-603.0,-687.6 -> local (0,-90.6,0))
     // Orient stool & chains so the stool seat center (~20cm offset) sits in local -Y (World +Y, behind the seated dwarf).
     const float ChairYaw = (StoolSM->GetBounds().Origin.Y > 0.0f) ? 180.0f : 0.0f;
+    // ScaleZ=1.14 raises cushion top from 54.0cm to 61.56cm to match DRG's 1.2x CharacterMesh0 seated butt (60.5-61.6cm) while keeping base flush on floor Z=0
     if (UStaticMeshComponent* StC = Infra::ConfigureStaticMesh(
-            StoolMeshNode, StoolSM, FVector(0.0f, -90.6f, -95.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector::OneVector, true)) {
+            StoolMeshNode, StoolSM, FVector(0.0f, -90.6f, -95.0f), FRotator(0.0f, ChairYaw, 0.0f), FVector(1.0f, 1.0f, 1.14f), true)) {
         StC->SetGenerateOverlapEvents(false);
         StC->SetVisibility(false);
     }

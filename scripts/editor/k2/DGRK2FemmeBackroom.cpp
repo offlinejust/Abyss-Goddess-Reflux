@@ -20,8 +20,8 @@ namespace {
 
 static constexpr float CounterHomeX = 2312.6f, CounterHomeY = -775.4f,  CounterHomeZ = -693.0f;
 static constexpr float WaypointX    = 2190.0f, WaypointY    = -960.0f,  WaypointZ    = -693.0f;
-// Exact midpoint of LVL_SpaceRig SM_Furniture_Chair_5 (2114.4,-1274.1,-700.4) & Chair_6 (2114.8,-1162.3,-700.4), seated height Z=-655
-static constexpr float BackroomX    = 2114.6f, BackroomY    = -1218.2f, BackroomZ    = -655.0f;
+// Exact front-cushion alignment of LVL_SpaceRig SM_Furniture_Chair_5 & Chair_6 (front = World -X, floor = -700.4; BillboardMesh LocZ=58 puts torso on seat -656.2)
+static constexpr float BackroomX    = 2088.0f, BackroomY    = -1218.2f, BackroomZ    = -700.4f;
 
 void SetActorLocTeleport(FK2Builder& F, const FK2Val& Loc) {
     F.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {

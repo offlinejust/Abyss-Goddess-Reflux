@@ -148,13 +148,15 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     Check(LoadObject<USoundWave>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/VO_MC_BackroomFlirt.VO_MC_BackroomFlirt")) != nullptr,
           TEXT("v1.3 Backroom: VO_MC_BackroomFlirt Mission Control SoundWave imported"));
     if (UDialogDataAsset* DaRu = LoadObject<UDialogDataAsset>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_RU.DA_DGR_MC_BackroomFlirt_RU"))) {
-        Check(DaRu->Enabled && !DaRu->AudioOnly && DaRu->Entries.Num() == 1,
-              TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_RU canonical UDialogDataAsset ready"));
-    } else { Check(false, TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_RU missing")); }
+        Check(DaRu->Enabled && !DaRu->AudioOnly && DaRu->Entries.Num() == 1 &&
+              DaRu->Entries[0].Text.ToString().Contains(UTF8_TO_TCHAR(u8"бумажной волокиты")),
+              TEXT("v1.3.3 Backroom: DA_DGR_MC_BackroomFlirt_RU matches approved verbatim text"));
+    } else { Check(false, TEXT("v1.3.3 Backroom: DA_DGR_MC_BackroomFlirt_RU missing")); }
     if (UDialogDataAsset* DaEn = LoadObject<UDialogDataAsset>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_EN.DA_DGR_MC_BackroomFlirt_EN"))) {
-        Check(DaEn->Enabled && !DaEn->AudioOnly && DaEn->Entries.Num() == 1,
-              TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_EN canonical UDialogDataAsset ready"));
-    } else { Check(false, TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_EN missing")); }
+        Check(DaEn->Enabled && !DaEn->AudioOnly && DaEn->Entries.Num() == 1 &&
+              DaEn->Entries[0].Text.ToString().Contains(TEXT("HR paperwork as it is")),
+              TEXT("v1.3.3 Backroom: DA_DGR_MC_BackroomFlirt_EN matches approved verbatim text"));
+    } else { Check(false, TEXT("v1.3.3 Backroom: DA_DGR_MC_BackroomFlirt_EN missing")); }
     if (UClass* FemCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"))) {
         Check(FemCls->FindPropertyByName(TEXT("bBackroomEasterEggUsed")) != nullptr,
               TEXT("v1.3 Backroom: BP_DGR_FemmeBillboard has bBackroomEasterEggUsed"));
@@ -199,9 +201,9 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     Check(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ScannerLaser.M_DGR_ScannerLaser")) != nullptr,
           TEXT("v1.3 Scanner: M_DGR_ScannerLaser material saved"));
 
-    // 5. Flashback Mist material, 4 artworks, and W_DGR_SoulReplaceHUD wiring
-    Check(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/UI/Flashback/M_DGR_FlashbackMist.M_DGR_FlashbackMist")) != nullptr,
-          TEXT("v1.3 Flashback: M_DGR_FlashbackMist UI material saved"));
+    // 5. Native Slate RGBA flashback artworks, smoke overlay, and W_DGR_SoulReplaceHUD wiring (zero MD_UI material!)
+    Check(LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_MistSmoke.T_DGR_MistSmoke")) != nullptr,
+          TEXT("v1.3.3 Flashback: native Slate T_DGR_MistSmoke texture saved"));
     for (const TCHAR* TPath : {
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Lust.T_DGR_Flashback_Lust"),
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_SilverKey.T_DGR_Flashback_SilverKey"),
@@ -209,14 +211,17 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Rose.T_DGR_Flashback_Rose"),
     }) {
         Check(LoadObject<UTexture2D>(nullptr, TPath) != nullptr,
-              FString::Printf(TEXT("v1.3 Flashback texture present: %s"), TPath));
+              FString::Printf(TEXT("v1.3.3 Flashback pre-masked RGBA texture present: %s"), TPath));
     }
     if (UClass* SRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_SoulReplaceHUD.W_DGR_SoulReplaceHUD_C"))) {
         Check(SRCls->FindPropertyByName(TEXT("bFlashbackActive")) != nullptr &&
+              SRCls->FindPropertyByName(TEXT("FlashbackContainer")) != nullptr &&
+              SRCls->FindPropertyByName(TEXT("ImgMistSmokeA")) != nullptr &&
+              SRCls->FindPropertyByName(TEXT("ImgMistSmokeB")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StartFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StopFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("TriggerFlashbackWave")) != nullptr,
-              TEXT("v1.3 Flashback: W_DGR_SoulReplaceHUD declares mist state & unskippable flashback functions"));
+              TEXT("v1.3.3 Flashback: W_DGR_SoulReplaceHUD uses native Slate layers & unskippable flashback functions"));
     }
 
     // 6. Coop BustBoth, card 201 to all participants, Backroom MC easter egg, and DEV /agr soul spawn
@@ -260,6 +265,46 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
                 ClearCall.Execute();
                 Check(GetSpotCount() == 0,
                       FString::Printf(TEXT("v1.3.1 SoulManager: DespawnAllSoulsAndRabbit clears spots -> %d"), GetSpotCount()));
+
+                // v1.3.3 Bug 1 regression test: TryPurchaseSoul with unpaid player rejects when DEV=false (FailCode=2)
+                // and bypasses NotPaidEntry gate when DEV=true (FailCode != 2)
+                if (UClass* GMCls2 = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
+                    if (AActor* TestGM = World->SpawnActor<AActor>(GMCls2, FTransform::Identity, SpParams)) {
+                        if (FObjectProperty* OwnProp = CastField<FObjectProperty>(SMCls->FindPropertyByName(TEXT("OwnerGameManager")))) {
+                            OwnProp->SetObjectPropertyValue_InContainer(SM, TestGM);
+                        }
+                        FV13Call SpFree(SM, TEXT("SpawnSpecificSoulDev"), OutMissingFuncCalls);
+                        SpFree.Set<FName>(TEXT("RowName"), FName(TEXT("DA_Soul_Special_Silver01")));
+                        SpFree.Execute();
+                        const int32 TestSpot = SpFree.Get<int32>(TEXT("AssignedSpot"));
+
+                        auto SetDevFlag = [&](bool bDev) {
+                            if (FBoolProperty* BPDev = CastField<FBoolProperty>(GMCls2->FindPropertyByName(TEXT("bDevModeEnabled")))) {
+                                BPDev->SetPropertyValue_InContainer(TestGM, bDev);
+                            }
+                        };
+                        auto TryBuy = [&]() -> int32 {
+                            FV13Call Buy(SM, TEXT("TryPurchaseSoul"), OutMissingFuncCalls);
+                            Buy.Set<FString>(TEXT("PlayerKey"), TEXT("DevTestUnpaidKey"));
+                            Buy.Set<int32>(TEXT("SpotIndex"), TestSpot);
+                            Buy.Set<int32>(TEXT("ReplaceSlotIndex"), -1);
+                            Buy.Set<FName>(TEXT("ExpectedSoulRow"), FName(TEXT("DA_Soul_Special_Silver01")));
+                            Buy.Execute();
+                            return Buy.Get<int32>(TEXT("FailCode"));
+                        };
+
+                        SetDevFlag(false);
+                        const int32 FcOff = TryBuy();
+                        SetDevFlag(true);
+                        const int32 FcOn  = TryBuy();
+                        Check(TestSpot >= 0 && FcOff == 2 && FcOn != 2,
+                              FString::Printf(TEXT("v1.3.3 Bug 1: DEV soul buy gate (DEV=false FailCode=%d==2, DEV=true FailCode=%d!=2)"), FcOff, FcOn));
+
+                        FV13Call Clear2(SM, TEXT("DespawnAllSoulsAndRabbit"), OutMissingFuncCalls);
+                        Clear2.Execute();
+                        TestGM->Destroy();
+                    }
+                }
                 SM->Destroy();
             } else {
                 Check(false, TEXT("v1.3.1 SoulManager: failed to spawn BP_DGR_SoulAndRabbitManager for runtime test"));

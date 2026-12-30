@@ -81,7 +81,7 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         F.End();
     }
 
-    // 2. Server_HandleDevSetCoins999(RequesterPS) — sets seated player's HellCoins to 999 during a round
+    // 2. Server_HandleDevSetCoins999(RequesterPS) — sets player's HellCoins to 999 (inside OR outside round when DEV active)
     {
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("Server_HandleDevSetCoins999"), Diag, {
             FK2ParamSpec::In(TEXT("RequesterPS"), PST),
@@ -89,20 +89,15 @@ void AddDevCheatServerHandlersOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* 
         FK2Val PS = F.Param(TEXT("RequesterPS"));
         F.IfAnd({
             [&] { return F.Var(TEXT("bDevModeEnabled")); },
-            [&] { return F.Var(TEXT("bRoundActive")); },
             [&] { return PS.IsValidObj(); },
-            [&] { return F.Var(TEXT("SeatController")).IsValidObj(); },
         }, [&] {
-            FK2Val Seated = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
-            F.If(Seated.IsValidObj(), [&] {
-                FK2Val SeatPS = F.ExtGet(Seated, APawn::StaticClass(), TEXT("PlayerState"));
-                FK2Val RegK;
-                FK2Val HasK = F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK);
-                F.IfAnd({ [&] { return SeatPS == PS; }, [&] { return HasK; } }, [&] {
-                    F.SelfCall(TEXT("SetPlayerCoins"), {
-                        FK2Arg::Named(TEXT("PlayerKey"), RegK),
-                        FK2Arg::Named(TEXT("NewCoins"),  F.Int(999)),
-                    });
+            FK2Val RegK;
+            F.If(F.MapTryGet(F.Var(TEXT("PlayerKeysByState")), PS, RegK), [&] {
+                F.SelfCall(TEXT("SetPlayerCoins"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), RegK),
+                    FK2Arg::Named(TEXT("NewCoins"),  F.Int(999)),
+                });
+                F.If(F.Var(TEXT("bRoundActive")), [&] {
                     F.SelfCall(TEXT("SyncActivePlayerHUDState"));
                     F.SelfCall(TEXT("SyncDiegeticScreenState"));
                 });

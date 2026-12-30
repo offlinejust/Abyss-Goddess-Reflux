@@ -346,7 +346,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         FK2Val IsLying = St == 3;
         FK2Val IsWalkOut = St == 2;
         FK2Val IsWalkRet = St == 4;
-        FK2Val LocZ = K2Ops::SelectFloat(F, IsLying, F.Float(48.0f), F.Float(95.0f));
+        FK2Val LocZ = K2Ops::SelectFloat(F, IsLying, F.Float(58.0f), F.Float(95.0f));
         FK2Val ScX  = K2Ops::SelectFloat(F, IsLying, F.Float(1.85f),
             K2Ops::SelectFloat(F, IsWalkOut, F.Float(1.45f),
                 K2Ops::SelectFloat(F, IsWalkRet, F.Float(-1.45f), F.Float(0.98f))));

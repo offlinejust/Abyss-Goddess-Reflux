@@ -141,12 +141,8 @@ void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass,
                                 Ev.Local(TEXT("L_Handled"), Ev.Bool(false));
                                 Ev.If(Cmd == Ev.Str(TEXT("/agr coins")), [&] {
                                     Ev.Set(TEXT("L_Handled"), true);
-                                    Ev.IfElse(Ev.Var(TEXT("bRoundActive")), [&] {
-                                        Ev.SelfCall(TEXT("Server_HandleDevSetCoins999"), { FK2Arg::Named(TEXT("RequesterPS"), SPS) });
-                                        Ev.SelfCall(TEXT("SendGreenChat"), { FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Чит выполнен: 999 монет ада."))) });
-                                    }, [&] {
-                                        Ev.SelfCall(TEXT("SendGreenChat"), { FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Команда доступна только во время раунда за стойкой."))) });
-                                    });
+                                    Ev.SelfCall(TEXT("Server_HandleDevSetCoins999"), { FK2Arg::Named(TEXT("RequesterPS"), SPS) });
+                                    Ev.SelfCall(TEXT("SendGreenChat"), { FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Чит выполнен: 999 монет ада."))) });
                                 });
                                 Ev.If(Cmd == Ev.Str(TEXT("/agr fam99")), [&] {
                                     Ev.Set(TEXT("L_Handled"), true);
