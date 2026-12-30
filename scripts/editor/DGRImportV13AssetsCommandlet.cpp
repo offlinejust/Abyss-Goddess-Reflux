@@ -9,6 +9,9 @@
 #include "AssetImportTask.h"
 #include "AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "DialogDataAsset.h"
+#include "DialogStruct.h"
+#include "EDialogRestriction.h"
 #include "Engine/Texture2D.h"
 #include "Factories/FbxAnimSequenceImportData.h"
 #include "Factories/FbxImportUI.h"
@@ -297,7 +300,39 @@ int32 UDGRImportV13AssetsCommandlet::Main(const FString& Params) {
         if (!ImportPngV13(FPaths::Combine(BrDir, TEXT("T_FAM_BACKROOM_PETER_GRIFFIN.png")),
                           TEXT("/Game/DGR_Mod/Art/Femme"), TEXT("T_FAM_BACKROOM_LYING"), false)) ++Errors;
         const FString VoPath = FPaths::Combine(RepoRoot, TEXT("assets_src/kling/mission_control_voice/mc_flirt_radio_02.wav"));
-        if (!ImportWavV13(VoPath, TEXT("/Game/DGR_Mod/Audio/VO"), TEXT("VO_MC_BackroomFlirt"))) ++Errors;
+        USoundWave* VoSw = ImportWavV13(VoPath, TEXT("/Game/DGR_Mod/Audio/VO"), TEXT("VO_MC_BackroomFlirt"));
+        if (!VoSw) {
+            ++Errors;
+        } else {
+            auto SaveMCDialog = [&](const TCHAR* AssetName, const FString& TextStr) {
+                UPackage* Pkg = CreatePackage(*(FString(TEXT("/Game/DGR_Mod/Audio/VO")) / AssetName));
+                if (!Pkg) { ++Errors; return; }
+                Pkg->FullyLoad();
+                UDialogDataAsset* DA = NewObject<UDialogDataAsset>(Pkg, FName(AssetName), RF_Public | RF_Standalone);
+                DA->Enabled = true;
+                DA->AudioOnly = false;
+                DA->SelectUsingWeight = false;
+                DA->ShoutDelay = 0.0f;
+                DA->ShoutCoolDown = 0.0f;
+                DA->ShoutChance = 1.0f;
+                FDialogStruct Entry;
+                Entry.Enabled = true;
+                Entry.Text = FText::FromString(TextStr);
+                Entry.Audio = TSoftObjectPtr<USoundBase>(FSoftObjectPath(VoSw));
+                Entry.Restriction = EDialogRestriction::None;
+                Entry.Weigth = 1.0f;
+                Entry.bIsValidEntry = true;
+                DA->Entries.Add(Entry);
+                DA->PostEditChange();
+                FAssetRegistryModule::AssetCreated(DA);
+                if (!SavePkgV13(DA)) ++Errors;
+                UE_LOG(LogDGRImportV13, Display, TEXT("DialogDataAsset %s saved (entries=%d)"), AssetName, DA->Entries.Num());
+            };
+            SaveMCDialog(TEXT("DA_DGR_MC_BackroomFlirt_RU"),
+                         FString(UTF8_TO_TCHAR(u8"Отставить, шахтёры! Руководство запрещает флирт и любые контакты с персоналом бара, особенно когда он без сознания в подсобке. Вернитесь к работе!")));
+            SaveMCDialog(TEXT("DA_DGR_MC_BackroomFlirt_EN"),
+                         TEXT("Stand down, miners! Management strictly prohibits fraternizing with bar staff, especially while they are passed out in the backroom. Get back to work!"));
+        }
     }
 
     // 6. Flashback artworks + mist masks + M_DGR_FlashbackMist & M_DGR_ScannerLaser

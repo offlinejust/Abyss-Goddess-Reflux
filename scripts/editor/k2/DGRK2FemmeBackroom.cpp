@@ -18,9 +18,10 @@
 namespace DGRK2 {
 namespace {
 
-static constexpr float CounterHomeX = 2312.6f, CounterHomeY = -775.4f, CounterHomeZ = -693.0f;
-static constexpr float WaypointX    = 2260.0f, WaypointY    = -820.0f, WaypointZ    = -693.0f;
-static constexpr float BackroomX    = 2040.0f, BackroomY    = -860.0f, BackroomZ    = -693.0f;
+static constexpr float CounterHomeX = 2312.6f, CounterHomeY = -775.4f,  CounterHomeZ = -693.0f;
+static constexpr float WaypointX    = 2190.0f, WaypointY    = -960.0f,  WaypointZ    = -693.0f;
+// Exact midpoint of LVL_SpaceRig SM_Furniture_Chair_5 (2114.4,-1274.1,-700.4) & Chair_6 (2114.8,-1162.3,-700.4), seated height Z=-655
+static constexpr float BackroomX    = 2114.6f, BackroomY    = -1218.2f, BackroomZ    = -655.0f;
 
 void SetActorLocTeleport(FK2Builder& F, const FK2Val& Loc) {
     F.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {

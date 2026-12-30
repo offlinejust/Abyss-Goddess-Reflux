@@ -72,25 +72,35 @@ void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass,
             Ev.If(IsPlayerChat, [&] {
                 FK2Val T1 = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("Trim"),         { Msg.Field(TEXT("Msg")) });
                 FK2Val T2 = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("TrimTrailing"), { T1 });
-                FK2Val Cmd = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("ToLower"),     { T2 });
+                Ev.Local(TEXT("L_Cmd"),        Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("ToLower"), { T2 }));
+                Ev.Local(TEXT("L_SenderName"), Msg.Field(TEXT("Sender")));
+                FK2Val Cmd = Ev.Var(TEXT("L_Cmd"));
 
                 FK2Val IsHelp = Ev.BoolOr(Cmd == Ev.Str(TEXT("/agr")), Cmd == Ev.Str(TEXT("/agr help")));
+                FK2Val IsAgrCmd = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("StartsWith"), {
+                    FK2Arg::Named(TEXT("SourceString"), Cmd),
+                    FK2Arg::Named(TEXT("InPrefix"),     Ev.Str(TEXT("/agr "))),
+                    FK2Arg::Named(TEXT("SearchCase"),   Ev.Enum(StaticEnum<ESearchCase::Type>(), static_cast<int64>(ESearchCase::IgnoreCase))),
+                });
+                Ev.If(Ev.BoolOr(IsHelp, IsAgrCmd), [&] {
+                    // Wait 0.05s so the player's own chat line appears in the HUD BEFORE the [AGR] response
+                    Ev.Delay(Ev.Float(0.05f));
+                });
                 Ev.IfElse(IsHelp, [&] {
                     Ev.SelfCall(TEXT("SendGreenChat"), {
                         FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(
-                            u8"Команды AGR: /agr help | /agr dev | /agr card <1-10> | /agr coins | /agr fam99 | /agr alc5 | /agr liver | /agr soul <lust|silver|gold|cursed|beer|max|rank|common|clear>"))),
+                            u8"Команды AGR: /agr help | /agr dev | /agr card <1-10> | /agr coins | /agr fam99 | /agr alc5 | /agr liver"))),
+                    });
+                    Ev.SelfCall(TEXT("SendGreenChat"), {
+                        FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(
+                            u8"Спавн душ (/agr soul <тип>): lust (похоть) | silver (серебро) | gold (золото) | cursed (проклятая) | beer (пиво) | max (предел) | rank (ранг) | common (обычная) | clear (очистить)"))),
                     });
                 }, [&] {
-                    FK2Val IsAgrCmd = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("StartsWith"), {
-                        FK2Arg::Named(TEXT("SourceString"), Cmd),
-                        FK2Arg::Named(TEXT("InPrefix"),     Ev.Str(TEXT("/agr "))),
-                        FK2Arg::Named(TEXT("SearchCase"),   Ev.Enum(StaticEnum<ESearchCase::Type>(), static_cast<int64>(ESearchCase::IgnoreCase))),
-                    });
                     Ev.If(IsAgrCmd, [&] {
                         // Resolve SenderPS from GameState->PlayerArray by Sender name & check if sender is host
                         Ev.Local(TEXT("L_SenderPS"), Ev.NullObj(APlayerState::StaticClass()));
                         Ev.Local(TEXT("L_IsHost"),   Ev.Bool(false));
-                        FK2Val SenderName = Msg.Field(TEXT("Sender"));
+                        FK2Val SenderName = Ev.Var(TEXT("L_SenderName"));
                         FK2Val GS = Ev.Call(UGameplayStatics::StaticClass(), TEXT("GetGameState"));
                         Ev.If(GS.IsValidObj(), [&] {
                             Ev.ForEach(Ev.ExtGet(GS, AGameStateBase::StaticClass(), TEXT("PlayerArray")), [&](const FK2Val&, const FK2Val& PS) {

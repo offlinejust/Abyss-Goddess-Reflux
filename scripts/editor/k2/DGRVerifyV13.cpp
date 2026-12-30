@@ -1,6 +1,7 @@
 #include "DGRVerifyV13.h"
 
 #include "Animation/AnimMontage.h"
+#include "DialogDataAsset.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -146,6 +147,14 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
           TEXT("v1.3 Backroom: T_FAM_BACKROOM_LYING texture imported"));
     Check(LoadObject<USoundWave>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/VO_MC_BackroomFlirt.VO_MC_BackroomFlirt")) != nullptr,
           TEXT("v1.3 Backroom: VO_MC_BackroomFlirt Mission Control SoundWave imported"));
+    if (UDialogDataAsset* DaRu = LoadObject<UDialogDataAsset>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_RU.DA_DGR_MC_BackroomFlirt_RU"))) {
+        Check(DaRu->Enabled && !DaRu->AudioOnly && DaRu->Entries.Num() == 1,
+              TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_RU canonical UDialogDataAsset ready"));
+    } else { Check(false, TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_RU missing")); }
+    if (UDialogDataAsset* DaEn = LoadObject<UDialogDataAsset>(nullptr, TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_EN.DA_DGR_MC_BackroomFlirt_EN"))) {
+        Check(DaEn->Enabled && !DaEn->AudioOnly && DaEn->Entries.Num() == 1,
+              TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_EN canonical UDialogDataAsset ready"));
+    } else { Check(false, TEXT("v1.3.2 Backroom: DA_DGR_MC_BackroomFlirt_EN missing")); }
     if (UClass* FemCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_FemmeBillboard.BP_DGR_FemmeBillboard_C"))) {
         Check(FemCls->FindPropertyByName(TEXT("bBackroomEasterEggUsed")) != nullptr,
               TEXT("v1.3 Backroom: BP_DGR_FemmeBillboard has bBackroomEasterEggUsed"));
