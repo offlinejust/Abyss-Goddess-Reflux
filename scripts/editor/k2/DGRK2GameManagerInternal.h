@@ -34,17 +34,21 @@ inline FK2Val GMKeyNonEmpty(FK2Builder& F, const FK2Val& KeyVal) {
     return K2Ops::StringLength(F, KeyVal) > 0;
 }
 
-inline void GMUpdateJukeboxAlcoholPhase(FK2Builder& F, UClass* JBClass, const FK2Val& CurAlc, const FK2Val& MaxAlc) {
+inline void GMUpdateJukeboxAlcoholPhase(FK2Builder& F, UClass* JBClass, UClass* MathClass, const FK2Val& Level, const FK2Val& CurAlc, const FK2Val& MaxAlc) {
     FK2Val JB = F.Var(TEXT("JukeboxController"));
     F.If(JB.IsValidObj(), [&] {
-        FK2Val SafeM = K2Ops::MaxInt(F, MaxAlc, F.Int(1));
-        FK2Val Pct   = K2Ops::IntToFloat(F, CurAlc) / K2Ops::IntToFloat(F, SafeM);
-        FK2Val Ph    = K2Ops::SelectInt(F, Pct >= 0.67f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.34f, F.Int(1), F.Int(0)));
+        FK2Val Ph;
+        F.Call(MathClass, TEXT("ComputeBgmAlcoholPhase"), {
+            FK2Arg::Named(TEXT("Level"),         Level),
+            FK2Arg::Named(TEXT("FamAlcohol"),    CurAlc),
+            FK2Arg::Named(TEXT("FamAlcoholMax"), MaxAlc),
+            FK2Arg::Out(Ph, TEXT("BgmPhase")),
+        });
         F.CallOn(JB, JBClass, TEXT("UpdateAlcoholPhase"), { FK2Arg::Named(TEXT("NewPhase"), Ph) });
     });
 }
 
-inline void GMRestartRoundBGM(FK2Builder& F, UClass* JBClass, UClass* CoreClass) {
+inline void GMRestartRoundBGM(FK2Builder& F, UClass* JBClass, UClass* CoreClass, UClass* MathClass) {
     FK2Val JB = F.Var(TEXT("JukeboxController"));
     F.If(JB.IsValidObj(), [&] {
         FK2Val BC = F.Var(TEXT("BattleCore"));
@@ -52,8 +56,13 @@ inline void GMRestartRoundBGM(FK2Builder& F, UClass* JBClass, UClass* CoreClass)
                                [&] { return F.ExtGet(BC, CoreClass, TEXT("FamCurrentAlcohol")); }, [&] { return F.Int(0); });
         FK2Val MaxA = F.Select(BC.IsValidObj(), FK2Emitter::PinInt(),
                                [&] { return F.ExtGet(BC, CoreClass, TEXT("FamAlcoholMax")); }, [&] { return F.Int(6); });
-        FK2Val Pct  = K2Ops::IntToFloat(F, CurA) / K2Ops::IntToFloat(F, K2Ops::MaxInt(F, MaxA, F.Int(1)));
-        FK2Val Ph   = K2Ops::SelectInt(F, Pct >= 0.67f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.34f, F.Int(1), F.Int(0)));
+        FK2Val Ph;
+        F.Call(MathClass, TEXT("ComputeBgmAlcoholPhase"), {
+            FK2Arg::Named(TEXT("Level"),         F.Var(TEXT("CurrentLevel"))),
+            FK2Arg::Named(TEXT("FamAlcohol"),    CurA),
+            FK2Arg::Named(TEXT("FamAlcoholMax"), MaxA),
+            FK2Arg::Out(Ph, TEXT("BgmPhase")),
+        });
         F.CallOn(JB, JBClass, TEXT("StartRoundBGM"), {
             FK2Arg::Named(TEXT("Level"),        F.Var(TEXT("CurrentLevel"))),
             FK2Arg::Named(TEXT("AlcoholPhase"), Ph),

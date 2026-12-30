@@ -1,5 +1,6 @@
 #include "DGRK2SeatAndHands.h"
 #include "DGRK2ScannerScreen.h"
+#include "DGRK2SeatControllerV13.h"
 #include "K2Builder.h"
 #include "K2CommonOps.h"
 #include "DGRBlueprintBuilder.h"
@@ -34,31 +35,6 @@
 
 namespace DGRK2 {
 namespace {
-
-void StopCharMontages(FK2Builder& B, const FK2Val& CharVal, float BlendOut, bool bPreserveSeatPose = false) {
-    FK2Val FPMesh = B.CallOn(CharVal, APlayerCharacter::StaticClass(), TEXT("GetFPMesh"));
-    B.If(FPMesh.IsValidObj(), [&] {
-        FK2Val Anim = B.CallOn(FPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
-        B.If(Anim.IsValidObj(), [&] {
-            B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), { B.Float(BlendOut) });
-        });
-    });
-    FK2Val TPMesh = B.ExtGet(CharVal, ACharacter::StaticClass(), TEXT("Mesh"));
-    B.If(TPMesh.IsValidObj(), [&] {
-        FK2Val Anim = B.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
-        B.If(Anim.IsValidObj(), [&] {
-            if (bPreserveSeatPose) {
-                // Stop ONLY UpperBodyGroup so 3P_DGR_Sit_Montage on DefaultGroup NEVER stops (legs stay seated!)
-                B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_StopGroupByName"), {
-                    FK2Arg::Named(TEXT("InBlendOutTime"), B.Float(BlendOut)),
-                    FK2Arg::Named(TEXT("GroupName"),      B.Name(TEXT("UpperBodyGroup"))),
-                });
-            } else {
-                B.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), { B.Float(BlendOut) });
-            }
-        });
-    });
-}
 
 void PlayMontageOnSkelMesh(FK2Builder& B, const FK2Val& MeshVal, FName PathMapVar,
                            const FK2Val& GestVal, const FK2Val& PlayRate, FName RecordLengthVar,
@@ -100,8 +76,8 @@ void PlayPairedMontagesOnChar(FK2Builder& B, const FK2Val& CharVal, const FK2Val
         bRecordLengths ? FName(TEXT("LastFPMontageLength")) : NAME_None);
     FK2Val IsPk = (GestVal == B.Name(TEXT("PukeyKiss")));
     B.IfElse(IsPk, [&] {
-        // Start at frame 88 (2.93s: end of seated drink -> Super-Saiyan power-up, chain break, crouch-jump onto counter, kiss, return jump) at 1.0x native 30fps!
-        FK2Val TPStart = B.Float(2.93f);
+        // v1.3.0: 3P_DGR_ChainBreak_CountertopKiss_Sync starts at t=0.0s, synced 1-to-1 with 1P video + reversed jump back (12.25s)
+        FK2Val TPStart = B.Float(0.0f);
         PlayMontageOnSkelMesh(B, TPMesh, TEXT("TPGesturePaths"), GestVal, B.Float(1.0f),
             bRecordLengths ? FName(TEXT("LastTPMontageLength")) : NAME_None, &TPStart, false);
     }, [&] {
@@ -251,7 +227,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         FK2Val PrevCh = R.Var(TEXT("L_PrevCh"));
         R.If(R.BoolAnd(PrevCh.IsValidObj(), PrevCh != Ch), [&] {
             R.Set(TEXT("bTrickAnimLocked"), false);
-            StopCharMontages(R, PrevCh, 0.15f, false);
+            EmitSeatMovementLock(R, PrevCh, false);
+            EmitStopCharMontages(R, PrevCh, 0.15f, false);
             R.SelfCall(TEXT("Play3PSitPoseLocal"), { FK2Arg::Named(TEXT("TargetChar"), PrevCh), FK2Arg::Named(TEXT("bSitDown"), R.Bool(false)) });
             for (const TCHAR* TN : { TEXT("TriggerLocalFastDrinkStep"), TEXT("HideShotGlassAfterDrink"), TEXT("HideTrickPropAfterAnim"),
                                      TEXT("TriggerClassTrickVFXStart"), TEXT("TriggerClassTrickVFXStop"), TEXT("TriggerScoutCatchGlass") }) { K2Ops::ClearSelfTimer(R, TN); }
@@ -268,6 +245,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             FK2Val LocalPawn = R.CallOn(PC, AController::StaticClass(), TEXT("K2_GetPawn"));
             FK2Val IsLocal = R.BoolAnd(Ch.IsValidObj(), LocalPawn == Ch);
             R.IfElse(IsLocal, [&] {
+                EmitSeatMovementLock(R, Ch, true);
                 // Snap client AutonomousProxy pawn locally to exact seat transform (OnRep_ReplicatedMovement is skipped for AutonomousProxy!)
                 R.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocationAndRotation"), {
                     FK2Arg::Named(TEXT("NewLocation"), R.Var(TEXT("SeatLocation"))),
@@ -363,9 +341,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.If(Ch.IsValidObj(), [&] {
             F.IfElse(F.Param(TEXT("GestureId")) == F.Name(NAME_None), [&] {
                 F.IfElse(F.BoolAnd(F.Var(TEXT("bIsSeated")), Ch == F.Var(TEXT("SeatedCharacter"))), [&] {
-                    StopCharMontages(F, Ch, 0.20f, true);
+                    EmitStopCharMontages(F, Ch, 0.20f, true);
                 }, [&] {
-                    StopCharMontages(F, Ch, 0.20f, false);
+                    EmitStopCharMontages(F, Ch, 0.20f, false);
                 });
             }, [&] {
                 FK2Val GId = F.Param(TEXT("GestureId"));
@@ -440,6 +418,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.SelfCall(TEXT("ClearConflictingDrinkEffectsAndMug"), { FK2Arg::Named(TEXT("TargetChar"), Ch) });
         F.SelfCall(TEXT("DisplaceBystandersFromSeat"),         { FK2Arg::Named(TEXT("SeatedChar"), Ch) });
         F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), { FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::NoMovement))) });
+        EmitSeatMovementLock(F, Ch, true);
         F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocationAndRotation"), {
             FK2Arg::Named(TEXT("NewLocation"), F.Var(TEXT("SeatLocation"))), FK2Arg::Named(TEXT("NewRotation"), F.Var(TEXT("SeatRotation"))),
             FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
@@ -479,7 +458,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("StopScoutGlassFlight"));
                 F.CallOn(F.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("AttachToCharacter"), { FK2Arg::Named(TEXT("TargetChar"), F.NullObj(APlayerCharacter::StaticClass())), FK2Arg::Named(TEXT("bVisible"), F.Bool(false)) });
             });
-            StopCharMontages(F, Ch, 0.15f);
+            EmitStopCharMontages(F, Ch, 0.15f);
             F.Set(TEXT("LastUnseatLocation"), K2Ops::MakeVector(F, 2312.6f, -492.0f, -625.0f));
             F.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocation"), { FK2Arg::Named(TEXT("NewLocation"), F.Var(TEXT("LastUnseatLocation"))), FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)) });
             F.CallOn(Ch, AActor::StaticClass(), TEXT("SetActorScale3D"), { FK2Arg::Named(TEXT("NewScale3D"), K2Ops::MakeVector(F, 1.0f, 1.0f, 1.0f)) });
@@ -489,6 +468,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("ChangeState"), {
                 FK2Arg::Named(TEXT("NewState"), F.Enum(StaticEnum<ECharacterState>(), static_cast<int64>(ECharacterState::Walking))),
             });
+            EmitSeatMovementLock(F, Ch, false);
             F.TryCast(F.ExtGet(Ch, APlayerCharacter::StaticClass(), TEXT("IntoxicationComponent")), IntoxClass, [&](const FK2Val& IC) {
                 F.CallOn(IC, IntoxClass, TEXT("SetDGRCounterMode"), { FK2Arg::Named(TEXT("bInAtCounter"), F.Bool(false)) });
             });
@@ -515,6 +495,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     {
         FK2Builder E = FK2Builder::BeginEvent(BP, AActor::StaticClass(), TEXT("ReceiveTick"), Diag);
         E.IfAnd({ [&] { return E.Var(TEXT("bIsSeated")); }, [&] { return E.Var(TEXT("SeatedCharacter")).IsValidObj(); } }, [&] {
+            EmitSeatTickCorrection(E);
             // Keep 3P seated montage & AlwaysTickPose active in solo and multiplayer even if DRG resets tick option
             E.SelfCall(TEXT("Play3PSitPoseLocal"), {
                 FK2Arg::Named(TEXT("TargetChar"), E.Var(TEXT("SeatedCharacter"))),
@@ -568,7 +549,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                 FK2Arg::Named(TEXT("TargetChar"),  Ch),
                 FK2Arg::Out(EffGest, TEXT("EffectiveGesture")),
             });
-            FK2Val IsScout = (EffGest == E.Name(TEXT("Class_Scout")));
+            FK2Val IsScout = E.BoolOr(E.BoolOr(EffGest == E.Name(TEXT("Class_Scout")),   EffGest == E.Name(TEXT("Class_Scout_L"))),
+                                      E.BoolOr(EffGest == E.Name(TEXT("Class_Scout_C")), EffGest == E.Name(TEXT("Class_Scout_R"))));
             FK2Val ShowG   = E.Param(TEXT("bShowShotGlass"));
             FK2Val IsHL    = (Gest == E.Name(TEXT("HoldShot_L")));
             FK2Val IsHB    = (Gest == E.Name(TEXT("HoldShot_Both")));
@@ -618,7 +600,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
 
             FK2Val IsEng = E.BoolOr(E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer")), EffGest == E.Name(TEXT("Class_Engineer_L"))),
                                     E.BoolOr(EffGest == E.Name(TEXT("Class_Engineer_C")), EffGest == E.Name(TEXT("Class_Engineer_R"))));
-            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(11.30f),
+            FK2Val PropT = K2Ops::SelectFloat(E, Gest == E.Name(TEXT("PukeyKiss")),       E.Float(12.30f),
                 K2Ops::SelectFloat(E, EffGest == E.Name(TEXT("Class_Gunner")),            E.Float(2.40f),
                 K2Ops::SelectFloat(E, IsEng,                                              E.Float(2.80f),
                 K2Ops::SelectFloat(E, IsScout,                                            E.Float(1.87f),
@@ -628,7 +610,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             E.Set(TEXT("bTrickAnimLocked"), true);
             K2Ops::SetSelfTimer(E, TEXT("HideTrickPropAfterAnim"), PropT);
 
-            FK2Val ChainDrk = E.BoolAnd(!IsScout, E.BoolAnd(E.BoolOr(Gest == E.Name(TEXT("Cheers")), IsCB), ShowG));
+            FK2Val IsAnyCheers = E.BoolOr(E.BoolOr(Gest == E.Name(TEXT("Cheers")), Gest == E.Name(TEXT("Cheers_0"))),
+                                          E.BoolOr(Gest == E.Name(TEXT("Cheers_1")), Gest == E.Name(TEXT("Cheers_2"))));
+            FK2Val ChainDrk = E.BoolAnd(!IsScout, E.BoolAnd(E.BoolOr(IsAnyCheers, IsCB), ShowG));
             E.If(ChainDrk, [&] {
                 E.Set(TEXT("bLastCheerWasBoth"), IsCB);
                 E.If(E.CallOn(Ch, APawn::StaticClass(), TEXT("IsLocallyControlled")), [&] {
@@ -699,19 +683,23 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             { FK2ParamSpec::In(TEXT("ChoiceGestureId"), NameT) },
             FUNC_Net | FUNC_NetMulticast | FUNC_NetReliable);
         FK2Val Ch = E.Var(TEXT("SeatedCharacter"));
-        E.Set(TEXT("RepChoiceGestureId"), E.Param(TEXT("ChoiceGestureId")));
-        E.If(E.BoolAnd(Ch.IsValidObj(), !E.Var(TEXT("bTrickAnimLocked"))), [&] {
-            K2Ops::ClearSelfTimer(E, TEXT("HideTrickPropAfterAnim"));
+        FK2Val CG = E.Param(TEXT("ChoiceGestureId"));
+        E.Set(TEXT("RepChoiceGestureId"), CG);
+        FK2Val IsAccept = E.BoolOr(CG == E.Name(TEXT("ChoiceYes_R")), CG == E.Name(TEXT("ChoiceYes_RightOnly")));
+        E.If(E.BoolAnd(Ch.IsValidObj(), E.BoolOr(!E.Var(TEXT("bTrickAnimLocked")), IsAccept)), [&] {
+            E.Set(TEXT("bTrickAnimLocked"), false);
+            for (const TCHAR* TN : { TEXT("HideTrickPropAfterAnim"), TEXT("TriggerClassTrickVFXStart"), TEXT("TriggerClassTrickVFXStop"),
+                                     TEXT("TriggerScoutCatchGlass"), TEXT("TriggerLocalFastDrinkStep"), TEXT("HideShotGlassAfterDrink") }) { K2Ops::ClearSelfTimer(E, TN); }
             E.If(E.Var(TEXT("ShotGlassItem")).IsValidObj(), [&] {
+                E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("StopScoutGlassFlight"));
+                E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("TriggerClassTrickVFX"), { FK2Arg::Named(TEXT("PropId"), E.Name(NAME_None)), FK2Arg::Named(TEXT("bActive"), E.Bool(false)) });
                 E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("SetShotHandsVisible"), { FK2Arg::Named(TEXT("bRightVisible"), E.Bool(false)), FK2Arg::Named(TEXT("bLeftVisible"), E.Bool(false)) });
                 E.CallOn(E.Var(TEXT("ShotGlassItem")), ShotGlassClass, TEXT("ShowTrickProp"), { FK2Arg::Named(TEXT("PropId"), E.Name(NAME_None)) });
             });
-            E.IfElse(E.Param(TEXT("ChoiceGestureId")) == E.Name(NAME_None), [&] {
-                StopCharMontages(E, Ch, 0.20f, true);
+            E.IfElse(CG == E.Name(NAME_None), [&] {
+                EmitStopCharMontages(E, Ch, 0.20f, true);
             }, [&] {
-                E.SelfCall(TEXT("PlayGestureMontagesLocal"), {
-                    FK2Arg::Named(TEXT("GestureId"), E.Param(TEXT("ChoiceGestureId"))),
-                });
+                E.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), CG) });
             });
         });
         E.End();
@@ -743,6 +731,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         { TEXT("PukeyKiss"),             TEXT("Trick_PukeyKiss"),        TEXT("ChainBreak_CountertopKiss") },
         { TEXT("ResetShot"),             TEXT("Trick_ResetShot"),        nullptr },
         { TEXT("PraySoul"),              TEXT("PraySoul"),               nullptr },
+        { TEXT("DismissiveWave"),        TEXT("DismissiveWave_R"),       nullptr },
         { TEXT("ChoiceEnter"),           TEXT("ChoiceEnter"),            nullptr },
         { TEXT("ChoiceIdle_Both"),       TEXT("ChoiceIdle_Both"),        nullptr },
         { TEXT("ChoiceHover_L"),         TEXT("ChoiceHover_L"),          nullptr },
@@ -760,6 +749,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         { TEXT("Class_Engineer_C"),      TEXT("Class_Engineer_C"),       nullptr },
         { TEXT("Class_Engineer_R"),      TEXT("Class_Engineer_R"),       nullptr },
         { TEXT("Class_Scout"),           TEXT("Class_Scout"),            nullptr },
+        { TEXT("Class_Scout_L"),         TEXT("Class_Scout_L"),          TEXT("Class_Scout") },
+        { TEXT("Class_Scout_C"),         TEXT("Class_Scout_C"),          TEXT("Class_Scout") },
+        { TEXT("Class_Scout_R"),         TEXT("Class_Scout_R"),          TEXT("Class_Scout") },
         { TEXT("Class_Gunner"),          TEXT("Class_Gunner"),           nullptr },
     };
 

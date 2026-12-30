@@ -587,29 +587,79 @@ UBlueprint* BuildBattleMathLibrary(FString& OutErr) {
         F.End();
     }
 
-    // 22. SSOT: ComputeFemmePhase(Level, Round, FamAlcohol) -> Phase (0..4) [Pure]
+    // 22. SSOT: EffectiveThemeLevel(Level) -> 1..4 (5->1, 6->2, 7->3, 8->4, 9->1...) [Pure]
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("EffectiveThemeLevel"), Diag, {
+            FK2ParamSpec::In(TEXT("Level"), IntT),
+        }, &IntT, TEXT("ThemeLevel"), FUNC_BlueprintPure);
+        FK2Val SafeL = K2Ops::MaxInt(F, F.Param(TEXT("Level")), F.Int(1));
+        F.Return(((SafeL - 1) % 4) + 1);
+        F.End();
+    }
+
+    // 23. SSOT: EffectiveBgmLevel(Level) -> 1..5 (1..5 as-is, 6->1, 7->2, 8->3, 9->4, 10->5...) [Pure]
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("EffectiveBgmLevel"), Diag, {
+            FK2ParamSpec::In(TEXT("Level"), IntT),
+        }, &IntT, TEXT("BgmLevel"), FUNC_BlueprintPure);
+        FK2Val SafeL = K2Ops::MaxInt(F, F.Param(TEXT("Level")), F.Int(1));
+        F.Return(((SafeL - 1) % 5) + 1);
+        F.End();
+    }
+
+    // 24. SSOT: ComputeBgmAlcoholPhase(Level, FamAlcohol, FamAlcoholMax) -> Phase (0, 1, 2) [Pure]
+    // Levels 1-4: original DGR absolute thresholds (7/14, 14/27, 21/41, 27/54); Level 5+: 0% / 33% / 66%
+    {
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ComputeBgmAlcoholPhase"), Diag, {
+            FK2ParamSpec::In(TEXT("Level"),         IntT),
+            FK2ParamSpec::In(TEXT("FamAlcohol"),    IntT),
+            FK2ParamSpec::In(TEXT("FamAlcoholMax"), IntT),
+        }, &IntT, TEXT("BgmPhase"), FUNC_BlueprintPure);
+        FK2Val L = F.Param(TEXT("Level"));
+        FK2Val A = F.Param(TEXT("FamAlcohol"));
+        FK2Val M = K2Ops::MaxInt(F, F.Param(TEXT("FamAlcoholMax")), F.Int(1));
+        FK2Val P1 = K2Ops::SelectInt(F, A >= 14, F.Int(2), K2Ops::SelectInt(F, A >= 7,  F.Int(1), F.Int(0)));
+        FK2Val P2 = K2Ops::SelectInt(F, A >= 27, F.Int(2), K2Ops::SelectInt(F, A >= 14, F.Int(1), F.Int(0)));
+        FK2Val P3 = K2Ops::SelectInt(F, A >= 41, F.Int(2), K2Ops::SelectInt(F, A >= 21, F.Int(1), F.Int(0)));
+        FK2Val P4 = K2Ops::SelectInt(F, A >= 54, F.Int(2), K2Ops::SelectInt(F, A >= 27, F.Int(1), F.Int(0)));
+        FK2Val Pct = K2Ops::IntToFloat(F, A) / K2Ops::IntToFloat(F, M);
+        FK2Val P5 = K2Ops::SelectInt(F, Pct >= 0.66f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.33f, F.Int(1), F.Int(0)));
+        FK2Val Res = K2Ops::SelectInt(F, L <= 1, P1,
+            K2Ops::SelectInt(F, L == 2, P2,
+                K2Ops::SelectInt(F, L == 3, P3,
+                    K2Ops::SelectInt(F, L == 4, P4, P5))));
+        F.Return(Res);
+        F.End();
+    }
+
+    // 25. SSOT: ComputeFemmePhase(Level, Round, FamAlcohol, FamAlcoholMax=0) -> Phase (0..4) [Pure]
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ComputeFemmePhase"), Diag, {
-            FK2ParamSpec::In(TEXT("Level"),      IntT),
-            FK2ParamSpec::In(TEXT("Round"),      IntT),
-            FK2ParamSpec::In(TEXT("FamAlcohol"), IntT),
+            FK2ParamSpec::In(TEXT("Level"),         IntT),
+            FK2ParamSpec::In(TEXT("Round"),         IntT),
+            FK2ParamSpec::In(TEXT("FamAlcohol"),    IntT),
+            FK2ParamSpec::In(TEXT("FamAlcoholMax"), IntT, TEXT("0")),
         }, &IntT, TEXT("Phase"), FUNC_BlueprintPure);
         FK2Val L = F.Param(TEXT("Level"));
-        FK2Val R = F.Param(TEXT("Round"));
+        FK2Val R = K2Ops::ClampInt(F, F.Param(TEXT("Round")), F.Int(1), F.Int(3));
         FK2Val A = F.Param(TEXT("FamAlcohol"));
-        FK2Val IsP4 = F.BoolOr(L == 4, F.BoolAnd(L >= 5, F.BoolAnd(R > 0, (R % 10) == 0)));
+        FK2Val Theme = ((K2Ops::MaxInt(F, L, F.Int(1)) - 1) % 4) + 1;
         FK2Val PL1 = K2Ops::SelectInt(F, A >= 9,  F.Int(1), F.Int(0));
         FK2Val PL2 = K2Ops::SelectInt(F, A >= 27, F.Int(2), PL1);
         FK2Val PL3 = K2Ops::SelectInt(F, A >= 41, F.Int(3),
             K2Ops::SelectInt(F, A >= 27, F.Int(2),
                 K2Ops::SelectInt(F, A >= 14, F.Int(1), F.Int(0))));
-        FK2Val PL5 = K2Ops::SelectInt(F, A >= 55, F.Int(3),
-            K2Ops::SelectInt(F, A >= 36, F.Int(2),
-                K2Ops::SelectInt(F, A >= 19, F.Int(1), F.Int(0))));
-        FK2Val Result = K2Ops::SelectInt(F, L <= 1, PL1,
-            K2Ops::SelectInt(F, L == 2, PL2,
-                K2Ops::SelectInt(F, L == 3, PL3,
-                    K2Ops::SelectInt(F, IsP4, F.Int(4), PL5))));
+        FK2Val EstMax  = ((K2Ops::MaxInt(F, L, F.Int(5)) - 5) * 30) + ((R - 1) * 6) + 186;
+        FK2Val SafeMax = K2Ops::MaxInt(F, K2Ops::SelectInt(F, F.Param(TEXT("FamAlcoholMax")) > 0, F.Param(TEXT("FamAlcoholMax")), EstMax), F.Int(1));
+        FK2Val Pct     = K2Ops::IntToFloat(F, A) / K2Ops::IntToFloat(F, SafeMax);
+        FK2Val P5T1 = K2Ops::SelectInt(F, Pct >= 0.50f, F.Int(1), F.Int(0));
+        FK2Val P5T2 = K2Ops::SelectInt(F, Pct >= 0.66f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.33f, F.Int(1), F.Int(0)));
+        FK2Val P5T3 = K2Ops::SelectInt(F, Pct >= 0.66f, F.Int(3), K2Ops::SelectInt(F, Pct >= 0.33f, F.Int(2), K2Ops::SelectInt(F, Pct >= 0.16f, F.Int(1), F.Int(0))));
+        FK2Val PL5  = K2Ops::SelectInt(F, Theme == 1, P5T1, K2Ops::SelectInt(F, Theme == 2, P5T2, P5T3));
+        FK2Val Result = K2Ops::SelectInt(F, Theme == 4, F.Int(4),
+            K2Ops::SelectInt(F, L <= 1, PL1,
+                K2Ops::SelectInt(F, L == 2, PL2,
+                    K2Ops::SelectInt(F, L == 3, PL3, PL5))));
         F.Return(Result);
         F.End();
     }

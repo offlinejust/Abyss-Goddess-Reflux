@@ -6,9 +6,11 @@
 
 #include "Components/ActorComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "InstantUsable.h"
 #include "Engine/DataTable.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -69,6 +71,20 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     USCS_Node* VfxNode      = DGRBP::AddSCSComponent(BP, UStaticMeshComponent::StaticClass(), TEXT("VfxOverlayPlane"), VfxPivotNode);
     USCS_Node* AudioNode    = DGRBP::AddSCSComponent(BP, UAudioComponent::StaticClass(), TEXT("VoiceAudio"), RootNode);
     USCS_Node* LightNode    = DGRBP::AddSCSComponent(BP, UPointLightComponent::StaticClass(), TEXT("FemmeCombatLight"), RootNode);
+    USCS_Node* BrColNode    = DGRBP::AddSCSComponent(BP, UBoxComponent::StaticClass(), TEXT("BackroomUseCollider"), RootNode);
+    USCS_Node* BrUsaNode    = DGRBP::AddSCSComponent(BP, UInstantUsable::StaticClass(), TEXT("BackroomUsable"));
+
+    if (UBoxComponent* BC = Cast<UBoxComponent>(BrColNode->ComponentTemplate)) {
+        BC->SetBoxExtent(FVector(75.0f, 75.0f, 75.0f));
+        BC->SetRelativeLocation(FVector(0.0f, 0.0f, 55.0f));
+        BC->SetCollisionProfileName(TEXT("Useable"));
+        BC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        BC->SetSimulatePhysics(false);
+    }
+    if (UInstantUsable* BU = Cast<UInstantUsable>(BrUsaNode->ComponentTemplate)) {
+        Infra::ConfigureInstantUsable(BU, UTF8_TO_TCHAR(u8"Осмотреть Фамм"), 15);
+        BU->SetCanUse(false);
+    }
 
     if (UPointLightComponent* PL = Cast<UPointLightComponent>(LightNode->ComponentTemplate)) {
         PL->SetRelativeLocation(FVector(0.0f, 0.0f, 148.0f));
@@ -196,6 +212,7 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     AddV(TEXT("MusicClockBpm"),             FltT,  TEXT("0.0"));
     AddV(TEXT("MusicClockOffset"),          FltT,  TEXT("0.0"));
     AddV(TEXT("BackroomState"),             IntT,  TEXT("0"), true, true);
+    AddV(TEXT("bBackroomEasterEggUsed"),    BoolT, TEXT("false"), true, true);
     AddV(TEXT("PendingPukeClipRow"),        NmT,   TEXT("Puke_00"), true, false);
     AddV(TEXT("bPendingCombatAfterReturn"), BoolT, TEXT("false"), true, false);
     AddV(TEXT("BackroomMoveSegment"),       IntT,  TEXT("0"));
@@ -325,16 +342,34 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ApplyStandingPose"), Diag);
         F.SelfCall(TEXT("StopPukeSparks"));
-        K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.0f, 0.0f, 95.0f));
-        K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, 0.98f, 1.90f, 1.0f));
+        FK2Val St = F.Var(TEXT("BackroomState"));
+        FK2Val IsLying = St == 3;
+        FK2Val IsWalkOut = St == 2;
+        FK2Val IsWalkRet = St == 4;
+        FK2Val LocZ = K2Ops::SelectFloat(F, IsLying, F.Float(48.0f), F.Float(95.0f));
+        FK2Val ScX  = K2Ops::SelectFloat(F, IsLying, F.Float(1.85f),
+            K2Ops::SelectFloat(F, IsWalkOut, F.Float(1.45f),
+                K2Ops::SelectFloat(F, IsWalkRet, F.Float(-1.45f), F.Float(0.98f))));
+        FK2Val ScY  = K2Ops::SelectFloat(F, IsLying, F.Float(1.15f),
+            K2Ops::SelectFloat(F, F.BoolOr(IsWalkOut, IsWalkRet), F.Float(1.85f), F.Float(1.90f)));
+        K2Ops::SetComponentRelLoc(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, F.Float(0.0f), F.Float(0.0f), LocZ));
+        K2Ops::SetComponentRelScale(F, F.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(F, ScX, ScY, F.Float(1.0f)));
         F.Set(TEXT("TotalFrames"),   1);
         F.Set(TEXT("bHasMouthData"), false);
         F.If(F.Var(TEXT("BillboardMID")).IsValidObj(), [&] {
             FK2Val MID = F.Var(TEXT("BillboardMID"));
-            FK2Val ChosenStand = F.Select(F.Var(TEXT("bUseDarkStandPose")), FK2Emitter::PinObject(UTexture2D::StaticClass()),
+            F.Local(TEXT("L_Tex"), F.Select(F.Var(TEXT("bUseDarkStandPose")), FK2Emitter::PinObject(UTexture2D::StaticClass()),
                 [&] { return F.Obj(StandTex2, UTexture2D::StaticClass()); },
-                [&] { return F.Obj(StandTex,  UTexture2D::StaticClass()); });
-            K2Ops::SetMIDTexture(F, MID, TEXT("SubUVTex"),    ChosenStand);
+                [&] { return F.Obj(StandTex,  UTexture2D::StaticClass()); }));
+            F.If(F.BoolOr(IsWalkOut, IsWalkRet), [&] {
+                FK2Val WT = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Art/Femme/T_FAM_BACKROOM_WALK.T_FAM_BACKROOM_WALK")), UTexture2D::StaticClass());
+                F.If(WT.IsValidObj(), [&] { F.Set(TEXT("L_Tex"), WT); });
+            });
+            F.If(IsLying, [&] {
+                FK2Val LT = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Art/Femme/T_FAM_BACKROOM_LYING.T_FAM_BACKROOM_LYING")), UTexture2D::StaticClass());
+                F.If(LT.IsValidObj(), [&] { F.Set(TEXT("L_Tex"), LT); });
+            });
+            K2Ops::SetMIDTexture(F, MID, TEXT("SubUVTex"),    F.Var(TEXT("L_Tex")));
             K2Ops::SetMIDScalar(F,  MID, TEXT("Cols"),        F.Float(1.0f));
             K2Ops::SetMIDScalar(F,  MID, TEXT("Rows"),        F.Float(1.0f));
             K2Ops::SetMIDScalar(F,  MID, TEXT("FrameIndex"),  F.Float(0.0f));
@@ -375,10 +410,9 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
                 K2Ops::SelectFloat(F, InCmb, F.Var(TEXT("CombatContrastGamma")), F.Float(1.0f)));
         });
         F.IfElse(InCmb, [&] {
-            FK2Val UseIdle = F.BoolAnd(
-                F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
-                F.Var(TEXT("CurrentIdleRowName")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
-            FK2Val StartRow = K2Ops::StringToName(F, K2Ops::SelectString(F, UseIdle,
+            FK2Val HasIdle = F.BoolAnd(!F.Var(TEXT("bDefeatSequenceActive")),
+                                       F.Var(TEXT("CurrentIdleRowName")) != F.Name(NAME_None));
+            FK2Val StartRow = K2Ops::StringToName(F, K2Ops::SelectString(F, HasIdle,
                 K2Ops::NameToString(F, F.Var(TEXT("CurrentIdleRowName"))),
                 K2Ops::NameToString(F, F.Var(TEXT("CurrentClipRowName")))));
             F.SelfCall(TEXT("ApplyClipByRowName"), { FK2Arg::Named(TEXT("InRowName"), StartRow) });
@@ -414,15 +448,16 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     }
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SetJukeboxDanceMode"), Diag, { FK2ParamSpec::In(TEXT("bDance"), BoolT) });
-        F.If(F.Var(TEXT("bJukeboxDanceMode")) != F.Param(TEXT("bDance")), [&] {
-            F.If(F.Param(TEXT("bDance")), [&] {
+        FK2Val EffectiveDance = F.BoolAnd(F.Param(TEXT("bDance")), F.Var(TEXT("BackroomState")) == 0);
+        F.If(F.Var(TEXT("bJukeboxDanceMode")) != EffectiveDance, [&] {
+            F.If(EffectiveDance, [&] {
                 F.IfElse(K2Ops::RandomIntInRange(F, F.Int(0), F.Int(1)) == 0, [&] {
                     F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_00")));
                 }, [&] {
                     F.Set(TEXT("JukeboxDanceClipRow"), F.Name(TEXT("DA_FamAnim_Idle_B_01")));
                 });
             });
-            F.Set(TEXT("bJukeboxDanceMode"), F.Param(TEXT("bDance")));
+            F.Set(TEXT("bJukeboxDanceMode"), EffectiveDance);
             F.SelfCall(TEXT("OnRep_bJukeboxDanceMode"));
         });
         F.End();
@@ -446,56 +481,55 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         F.End();
     }
 
-    // 3. ResolveDGRAnimClip(Category, Level, FamAlcohol, Round) -> ClipRowName [Pure]
+    // 3. ResolveDGRAnimClip(Category, Level, FamAlcohol, Round, FamAlcoholMax=0) -> ClipRowName [Pure]
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveDGRAnimClip"), Diag, {
-            FK2ParamSpec::In(TEXT("Category"),   NmT),
-            FK2ParamSpec::In(TEXT("Level"),      IntT),
-            FK2ParamSpec::In(TEXT("FamAlcohol"), IntT),
-            FK2ParamSpec::In(TEXT("Round"),      IntT),
+            FK2ParamSpec::In(TEXT("Category"),      NmT),
+            FK2ParamSpec::In(TEXT("Level"),         IntT),
+            FK2ParamSpec::In(TEXT("FamAlcohol"),    IntT),
+            FK2ParamSpec::In(TEXT("Round"),         IntT),
+            FK2ParamSpec::In(TEXT("FamAlcoholMax"), IntT, TEXT("0")),
         }, &NmT, TEXT("ClipRowName"), FUNC_BlueprintPure);
 
         FK2Val Cat = F.Param(TEXT("Category"));
         FK2Val Lvl = F.Param(TEXT("Level"));
         FK2Val Alc = F.Param(TEXT("FamAlcohol"));
-        FK2Val Rnd = F.Param(TEXT("Round"));
+        FK2Val Rnd = K2Ops::ClampInt(F, F.Param(TEXT("Round")), F.Int(1), F.Int(3));
+        FK2Val Theme = ((K2Ops::MaxInt(F, Lvl, F.Int(1)) - 1) % 4) + 1;
+        FK2Val IsT1 = Theme == 1, IsT2 = Theme == 2, IsT3 = Theme == 3, IsT4 = Theme == 4;
+        FK2Val GeL5 = Lvl >= 5;
 
-        FK2Val IsL1 = Lvl <= 1, IsL2 = Lvl == 2, IsL3 = Lvl == 3, IsL4 = Lvl == 4, GeL5 = Lvl >= 5;
-        FK2Val IsMult10  = F.BoolAnd(GeL5, F.BoolAnd(Rnd > 0, (Rnd % 10) == 0));
-        FK2Val IsL4OrM10 = F.BoolOr(IsL4, IsMult10);
+        FK2Val EstMax  = ((K2Ops::MaxInt(F, Lvl, F.Int(5)) - 5) * 30) + ((Rnd - 1) * 6) + 186;
+        FK2Val SafeMax = K2Ops::MaxInt(F, K2Ops::SelectInt(F, F.Param(TEXT("FamAlcoholMax")) > 0, F.Param(TEXT("FamAlcoholMax")), EstMax), F.Int(1));
+        FK2Val Pct     = K2Ops::IntToFloat(F, Alc) / K2Ops::IntToFloat(F, SafeMax);
 
-        FK2Val A9 = Alc >= 9, A14 = Alc >= 14, A19 = Alc >= 19,
-               A27 = Alc >= 27, A36 = Alc >= 36, A41 = Alc >= 41, A55 = Alc >= 55;
+        FK2Val A9  = F.Select(GeL5, BoolT, [&] { return Pct >= 0.50f; }, [&] { return Alc >= 9;  });
+        FK2Val A14 = F.Select(GeL5, BoolT, [&] { return Pct >= 0.25f; }, [&] { return Alc >= 14; });
+        FK2Val A27 = F.Select(GeL5, BoolT, [&] { return Pct >= 0.33f; }, [&] { return Alc >= 27; });
+        FK2Val A36 = F.Select(GeL5, BoolT, [&] { return Pct >= 0.50f; }, [&] { return Alc >= 36; });
+        FK2Val A41 = F.Select(GeL5, BoolT, [&] { return Pct >= 0.66f; }, [&] { return Alc >= 41; });
 
-        FK2Val IdleL1 = K2Ops::SelectString(F, A9,  F.Str(TEXT("DA_FamAnim_Idle_A_02")), F.Str(TEXT("DA_FamAnim_Idle_A_00")));
-        FK2Val IdleL2 = K2Ops::SelectString(F, A27, F.Str(TEXT("DA_FamAnim_Idle_B_01")), IdleL1);
-        FK2Val IdleL3 = K2Ops::SelectString(F, A41, F.Str(TEXT("DA_FamAnim_Idle_B_00")),
+        FK2Val IdleT1 = K2Ops::SelectString(F, A9,  F.Str(TEXT("DA_FamAnim_Idle_A_02")), F.Str(TEXT("DA_FamAnim_Idle_A_00")));
+        FK2Val IdleT2 = K2Ops::SelectString(F, A27, F.Str(TEXT("DA_FamAnim_Idle_B_01")), IdleT1);
+        FK2Val IdleT3 = K2Ops::SelectString(F, A41, F.Str(TEXT("DA_FamAnim_Idle_B_00")),
             K2Ops::SelectString(F, A27, F.Str(TEXT("DA_FamAnim_Idle_B_01")),
                 K2Ops::SelectString(F, A14, F.Str(TEXT("DA_FamAnim_Idle_A_02")), F.Str(TEXT("DA_FamAnim_Idle_A_00")))));
-        FK2Val IdleL4 = K2Ops::SelectString(F, A36, F.Str(TEXT("DA_FamAnim_Idle_C_01")), F.Str(TEXT("DA_FamAnim_Idle_C_03")));
-        FK2Val IdleL5 = K2Ops::SelectString(F, A55, F.Str(TEXT("DA_FamAnim_Idle_B_00")),
-            K2Ops::SelectString(F, A36, F.Str(TEXT("DA_FamAnim_Idle_B_01")),
-                K2Ops::SelectString(F, A19, F.Str(TEXT("DA_FamAnim_Idle_A_02")), F.Str(TEXT("DA_FamAnim_Idle_A_00")))));
-        FK2Val IdleOut = K2Ops::SelectString(F, IsL1, IdleL1,
-            K2Ops::SelectString(F, IsL2, IdleL2,
-                K2Ops::SelectString(F, IsL3, IdleL3,
-                    K2Ops::SelectString(F, IsL4OrM10, IdleL4, IdleL5))));
+        FK2Val IdleT4 = K2Ops::SelectString(F, A36, F.Str(TEXT("DA_FamAnim_Idle_C_01")), F.Str(TEXT("DA_FamAnim_Idle_C_03")));
+        FK2Val IdleOut = K2Ops::SelectString(F, IsT1, IdleT1,
+            K2Ops::SelectString(F, IsT2, IdleT2,
+                K2Ops::SelectString(F, IsT3, IdleT3, IdleT4)));
 
         auto SimpleTier = [&](const TCHAR* A, const TCHAR* B, const TCHAR* C) {
             FK2Val T23 = K2Ops::SelectString(F, A27, F.Str(B), F.Str(A));
-            FK2Val T5  = K2Ops::SelectString(F, A36, F.Str(B), F.Str(A));
-            return K2Ops::SelectString(F, IsL1, F.Str(A),
-                K2Ops::SelectString(F, IsL4OrM10, F.Str(C),
-                    K2Ops::SelectString(F, F.BoolOr(IsL2, IsL3), T23, T5)));
+            return K2Ops::SelectString(F, IsT4, F.Str(C),
+                K2Ops::SelectString(F, IsT1, F.Str(A), T23));
         };
         auto FullTier = [&](const TCHAR* L1, const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* C4) {
             FK2Val T2 = K2Ops::SelectString(F, A27, F.Str(B), F.Str(A));
             FK2Val T3 = K2Ops::SelectString(F, A41, F.Str(C), T2);
-            FK2Val T5 = K2Ops::SelectString(F, A55, F.Str(C), K2Ops::SelectString(F, A36, F.Str(B), F.Str(A)));
-            return K2Ops::SelectString(F, IsL1, F.Str(L1),
-                K2Ops::SelectString(F, IsL2, T2,
-                    K2Ops::SelectString(F, IsL3, T3,
-                        K2Ops::SelectString(F, IsL4OrM10, F.Str(C4), T5))));
+            return K2Ops::SelectString(F, IsT4, F.Str(C4),
+                K2Ops::SelectString(F, IsT1, F.Str(L1),
+                    K2Ops::SelectString(F, IsT2, T2, T3)));
         };
 
         FK2Val CheersOut = SimpleTier(TEXT("DA_FamAnim_Cheer_A_00"),        TEXT("DA_FamAnim_Cheer_B_00"),        TEXT("DA_FamAnim_Cheer_C_00"));
@@ -505,14 +539,12 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
         FK2Val ResSOut   = FullTier(TEXT("DA_FamAnim_Result_A_00"),      TEXT("DA_FamAnim_Result_A_00"),      TEXT("DA_FamAnim_Result_B_00"),      TEXT("DA_FamAnim_Result_C_00"),      TEXT("DA_FamAnim_Idle_C_07"));
         FK2Val SugOut    = FullTier(TEXT("DA_FamAnim_Suggest_A_00"),     TEXT("DA_FamAnim_Suggest_A_00"),     TEXT("DA_FamAnim_Suggest_B_00"),     TEXT("DA_FamAnim_Suggest_C_00"),     TEXT("DA_FamAnim_Idle_C_05"));
         FK2Val SugYOut   = FullTier(TEXT("DA_FamAnim_Suggest_Yes_A_00"), TEXT("DA_FamAnim_Suggest_Yes_A_00"), TEXT("DA_FamAnim_Suggest_Yes_B_00"), TEXT("DA_FamAnim_Suggest_Yes_C_00"), TEXT("DA_FamAnim_Idle_C_06"));
-        FK2Val Pk5       = K2Ops::SelectString(F, IsMult10, F.Str(TEXT("DA_FamAnim_Idle_C_04")), F.Str(TEXT("DA_FamAnim_Puke_02")));
-        FK2Val PkOut     = K2Ops::SelectString(F, IsL1, F.Str(TEXT("DA_FamAnim_Puke_00")),
-            K2Ops::SelectString(F, IsL2, F.Str(TEXT("DA_FamAnim_Puke_01")),
-                K2Ops::SelectString(F, IsL3, F.Str(TEXT("DA_FamAnim_Puke_02")),
-                    K2Ops::SelectString(F, IsL4, F.Str(TEXT("DA_FamAnim_Puke_04")), Pk5))));
+        FK2Val PkOut     = K2Ops::SelectString(F, IsT1, F.Str(TEXT("DA_FamAnim_Puke_00")),
+            K2Ops::SelectString(F, IsT2, F.Str(TEXT("DA_FamAnim_Puke_01")),
+                K2Ops::SelectString(F, IsT3, F.Str(TEXT("DA_FamAnim_Puke_02")), F.Str(TEXT("DA_FamAnim_Puke_04")))));
 
         FK2Val OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("Win")), F.Str(TEXT("DA_FamAnim_Win_01")), F.Str(TEXT("DA_FamAnim_Idle_A_00")));
-        OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("Shuffle")),      F.Str(TEXT("DA_FamAnim_Shuffle_A_00")), OutS);
+        OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("Shuffle")),      K2Ops::SelectString(F, IsT4, IdleT4, F.Str(TEXT("DA_FamAnim_Shuffle_A_00"))), OutS);
         OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("Puke")),         PkOut,     OutS);
         OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("SuggestYes")),   SugYOut,   OutS);
         OutS = K2Ops::SelectString(F, Cat == F.Name(TEXT("Suggest")),      SugOut,    OutS);
@@ -535,10 +567,10 @@ UBlueprint* BuildFemmeBillboard(FString& OutErr) {
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ReleaseHoldAndSetIdle"), Diag, { FK2ParamSpec::In(TEXT("NewIdleClip"), NmT) });
         F.Set(TEXT("CurrentIdleRowName"), F.Param(TEXT("NewIdleClip")));
-        FK2Val SnapFromCalm = F.BoolAnd(
-            F.Var(TEXT("CurrentClipRowName")) == F.Name(TEXT("DA_FamAnim_Idle_A_00")),
-            F.Param(TEXT("NewIdleClip")) != F.Name(TEXT("DA_FamAnim_Idle_A_00")));
-        F.If(F.BoolOr(F.Var(TEXT("bHoldLastFrame")), SnapFromCalm), [&] {
+        FK2Val SnapIdle = F.BoolAnd(
+            F.Var(TEXT("bCurrentLooping")),
+            F.Var(TEXT("CurrentClipRowName")) != F.Param(TEXT("NewIdleClip")));
+        F.If(F.BoolOr(F.Var(TEXT("bHoldLastFrame")), SnapIdle), [&] {
             F.Set(TEXT("bHoldLastFrame"),     false);
             F.Set(TEXT("QueuedClipRowName"),  F.Name(NAME_None));
             F.Set(TEXT("QueuedClipRowName2"), F.Name(NAME_None));

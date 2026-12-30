@@ -131,12 +131,19 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
 
             FK2Val HasHangover = HasTrick(F, 15);
             EmitLoadHandLocals(F);
-            F.If(F.BoolAnd(HasHangover, F.ArrLen(F.Var(TEXT("Cards"))) > 0), [&] {
-                F.Local(TEXT("PickH"), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("Cards"))) - 1));
-                F.ArrSet(F.Var(TEXT("Cards")),  F.Var(TEXT("PickH")), F.Int(201),    true);
-                F.ArrSet(F.Var(TEXT("Sealed")), F.Var(TEXT("PickH")), F.Bool(false), true);
-                F.ArrSet(F.Var(TEXT("Remain")), F.Var(TEXT("PickH")), F.Int(3),      true);
-                EmitCommitHandLocals(F);
+            F.If(HasHangover, [&] {
+                F.If(F.ArrLen(F.Var(TEXT("Cards"))) > 0, [&] {
+                    F.Local(TEXT("PickH"), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("Cards"))) - 1));
+                    F.ArrSet(F.Var(TEXT("Cards")),  F.Var(TEXT("PickH")), F.Int(201),    true);
+                    F.ArrSet(F.Var(TEXT("Sealed")), F.Var(TEXT("PickH")), F.Bool(false), true);
+                    F.ArrSet(F.Var(TEXT("Remain")), F.Var(TEXT("PickH")), F.Int(3),      true);
+                    EmitCommitHandLocals(F);
+                });
+                F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("ApplyHeavyIntoxCardToOtherParticipants"), {
+                        FK2Arg::Named(TEXT("ExcludePlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+                    });
+                });
             });
             F.Set(TEXT("bSuccess"), true);
             NotifyAV(F, C.GMClass, TEXT("AcceptRule"), F.Var(TEXT("ActiveFamTrickA")), F.Var(TEXT("ActiveFamTrickB")));
@@ -188,35 +195,46 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
             F.Set(TEXT("FBust"), false);
         });
 
-        // STEP 2: BustBoth -> DrawOffer (Phase 13)
+        // STEP 2: BustBoth -> if another standing dwarf can continue, bust seated player and award Victory (STEP 3); otherwise DrawOffer (Phase 13)
         F.If(F.BoolAnd(F.Param(TEXT("bPBust")), F.Var(TEXT("FBust"))), [&] {
-            F.Set(TEXT("PlayerCurrentAlcohol"), 0);
-            F.Set(TEXT("FamCurrentAlcohol"),    0);
-            F.SelfCall(TEXT("SSOT_ClearRoundAlcPenalty"));
-            F.SelfCall(TEXT("SSOT_SetPenalties"), {
-                FK2Arg::Named(TEXT("Penalty"),          F.Int(0)),
-                FK2Arg::Named(TEXT("IcepickCount"),     F.Int(0)),
-                FK2Arg::Named(TEXT("bIronWillBlocked"), F.Bool(false)),
-            });
-            F.SelfCall(TEXT("SSOT_SyncIntox"), {
-                FK2Arg::Named(TEXT("CurrentAlcohol"), F.Int(0)),
-                FK2Arg::Named(TEXT("AlcoholMax"),     F.Param(TEXT("MaxAlc"))),
-                FK2Arg::Named(TEXT("bIsBust"),        F.Bool(false)),
-            });
-            F.Set(TEXT("ActiveFamTrickA"),      0);
-            F.Set(TEXT("ActiveFamTrickB"),      0);
-            F.Set(TEXT("FamRuleGauge"),         0);
-            F.Set(TEXT("FamRuleGaugeOverflow"), 0);
-            F.Set(TEXT("LastRoundOutcome"),     1);
-            F.SelfCall(TEXT("CleanupRoundVisuals"));
-            F.Set(TEXT("BattlePhase"), 13);
-            F.SelfCall(TEXT("BumpTableStateRevision"));
+            F.Local(TEXT("L_HasOtherStanding"), F.Bool(false));
             F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
-                F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("HandleBustBothDraw"));
-                NotifyAV(F, C.GMClass, TEXT("RoundDraw"), F.Int(0), F.Int(0));
-                F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("SyncActivePlayerHUDState"));
+                FK2Val OtherUp;
+                F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("HasOtherStandingParticipant"), {
+                    FK2Arg::Named(TEXT("ExcludePlayerKey"), F.Var(TEXT("ActivePlayerKey"))),
+                    FK2Arg::Out(OtherUp, TEXT("bHasOtherStanding")),
+                });
+                F.Set(TEXT("L_HasOtherStanding"), OtherUp);
             });
-            F.Return(F.Bool(true));
+            F.If(!F.Var(TEXT("L_HasOtherStanding")), [&] {
+                F.Set(TEXT("PlayerCurrentAlcohol"), 0);
+                F.Set(TEXT("FamCurrentAlcohol"),    0);
+                F.SelfCall(TEXT("SSOT_ClearRoundAlcPenalty"));
+                F.SelfCall(TEXT("SSOT_SetPenalties"), {
+                    FK2Arg::Named(TEXT("Penalty"),          F.Int(0)),
+                    FK2Arg::Named(TEXT("IcepickCount"),     F.Int(0)),
+                    FK2Arg::Named(TEXT("bIronWillBlocked"), F.Bool(false)),
+                });
+                F.SelfCall(TEXT("SSOT_SyncIntox"), {
+                    FK2Arg::Named(TEXT("CurrentAlcohol"), F.Int(0)),
+                    FK2Arg::Named(TEXT("AlcoholMax"),     F.Param(TEXT("MaxAlc"))),
+                    FK2Arg::Named(TEXT("bIsBust"),        F.Bool(false)),
+                });
+                F.Set(TEXT("ActiveFamTrickA"),      0);
+                F.Set(TEXT("ActiveFamTrickB"),      0);
+                F.Set(TEXT("FamRuleGauge"),         0);
+                F.Set(TEXT("FamRuleGaugeOverflow"), 0);
+                F.Set(TEXT("LastRoundOutcome"),     1);
+                F.SelfCall(TEXT("CleanupRoundVisuals"));
+                F.Set(TEXT("BattlePhase"), 13);
+                F.SelfCall(TEXT("BumpTableStateRevision"));
+                F.If(F.Var(TEXT("OwnerGameManager")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("HandleBustBothDraw"));
+                    NotifyAV(F, C.GMClass, TEXT("RoundDraw"), F.Int(0), F.Int(0));
+                    F.CallOn(F.Var(TEXT("OwnerGameManager")), C.GMClass, TEXT("SyncActivePlayerHUDState"));
+                });
+                F.Return(F.Bool(true));
+            });
         });
 
         // STEP 3: BustBartender -> Victory!
@@ -606,9 +624,9 @@ void BuildBattleCoreTurnsAndCheer(const FBattleCoreCtx& C) {
             FK2Arg::Out(DurBase,     TEXT("Duration")),
             FK2Arg::Out(DrinkEndDur, TEXT("DrinkEndDuration")),
         });
-        FK2Val DurFinalBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(15.35f), DurBase);
-        FK2Val IntoxDelBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), K2Ops::FMax(F, DrinkEndDur, F.Float(0.10f)));
-        FK2Val VfxDelBase   = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(13.50f), F.Float(2.45f));
+        FK2Val DurFinalBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(16.50f), DurBase);
+        FK2Val IntoxDelBase = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(14.75f), K2Ops::FMax(F, DrinkEndDur, F.Float(0.10f)));
+        FK2Val VfxDelBase   = K2Ops::SelectFloat(F, F.Var(TEXT("bPukeyKissActive")), F.Float(14.75f), F.Float(2.45f));
         FK2Val HoldGt0      = F.Var(TEXT("CheerHoldSeconds")) > 0.0f;
         FK2Val BellDelay    = K2Ops::SelectFloat(F, F.BoolAnd(HoldGt0, F.Var(TEXT("LastFamDrinkCount")) == 2), F.Float(1.0f), F.Float(0.0f));
         FK2Val DurFinal     = DurFinalBase + BellDelay;

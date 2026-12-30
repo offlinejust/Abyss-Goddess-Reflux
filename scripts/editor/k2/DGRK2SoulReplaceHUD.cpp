@@ -1,4 +1,5 @@
 #include "DGRK2SoulReplaceHUD.h"
+#include "DGRK2FlashbackMist.h"
 
 #include "DGRBlueprintBuilder.h"
 #include "K2CommonOps.h"
@@ -255,6 +256,7 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     };
     MakeHandObi(true,  TEXT("BoxHandLeft"),  TEXT("ImgObiLeft"),  TEXT("TxtCancel"),        TEXT("BtnCancel"),        ObiNormL);
     MakeHandObi(false, TEXT("BoxHandRight"), TEXT("ImgObiRight"), TEXT("TxtConfirmAbsorb"), TEXT("BtnConfirmAbsorb"), ObiNormR);
+    AddFlashbackMistWidgetAndVars(WBP, Root, Diag);
 
     UI.MarkAllVariables();
     TArray<UWidget*> AllWidgets;
@@ -277,6 +279,7 @@ UWidgetBlueprint* BuildSoulReplaceHUDSkeleton(UBlueprint* SoulCatalogBP, UBluepr
     FK2Emitter::AddVariable(WBP, TEXT("GhostFPS"),           FK2Emitter::PinFloat(), { TEXT("24.0") },  Diag);
 
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WBP);
+    EmitFlashbackMistFunctions(WBP, Diag);
     UClass* CatalogClass = SoulCatalogBP->GeneratedClass;
     UClass* MathClass    = BattleMathBP->GeneratedClass;
 
@@ -557,6 +560,7 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         }
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("CloseReplaceModal"), Diag);
         ClearSelfTimer(F, TEXT("OnAbsorbAnimFinished"));
+        F.SelfCall(TEXT("StopFlashbackMist"));
         F.Set(TEXT("PendingSpotIndex"),   -1);
         F.Set(TEXT("PendingSoulRow"),     FName(NAME_None));
         F.Set(TEXT("bModalVisible"),      false);
@@ -624,15 +628,17 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         F.End();
     }
 
-    // 3. HandleCancelOrEscape(): Refuse if modal open; skip anim if PraySoul is playing
+    // 3. HandleCancelOrEscape(): Refuse if modal open; skip PraySoul, NEVER skip story flashback mist!
     {
         FK2Builder F = FK2Builder::BeginFunction(WBP, TEXT("HandleCancelOrEscape"), Diag);
-        F.IfElse(F.Var(TEXT("bAbsorbAnimPlaying")), [&] {
-            F.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), F.Bool(true)) });
-        }, [&] {
-            F.If(F.Var(TEXT("bModalVisible")), [&] {
-                F.SelfCall(TEXT("CloseReplaceModal"));
-                F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("ChoiceNo_L"))) });
+        F.If(!F.Var(TEXT("bFlashbackActive")), [&] {
+            F.IfElse(F.Var(TEXT("bAbsorbAnimPlaying")), [&] {
+                F.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), F.Bool(true)) });
+            }, [&] {
+                F.If(F.Var(TEXT("bModalVisible")), [&] {
+                    F.SelfCall(TEXT("CloseReplaceModal"));
+                    F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("ChoiceNo_L"))) });
+                });
             });
         });
         F.End();
@@ -650,17 +656,26 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
         F.Set(TEXT("bModalVisible"),    false);
         SetWidgetVisibility(F, TEXT("ModalOverlay"), ESlateVisibility::Collapsed);
         F.IfElse(F.Var(TEXT("Spot")) >= 0, [&] {
-            FK2Val SConf = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Confess.SW_DGR_Soul_Confess")), USoundBase::StaticClass());
-            F.If(SConf.IsValidObj(), [&] {
-                F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
-                    FK2Arg::Named(TEXT("Sound"), SConf),
-                    FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(1.0f)),
+            FK2Val R = F.Var(TEXT("Row"));
+            FK2Val IsStory = F.BoolOr(F.BoolOr(R == F.Name(TEXT("DA_Soul_Unique_Lust01")), R == F.Name(TEXT("DA_Soul_Special_Silver01"))),
+                                      F.BoolOr(R == F.Name(TEXT("DA_Soul_Special_Gold01")), StringContains(F, NameToString(F, R), F.Str(TEXT("Rose")))));
+            F.IfElse(IsStory, [&] {
+                // Story flashback starts ONLY after server confirms purchase via Client_NotifySoulAbsorbed (fail-safe 4.2s)
+                F.Set(TEXT("bAbsorbAnimPlaying"), true);
+                SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(4.20f), false);
+            }, [&] {
+                FK2Val SConf = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_Soul_Confess.SW_DGR_Soul_Confess")), USoundBase::StaticClass());
+                F.If(SConf.IsValidObj(), [&] {
+                    F.Call(UGameplayStatics::StaticClass(), TEXT("PlaySound2D"), {
+                        FK2Arg::Named(TEXT("Sound"), SConf),
+                        FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(1.0f)),
+                    });
                 });
+                F.Set(TEXT("bAbsorbAnimPlaying"), true);
+                SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Visible);
+                SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(2.95f), false);
+                F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("PraySoul"))) });
             });
-            F.Set(TEXT("bAbsorbAnimPlaying"), true);
-            SetWidgetVisibility(F, TEXT("BtnSkipAbsorbAnim"), ESlateVisibility::Visible);
-            SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(2.95f), false);
-            F.SelfCall(TEXT("SendInspectHand"), { FK2Arg::Named(TEXT("GestureId"), F.Name(TEXT("PraySoul"))) });
             F.TryCast(F.Var(TEXT("OwningBridge")), BridgeClass, [&](const FK2Val& Br) {
                 if (BridgeClass->FindFunctionByName(TEXT("Server_ReplaceSoulSlot"))) {
                     F.CallOn(Br, BridgeClass, TEXT("Server_ReplaceSoulSlot"), {
@@ -729,29 +744,16 @@ bool FinalizeSoulReplaceHUD(UWidgetBlueprint* WBP, UBlueprint* BridgeBP, FString
 
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnConfirmAbsorbClicked"), Diag);
-        Ev.SelfCall(TEXT("HandleSlotClicked"), { FK2Arg::Named(TEXT("SlotIndex"), Ev.Int(-1)) });
-        Ev.End();
+        Ev.SelfCall(TEXT("HandleSlotClicked"), { FK2Arg::Named(TEXT("SlotIndex"), Ev.Int(-1)) }); Ev.End();
     }
     for (int32 i = 0; i < 7; ++i) {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, *FString::Printf(TEXT("OnSlotBtnClicked%d"), i), Diag);
-        Ev.SelfCall(TEXT("HandleSlotClicked"), { FK2Arg::Named(TEXT("SlotIndex"), Ev.Int(i)) });
-        Ev.End();
+        Ev.SelfCall(TEXT("HandleSlotClicked"), { FK2Arg::Named(TEXT("SlotIndex"), Ev.Int(i)) }); Ev.End();
     }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnCancelClicked"), Diag);
-        Ev.SelfCall(TEXT("HandleCancelOrEscape"));
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnAbsorbAnimFinished"), Diag);
-        Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(false)) });
-        Ev.End();
-    }
-    {
-        FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnSkipAbsorbClicked"), Diag);
-        Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(true)) });
-        Ev.End();
-    }
+    { FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnCancelClicked"), Diag); Ev.SelfCall(TEXT("HandleCancelOrEscape")); Ev.End(); }
+    { FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnAbsorbAnimFinished"), Diag); Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(false)) }); Ev.End(); }
+    { FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("OnSkipAbsorbClicked"), Diag); Ev.If(!Ev.Var(TEXT("bFlashbackActive")), [&] { Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(true)) }); }); Ev.End(); }
+    EmitFlashbackMistTickEvents(WBP, Diag);
     {
         FK2Builder C = FK2Builder::BeginEvent(WBP, UUserWidget::StaticClass(), TEXT("Construct"), Diag);
         Infra::EmitConstructFonts(C, {

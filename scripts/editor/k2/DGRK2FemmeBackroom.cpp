@@ -7,6 +7,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
+#include "InstantUsable.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -238,8 +239,19 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         F.End();
     }
     {
+        FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("bBackroomEasterEggUsed"), Diag);
+        F.CallOn(F.Var(TEXT("BackroomUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), {
+            FK2Arg::Named(TEXT("CanUse"), F.BoolAnd(F.Var(TEXT("BackroomState")) == 3, !F.Var(TEXT("bBackroomEasterEggUsed")))),
+        });
+        F.End();
+    }
+    {
         FK2Builder F = FK2Builder::BeginOnRep(BP, TEXT("BackroomState"), Diag);
         FK2Val St = F.Var(TEXT("BackroomState"));
+        F.CallOn(F.Var(TEXT("BackroomUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), {
+            FK2Arg::Named(TEXT("CanUse"), F.BoolAnd(St == 3, !F.Var(TEXT("bBackroomEasterEggUsed")))),
+        });
+        F.If(St != 0, [&] { F.Set(TEXT("bJukeboxDanceMode"), false); });
         F.IfElse(St == 0, [&] {
             SetActorLocTeleport(F, K2Ops::MakeVector(F, CounterHomeX, CounterHomeY, CounterHomeZ));
             F.SelfCall(TEXT("RefreshNonCombatVisualState"));
@@ -250,14 +262,17 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                 F.IfElse(St == 2, [&] {
                     F.Set(TEXT("BackroomMoveSegment"), 0);
                     F.SelfCall(TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) });
+                    F.SelfCall(TEXT("ApplyStandingPose"));
                 }, [&] {
                     F.IfElse(St == 3, [&] {
                         SetActorLocTeleport(F, K2Ops::MakeVector(F, BackroomX, BackroomY, BackroomZ));
                         F.SelfCall(TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) });
+                        F.SelfCall(TEXT("ApplyStandingPose"));
                     }, [&] {
                         F.If(St == 4, [&] {
                             F.Set(TEXT("BackroomMoveSegment"), 0);
                             F.SelfCall(TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) });
+                            F.SelfCall(TEXT("ApplyStandingPose"));
                         });
                     });
                 });
@@ -686,7 +701,7 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
             FK2Val GoingR = Cyc2 <= 1.0f;
             FK2Val Frac01 = K2Ops::SelectFloat(E, GoingR, Cyc2, E.Float(2.0f) - Cyc2);
             FK2Val OffX   = ((Frac01 * 2.0f) - 1.0f) * 52.0f;
-            FK2Val FlipX  = K2Ops::SelectFloat(E, GoingR, E.Float(2.24f), E.Float(-2.24f));
+            FK2Val FlipX  = K2Ops::SelectFloat(E, GoingR, E.Float(-2.24f), E.Float(2.24f));
             K2Ops::SetComponentRelScale(E, E.Var(TEXT("BillboardMesh")), K2Ops::MakeVector(E, FlipX, E.Float(1.26f), E.Float(1.0f)));
             E.Call(AActor::StaticClass(), TEXT("K2_SetActorLocation"), {
                 FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(E, E.Float(CounterHomeX) + OffX, E.Float(CounterHomeY), E.Float(CounterHomeZ))),

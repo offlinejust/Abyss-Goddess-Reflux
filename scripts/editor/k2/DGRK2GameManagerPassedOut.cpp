@@ -194,6 +194,11 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
                 F.CallOn(Us, USingleUsableComponent::StaticClass(), TEXT("SetCanUse"), { FK2Arg::Named(TEXT("CanUse"), F.Bool(false)) });
             });
             F.SelfCall(TEXT("SyncActivePlayerHUDState"));
+            FK2Val AllPO;
+            F.SelfCall(TEXT("IsAllPlayersPassedOut"), { FK2Arg::Out(AllPO, TEXT("bAllPassedOut")) });
+            F.If(F.BoolAnd(F.Var(TEXT("bInDGRGame")), AllPO), [&] {
+                F.SelfCall(TEXT("HandleDGRTeamPassedOut"));
+            });
         });
         F.End();
     }
@@ -270,8 +275,12 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
         FK2Val AllPO, HasLP;
         F.SelfCall(TEXT("IsAllPlayersPassedOut"),         { FK2Arg::Out(AllPO, TEXT("bAllPassedOut")) });
         F.SelfCall(TEXT("HasAnyDownedPlayerAvailableLP"), { FK2Arg::Out(HasLP, TEXT("bHasLP")) });
-        F.If(F.BoolAnd(F.Var(TEXT("bWipeCountdownActive")), F.BoolAnd(AllPO, !HasLP)), [&] {
-            F.SelfCall(TEXT("TriggerRunDefeat"), { FK2Arg::Named(TEXT("bUseMedBay"), F.Bool(true)) });
+        F.If(F.BoolAnd(F.Var(TEXT("bInDGRGame")), AllPO), [&] {
+            F.IfElse(HasLP, [&] {
+                F.SelfCall(TEXT("HandleDGRTeamPassedOut"));
+            }, [&] {
+                F.SelfCall(TEXT("TriggerRunDefeat"), { FK2Arg::Named(TEXT("bUseMedBay"), F.Bool(true)) });
+            });
         });
         F.End();
     }
@@ -428,7 +437,7 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
                         F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
                             F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
                         });
-                        GMRestartRoundBGM(F, C.Jukebox, C.Core);
+                        GMRestartRoundBGM(F, C.Jukebox, C.Core, C.Math);
                     });
                     F.Set(TEXT("bActivated"), true);
                 });
@@ -479,6 +488,76 @@ void AddGMIntoxAndPassedOutFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2D
         FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("HandleBustBothDraw"), Diag);
         F.SelfCall(TEXT("ClearAllPlayersRoundPenalties"));
         F.SelfCall(TEXT("WakeAllDownedInPlaceAt99"));
+        F.End();
+    }
+
+    // 18. HasOtherStandingParticipant(ExcludePlayerKey) -> bHasOtherStanding [Pure] (v1.3.0 coop BustBoth)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("HasOtherStandingParticipant"), Diag, {
+            FK2ParamSpec::In(TEXT("ExcludePlayerKey"), StrT),
+            FK2ParamSpec::Out(TEXT("bHasOtherStanding"), BoolT),
+        }, nullptr, NAME_None, FUNC_BlueprintPure);
+        F.Set(TEXT("bHasOtherStanding"), false);
+        FK2Val ExKey = F.Param(TEXT("ExcludePlayerKey"));
+        FK2Val GS = F.Call(UGameFunctionLibrary::StaticClass(), TEXT("GetFSDGameState"));
+        F.If(GS.IsValidObj(), [&] {
+            F.ForEach(F.ExtGet(GS, AFSDGameState::StaticClass(), TEXT("ActivePlayerCharacters")), [&](const FK2Val&, const FK2Val& Ch) {
+                F.If(Ch.IsValidObj(), [&] {
+                    FK2Val St = F.CallOn(Ch, APlayerCharacter::StaticClass(), TEXT("GetCurrentState"));
+                    F.If(St != F.Enum(StEnum, (int64)ECharacterState::PassedOut), [&] {
+                        FK2Val Key;
+                        F.SelfCall(TEXT("ResolvePlayerKeyForChar"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Out(Key, TEXT("PlayerKey")) });
+                        FK2Val Down, bPart;
+                        F.SelfCall(TEXT("IsPlayerDownedInGame"), { FK2Arg::Named(TEXT("PlayerKey"), Key), FK2Arg::Out(Down, TEXT("bIsDowned")) });
+                        FK2Val IsPart = F.BoolAnd(F.MapTryGet(F.Var(TEXT("PlayerParticipatedRoundByKey")), Key, bPart), bPart);
+                        F.If(F.BoolAnd(F.BoolAnd(Key != ExKey, !Down), IsPart), [&] {
+                            F.Set(TEXT("bHasOtherStanding"), true);
+                            F.Break();
+                        });
+                    });
+                });
+            });
+        });
+        F.End();
+    }
+
+    // 19. ApplyHeavyIntoxCardToOtherParticipants(ExcludePlayerKey) (v1.3.0 trick #15 card 201 to all participants)
+    {
+        FK2Builder F = FK2Builder::BeginFunction(GMBP, TEXT("ApplyHeavyIntoxCardToOtherParticipants"), Diag, {
+            FK2ParamSpec::In(TEXT("ExcludePlayerKey"), StrT),
+        });
+        FK2Val ExKey = F.Param(TEXT("ExcludePlayerKey"));
+        F.ForEach(F.MapKeys(F.Var(TEXT("PlayerParticipatedRoundByKey"))), [&](const FK2Val&, const FK2Val& PK) {
+            FK2Val bPart;
+            F.If(F.BoolAnd(F.BoolAnd(PK != ExKey, F.MapTryGet(F.Var(TEXT("PlayerParticipatedRoundByKey")), PK, bPart)), bPart), [&] {
+                FK2Val Cards, Sealed, Remain;
+                F.SelfCall(TEXT("GetPlayerHandArrays"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), PK),
+                    FK2Arg::Out(Cards,  TEXT("Cards")),
+                    FK2Arg::Out(Sealed, TEXT("Sealed")),
+                    FK2Arg::Out(Remain, TEXT("Remain")),
+                });
+                F.Local(TEXT("L_C"), Cards);
+                F.Local(TEXT("L_S"), Sealed);
+                F.Local(TEXT("L_R"), Remain);
+                F.IfElse(F.ArrLen(F.Var(TEXT("L_C"))) > 0, [&] {
+                    F.Local(TEXT("L_Pick"), K2Ops::RandomIntInRange(F, F.Int(0), F.ArrLen(F.Var(TEXT("L_C"))) - 1));
+                    F.ArrSet(F.Var(TEXT("L_C")), F.Var(TEXT("L_Pick")), F.Int(201),    true);
+                    F.ArrSet(F.Var(TEXT("L_S")), F.Var(TEXT("L_Pick")), F.Bool(false), true);
+                    F.ArrSet(F.Var(TEXT("L_R")), F.Var(TEXT("L_Pick")), F.Int(3),      true);
+                }, [&] {
+                    F.ArrAdd(F.Var(TEXT("L_C")), F.Int(201));
+                    F.ArrAdd(F.Var(TEXT("L_S")), F.Bool(false));
+                    F.ArrAdd(F.Var(TEXT("L_R")), F.Int(3));
+                });
+                F.SelfCall(TEXT("SetPlayerHandArrays"), {
+                    FK2Arg::Named(TEXT("PlayerKey"), PK),
+                    FK2Arg::Named(TEXT("Cards"),     F.Var(TEXT("L_C"))),
+                    FK2Arg::Named(TEXT("Sealed"),    F.Var(TEXT("L_S"))),
+                    FK2Arg::Named(TEXT("Remain"),    F.Var(TEXT("L_R"))),
+                });
+            });
+        });
         F.End();
     }
 }

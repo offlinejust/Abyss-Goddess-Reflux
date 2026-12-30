@@ -176,11 +176,33 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
                         F.If(Cat == 6, [&] { CheckAnyUnowned(true); });
 
                         // Cat 7: Silver -> Gold strict rig-wide progression (Silver after L1 -> CurLv>=2; Gold after L2 -> CurLv>=3 AND rig has Silver)
+                        // Duplicates story souls ONLY for dwarves who participated in the completed round (fallback to all PlayerKeys if no participation flags)
                         F.If(Cat == 7, [&] {
                             FK2Val IsSilver = RowN == F.Name(TEXT("DA_Soul_Special_Silver01"));
                             FK2Val IsGold   = RowN == F.Name(TEXT("DA_Soul_Special_Gold01"));
-                            F.If(F.BoolAnd(IsSilver, CurLv >= 2), [&] { CheckAnyUnowned(true); });
-                            F.If(F.BoolAnd(F.BoolAnd(IsGold, CurLv >= 3), F.Var(TEXT("L_RigHasSilver"))), [&] { CheckAnyUnowned(false); });
+                            auto CheckStoryUnowned = [&](bool bAllowEmpty) {
+                                F.DeclareLocal(TEXT("L_PartKeys"), StrArr);
+                                F.ArrClear(F.Var(TEXT("L_PartKeys")));
+                                F.ForEach(F.Var(TEXT("PlayerKeys")), [&](const FK2Val&, const FK2Val& PK) {
+                                    FK2Val bP;
+                                    F.If(F.BoolAnd(F.MapTryGet(F.ExtGet(GM, Cls.GM, TEXT("PlayerParticipatedRoundByKey")), PK, bP), bP), [&] {
+                                        F.ArrAdd(F.Var(TEXT("L_PartKeys")), PK);
+                                    });
+                                });
+                                F.If(F.ArrLen(F.Var(TEXT("L_PartKeys"))) == 0, [&] {
+                                    F.Set(TEXT("L_PartKeys"), F.Var(TEXT("PlayerKeys")));
+                                });
+                                F.IfElse(F.ArrLen(F.Var(TEXT("L_PartKeys"))) == 0, [&] {
+                                    if (bAllowEmpty) { F.Set(TEXT("bAdd"), true); }
+                                }, [&] {
+                                    F.ForEach(F.Var(TEXT("L_PartKeys")), [&](const FK2Val&, const FK2Val& PK) {
+                                        FK2Val Owned = F.SelfCall(TEXT("GetPlayerActiveSoulRows"), { FK2Arg::Named(TEXT("PlayerKey"), PK) });
+                                        F.If(!F.ArrContains(Owned, RowN), [&] { F.Set(TEXT("bAdd"), true); F.Break(); });
+                                    });
+                                });
+                            };
+                            F.If(F.BoolAnd(IsSilver, CurLv >= 2), [&] { CheckStoryUnowned(true); });
+                            F.If(F.BoolAnd(F.BoolAnd(IsGold, CurLv >= 3), F.Var(TEXT("L_RigHasSilver"))), [&] { CheckStoryUnowned(false); });
                         });
                     });
 

@@ -55,7 +55,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                         F.ExtSet(BC, C.Core, TEXT("FamCurrentAlcohol"), F.Var(TEXT("ClampedAlc")));
                         F.CallOn(BC, C.Core, TEXT("BumpTableStateRevision"));
                         F.SelfCall(TEXT("SyncDiegeticScreenState"));
-                        GMUpdateJukeboxAlcoholPhase(F, C.Jukebox, F.Var(TEXT("ClampedAlc")), FMax);
+                        GMUpdateJukeboxAlcoholPhase(F, C.Jukebox, C.Math, F.Var(TEXT("CurrentLevel")), F.Var(TEXT("ClampedAlc")), FMax);
                     });
                 }, [&] { F.Set(TEXT("bFamSoberingActive"), false); });
             });
@@ -207,7 +207,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
             F.IfAnd({ [&] { return BC.IsValidObj(); }, [&] { return F.ExtGet(BC, C.Core, TEXT("BattlePhase")) == 13; } }, [&] {
                 F.ExtSet(BC, C.Core, TEXT("LastRoundOutcome"), F.Int(0));
                 F.If(F.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence")); });
-                GMRestartRoundBGM(F, C.Jukebox, C.Core);
+                GMRestartRoundBGM(F, C.Jukebox, C.Core, C.Math);
                 F.CallOn(BC, C.Core, TEXT("EnterPlayDrinkToBoard"));
             });
         });
@@ -446,8 +446,7 @@ void AddGMRoundAndBarFunctions(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& D
                                                   !F.ExtGet(FB, C.Femme, TEXT("bExitCombatOnClipEnd"))),
                                         !F.ExtGet(FB, C.Femme, TEXT("bDefeatSequenceActive")));
             FK2Val NextLvl = F.Var(TEXT("CurrentLevel"));
-            FK2Val NextRnd = F.Var(TEXT("CurrentRound"));
-            FK2Val DarkStand = F.BoolOr(NextLvl == 4, F.BoolAnd(NextLvl >= 5, (NextRnd % 10) == 0));
+            FK2Val DarkStand = (((K2Ops::MaxInt(F, NextLvl, F.Int(1)) - 1) % 4) + 1) == 4;
             F.CallOn(FB, C.Femme, TEXT("SetDarkStandPose"), { FK2Arg::Named(TEXT("bDark"), DarkStand) });
             F.If(CanStand, [&] { F.CallOn(FB, C.Femme, TEXT("SetCombatMode"), { FK2Arg::Named(TEXT("bInCombat"), F.Bool(false)) }); });
         });

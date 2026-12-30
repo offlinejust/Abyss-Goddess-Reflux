@@ -264,7 +264,7 @@ bool BuildPlayerHUDAnimations(UWidgetBlueprint* WBP, const FHUDClasses& C, FK2Di
         });
         F.If(F.Var(TEXT("bPukeyKissVideoPlaying")), [&] {
             F.Set(TEXT("PukeyKissElapsed"), F.Var(TEXT("PukeyKissElapsed")) + F.Param(TEXT("DeltaSeconds")));
-            F.Local(TEXT("L_Frame"), FloorFloat(F, F.Var(TEXT("PukeyKissElapsed")) * 11.25f));
+            F.Local(TEXT("L_Frame"), FloorFloat(F, F.Var(TEXT("PukeyKissElapsed")) * 11.5385f));
             F.IfElse(F.Var(TEXT("L_Frame")) >= 120, [&] {
                 F.SelfCall(TEXT("StopPukeyKissVideo"));
             }, [&] {

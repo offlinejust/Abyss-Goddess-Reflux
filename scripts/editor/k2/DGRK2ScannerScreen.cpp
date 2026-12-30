@@ -16,6 +16,7 @@
 #include "Components/Image.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -23,9 +24,12 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "ActorFunctionLibrary.h"
+#include "FirstPersonStaticMeshComponent.h"
 #include "FirstPersonWidgetComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/Character.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -249,6 +253,29 @@ void AddShotGlassV12SCSAndVars(UBlueprint* BP, UWidgetBlueprint* ScannerWBP, USk
     InitScannerWC(TEXT("FPScannerWidget"), FPSkelNode, true);
     InitScannerWC(TEXT("TPScannerWidget"), TPSkelNode, false);
 
+    // v1.3.0 Engineer LaserPointer straight cyan laser beam attached to scanner body (rotates strictly with hand!)
+    UStaticMesh* CylSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    UMaterialInterface* LaserMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ScannerLaser.M_DGR_ScannerLaser"));
+    auto InitLaser = [&](const TCHAR* Name, USCS_Node* Parent, bool bFP) {
+        UClass* CompCls = bFP ? UFirstPersonStaticMeshComponent::StaticClass() : UStaticMeshComponent::StaticClass();
+        USCS_Node* N = DGRBP::AddSCSComponent(BP, CompCls, Name, Parent ? Parent : RootNode);
+        if (UStaticMeshComponent* C = Cast<UStaticMeshComponent>(N->ComponentTemplate)) {
+            if (CylSM) C->SetStaticMesh(CylSM);
+            if (LaserMat) C->SetMaterial(0, LaserMat);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetGenerateOverlapEvents(false);
+            C->SetCastShadow(false);
+            C->SetOnlyOwnerSee(bFP);
+            C->SetOwnerNoSee(!bFP);
+            C->SetRelativeLocation(FVector(0.0f, 76.0f, 11.0f));
+            C->SetRelativeRotation(FRotator(0.0f, 0.0f, 90.0f));
+            C->SetRelativeScale3D(FVector(0.008f, 0.008f, 1.45f));
+            C->SetVisibility(false, true);
+        }
+    };
+    InitLaser(TEXT("FPSkelLaser"), FPSkelNode, true);
+    InitLaser(TEXT("TPSkelLaser"), TPSkelNode, false);
+
     USCS_Node* FlyN = DGRBP::AddSCSComponent(BP, USkeletalMeshComponent::StaticClass(), TEXT("FlyShotMesh"), RootNode);
     if (USkeletalMeshComponent* C = Cast<USkeletalMeshComponent>(FlyN->ComponentTemplate)) {
         if (ShotMesh) C->SetSkeletalMesh(ShotMesh);
@@ -317,9 +344,10 @@ void EmitShotGlassV12Functions(UBlueprint* BP, UWidgetBlueprint* ScannerWBP, FK2
         F.Set(TEXT("bScoutGlassFlying"), true);
         FK2Val FM = F.Var(TEXT("FlyShotMesh"));
         F.If(FM.IsValidObj(), [&] {
+            // v1.3.0: Roll=180 matches upright SK_DGR_ShotGlass orientation in hands (fixes upside-down flying shot!)
             F.CallOn(FM, USceneComponent::StaticClass(), TEXT("K2_SetWorldLocationAndRotation"), {
                 FK2Arg::Named(TEXT("NewLocation"), StartLoc),
-                FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, F.Float(0.0f), F.Float(0.0f), F.Float(0.0f))),
+                FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, F.Float(0.0f), F.Float(0.0f), F.Float(180.0f))),
                 FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
                 FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
             });
@@ -396,6 +424,11 @@ void EmitSeatControllerClassHelpers(UBlueprint* BP, FK2Diag& Diag) {
         FK2Val IsChk2 = (BG == F.Name(TEXT("Check_2")));
         FK2Val AnyChk = F.BoolOr(F.BoolOr(BG == F.Name(TEXT("Check")), IsChk0), F.BoolOr(IsChk1, IsChk2));
         F.If(AnyChk, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Check"))); });
+        FK2Val IsCh0 = (BG == F.Name(TEXT("Cheers_0")));
+        FK2Val IsCh1 = (BG == F.Name(TEXT("Cheers_1")));
+        FK2Val IsCh2 = (BG == F.Name(TEXT("Cheers_2")));
+        FK2Val AnyCh = F.BoolOr(F.BoolOr(BG == F.Name(TEXT("Cheers")), IsCh0), F.BoolOr(IsCh1, IsCh2));
+        F.If(AnyCh, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Cheers"))); });
         F.If(Ch.IsValidObj(), [&] {
             FK2Val CID = F.Call(UActorFunctionLibrary::StaticClass(), TEXT("GetCharacterIDFromCharacter"), {
                 FK2Arg::Named(TEXT("Character"), Ch),
@@ -408,7 +441,11 @@ void EmitSeatControllerClassHelpers(UBlueprint* BP, FK2Diag& Diag) {
                     F.If(IsChk0, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Engineer_L"))); });
                     F.If(IsChk2, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Engineer_R"))); });
                 });
-                F.If(F.BoolAnd(BG == F.Name(TEXT("Cheers")),       K2Ops::StringContains(F, AID, F.Str(TEXT("Scout")))),  [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout"))); });
+                F.If(F.BoolAnd(AnyCh, K2Ops::StringContains(F, AID, F.Str(TEXT("Scout")))), [&] {
+                    F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout_C")));
+                    F.If(IsCh0, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout_L"))); });
+                    F.If(IsCh2, [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Scout_R"))); });
+                });
                 F.If(F.BoolAnd(BG == F.Name(TEXT("Breakthrough")), K2Ops::StringContains(F, AID, F.Str(TEXT("Gunner")))), [&] { F.Set(TEXT("L_Out"), F.Name(TEXT("Class_Gunner"))); });
             });
         });
@@ -435,6 +472,45 @@ void EmitSeatControllerClassHelpers(UBlueprint* BP, FK2Diag& Diag) {
         F.Set(TEXT("DelaySeconds"), F.Var(TEXT("L_Delay")));
         F.End();
     }
+}
+
+void EmitScoutCableAimV13(FK2Builder& F, const FK2Val& PropId) {
+    FK2Val IsScout = F.BoolOr(F.BoolOr(PropId == F.Name(TEXT("Class_Scout")),   PropId == F.Name(TEXT("Class_Scout_L"))),
+                              F.BoolOr(PropId == F.Name(TEXT("Class_Scout_C")), PropId == F.Name(TEXT("Class_Scout_R"))));
+    F.If(IsScout, [&] {
+        FK2Val CabMat = F.LoadAsset(F.Str(TEXT("/Game/WeaponsNTools/GrapplingGun/Materials/M_Grapplinggun_Cable.M_Grapplinggun_Cable")), UMaterialInterface::StaticClass());
+        FK2Val OffX   = K2Ops::SelectFloat(F, PropId == F.Name(TEXT("Class_Scout_L")), F.Float(-24.0f),
+                        K2Ops::SelectFloat(F, PropId == F.Name(TEXT("Class_Scout_R")), F.Float(24.0f), F.Float(0.0f)));
+        FK2Val Target = K2Ops::MakeVector(F, F.Float(2312.6f) + OffX, F.Float(-693.6f), F.Float(-599.7f));
+        for (int32 k = 0; k < 2; ++k) {
+            FK2Val Cab = F.Var(k == 0 ? TEXT("FPSkelCable") : TEXT("TPSkelCable"));
+            FK2Val Par = F.Var(k == 0 ? TEXT("FPSkelPropMesh") : TEXT("TPSkelPropMesh"));
+            F.If(CabMat.IsValidObj(), [&] {
+                F.CallOn(Cab, UPrimitiveComponent::StaticClass(), TEXT("SetMaterial"), { F.Int(0), CabMat });
+            });
+            FK2Val Start = F.CallOn(Par, USceneComponent::StaticClass(), TEXT("GetSocketLocation"), {
+                FK2Arg::Named(TEXT("InSocketName"), F.Name(TEXT("Muzzle"))),
+            });
+            FK2Val Mid = (Start + Target) * 0.5f;
+            FK2Val Dist = F.Call(UKismetMathLibrary::StaticClass(), TEXT("Vector_Distance"), {
+                FK2Arg::Named(TEXT("v1"), Start), FK2Arg::Named(TEXT("v2"), Target),
+            });
+            FK2Val Look = F.Call(UKismetMathLibrary::StaticClass(), TEXT("FindLookAtRotation"), {
+                FK2Arg::Named(TEXT("Start"), Start), FK2Arg::Named(TEXT("Target"), Target),
+            });
+            FK2Val Rot = K2Ops::MakeRotator(F, Look.Field(TEXT("Pitch")) - 90.0f, Look.Field(TEXT("Yaw")), Look.Field(TEXT("Roll")));
+            F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_SetWorldLocationAndRotation"), {
+                FK2Arg::Named(TEXT("NewLocation"), Mid),
+                FK2Arg::Named(TEXT("NewRotation"), Rot),
+                FK2Arg::Named(TEXT("bSweep"),      F.Bool(false)),
+                FK2Arg::Named(TEXT("bTeleport"),   F.Bool(true)),
+            });
+            F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("SetWorldScale3D"), {
+                FK2Arg::Named(TEXT("NewScale"), K2Ops::MakeVector(F, F.Float(0.022f), F.Float(0.022f), K2Ops::FMax(F, Dist / 100.0f, F.Float(0.10f)))),
+            });
+            K2Ops::SetComponentVisibility(F, Cab, F.Bool(true));
+        }
+    });
 }
 
 } // namespace DGRK2

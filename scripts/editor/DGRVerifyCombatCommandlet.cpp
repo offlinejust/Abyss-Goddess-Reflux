@@ -2,6 +2,7 @@
 #include "DGRVerifyStep2Souls.h"
 #include "DGRVerifyV1Fixes.h"
 #include "DGRVerifyV12.h"
+#include "DGRVerifyV13.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -1674,25 +1675,25 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                                           *GetObjProp<FName>(AVFemme, TEXT("LastVfxFlipbookRow")).ToString(),
                                           *GetObjProp<FString>(AVGM, TEXT("LastPlayedCombatSoundPath"))));
                 }
-                // Cheer AV -> Jukebox ActiveAlcoholPhase updates (34% -> 1, 67% -> 2)
+                // Cheer AV -> Jukebox ActiveAlcoholPhase updates (v1.3.0 L1 DGR thresholds: 7 -> phase 1, 14 -> phase 2)
                 {
                     SetObjBool(JB, TEXT("bDGRMusicActive"), true);
                     SetObjProp<int32>(JB, TEXT("ActiveLevel"), 1);
                     FBPFuncCall AV1(AVGM, TEXT("NotifyBattlePhaseAV"));
                     AV1.SetParam<FName>(TEXT("EventCode"), FName(TEXT("Cheer")));
-                    AV1.SetParam<int32>(TEXT("ParamA"), 5);
-                    AV1.SetParam<int32>(TEXT("ParamB"), 10);
+                    AV1.SetParam<int32>(TEXT("ParamA"), 7);
+                    AV1.SetParam<int32>(TEXT("ParamB"), 18);
                     AV1.Execute();
                     Check(GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase")) == 1,
-                          FString::Printf(TEXT("AV Cheer 50%% sets Jukebox phase 1 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
+                          FString::Printf(TEXT("AV Cheer L1 A7 sets Jukebox phase 1 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
 
                     FBPFuncCall AV2(AVGM, TEXT("NotifyBattlePhaseAV"));
                     AV2.SetParam<FName>(TEXT("EventCode"), FName(TEXT("Cheer")));
-                    AV2.SetParam<int32>(TEXT("ParamA"), 8);
-                    AV2.SetParam<int32>(TEXT("ParamB"), 10);
+                    AV2.SetParam<int32>(TEXT("ParamA"), 14);
+                    AV2.SetParam<int32>(TEXT("ParamB"), 18);
                     AV2.Execute();
                     Check(GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase")) == 2,
-                          FString::Printf(TEXT("AV Cheer 80%% sets Jukebox phase 2 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
+                          FString::Printf(TEXT("AV Cheer L1 A14 sets Jukebox phase 2 (got %d)"), GetObjProp<int32>(JB, TEXT("ActiveAlcoholPhase"))));
                 }
                 // RoundWin AV -> SW_DGR_me002 fanfare + original CS_Battle_Win.json overkill vs non-overkill pools
                 {
@@ -1731,8 +1732,8 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                     const FCheerCase Cases[] = {
                         { 4, 1,  10, TEXT("DA_FamAnim_Cheer_C_00") },
                         { 5, 1,  10, TEXT("DA_FamAnim_Cheer_A_00") },
-                        { 5, 1,  36, TEXT("DA_FamAnim_Cheer_B_00") },
-                        { 5, 10, 10, TEXT("DA_FamAnim_Cheer_C_00") },
+                        { 6, 1,  80, TEXT("DA_FamAnim_Cheer_B_00") },
+                        { 8, 1,  10, TEXT("DA_FamAnim_Cheer_C_00") },
                     };
                     for (const FCheerCase& CC : Cases) {
                         SetObjProp<int32>(AVCore, TEXT("CurrentLevel"), CC.Lvl);
@@ -2317,13 +2318,13 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 CheckClip(TEXT("Idle"), 3, 41, 1, TEXT("DA_FamAnim_Idle_B_00"));
                 CheckClip(TEXT("Idle"), 4, 0, 1, TEXT("DA_FamAnim_Idle_C_03"));
                 CheckClip(TEXT("Idle"), 4, 36, 1, TEXT("DA_FamAnim_Idle_C_01"));
-                CheckClip(TEXT("Idle"), 5, 0, 10, TEXT("DA_FamAnim_Idle_C_03"));
+                CheckClip(TEXT("Idle"), 8, 0, 1, TEXT("DA_FamAnim_Idle_C_03"));
                 CheckClip(TEXT("DrinkStrong"), 2, 30, 1, TEXT("DA_FamAnim_Drink_Strong_B_00"));
                 CheckClip(TEXT("Puke"), 1, 0, 1, TEXT("DA_FamAnim_Puke_00"));
                 CheckClip(TEXT("Puke"), 2, 0, 1, TEXT("DA_FamAnim_Puke_01"));
                 CheckClip(TEXT("Puke"), 3, 0, 1, TEXT("DA_FamAnim_Puke_02"));
                 CheckClip(TEXT("Puke"), 4, 0, 1, TEXT("DA_FamAnim_Puke_04"));
-                CheckClip(TEXT("Puke"), 5, 0, 10, TEXT("DA_FamAnim_Idle_C_04"));
+                CheckClip(TEXT("Puke"), 8, 0, 1, TEXT("DA_FamAnim_Puke_04"));
                 CheckClip(TEXT("Win"), 1, 0, 1, TEXT("DA_FamAnim_Win_01"));
 
                 FBPFuncCall NormP(FmT, TEXT("StartNormalDefeatPuke"));
@@ -3439,6 +3440,9 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
 
     // v1.2.0: Boris mask, Class Tricks, 3P SlotGroups, PukeyKiss SubUV, Discard counter, Breakthrough/Bell/Lust
     Failures += DGRVerifyV12::RunAll(World, GMissingFuncCalls);
+
+    // v1.3.0: Level 5+, BGM phases, Backroom/MC, Scout/Engineer aim+laser, PukeyKiss 12.25s, Coop, Flashback Mist
+    Failures += DGRVerifyV13::RunAll(World, GMissingFuncCalls);
 
     Check(ArrayCap.AccessedNoneWarnings == 0,
           FString::Printf(TEXT("Zero LogScript Accessed None warnings (got %d)"), ArrayCap.AccessedNoneWarnings));
