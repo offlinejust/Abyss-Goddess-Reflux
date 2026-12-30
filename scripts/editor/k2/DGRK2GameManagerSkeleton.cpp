@@ -330,7 +330,7 @@ bool FinalizeGameManager(const FGameManagerBuildContext& Ctx, FString& OutErr) {
     AddGMRoundAndBarFunctions(GMBP, C, Diag);
     AddGMCoreAndEventGraph(GMBP, C, Diag);
     DGRK2::AddDevCheatServerHandlersOnGM(GMBP, C.Core, C.Seat, C.Bridge, Diag);
-    DGRK2::AddChatCommandsOnGM(GMBP, C.Core, C.Seat, C.Bridge, Diag);
+    DGRK2::AddChatCommandsOnGM(GMBP, C.Core, C.Seat, C.Bridge, C.SoulMgr, Diag);
     if (Diag.HasErrors()) { OutErr = Diag.FormatSummary(); return false; }
 
     if (!DGRK2::AddCombatAndEconomyServerHandlers(GMBP, C.Core, C.Seat, C.Bridge, C.Math, C.Counter, OutErr)) return false;

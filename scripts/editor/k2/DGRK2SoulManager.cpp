@@ -94,6 +94,10 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     AddStub(TEXT("GetPlayerVictoryCoinMult"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) }, &FloatT);
     AddStub(TEXT("OnIntermissionStarted"), {});
     AddStub(TEXT("SpawnOrQueueCursedSoul"), { FK2ParamSpec::Out(TEXT("AssignedSpot"), IntT) });
+    AddStub(TEXT("SpawnSpecificSoulDev"), {
+        FK2ParamSpec::In(TEXT("RowName"),       NameT),
+        FK2ParamSpec::Out(TEXT("AssignedSpot"), IntT),
+    });
     AddStub(TEXT("TryPurchaseSoul"), {
         FK2ParamSpec::In(TEXT("PlayerKey"),        StrT),
         FK2ParamSpec::In(TEXT("RequesterPS"),      PSType),
@@ -106,6 +110,7 @@ UBlueprint* CreateSoulAndRabbitManagerSkeleton(FString& OutErr) {
     });
     AddStub(TEXT("OnNewRoundStarting"), {});
     AddStub(TEXT("OnRoundEndedCleanup"), {});
+    AddStub(TEXT("DespawnAllSoulsAndRabbit"), {});
     AddStub(TEXT("ApplyActivePlayerBonusesToBattleCore"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
     AddStub(TEXT("SyncPlayerBridgeSoulCSVs"), { FK2ParamSpec::In(TEXT("PlayerKey"), StrT) });
     AddStub(TEXT("ResetForNewRun"), {});

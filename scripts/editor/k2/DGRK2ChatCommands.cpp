@@ -19,7 +19,7 @@ namespace DGRK2 {
 
 using namespace K2Ops;
 
-void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass, UClass* BridgeClass, FK2Diag& Diag) {
+void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass, UClass* BridgeClass, UClass* SoulMgrClass, FK2Diag& Diag) {
     (void)CoreClass;
     (void)SeatClass;
     const FEdGraphPinType StrT = FK2Emitter::PinString();
@@ -78,7 +78,7 @@ void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass,
                 Ev.IfElse(IsHelp, [&] {
                     Ev.SelfCall(TEXT("SendGreenChat"), {
                         FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(
-                            u8"Команды AGR: /agr help | /agr dev (хост: вкл/выкл DEV-кнопки) | /agr card <1-10> | /agr coins | /agr fam99 | /agr alc5 | /agr liver"))),
+                            u8"Команды AGR: /agr help | /agr dev | /agr card <1-10> | /agr coins | /agr fam99 | /agr alc5 | /agr liver | /agr soul <lust|silver|gold|cursed|beer|max|rank|common|clear>"))),
                     });
                 }, [&] {
                     FK2Val IsAgrCmd = Ev.Call(UKismetStringLibrary::StaticClass(), TEXT("StartsWith"), {
@@ -181,6 +181,58 @@ void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass,
                                         });
                                     });
                                 }
+                                struct FDevSoulAlias { const TCHAR* En; const char* RuUtf8; const TCHAR* Row; const char* LabelUtf8; };
+                                static const FDevSoulAlias DevSouls[] = {
+                                    { TEXT("/agr soul lust"),   u8"/agr soul похоть",    TEXT("DA_Soul_Unique_Lust01"),    u8"Душа Похоти" },
+                                    { TEXT("/agr soul silver"), u8"/agr soul серебро",   TEXT("DA_Soul_Special_Silver01"), u8"Серебряный ключ" },
+                                    { TEXT("/agr soul gold"),   u8"/agr soul золото",    TEXT("DA_Soul_Special_Gold01"),   u8"Золотой ключ" },
+                                    { TEXT("/agr soul cursed"), u8"/agr soul проклятая", TEXT("DA_Soul_Unique_Ice01"),     u8"Проклятая душа" },
+                                    { TEXT("/agr soul beer"),   u8"/agr soul пиво",      TEXT("DA_Soul_Unique_Pride01"),   u8"Душа нового пива" },
+                                    { TEXT("/agr soul max"),    u8"/agr soul предел",    TEXT("DA_Soul_Unique_Charity01"), u8"Душа предела опьянения (+5)" },
+                                    { TEXT("/agr soul rank"),   u8"/agr soul ранг",      TEXT("DA_Soul_Unique_Dareka01"),  u8"Душа ранга карт" },
+                                    { TEXT("/agr soul common"), u8"/agr soul обычная",   TEXT("DA_Soul_Common_Blessed01"), u8"Обычная душа (Благословение)" },
+                                };
+                                for (const FDevSoulAlias& DS : DevSouls) {
+                                    Ev.If(Ev.BoolOr(Cmd == Ev.Str(DS.En), Cmd == Ev.Str(UTF8_TO_TCHAR(DS.RuUtf8))), [&] {
+                                        Ev.Set(TEXT("L_Handled"), true);
+                                        FK2Val SM = Ev.Var(TEXT("SoulAndRabbitManager"));
+                                        Ev.IfElse(SM.IsValidObj(), [&] {
+                                            FK2Val Sp;
+                                            Ev.CallOn(SM, SoulMgrClass, TEXT("SpawnSpecificSoulDev"), {
+                                                FK2Arg::Named(TEXT("RowName"), Ev.Name(DS.Row)),
+                                                FK2Arg::Out(Sp, TEXT("AssignedSpot")),
+                                            });
+                                            Ev.IfElse(Sp >= 0, [&] {
+                                                Ev.SelfCall(TEXT("SendGreenChat"), {
+                                                    FK2Arg::Named(TEXT("Text"), Ev.Str(FString::Printf(TEXT("%s: %s (%s #"),
+                                                        UTF8_TO_TCHAR(u8"Чит выполнен: заспавнена"), UTF8_TO_TCHAR(DS.LabelUtf8), UTF8_TO_TCHAR(u8"спот"))) + IntToString(Ev, Sp) + Ev.Str(TEXT(")."))),
+                                                });
+                                            }, [&] {
+                                                Ev.SelfCall(TEXT("SendGreenChat"), {
+                                                    FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Нет свободных спотов для душ. Очистите их: /agr soul clear"))),
+                                                });
+                                            });
+                                        }, [&] {
+                                            Ev.SelfCall(TEXT("SendGreenChat"), {
+                                                FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Менеджер душ ещё не инициализирован."))),
+                                            });
+                                        });
+                                    });
+                                }
+                                Ev.If(Ev.BoolOr(Cmd == Ev.Str(TEXT("/agr soul clear")), Cmd == Ev.Str(UTF8_TO_TCHAR(u8"/agr soul очистить"))), [&] {
+                                    Ev.Set(TEXT("L_Handled"), true);
+                                    FK2Val SM = Ev.Var(TEXT("SoulAndRabbitManager"));
+                                    Ev.IfElse(SM.IsValidObj(), [&] {
+                                        Ev.CallOn(SM, SoulMgrClass, TEXT("DespawnAllSoulsAndRabbit"));
+                                        Ev.SelfCall(TEXT("SendGreenChat"), {
+                                            FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Чит выполнен: все заспавненные души удалены."))),
+                                        });
+                                    }, [&] {
+                                        Ev.SelfCall(TEXT("SendGreenChat"), {
+                                            FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Менеджер душ ещё не инициализирован."))),
+                                        });
+                                    });
+                                });
                                 Ev.If(!Ev.Var(TEXT("L_Handled")), [&] {
                                     Ev.SelfCall(TEXT("SendGreenChat"), {
                                         FK2Arg::Named(TEXT("Text"), Ev.Str(UTF8_TO_TCHAR(u8"Неизвестная команда. Введите /agr help"))),
