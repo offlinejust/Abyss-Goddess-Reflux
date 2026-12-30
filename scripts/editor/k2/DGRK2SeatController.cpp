@@ -149,6 +149,8 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
     AddV(TEXT("LastFPMontageLength"),       FloatT,  TEXT("0.0"));
     AddV(TEXT("LastTPMontageLength"),       FloatT,  TEXT("0.0"));
     AddV(TEXT("SitMontagePath"),            StrT,    TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_Sit_Montage.3P_DGR_Sit_Montage"));
+    AddV(TEXT("CachedSitMontage"),          FK2Emitter::PinObject(UAnimMontage::StaticClass()));
+    AddV(TEXT("CachedPukeyKissMontage"),    FK2Emitter::PinObject(UAnimMontage::StaticClass()));
     AddV(TEXT("SitPoseApplyCount"),         IntT,    TEXT("0"));
     AddV(TEXT("DrinkingPlayRate"),          FloatT,  TEXT("1.0"));
     AddV(TEXT("CheersPlayRate"),            FloatT,  TEXT("1.0"));
@@ -165,7 +167,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         return nullptr;
     }
 
-    // 0. Play3PSitPoseLocal(TargetChar, bSitDown) — plays Codex 3P_DGR_Sit_Montage on DefaultSlot (holds last frame)
+    // 0. Play3PSitPoseLocal(TargetChar, bSitDown) — plays Codex 3P_DGR_Sit_Montage on Idle slot (zero per-tick LoadAsset_Blocking)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("Play3PSitPoseLocal"), Diag, {
             FK2ParamSpec::In(TEXT("TargetChar"), CharT),
@@ -175,25 +177,25 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         F.If(Ch.IsValidObj(), [&] {
             FK2Val TPMesh = F.ExtGet(Ch, ACharacter::StaticClass(), TEXT("Mesh"));
             F.If(TPMesh.IsValidObj(), [&] {
-                F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
-                    F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
-                           static_cast<int64>(EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones)));
-                F.If(!F.Param(TEXT("bSitDown")), [&] {
-                    F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
-                        F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
-                               static_cast<int64>(EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered)));
+                F.If(!F.Var(TEXT("CachedSitMontage")).IsValidObj(), [&] {
+                    F.Set(TEXT("CachedSitMontage"), F.LoadAsset(F.Var(TEXT("SitMontagePath")), UAnimMontage::StaticClass()));
                 });
-                FK2Val Anim = F.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
-                FK2Val SitM = F.LoadAsset(F.Var(TEXT("SitMontagePath")), UAnimMontage::StaticClass());
+                F.If(!F.Var(TEXT("CachedPukeyKissMontage")).IsValidObj(), [&] {
+                    F.Set(TEXT("CachedPukeyKissMontage"), F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage")), UAnimMontage::StaticClass()));
+                });
+                FK2Val Anim  = F.CallOn(TPMesh, USkeletalMeshComponent::StaticClass(), TEXT("GetAnimInstance"));
+                FK2Val SitM  = F.Var(TEXT("CachedSitMontage"));
+                FK2Val Pk3PM = F.Var(TEXT("CachedPukeyKissMontage"));
                 F.IfAnd({ [&] { return Anim.IsValidObj(); }, [&] { return SitM.IsValidObj(); } }, [&] {
                     F.IfElse(F.Param(TEXT("bSitDown")), [&] {
-                        // Use Montage_IsActive (NOT Montage_IsPlaying!) so hold-last-frame 3P_DGR_Sit_Montage stays held at 0.8s instead of restarting from standing frame 0!
                         FK2Val SitActive = F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsActive"), { SitM });
-                        FK2Val Pk3PM = F.LoadAsset(F.Str(TEXT("/Game/DGR_Mod/Animations/TP/3P_DGR_ChainBreak_CountertopKiss_Montage.3P_DGR_ChainBreak_CountertopKiss_Montage")), UAnimMontage::StaticClass());
                         FK2Val PkPlaying = F.Select(Pk3PM.IsValidObj(), BoolT,
                             [&] { return F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_IsActive"), { Pk3PM }); },
                             [&] { return F.Bool(false); });
                         F.If(!F.BoolOr(SitActive, PkPlaying), [&] {
+                            F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
+                                F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
+                                       static_cast<int64>(EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones)));
                             F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Play"), {
                                 FK2Arg::Named(TEXT("MontageToPlay"),    SitM),
                                 FK2Arg::Named(TEXT("InPlayRate"),       F.Float(1.0f)),
@@ -202,6 +204,9 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
                             F.Set(TEXT("SitPoseApplyCount"), F.Var(TEXT("SitPoseApplyCount")) + 1);
                         });
                     }, [&] {
+                        F.ExtSet(TPMesh, USkinnedMeshComponent::StaticClass(), TEXT("VisibilityBasedAnimTickOption"),
+                            F.Enum(StaticEnum<EVisibilityBasedAnimTickOption>(),
+                                   static_cast<int64>(EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered)));
                         F.CallOn(Anim, UAnimInstance::StaticClass(), TEXT("Montage_Stop"), {
                             FK2Arg::Named(TEXT("InBlendOutTime"), F.Float(0.22f)),
                             FK2Arg::Named(TEXT("Montage"),        SitM),
@@ -235,6 +240,7 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
         });
         R.Set(TEXT("LastSeatedCharacter"), Ch);
         R.If(Ch.IsValidObj(), [&] {
+            EmitSeatMovementLock(R, Ch, true);
             R.SelfCall(TEXT("Play3PSitPoseLocal"), { FK2Arg::Named(TEXT("TargetChar"), Ch), FK2Arg::Named(TEXT("bSitDown"), R.Bool(true)) });
             R.If(R.Var(TEXT("RepChoiceGestureId")) != R.Name(NAME_None), [&] {
                 R.SelfCall(TEXT("PlayGestureMontagesLocal"), { FK2Arg::Named(TEXT("GestureId"), R.Var(TEXT("RepChoiceGestureId"))) });
@@ -245,7 +251,6 @@ UBlueprint* BuildSeatControllerBlueprint(UBlueprint* ShotGlassBP, UBlueprint* In
             FK2Val LocalPawn = R.CallOn(PC, AController::StaticClass(), TEXT("K2_GetPawn"));
             FK2Val IsLocal = R.BoolAnd(Ch.IsValidObj(), LocalPawn == Ch);
             R.IfElse(IsLocal, [&] {
-                EmitSeatMovementLock(R, Ch, true);
                 // Snap client AutonomousProxy pawn locally to exact seat transform (OnRep_ReplicatedMovement is skipped for AutonomousProxy!)
                 R.CallOn(Ch, AActor::StaticClass(), TEXT("K2_SetActorLocationAndRotation"), {
                     FK2Arg::Named(TEXT("NewLocation"), R.Var(TEXT("SeatLocation"))),

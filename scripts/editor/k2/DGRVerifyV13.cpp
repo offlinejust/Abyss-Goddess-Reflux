@@ -258,6 +258,12 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
         }
     }
 
+    if (UClass* SeatCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SeatController.BP_DGR_SeatController_C"))) {
+        Check(SeatCls->FindPropertyByName(TEXT("CachedSitMontage")) != nullptr &&
+              SeatCls->FindPropertyByName(TEXT("CachedPukeyKissMontage")) != nullptr,
+              TEXT("v1.3.2 SeatController: caches Sit/PukeyKiss montages (no per-tick LoadAsset_Blocking)"));
+    }
+
     return Failures;
 }
 
