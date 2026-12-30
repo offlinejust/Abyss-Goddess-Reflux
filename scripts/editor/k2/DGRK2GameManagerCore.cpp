@@ -1,7 +1,9 @@
 #include "DGRK2GameManagerInternal.h"
 
 #include "BarMenuWidget.h"
+#include "CommunicationComponent.h"
 #include "Components/SceneComponent.h"
+#include "DialogDataAsset.h"
 #include "FSDPlayerController.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameStateBase.h"
@@ -616,12 +618,16 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_ShowBackroomEasterEggSub"), Diag, {}, kNetMcRel);
         FK2Val Cult = Ev.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentCulture"));
         FK2Val IsRu = K2Ops::StringContains(Ev, Cult, Ev.Str(TEXT("ru")));
-        Ev.SelfCall(TEXT("DispatchNativeFemmeSubtitle"), {
-            FK2Arg::Named(TEXT("InSpeaker"),  K2Ops::SelectString(Ev, IsRu, Ev.Str(UTF8_TO_TCHAR(u8"ЦЕНТР УПРАВЛЕНИЯ")), Ev.Str(TEXT("MISSION CONTROL")))),
-            FK2Arg::Named(TEXT("InText"),     K2Ops::SelectString(Ev, IsRu,
-                Ev.Str(UTF8_TO_TCHAR(u8"Отставить, шахтёры! Руководство запрещает флирт и любые контакты с персоналом бара, особенно когда он без сознания в подсобке. Вернитесь к работе!")),
-                Ev.Str(TEXT("Stand down, miners! Management strictly prohibits fraternizing with bar staff, especially while they are passed out in the backroom. Get back to work!")))),
-            FK2Arg::Named(TEXT("InDuration"), Ev.Float(7.5f)),
+        FK2Val DialogPath = K2Ops::SelectString(Ev, IsRu,
+            Ev.Str(TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_RU.DA_DGR_MC_BackroomFlirt_RU")),
+            Ev.Str(TEXT("/Game/DGR_Mod/Audio/VO/DA_DGR_MC_BackroomFlirt_EN.DA_DGR_MC_BackroomFlirt_EN")));
+        FK2Val DA = Ev.LoadAsset(DialogPath, UDialogDataAsset::StaticClass());
+        Ev.If(DA.IsValidObj(), [&] {
+            // Canonical vanilla DRG Mission Control transmission (portrait frame + voice + text)
+            Ev.Call(UCommunicationComponent::StaticClass(), TEXT("MissionShoutLocally"), {
+                FK2Arg::Named(TEXT("WorldContext"), Ev.Self()),
+                FK2Arg::Named(TEXT("NewShout"),     DA),
+            });
         });
         Ev.End();
     }
@@ -640,11 +646,6 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
             Ev.ExtSet(FB, C.Femme, TEXT("bBackroomEasterEggUsed"), Ev.Bool(true));
             Ev.CallOn(Ev.ExtGet(FB, C.Femme, TEXT("BackroomUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), {
                 FK2Arg::Named(TEXT("CanUse"), Ev.Bool(false)),
-            });
-            Ev.SelfCall(TEXT("Multicast_PlayCombatAudio"), {
-                FK2Arg::Named(TEXT("SoundAssetPath"), Ev.Str(TEXT("/Game/DGR_Mod/Audio/VO/VO_MC_BackroomFlirt.VO_MC_BackroomFlirt"))),
-                FK2Arg::Named(TEXT("bIs2D"),          Ev.Bool(true)),
-                FK2Arg::Named(TEXT("StartTime"),      Ev.Float(0.0f)),
             });
             Ev.SelfCall(TEXT("Multicast_ShowBackroomEasterEggSub"));
         });

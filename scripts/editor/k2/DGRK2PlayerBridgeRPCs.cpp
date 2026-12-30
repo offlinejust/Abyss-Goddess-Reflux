@@ -270,10 +270,24 @@ bool AddPlayerBridgeRPCsAndOnReps(
                 FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("soul"))),
             });
         });
-        FK2Val SRW = Ev.Var(TEXT("SoulReplaceHUDWidget"));
-        Ev.If(SRW.IsValidObj(), [&] {
-            Ev.CallOn(SRW, SoulRepClass, TEXT("StartFlashbackMist"), {
-                FK2Arg::Named(TEXT("SoulRowName"), Ev.Param(TEXT("SoulRowName"))),
+        // Ensure SoulReplaceHUDWidget exists & is in viewport even for free-slot story soul absorption (no replace modal opened)
+        Ev.TryCast(Ev.Call(AActor::StaticClass(), TEXT("GetOwner")), APlayerController::StaticClass(), [&](const FK2Val& PC) {
+            Ev.If(Ev.CallOn(PC, AController::StaticClass(), TEXT("IsLocalController")), [&] {
+                Ev.If(!Ev.Var(TEXT("SoulReplaceHUDWidget")).IsValidObj(), [&] {
+                    Ev.TryCast(Ev.CreateWidget(SoulRepClass, PC), SoulRepClass, [&](const FK2Val& W) {
+                        Ev.Set(TEXT("SoulReplaceHUDWidget"), W);
+                        Ev.ExtSet(W, SoulRepClass, TEXT("OwningBridge"), Ev.Self());
+                    });
+                });
+                FK2Val SRW = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+                Ev.If(SRW.IsValidObj(), [&] {
+                    Ev.If(!Ev.CallOn(SRW, UUserWidget::StaticClass(), TEXT("IsInViewport")), [&] {
+                        Ev.CallOn(SRW, UUserWidget::StaticClass(), TEXT("AddToViewport"), { FK2Arg::Named(TEXT("ZOrder"), Ev.Int(90)) });
+                    });
+                    Ev.CallOn(SRW, SoulRepClass, TEXT("StartFlashbackMist"), {
+                        FK2Arg::Named(TEXT("SoulRowName"), Ev.Param(TEXT("SoulRowName"))),
+                    });
+                });
             });
         });
         Ev.End();
