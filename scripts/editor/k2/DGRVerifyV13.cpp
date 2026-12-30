@@ -210,13 +210,52 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
               TEXT("v1.3 Flashback: W_DGR_SoulReplaceHUD declares mist state & unskippable flashback functions"));
     }
 
-    // 6. Coop BustBoth, card 201 to all participants, and Backroom MC easter egg on GameManager
+    // 6. Coop BustBoth, card 201 to all participants, Backroom MC easter egg, and DEV /agr soul spawn
     if (UClass* GMCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_GameManager.BP_DGR_GameManager_C"))) {
         Check(GMCls->FindFunctionByName(TEXT("HasOtherStandingParticipant")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("ApplyHeavyIntoxCardToOtherParticipants")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("HandleBackroomEasterEggUsed")) != nullptr &&
               GMCls->FindFunctionByName(TEXT("Multicast_ShowBackroomEasterEggSub")) != nullptr,
               TEXT("v1.3 GameManager: coop BustBoth, card 201 broadcast, and Backroom MC easter egg wired"));
+    }
+    if (UClass* SMCls = LoadClass<AActor>(nullptr, TEXT("/Game/DGR_Mod/Core/BP_DGR_SoulAndRabbitManager.BP_DGR_SoulAndRabbitManager_C"))) {
+        Check(SMCls->FindFunctionByName(TEXT("SpawnSpecificSoulDev")) != nullptr &&
+              SMCls->FindFunctionByName(TEXT("DespawnAllSoulsAndRabbit")) != nullptr,
+              TEXT("v1.3.1 SoulManager: SpawnSpecificSoulDev & DespawnAllSoulsAndRabbit declared"));
+        if (World) {
+            FActorSpawnParameters SpParams;
+            SpParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            if (AActor* SM = World->SpawnActor<AActor>(SMCls, FTransform::Identity, SpParams)) {
+                auto GetSpotCount = [&]() -> int32 {
+                    if (FArrayProperty* ArrProp = CastField<FArrayProperty>(SMCls->FindPropertyByName(TEXT("SpawnedSoulSpots")))) {
+                        FScriptArrayHelper Helper(ArrProp, ArrProp->ContainerPtrToValuePtr<void>(SM));
+                        return Helper.Num();
+                    }
+                    return -1;
+                };
+                FV13Call SpawnValid(SM, TEXT("SpawnSpecificSoulDev"), OutMissingFuncCalls);
+                SpawnValid.Set<FName>(TEXT("RowName"), FName(TEXT("DA_Soul_Unique_Lust01")));
+                SpawnValid.Execute();
+                const int32 ValidSpot = SpawnValid.Get<int32>(TEXT("AssignedSpot"));
+                Check(ValidSpot == 0 && GetSpotCount() == 1,
+                      FString::Printf(TEXT("v1.3.1 SoulManager: SpawnSpecificSoulDev(Lust01) -> spot %d, spots=%d"), ValidSpot, GetSpotCount()));
+
+                FV13Call SpawnBad(SM, TEXT("SpawnSpecificSoulDev"), OutMissingFuncCalls);
+                SpawnBad.Set<FName>(TEXT("RowName"), FName(TEXT("DA_Soul_NonExistent_Test")));
+                SpawnBad.Execute();
+                const int32 BadSpot = SpawnBad.Get<int32>(TEXT("AssignedSpot"));
+                Check(BadSpot == -1 && GetSpotCount() == 1,
+                      FString::Printf(TEXT("v1.3.1 SoulManager: SpawnSpecificSoulDev(invalid) -> spot %d, spots=%d"), BadSpot, GetSpotCount()));
+
+                FV13Call ClearCall(SM, TEXT("DespawnAllSoulsAndRabbit"), OutMissingFuncCalls);
+                ClearCall.Execute();
+                Check(GetSpotCount() == 0,
+                      FString::Printf(TEXT("v1.3.1 SoulManager: DespawnAllSoulsAndRabbit clears spots -> %d"), GetSpotCount()));
+                SM->Destroy();
+            } else {
+                Check(false, TEXT("v1.3.1 SoulManager: failed to spawn BP_DGR_SoulAndRabbitManager for runtime test"));
+            }
+        }
     }
 
     return Failures;

@@ -278,6 +278,41 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.End();
     }
 
+    // 3b. SpawnSpecificSoulDev(RowName) -> AssignedSpot: int32 (v1.3.1 DEV /agr soul <type>)
+    {
+        RemoveExistingFunctionGraph(BP, TEXT("SpawnSpecificSoulDev"));
+        FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnSpecificSoulDev"), Diag, {
+            FK2ParamSpec::In(TEXT("RowName"),       NameT),
+            FK2ParamSpec::Out(TEXT("AssignedSpot"), IntT),
+        });
+        F.Set(TEXT("AssignedSpot"), -1);
+        FK2Val RowN = F.Param(TEXT("RowName"));
+        FK2Val bF, Price, bCur, bSG;
+        F.Call(Cls.Catalog, TEXT("GetSoulSpec"), {
+            FK2Arg::Named(TEXT("SoulRowName"),     RowN),
+            FK2Arg::Out(bF,    TEXT("bFound")),
+            FK2Arg::Out(Price, TEXT("Price")),
+            FK2Arg::Out(bCur,  TEXT("bIsCursed")),
+            FK2Arg::Out(bSG,   TEXT("bIsSilverOrGold")),
+        });
+        F.If(bF, [&] {
+            F.ForRange(F.Int(0), F.Int(8), [&](const FK2Val& Sp) {
+                F.If(!F.ArrContains(F.Var(TEXT("SpawnedSoulSpots")), Sp), [&] {
+                    F.SelfCall(TEXT("SpawnSoulAtSpot"), {
+                        FK2Arg::Named(TEXT("RowName"),         RowN),
+                        FK2Arg::Named(TEXT("Price"),           Price),
+                        FK2Arg::Named(TEXT("SpotIndex"),       Sp),
+                        FK2Arg::Named(TEXT("bIsCursed"),       bCur),
+                        FK2Arg::Named(TEXT("bIsSilverOrGold"), bSG),
+                    });
+                    F.Set(TEXT("AssignedSpot"), Sp);
+                    F.Break();
+                });
+            });
+        });
+        F.End();
+    }
+
     // 4. SpawnRabbitAtSpot(SpotIndex) -> AActor* (with vertical LineTrace snap)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("SpawnRabbitAtSpot"), Diag,
@@ -340,6 +375,7 @@ void BuildSoulManagerSpawningAndLifecycle(UBlueprint* BP, const FSoulManagerClas
         F.End();
     }
     {
+        RemoveExistingFunctionGraph(BP, TEXT("DespawnAllSoulsAndRabbit"));
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("DespawnAllSoulsAndRabbit"), Diag);
         F.ForEach(F.Var(TEXT("SpawnedSoulActors")), [&](const FK2Val&, const FK2Val& A) {
             F.If(A.IsValidObj(), [&] { F.CallOn(A, AActor::StaticClass(), TEXT("DestroyActor")); });
