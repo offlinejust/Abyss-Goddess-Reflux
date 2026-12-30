@@ -142,7 +142,14 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
             F.IfElse(F.ExtGet(BC, CoreClass, TEXT("bTwoHandsActive")), [&] {
                 PlaySeatGestureV12(F, SeatClass, TEXT("Cheers_Both"), true);
             }, [&] {
-                PlaySeatGestureV12(F, SeatClass, TEXT("Cheers"), true);
+                FK2Val PP0 = F.ExtGet(BC, CoreClass, TEXT("PlayerPickedGlass0"));
+                FK2Val CheersGest = K2Ops::StringToName(F, K2Ops::SelectString(F, PP0 == 0, F.Str(TEXT("Cheers_0")),
+                    K2Ops::SelectString(F, PP0 == 2, F.Str(TEXT("Cheers_2")), F.Str(TEXT("Cheers_1")))));
+                F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
+                    F.CallOn(F.Var(TEXT("SeatController")), SeatClass, TEXT("Multicast_PlayDGRGesture"), {
+                        FK2Arg::Named(TEXT("GestureId"), CheersGest), FK2Arg::Named(TEXT("bShowShotGlass"), F.Bool(true)),
+                    });
+                });
                 F.If(F.Var(TEXT("SeatController")).IsValidObj(), [&] {
                     FK2Val SCh = F.ExtGet(F.Var(TEXT("SeatController")), SeatClass, TEXT("SeatedCharacter"));
                     F.If(SCh.IsValidObj(), [&] {
@@ -174,8 +181,8 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
             F.Set(TEXT("L_Has14"), H14);
         });
         FK2Val Has14    = F.Var(TEXT("L_Has14"));
-        FK2Val IsL4Or10 = F.BoolOr(Lvl == 4, F.BoolAnd(Lvl >= 5, (Rnd % 10) == 0));
-        FK2Val IsFinalC = F.BoolAnd(IsL4Or10, F.BoolAnd(PA >= MaxA, F.BoolOr(!Has14, PA >= (MaxA + 10))));
+        FK2Val IsTheme4 = (((K2Ops::MaxInt(F, Lvl, F.Int(1)) - 1) % 4) + 1) == 4;
+        FK2Val IsFinalC = F.BoolAnd(IsTheme4, F.BoolAnd(PA >= MaxA, F.BoolOr(!Has14, PA >= (MaxA + 10))));
         FK2Val DrinkCat = K2Ops::StringToName(F, K2Ops::SelectString(F, Strong, F.Str(TEXT("DrinkStrong")),  F.Str(TEXT("DrinkWeak"))));
         FK2Val ResCat   = K2Ops::StringToName(F, K2Ops::SelectString(F, Strong, F.Str(TEXT("ResultStrong")), F.Str(TEXT("ResultWeak"))));
         F.IfElse(IsFinalC, [&] {
@@ -209,7 +216,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
             FK2Val EndDur; F.CallOn(BC, CoreClass, TEXT("GetFullDrinkSequenceDuration"), { FK2Arg::Out(EndDur, TEXT("DrinkEndDuration")) });
             K2Ops::SetSelfTimer(F, TEXT("PlayDrinkReactionSpeech"), EndDur);
         });
-        GMUpdateJukeboxAlcoholPhase(F, JBClass, PA, PB);
+        GMUpdateJukeboxAlcoholPhase(F, JBClass, MathClass, Lvl, PA, PB);
         F.End();
     }
     {
@@ -318,7 +325,7 @@ bool AddCombatAVV12HelpersOnGameManager(const FGameManagerBuildContext& Ctx, FSt
                 FK2Arg::Named(TEXT("IdleFallback"), ResolveFemmeClipV12(Ev, FemmeClass, Ev.Name(TEXT("Idle")), Lvl, Alc, Rnd)),
                 FK2Arg::Named(TEXT("bHoldFinal"),   Ev.Bool(true)),
             });
-            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeRestore"), Ev.Float(6.95f));
+            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeRestore"), Ev.Float(7.60f));
         });
         Ev.End();
     }

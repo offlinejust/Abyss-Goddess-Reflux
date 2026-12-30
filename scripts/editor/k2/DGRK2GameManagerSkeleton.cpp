@@ -174,6 +174,13 @@ UBlueprint* CreateGameManagerSkeleton(const FGameManagerSkeletonDeps& Deps, FStr
     FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleBattleRoundEnded"), Diag, {
         FK2ParamSpec::In(TEXT("Outcome"), IntT), FK2ParamSpec::In(TEXT("WonLevel"), IntT),
     }).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("HasOtherStandingParticipant"), Diag, {
+        FK2ParamSpec::In(TEXT("ExcludePlayerKey"), StrT),
+        FK2ParamSpec::Out(TEXT("bHasOtherStanding"), BoolT),
+    }, nullptr, NAME_None, FUNC_BlueprintPure).End();
+    FK2Builder::BeginFunction(GMBP, TEXT("ApplyHeavyIntoxCardToOtherParticipants"), Diag, {
+        FK2ParamSpec::In(TEXT("ExcludePlayerKey"), StrT),
+    }).End();
     DGRK2::AddCombatAVSkeletonOnGameManager(GMBP);
     DGRK2::AddDiegeticSyncSkeletonOnGM(GMBP);
 

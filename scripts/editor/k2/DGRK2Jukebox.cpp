@@ -80,20 +80,22 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     FK2Emitter::AddVariable(BP, TEXT("BgmCache"),           FK2Emitter::PinMap(StrT, FK2Emitter::PinObject(USoundBase::StaticClass())), Plain, Diag);
     FK2Emitter::AddVariable(BP, TEXT("PendingBgmPath"),     StrT,  { TEXT("") },      Diag);
     FK2Emitter::AddVariable(BP, TEXT("PendingBgmStartT"),   FltT,  { TEXT("0.0") },   Diag);
+    FK2Emitter::AddVariable(BP, TEXT("LastVanillaMusicIdx"), IntT, { TEXT("-2") },    Diag);
+    FK2Emitter::AddVariable(BP, TEXT("VanillaTrackStartT"), FltT,  { TEXT("0.0") },   Diag);
 
-    // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure]
+    // 1. ResolveBgmTrackPath(Level, Phase) -> TrackPath [Pure] (cycles 1..5 on Level 6+: 6->1, 7->2, 8->3, 9->4, 10->5)
     {
         FK2Builder F = FK2Builder::BeginFunction(BP, TEXT("ResolveBgmTrackPath"), Diag, {
             FK2ParamSpec::In(TEXT("Level"), IntT),
             FK2ParamSpec::In(TEXT("Phase"), IntT),
             FK2ParamSpec::Out(TEXT("TrackPath"), StrT),
         }, nullptr, NAME_None, FUNC_BlueprintPure);
-        FK2Val L = F.Param(TEXT("Level"));
+        FK2Val EffL = ((K2Ops::MaxInt(F, F.Param(TEXT("Level")), F.Int(1)) - 1) % 5) + 1;
         FK2Val P = F.Param(TEXT("Phase"));
-        FK2Val Base = K2Ops::SelectString(F, L >= 5, F.Str(TEXT("bgm060")),
-            K2Ops::SelectString(F, L == 4, F.Str(TEXT("bgm050")),
-                K2Ops::SelectString(F, L == 3, F.Str(TEXT("bgm040")),
-                    K2Ops::SelectString(F, L == 2, F.Str(TEXT("bgm030")), F.Str(TEXT("bgm020"))))));
+        FK2Val Base = K2Ops::SelectString(F, EffL >= 5, F.Str(TEXT("bgm060")),
+            K2Ops::SelectString(F, EffL == 4, F.Str(TEXT("bgm050")),
+                K2Ops::SelectString(F, EffL == 3, F.Str(TEXT("bgm040")),
+                    K2Ops::SelectString(F, EffL == 2, F.Str(TEXT("bgm030")), F.Str(TEXT("bgm020"))))));
         FK2Val Suf  = K2Ops::SelectString(F, P >= 2, F.Str(TEXT("_4")), K2Ops::SelectString(F, P == 1, F.Str(TEXT("_2")), F.Str(TEXT("_1"))));
         FK2Val Stem = Base + Suf;
         F.Set(TEXT("TrackPath"), F.Str(TEXT("/Game/DGR_Mod/Audio/BGM/SW_DGR_")) + Stem + F.Str(TEXT(".SW_DGR_")) + Stem);
@@ -154,9 +156,10 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
     static const float BgmBpms[5] = { 125.f, 96.f, 150.f, 128.f, 130.f };
     static const float BgmOffs[5] = { 0.01f, 0.00f, 0.01f, 0.01f, 0.01f };
     auto SelectProfile = [](FK2Builder& F, const FK2Val& Lv, const float Vals[5]) {
+        FK2Val EffL = ((K2Ops::MaxInt(F, Lv, F.Int(1)) - 1) % 5) + 1;
         FK2Val R = F.Float(Vals[0]);
         for (int32 L = 2; L <= 5; ++L) {
-            R = K2Ops::SelectFloat(F, Lv >= L, F.Float(Vals[L - 1]), R);
+            R = K2Ops::SelectFloat(F, EffL >= L, F.Float(Vals[L - 1]), R);
         }
         return R;
     };
@@ -377,22 +380,51 @@ UBlueprint* BuildJukeboxController(UBlueprint* JukeboxStub, FString& OutErr) {
                 });
             });
         }, [&] {
-            // Outside active rounds, mirror vanilla Abyss Bar jukebox playback to Femme's outside-round dance mode
-            Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-                Ev.If(!Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
-                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, JukeboxClass), JukeboxClass, [&](const FK2Val& JB) { Ev.Set(TEXT("VanillaJukebox"), JB); });
+            // Outside active rounds: sync vanilla jukebox BPM beat clock on EVERY client + dance mode on server
+            Ev.If(!Ev.Var(TEXT("VanillaJukebox")).IsValidObj(), [&] {
+                Ev.TryCast(K2Ops::GetActorOfClass(Ev, JukeboxClass), JukeboxClass, [&](const FK2Val& JB) { Ev.Set(TEXT("VanillaJukebox"), JB); });
+            });
+            Ev.If(!Ev.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
+                Ev.TryCast(K2Ops::GetActorOfClass(Ev, FemmeClass), FemmeClass, [&](const FK2Val& FM) { Ev.Set(TEXT("DanceFemme"), FM); });
+            });
+            Ev.IfAnd({ [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); }, [&] { return Ev.Var(TEXT("DanceFemme")).IsValidObj(); } }, [&] {
+                FK2Val JB  = Ev.Var(TEXT("VanillaJukebox"));
+                FK2Val Cue = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
+                FK2Val MIdx = Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex"));
+                FK2Val Playing = Ev.Select(Cue.IsValidObj(), BoolT, [&] {
+                    return Ev.BoolAnd(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")), MIdx != -1);
+                }, [&] { return Ev.Bool(false); });
+                Ev.Local(TEXT("L_JbPlay"), Playing);
+                Ev.IfElse(Ev.Var(TEXT("L_JbPlay")), [&] {
+                    Ev.If(MIdx != Ev.Var(TEXT("LastVanillaMusicIdx")), [&] {
+                        Ev.Set(TEXT("LastVanillaMusicIdx"), MIdx);
+                        FK2Val NowT = K2Ops::GetAudioTimeSeconds(Ev);
+                        Ev.Set(TEXT("VanillaTrackStartT"), NowT);
+                        static const float VanillaBpms[8] = { 128.f, 124.f, 120.f, 130.f, 126.f, 122.f, 132.f, 125.f };
+                        FK2Val ModI = K2Ops::MaxInt(Ev, MIdx, Ev.Int(0)) % 8;
+                        FK2Val TrackBpm = Ev.Float(VanillaBpms[0]);
+                        for (int32 bi = 1; bi < 8; ++bi) {
+                            TrackBpm = K2Ops::SelectFloat(Ev, ModI == bi, Ev.Float(VanillaBpms[bi]), TrackBpm);
+                        }
+                        Ev.CallOn(Ev.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetMusicBeatClock"), {
+                            FK2Arg::Named(TEXT("ClockSec"), Ev.Float(0.0f)),
+                            FK2Arg::Named(TEXT("Stamp"),    NowT),
+                            FK2Arg::Named(TEXT("Bpm"),      TrackBpm),
+                            FK2Arg::Named(TEXT("Offset"),   Ev.Float(0.0f)),
+                        });
+                    });
+                }, [&] {
+                    Ev.If(Ev.Var(TEXT("LastVanillaMusicIdx")) != -1, [&] {
+                        Ev.Set(TEXT("LastVanillaMusicIdx"), -1);
+                        Ev.CallOn(Ev.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetMusicBeatClock"), {
+                            FK2Arg::Named(TEXT("ClockSec"), Ev.Float(0.0f)),
+                            FK2Arg::Named(TEXT("Stamp"),    Ev.Float(0.0f)),
+                            FK2Arg::Named(TEXT("Bpm"),      Ev.Float(0.0f)),
+                            FK2Arg::Named(TEXT("Offset"),   Ev.Float(0.0f)),
+                        });
+                    });
                 });
-                Ev.If(!Ev.Var(TEXT("DanceFemme")).IsValidObj(), [&] {
-                    Ev.TryCast(K2Ops::GetActorOfClass(Ev, FemmeClass), FemmeClass, [&](const FK2Val& FM) { Ev.Set(TEXT("DanceFemme"), FM); });
-                });
-                Ev.IfAnd({ [&] { return Ev.Var(TEXT("VanillaJukebox")).IsValidObj(); }, [&] { return Ev.Var(TEXT("DanceFemme")).IsValidObj(); } }, [&] {
-                    FK2Val JB  = Ev.Var(TEXT("VanillaJukebox"));
-                    FK2Val Cue = Ev.ExtGet(JB, JukeboxClass, TEXT("JukeBox_Random_Cue"));
-                    FK2Val Playing = Ev.Select(Cue.IsValidObj(), BoolT, [&] {
-                        return Ev.BoolAnd(Ev.CallOn(Cue, UAudioComponent::StaticClass(), TEXT("IsPlaying")),
-                                          Ev.ExtGet(JB, JukeboxClass, TEXT("MusicIndex")) != -1);
-                    }, [&] { return Ev.Bool(false); });
-                    Ev.Local(TEXT("L_JbPlay"), Playing);
+                Ev.If(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
                     Ev.If(Ev.Var(TEXT("L_JbPlay")) != Ev.Var(TEXT("bLastPushedJukeboxDance")), [&] {
                         Ev.Set(TEXT("bLastPushedJukeboxDance"), Ev.Var(TEXT("L_JbPlay")));
                         Ev.CallOn(Ev.Var(TEXT("DanceFemme")), FemmeClass, TEXT("SetJukeboxDanceMode"), {

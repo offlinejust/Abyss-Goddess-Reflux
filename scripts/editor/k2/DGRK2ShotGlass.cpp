@@ -395,14 +395,17 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
         });
 
         struct FSkelPropSpec { const TCHAR* Key; const TCHAR* MeshPath; bool bLeftHand; bool bIsScanner; };
-        static const FSkelPropSpec SkelProps[7] = {
-            { TEXT("Class_Driller"),    TEXT("/Game/WeaponsNTools/FlameThrower/SK_Flamethrower_A.SK_Flamethrower_A"),             false, false },
-            { TEXT("Class_Engineer"),   TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
-            { TEXT("Class_Engineer_L"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
-            { TEXT("Class_Engineer_C"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
-            { TEXT("Class_Engineer_R"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                 false, true  },
+        static const FSkelPropSpec SkelProps[10] = {
+            { TEXT("Class_Driller"),    TEXT("/Game/WeaponsNTools/FlameThrower/SK_Flamethrower_A.SK_Flamethrower_A"),                 false, false },
+            { TEXT("Class_Engineer"),   TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                     false, true  },
+            { TEXT("Class_Engineer_L"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                     false, true  },
+            { TEXT("Class_Engineer_C"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                     false, true  },
+            { TEXT("Class_Engineer_R"), TEXT("/Game/WeaponsNTools/LaserPointer/SK_LaserPointer.SK_LaserPointer"),                     false, true  },
             { TEXT("Class_Scout"),      TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), false, false },
-            { TEXT("Class_Gunner"),     TEXT("/Game/WeaponsNTools/Revolver/SK_Revolver_A.SK_Revolver_A"),                         false, false },
+            { TEXT("Class_Scout_L"),    TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), false, false },
+            { TEXT("Class_Scout_C"),    TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), false, false },
+            { TEXT("Class_Scout_R"),    TEXT("/Game/WeaponsNTools/GrapplingGun/SK_Pistol_GrapplingGun_01.SK_Pistol_GrapplingGun_01"), false, false },
+            { TEXT("Class_Gunner"),     TEXT("/Game/WeaponsNTools/Revolver/SK_Revolver_A.SK_Revolver_A"),                             false, false },
         };
         F.Local(TEXT("L_SkelMatched"), F.Bool(false));
         F.Local(TEXT("L_ScannerVis"),  F.Bool(false));
@@ -441,8 +444,9 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
                 });
             });
         }
-        K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPScannerWidget")), F.Var(TEXT("L_ScannerVis")));
-        K2Ops::SetComponentVisibility(F, F.Var(TEXT("TPScannerWidget")), F.Var(TEXT("L_ScannerVis")));
+        for (const TCHAR* SV : { TEXT("FPScannerWidget"), TEXT("TPScannerWidget"), TEXT("FPSkelLaser"), TEXT("TPSkelLaser") }) {
+            K2Ops::SetComponentVisibility(F, F.Var(SV), F.Var(TEXT("L_ScannerVis")));
+        }
         F.If(!F.Var(TEXT("L_SkelMatched")), [&] {
             for (const TCHAR* CompV : { TEXT("FPSkelPropMesh"), TEXT("TPSkelPropMesh"), TEXT("FPSkelCable"), TEXT("TPSkelCable") }) {
                 K2Ops::SetComponentVisibility(F, F.Var(CompV), F.Bool(false));
@@ -521,29 +525,7 @@ UBlueprint* BuildShotGlassItemBlueprint(UBlueprint* LocBP, UWidgetBlueprint* Sca
                               TEXT("/Game/WeaponsNTools/Revolver/P_TP_Pistol_B_Muzzleflash.P_TP_Pistol_B_Muzzleflash"),
                               TEXT("FPPropMesh"), TEXT("TPPropMesh"), NAME_None, FVector(0.0f, -18.0f, 6.0f), 1.15f);
             });
-            F.If(PID == F.Name(TEXT("Class_Scout")), [&] {
-                FK2Val CabMat = F.LoadAsset(F.Str(TEXT("/Game/WeaponsNTools/GrapplingGun/Materials/M_Grapplinggun_Cable.M_Grapplinggun_Cable")), UMaterialInterface::StaticClass());
-                FK2Val SnapR = F.Enum(StaticEnum<EAttachmentRule>(), static_cast<int64>(EAttachmentRule::SnapToTarget));
-                for (int32 k = 0; k < 2; ++k) {
-                    FK2Val Cab = F.Var(k == 0 ? TEXT("FPSkelCable") : TEXT("TPSkelCable"));
-                    FK2Val Par = F.Var(k == 0 ? TEXT("FPSkelPropMesh") : TEXT("TPSkelPropMesh"));
-                    F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_AttachToComponent"), {
-                        FK2Arg::Named(TEXT("Parent"), Par), FK2Arg::Named(TEXT("SocketName"), F.Name(NAME_None)),
-                        FK2Arg::Named(TEXT("LocationRule"), SnapR), FK2Arg::Named(TEXT("RotationRule"), SnapR),
-                        FK2Arg::Named(TEXT("ScaleRule"), SnapR), FK2Arg::Named(TEXT("bWeldSimulatedBodies"), F.Bool(false)),
-                    });
-                    F.If(CabMat.IsValidObj(), [&] {
-                        F.CallOn(Cab, UPrimitiveComponent::StaticClass(), TEXT("SetMaterial"), { F.Int(0), CabMat });
-                    });
-                    F.CallOn(Cab, USceneComponent::StaticClass(), TEXT("K2_SetRelativeLocationAndRotation"), {
-                        FK2Arg::Named(TEXT("NewLocation"), K2Ops::MakeVector(F, 0.0f, 65.0f, 13.0f)),
-                        FK2Arg::Named(TEXT("NewRotation"), K2Ops::MakeRotator(F, 0.0f, 0.0f, 90.0f)),
-                        FK2Arg::Named(TEXT("bSweep"), F.Bool(false)), FK2Arg::Named(TEXT("bTeleport"), F.Bool(true)),
-                    });
-                    K2Ops::SetComponentRelScale(F, Cab, K2Ops::MakeVector(F, 0.025f, 0.025f, 1.10f));
-                    K2Ops::SetComponentVisibility(F, Cab, F.Bool(true));
-                }
-            });
+            EmitScoutCableAimV13(F, PID);
         }, [&] {
             ClearPSCs(true);
             K2Ops::SetComponentVisibility(F, F.Var(TEXT("FPSkelCable")), F.Bool(false));

@@ -113,11 +113,11 @@ void AddChatCommandsOnGM(UBlueprint* GMBP, UClass* CoreClass, UClass* SeatClass,
 
                         Ev.IfElse(Cmd == Ev.Str(TEXT("/agr dev")), [&] {
                             Ev.IfElse(Ev.Var(TEXT("L_IsHost")), [&] {
-                                FK2Val NewVal = !Ev.Var(TEXT("bDevModeEnabled"));
-                                Ev.Set(TEXT("bDevModeEnabled"), NewVal);
+                                Ev.Local(TEXT("L_NewDev"), !Ev.Var(TEXT("bDevModeEnabled")));
+                                Ev.Set(TEXT("bDevModeEnabled"), Ev.Var(TEXT("L_NewDev")));
                                 Ev.SelfCall(TEXT("SyncDevModeToAllBridges"));
                                 Ev.SelfCall(TEXT("SendGreenChat"), {
-                                    FK2Arg::Named(TEXT("Text"), SelectString(Ev, NewVal,
+                                    FK2Arg::Named(TEXT("Text"), SelectString(Ev, Ev.Var(TEXT("L_NewDev")),
                                         Ev.Str(UTF8_TO_TCHAR(u8"DEV-режим: ВКЛ (DEV-кнопки и чит-команды активны у всех)")),
                                         Ev.Str(UTF8_TO_TCHAR(u8"DEV-режим: ВЫКЛ (DEV-кнопки скрыты у всех)")))),
                                 });

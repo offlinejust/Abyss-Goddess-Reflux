@@ -6,6 +6,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionDivide.h"
@@ -14,10 +15,12 @@
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionPanner.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -87,6 +90,11 @@ public:
         }
     }
 
+    void SetUIDomain(EBlendMode BlendMode = BLEND_Translucent) {
+        Mat->MaterialDomain = MD_UI;
+        Mat->BlendMode = BlendMode;
+    }
+
     template <typename TExpr>
     TExpr* AddExpr() {
         TExpr* E = NewObject<TExpr>(Mat);
@@ -150,6 +158,25 @@ public:
     }
     UMaterialExpressionAppendVector* Append(UMaterialExpression* A, UMaterialExpression* B) {
         auto* N = AddExpr<UMaterialExpressionAppendVector>(); N->A.Expression = A; N->B.Expression = B; return N;
+    }
+    UMaterialExpressionLinearInterpolate* Lerp(UMaterialExpression* A, UMaterialExpression* B, UMaterialExpression* Alpha) {
+        auto* N = AddExpr<UMaterialExpressionLinearInterpolate>();
+        N->A.Expression = A; N->B.Expression = B; N->Alpha.Expression = Alpha;
+        return N;
+    }
+    UMaterialExpressionClamp* Clamp01(UMaterialExpression* In) {
+        auto* N = AddExpr<UMaterialExpressionClamp>();
+        N->Input.Expression = In; N->MinDefault = 0.0f; N->MaxDefault = 1.0f;
+        return N;
+    }
+    UMaterialExpressionTime* Time() {
+        return AddExpr<UMaterialExpressionTime>();
+    }
+    UMaterialExpressionPanner* Panner(UMaterialExpression* Coord, float SpeedX, float SpeedY) {
+        auto* N = AddExpr<UMaterialExpressionPanner>();
+        if (Coord) N->Coordinate.Expression = Coord;
+        N->SpeedX = SpeedX; N->SpeedY = SpeedY;
+        return N;
     }
 
     FSubUVSamplerResult BuildSubUVSampler(FName TexParamName = TEXT("SubUVTex"), float SafeInset = 0.006f) {

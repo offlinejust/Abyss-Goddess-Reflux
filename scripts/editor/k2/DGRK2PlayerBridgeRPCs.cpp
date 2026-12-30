@@ -270,6 +270,12 @@ bool AddPlayerBridgeRPCsAndOnReps(
                 FK2Arg::Named(TEXT("SoundTag"), Ev.Str(TEXT("soul"))),
             });
         });
+        FK2Val SRW = Ev.Var(TEXT("SoulReplaceHUDWidget"));
+        Ev.If(SRW.IsValidObj(), [&] {
+            Ev.CallOn(SRW, SoulRepClass, TEXT("StartFlashbackMist"), {
+                FK2Arg::Named(TEXT("SoulRowName"), Ev.Param(TEXT("SoulRowName"))),
+            });
+        });
         Ev.End();
     }
     {

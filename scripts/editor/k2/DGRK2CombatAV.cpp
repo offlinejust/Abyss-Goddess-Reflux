@@ -214,8 +214,8 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             PlaySeatGesture(Ev, SeatClass, TEXT("PukeyKiss"), false);
             Ev.If(Ev.Var(TEXT("BarCounter")).IsValidObj(), [&] { Ev.CallOn(Ev.Var(TEXT("BarCounter")), CounterClass, TEXT("Multicast_StartChainBreakSequence")); });
             PlayAudio(Ev, Ev.Str(TEXT("/Game/DGR_Mod/Audio/SE/SW_DGR_T_PLAYER_PUKEYKISS_A_SE.SW_DGR_T_PLAYER_PUKEYKISS_A_SE")), false);
-            // Switch Femme to frightened round-eyes sprite at t=3.87s (frame 204: exact moment dwarf lands on counter!)
-            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeFright"), Ev.Float(3.87f));
+            // Switch Femme to frightened round-eyes sprite at t=2.80s (stage 2: exact moment dwarf lands on counter!)
+            K2Ops::SetSelfTimer(Ev, TEXT("TriggerPukeyKissFemmeFright"), Ev.Float(2.80f));
             // Play full 12.25s movie-synced voice line (000/010/020/030) and trigger fullscreen 1P video ONLY for the seated player
             FK2Val Row;
             Ev.SelfCall(TEXT("PickPlayerCardLine"), { FK2Arg::Named(TEXT("CardPrefix"), Ev.Str(TEXT("BATTLE_TRICK_PUKEYKISS_"))), FK2Arg::Out(Row, TEXT("LocRowName")) });
@@ -367,7 +367,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
                                    [&] { return F.ExtGet(F.Var(TEXT("BattleCore")), CoreClass, TEXT("PlayerCurrentAlcohol")); }, [&] { return F.Int(0); });
             FK2Val IdleR = ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd);
             FK2Val IsOpen = F.BoolAnd(F.Var(TEXT("BattleCore")).IsValidObj(),
-                                      F.BoolAnd(Lvl != 4, F.BoolAnd(Rnd == 1, F.BoolAnd(Alc == 0, F.BoolAnd(PAlc == 0, PA == 0)))));
+                                      F.BoolAnd((((K2Ops::MaxInt(F, Lvl, F.Int(1)) - 1) % 4) + 1) != 4, F.BoolAnd(Rnd == 1, F.BoolAnd(Alc == 0, F.BoolAnd(PAlc == 0, PA == 0)))));
             F.IfElse(IsOpen, [&] {
                 PlayFemmeSeqEx(F, FemmeClass, F.Name(TEXT("DA_FamAnim_Bow_A_01")), F.Name(TEXT("None")), F.Name(TEXT("None")), IdleR, false);
             }, [&] {
@@ -401,7 +401,7 @@ bool FinalizeCombatAVOnGameManager(const FGameManagerBuildContext& Ctx, FString&
             F.If(F.Var(TEXT("BarCounter")).IsValidObj(), [&] { F.CallOn(F.Var(TEXT("BarCounter")), CounterClass, TEXT("TriggerChaosShuffle")); });
             FK2Val Lvl, Rnd, Alc, MaxA; CoreSafeInts(F, CoreClass, Lvl, Rnd, Alc, MaxA);
             FK2Val IdleR = ResolveFemmeClip(F, FemmeClass, F.Name(TEXT("Idle")), Lvl, Alc, Rnd);
-            F.If(F.BoolAnd(Lvl != 4, F.Var(TEXT("FemmeBillboard")).IsValidObj()), [&] {
+            F.If(F.BoolAnd((((K2Ops::MaxInt(F, Lvl, F.Int(1)) - 1) % 4) + 1) != 4, F.Var(TEXT("FemmeBillboard")).IsValidObj()), [&] {
                 F.CallOn(F.Var(TEXT("FemmeBillboard")), FemmeClass, TEXT("Multicast_PlayCombatClipSeq"), {
                     FK2Arg::Named(TEXT("FirstClip"), F.Name(TEXT("DA_FamAnim_Shuffle_A_00"))), FK2Arg::Named(TEXT("QueuedClip"), F.Name(TEXT("None"))),
                     FK2Arg::Named(TEXT("IdleFallback"), IdleR), FK2Arg::Named(TEXT("bExitAfterEnd"), F.Bool(false)),

@@ -11,6 +11,7 @@
 #include "GameFunctionLibrary.h"
 #include "InstantUsable.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -301,7 +302,11 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         Ev.SelfCall(TEXT("HideLloydVisuals"));
         K2Ops::SetSelfTimer(Ev, TEXT("EnforceLloydHidden"), Ev.Float(1.0f), true);
         Ev.IfElse(Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")), [&] {
-            Ev.Set(TEXT("FemmeBillboard"), Ev.SpawnActor(C.Femme, K2Ops::MakeTransform(Ev, FVector(2312.6f, -775.4f, -693.0f))));
+            FK2Val FB = Ev.SpawnActor(C.Femme, K2Ops::MakeTransform(Ev, FVector(2312.6f, -775.4f, -693.0f)));
+            Ev.Set(TEXT("FemmeBillboard"), FB);
+            Ev.If(FB.IsValidObj(), [&] {
+                Ev.BindDelegate(Ev.ExtGet(FB, C.Femme, TEXT("BackroomUsable")), UInstantUsable::StaticClass(), TEXT("OnUsedBy"), TEXT("HandleBackroomEasterEggUsed"));
+            });
             Ev.SelfCall(TEXT("BindBarInteractions"));
             Ev.SelfCall(TEXT("PollPlayerArray"));
             K2Ops::SetSelfTimer(Ev, TEXT("PollPlayerArray"), Ev.Float(0.25f), true);
@@ -373,7 +378,7 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
                                 Ev.If(Ev.Var(TEXT("FemmeBillboard")).IsValidObj(), [&] {
                                     Ev.CallOn(Ev.Var(TEXT("FemmeBillboard")), C.Femme, TEXT("Multicast_CancelDefeatSequence"));
                                 });
-                                GMRestartRoundBGM(Ev, C.Jukebox, C.Core);
+                                GMRestartRoundBGM(Ev, C.Jukebox, C.Core, C.Math);
                                 Ev.CallOn(BC, C.Core, TEXT("EnterPlayDrinkToBoard"));
                             });
                             Ev.SelfCall(TEXT("SyncActivePlayerHUDState"));
@@ -608,10 +613,53 @@ void AddGMCoreAndEventGraph(UBlueprint* GMBP, const FGMClasses& C, FK2Diag& Diag
         F.End();
     }
     {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("Multicast_ShowBackroomEasterEggSub"), Diag, {}, kNetMcRel);
+        FK2Val Cult = Ev.Call(UKismetInternationalizationLibrary::StaticClass(), TEXT("GetCurrentCulture"));
+        FK2Val IsRu = K2Ops::StringContains(Ev, Cult, Ev.Str(TEXT("ru")));
+        Ev.SelfCall(TEXT("DispatchNativeFemmeSubtitle"), {
+            FK2Arg::Named(TEXT("InSpeaker"),  K2Ops::SelectString(Ev, IsRu, Ev.Str(UTF8_TO_TCHAR(u8"ЦЕНТР УПРАВЛЕНИЯ")), Ev.Str(TEXT("MISSION CONTROL")))),
+            FK2Arg::Named(TEXT("InText"),     K2Ops::SelectString(Ev, IsRu,
+                Ev.Str(UTF8_TO_TCHAR(u8"Отставить, шахтёры! Руководство запрещает флирт и любые контакты с персоналом бара, особенно когда он без сознания в подсобке. Вернитесь к работе!")),
+                Ev.Str(TEXT("Stand down, miners! Management strictly prohibits fraternizing with bar staff, especially while they are passed out in the backroom. Get back to work!")))),
+            FK2Arg::Named(TEXT("InDuration"), Ev.Float(7.5f)),
+        });
+        Ev.End();
+    }
+    {
+        FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("HandleBackroomEasterEggUsed"), Diag, {
+            FK2ParamSpec::In(TEXT("User"), CharT),
+            FK2ParamSpec::In(TEXT("Key"),  FK2Emitter::PinByte(StaticEnum<EInputKeys>())),
+        });
+        FK2Val FB = Ev.Var(TEXT("FemmeBillboard"));
+        Ev.IfAnd({
+            [&] { return Ev.Call(AActor::StaticClass(), TEXT("HasAuthority")); },
+            [&] { return FB.IsValidObj(); },
+            [&] { return Ev.ExtGet(FB, C.Femme, TEXT("BackroomState")) == 3; },
+            [&] { return !Ev.ExtGet(FB, C.Femme, TEXT("bBackroomEasterEggUsed")); },
+        }, [&] {
+            Ev.ExtSet(FB, C.Femme, TEXT("bBackroomEasterEggUsed"), Ev.Bool(true));
+            Ev.CallOn(Ev.ExtGet(FB, C.Femme, TEXT("BackroomUsable")), UInstantUsable::StaticClass(), TEXT("SetCanUse"), {
+                FK2Arg::Named(TEXT("CanUse"), Ev.Bool(false)),
+            });
+            Ev.SelfCall(TEXT("Multicast_PlayCombatAudio"), {
+                FK2Arg::Named(TEXT("SoundAssetPath"), Ev.Str(TEXT("/Game/DGR_Mod/Audio/VO/VO_MC_BackroomFlirt.VO_MC_BackroomFlirt"))),
+                FK2Arg::Named(TEXT("bIs2D"),          Ev.Bool(true)),
+                FK2Arg::Named(TEXT("StartTime"),      Ev.Float(0.0f)),
+            });
+            Ev.SelfCall(TEXT("Multicast_ShowBackroomEasterEggSub"));
+        });
+        Ev.End();
+    }
+    {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(GMBP, TEXT("TickFemmeIdleSoberingTimer"), Diag);
         Ev.SelfCall(TEXT("TickFemmeIdleSobering"), { FK2Arg::Named(TEXT("DeltaSeconds"), Ev.Float(0.25f)) });
         Ev.SelfCall(TEXT("TrackAllPlayersIntoxication"));
         Ev.SelfCall(TEXT("SyncAllBridgeSession7HUDStates"));
+        Ev.If(Ev.BoolAnd(Ev.Var(TEXT("bInDGRGame")), !Ev.Var(TEXT("bWipeCountdownActive"))), [&] {
+            FK2Val AllPO;
+            Ev.SelfCall(TEXT("IsAllPlayersPassedOut"), { FK2Arg::Out(AllPO, TEXT("bAllPassedOut")) });
+            Ev.If(AllPO, [&] { Ev.SelfCall(TEXT("HandleDGRTeamPassedOut")); });
+        });
         Ev.End();
     }
     for (const TCHAR* RepVar : { TEXT("DownedInGamePlayers"), TEXT("bWipeCountdownActive") }) {
