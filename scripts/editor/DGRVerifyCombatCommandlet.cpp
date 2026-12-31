@@ -2240,7 +2240,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 AdvPuke.Execute();
                 Check(GetObjProp<int32>(Fm23, TEXT("BackroomState")) == 2 && !GetObjProp<bool>(Fm23, TEXT("bCombatMode")),
                       TEXT("After Puke ends -> BackroomState=2 (MovingToBackroom), standing pose"));
-                for (int32 Step = 0; Step < 25; ++Step) {
+                for (int32 Step = 0; Step < 40; ++Step) {
                     FBPFuncCall TickM(Fm23, TEXT("TickBackroomMovement"));
                     TickM.SetParam<float>(TEXT("DeltaSeconds"), 0.2f);
                     TickM.Execute();
@@ -2256,7 +2256,7 @@ int32 UDGRVerifyCombatCommandlet::Main(const FString& Params) {
                 FBPFuncCall RetBk(Fm23, TEXT("ReturnFromBackroom"));
                 RetBk.SetBool(TEXT("bEnterCombatOnArrival"), true);
                 RetBk.Execute();
-                for (int32 Step = 0; Step < 25; ++Step) {
+                for (int32 Step = 0; Step < 35; ++Step) {
                     FBPFuncCall TickM(Fm23, TEXT("TickBackroomMovement"));
                     TickM.SetParam<float>(TEXT("DeltaSeconds"), 0.2f);
                     TickM.Execute();

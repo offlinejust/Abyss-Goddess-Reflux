@@ -335,16 +335,15 @@ int32 UDGRImportV13AssetsCommandlet::Main(const FString& Params) {
         }
     }
 
-    // 6. Pre-masked native Slate RGBA flashback artworks + smoke overlay & M_DGR_ScannerLaser (no MD_UI material!)
+    // 6. Native Slate 6x6 RGBA living-mist flipbooks (36 frames, 3072x1728) & M_DGR_ScannerLaser (no MD_UI!)
     {
         const FString FbDst = TEXT("/Game/DGR_Mod/UI/Flashback");
-        const FString FbSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/flashback_v133"));
+        const FString FbSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/flashback_v134"));
         UTexture2D* TexLust  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Lust.png")),      FbDst, TEXT("T_DGR_Flashback_Lust"), false);
         UTexture2D* TexSilv  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_SilverKey.png")), FbDst, TEXT("T_DGR_Flashback_SilverKey"), false);
         UTexture2D* TexGold  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_GoldKey.png")),   FbDst, TEXT("T_DGR_Flashback_GoldKey"), false);
         UTexture2D* TexRose  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Rose.png")),      FbDst, TEXT("T_DGR_Flashback_Rose"), false);
-        UTexture2D* TexSmoke = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_MistSmoke.png")),           FbDst, TEXT("T_DGR_MistSmoke"), false);
-        if (!TexLust || !TexSilv || !TexGold || !TexRose || !TexSmoke) ++Errors;
+        if (!TexLust || !TexSilv || !TexGold || !TexRose) ++Errors;
 
         FString MatErr;
         if (!DGRK2::BuildScannerLaserMaterial(MatErr)) {
