@@ -19,7 +19,10 @@ namespace DGRK2 {
 namespace {
 
 static constexpr float CounterHomeX = 2312.6f, CounterHomeY = -775.4f,  CounterHomeZ = -693.0f;
-static constexpr float WaypointX    = 2190.0f, WaypointY    = -960.0f,  WaypointZ    = -693.0f;
+// 3-waypoint collision-free route around barrels/crates via 159cm doorway between Crate_D4 & Crate_D3 into West walkway
+static constexpr float Waypoint1X   = 2205.0f, Waypoint1Y   = -904.5f,  Waypoint1Z   = -693.0f;
+static constexpr float Waypoint2X   = 2025.0f, Waypoint2Y   = -904.5f,  Waypoint2Z   = -693.0f;
+static constexpr float Waypoint3X   = 2035.0f, Waypoint3Y   = -1185.0f, Waypoint3Z   = -700.4f;
 // Exact front-cushion alignment of LVL_SpaceRig SM_Furniture_Chair_5 & Chair_6 (front = World -X, floor = -700.4; BillboardMesh LocZ=58 puts torso on seat -656.2)
 static constexpr float BackroomX    = 2088.0f, BackroomY    = -1218.2f, BackroomZ    = -700.4f;
 
@@ -337,11 +340,17 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
         FK2Val IsDep = F.Var(TEXT("BackroomState")) == 2;
         FK2Val IsRet = F.Var(TEXT("BackroomState")) == 4;
         F.If(F.BoolOr(IsDep, IsRet), [&] {
-            FK2Val FinalDest = K2Ops::SelectVector(F, IsDep,
-                K2Ops::MakeVector(F, BackroomX, BackroomY, BackroomZ),
-                K2Ops::MakeVector(F, CounterHomeX, CounterHomeY, CounterHomeZ));
-            F.Local(TEXT("L_Target"), K2Ops::SelectVector(F, F.Var(TEXT("BackroomMoveSegment")) == 0,
-                K2Ops::MakeVector(F, WaypointX, WaypointY, WaypointZ), FinalDest));
+            FK2Val Seg = F.Var(TEXT("BackroomMoveSegment"));
+            FK2Val WP1 = K2Ops::MakeVector(F, Waypoint1X, Waypoint1Y, Waypoint1Z);
+            FK2Val WP2 = K2Ops::MakeVector(F, Waypoint2X, Waypoint2Y, Waypoint2Z);
+            FK2Val WP3 = K2Ops::MakeVector(F, Waypoint3X, Waypoint3Y, Waypoint3Z);
+            FK2Val DepTgt = K2Ops::SelectVector(F, Seg == 0, WP1,
+                K2Ops::SelectVector(F, Seg == 1, WP2,
+                    K2Ops::SelectVector(F, Seg == 2, WP3, K2Ops::MakeVector(F, BackroomX, BackroomY, BackroomZ))));
+            FK2Val RetTgt = K2Ops::SelectVector(F, Seg == 0, WP3,
+                K2Ops::SelectVector(F, Seg == 1, WP2,
+                    K2Ops::SelectVector(F, Seg == 2, WP1, K2Ops::MakeVector(F, CounterHomeX, CounterHomeY, CounterHomeZ))));
+            F.Local(TEXT("L_Target"), K2Ops::SelectVector(F, IsDep, DepTgt, RetTgt));
             F.Local(TEXT("L_Speed"),  K2Ops::SelectFloat(F, IsDep, F.Float(140.0f), F.Float(220.0f)));
 
             FK2Val CurLoc = F.Call(AActor::StaticClass(), TEXT("K2_GetActorLocation"));
@@ -386,8 +395,8 @@ bool BuildFemmeEventsAndBackroom(UBlueprint* BP, UMaterialInterface* SubUVMat, F
                 FK2Arg::Named(TEXT("V2"), F.Var(TEXT("L_Target"))),
             });
             F.If(Dist < 4.0f, [&] {
-                F.IfElse(F.Var(TEXT("BackroomMoveSegment")) == 0, [&] {
-                    F.Set(TEXT("BackroomMoveSegment"), 1);
+                F.IfElse(F.Var(TEXT("BackroomMoveSegment")) < 3, [&] {
+                    F.Set(TEXT("BackroomMoveSegment"), F.Var(TEXT("BackroomMoveSegment")) + 1);
                 }, [&] {
                     F.IfElse(F.Var(TEXT("BackroomState")) == 2, [&] {
                         F.Set(TEXT("BackroomState"),           3);

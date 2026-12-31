@@ -201,27 +201,27 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     Check(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ScannerLaser.M_DGR_ScannerLaser")) != nullptr,
           TEXT("v1.3 Scanner: M_DGR_ScannerLaser material saved"));
 
-    // 5. Native Slate RGBA flashback artworks, smoke overlay, and W_DGR_SoulReplaceHUD wiring (zero MD_UI material!)
-    Check(LoadObject<UTexture2D>(nullptr, TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_MistSmoke.T_DGR_MistSmoke")) != nullptr,
-          TEXT("v1.3.3 Flashback: native Slate T_DGR_MistSmoke texture saved"));
+    // 5. Native Slate 6x6 RGBA living-mist flipbooks and W_DGR_SoulReplaceHUD wiring (zero MD_UI material!)
     for (const TCHAR* TPath : {
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Lust.T_DGR_Flashback_Lust"),
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_SilverKey.T_DGR_Flashback_SilverKey"),
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_GoldKey.T_DGR_Flashback_GoldKey"),
         TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Rose.T_DGR_Flashback_Rose"),
     }) {
-        Check(LoadObject<UTexture2D>(nullptr, TPath) != nullptr,
-              FString::Printf(TEXT("v1.3.3 Flashback pre-masked RGBA texture present: %s"), TPath));
+        UTexture2D* FbT = LoadObject<UTexture2D>(nullptr, TPath);
+        const int32 SrcW = FbT ? FbT->Source.GetSizeX() : 0;
+        const int32 SrcH = FbT ? FbT->Source.GetSizeY() : 0;
+        Check(FbT != nullptr && SrcW >= 2048 && SrcH >= 1024,
+              FString::Printf(TEXT("v1.3.4 Flashback 6x6 RGBA flipbook present: %s (%dx%d)"), TPath, SrcW, SrcH));
     }
     if (UClass* SRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_SoulReplaceHUD.W_DGR_SoulReplaceHUD_C"))) {
         Check(SRCls->FindPropertyByName(TEXT("bFlashbackActive")) != nullptr &&
               SRCls->FindPropertyByName(TEXT("FlashbackContainer")) != nullptr &&
-              SRCls->FindPropertyByName(TEXT("ImgMistSmokeA")) != nullptr &&
-              SRCls->FindPropertyByName(TEXT("ImgMistSmokeB")) != nullptr &&
+              SRCls->FindPropertyByName(TEXT("ImgFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StartFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StopFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("TriggerFlashbackWave")) != nullptr,
-              TEXT("v1.3.3 Flashback: W_DGR_SoulReplaceHUD uses native Slate layers & unskippable flashback functions"));
+              TEXT("v1.3.4 Flashback: W_DGR_SoulReplaceHUD uses 6x6 native Slate flipbook & unskippable flashback functions"));
     }
 
     // 6. Coop BustBoth, card 201 to all participants, Backroom MC easter egg, and DEV /agr soul spawn
