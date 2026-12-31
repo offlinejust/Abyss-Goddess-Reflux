@@ -25,8 +25,11 @@ namespace DGRK2 {
 
 namespace {
 
-static constexpr float kFlipbookCols = 6.0f;
-static constexpr float kFlipbookRows = 6.0f;
+static constexpr int32 kNumPages     = 6;
+static constexpr int32 kPerPage      = 16;
+static constexpr int32 kTotalFrames  = kNumPages * kPerPage; // 96 frames @ 25 fps = 3.84s
+static constexpr float kFlipbookCols = 4.0f;
+static constexpr float kFlipbookRows = 4.0f;
 
 void EmitSetFlashbackCellAnchors(FK2Builder& F, const FK2Val& ColF, const FK2Val& RowF) {
     FK2Val Slot = F.Call(UWidgetLayoutLibrary::StaticClass(), TEXT("SlotAsCanvasSlot"), {
@@ -39,6 +42,19 @@ void EmitSetFlashbackCellAnchors(FK2Builder& F, const FK2Val& ColF, const FK2Val
         });
         F.CallOn(Slot, UCanvasPanelSlot::StaticClass(), TEXT("SetAnchors"), {
             FK2Arg::Named(TEXT("InAnchors"), Anch),
+        });
+    });
+}
+
+void EmitSetFlashbackPageTex(FK2Builder& F, const FK2Val& PageIdx) {
+    FK2Val Pages = F.Var(TEXT("CachedFlashbackPages"));
+    F.If(F.BoolAnd(PageIdx >= 0, PageIdx < F.ArrLen(Pages)), [&] {
+        FK2Val Tex = F.ArrGet(Pages, PageIdx);
+        F.If(Tex.IsValidObj(), [&] {
+            F.CallOn(F.Var(TEXT("ImgFlashbackMist")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
+                FK2Arg::Named(TEXT("Texture"),    Tex),
+                FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
+            });
         });
     });
 }
@@ -76,8 +92,10 @@ void AddFlashbackMistWidgetAndVars(UWidgetBlueprint* WBP, UCanvasPanel* RootCanv
         S->SetOffsets(FMargin(0.0f));
     }
 
-    FK2Emitter::AddVariable(WBP, TEXT("bFlashbackActive"), FK2Emitter::PinBool(),  { TEXT("false") }, Diag);
-    FK2Emitter::AddVariable(WBP, TEXT("FlashbackElapsed"), FK2Emitter::PinFloat(), { TEXT("0.0") },   Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("bFlashbackActive"),     FK2Emitter::PinBool(),  { TEXT("false") }, Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("FlashbackElapsed"),     FK2Emitter::PinFloat(), { TEXT("0.0") },   Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("FlashbackCurPage"),     FK2Emitter::PinInt(),   { TEXT("-1") },    Diag);
+    FK2Emitter::AddVariable(WBP, TEXT("CachedFlashbackPages"), FK2Emitter::PinArray(FK2Emitter::PinObject(UTexture2D::StaticClass())), {}, Diag);
 }
 
 void EmitFlashbackMistFunctions(UWidgetBlueprint* WBP, FK2Diag& Diag) {
@@ -91,6 +109,8 @@ void EmitFlashbackMistFunctions(UWidgetBlueprint* WBP, FK2Diag& Diag) {
         K2Ops::ClearSelfTimer(F, TEXT("OnAbsorbAnimFinished"));
         F.Set(TEXT("bFlashbackActive"), false);
         F.Set(TEXT("FlashbackElapsed"), 0.0f);
+        F.Set(TEXT("FlashbackCurPage"), -1);
+        F.ArrClear(F.Var(TEXT("CachedFlashbackPages")));
         Infra::SetWidgetVisibility(F, TEXT("FlashbackContainer"), ESlateVisibility::Collapsed);
         F.End();
     }
@@ -107,20 +127,27 @@ void EmitFlashbackMistFunctions(UWidgetBlueprint* WBP, FK2Diag& Diag) {
         FK2Val IsRose   = K2Ops::StringContains(F, RowS, F.Str(TEXT("Rose")));
         FK2Val AnyStory = F.BoolOr(F.BoolOr(IsLust, IsSilver), F.BoolOr(IsGold, IsRose));
         F.If(AnyStory, [&] {
-            FK2Val ArtPath = K2Ops::SelectString(F, IsLust,
-                F.Str(TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Lust.T_DGR_Flashback_Lust")),
+            FK2Val Stem = K2Ops::SelectString(F, IsLust,
+                F.Str(TEXT("T_DGR_Flashback_Lust")),
                 K2Ops::SelectString(F, IsSilver,
-                    F.Str(TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_SilverKey.T_DGR_Flashback_SilverKey")),
+                    F.Str(TEXT("T_DGR_Flashback_SilverKey")),
                     K2Ops::SelectString(F, IsGold,
-                        F.Str(TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_GoldKey.T_DGR_Flashback_GoldKey")),
-                        F.Str(TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Rose.T_DGR_Flashback_Rose")))));
+                        F.Str(TEXT("T_DGR_Flashback_GoldKey")),
+                        F.Str(TEXT("T_DGR_Flashback_Rose")))));
 
-            FK2Val Tex = F.LoadAsset(ArtPath, UTexture2D::StaticClass());
-            F.If(Tex.IsValidObj(), [&] {
-                F.CallOn(F.Var(TEXT("ImgFlashbackMist")), UImage::StaticClass(), TEXT("SetBrushFromTexture"), {
-                    FK2Arg::Named(TEXT("Texture"),    Tex),
-                    FK2Arg::Named(TEXT("bMatchSize"), F.Bool(false)),
-                });
+            // Preload all 6 HD 4x4 pages (96 frames @ 25fps, 1024x576/tile) up-front for zero mid-playback hitches
+            F.ArrClear(F.Var(TEXT("CachedFlashbackPages")));
+            for (int32 p = 0; p < kNumPages; ++p) {
+                FK2Val PSuf = F.Str(FString::Printf(TEXT("_P%d"), p));
+                FK2Val Path = F.Str(TEXT("/Game/DGR_Mod/UI/Flashback/")) + Stem + PSuf + F.Str(TEXT(".")) + Stem + PSuf;
+                FK2Val PTex = F.LoadAsset(Path, UTexture2D::StaticClass());
+                F.ArrAdd(F.Var(TEXT("CachedFlashbackPages")), PTex);
+            }
+
+            FK2Val FirstTex = F.ArrGet(F.Var(TEXT("CachedFlashbackPages")), F.Int(0));
+            F.If(FirstTex.IsValidObj(), [&] {
+                F.Set(TEXT("FlashbackCurPage"), 0);
+                EmitSetFlashbackPageTex(F, F.Int(0));
                 EmitSetFlashbackCellAnchors(F, F.Float(0.0f), F.Float(0.0f));
                 F.Set(TEXT("bFlashbackActive"),   true);
                 F.Set(TEXT("bAbsorbAnimPlaying"), true);
@@ -137,8 +164,8 @@ void EmitFlashbackMistFunctions(UWidgetBlueprint* WBP, FK2Diag& Diag) {
                         FK2Arg::Named(TEXT("VolumeMultiplier"), F.Float(1.0f)),
                     });
                 });
-                // 36-frame 6x6 RGBA living-mist flipbook (3.83s): 1.0s hold -> DismissiveWave -> smoke wave dissolve
-                K2Ops::SetSelfTimer(F, TEXT("TickFlashbackMist"),    F.Float(0.033f), true);
+                // 96 frames @ 25fps (3.84s), ticked at 50Hz (0.020s) for silky-smooth playback without frame-skip jitter
+                K2Ops::SetSelfTimer(F, TEXT("TickFlashbackMist"),    F.Float(0.020f), true);
                 K2Ops::SetSelfTimer(F, TEXT("TriggerFlashbackWave"), F.Float(1.00f),  false);
                 K2Ops::SetSelfTimer(F, TEXT("OnAbsorbAnimFinished"), F.Float(4.20f),  false);
                 F.Set(TEXT("bStarted"), true);
@@ -170,14 +197,20 @@ void EmitFlashbackMistTickEvents(UWidgetBlueprint* WBP, FK2Diag& Diag) {
     {
         FK2Builder Ev = FK2Builder::BeginCustomEvent(WBP, TEXT("TickFlashbackMist"), Diag);
         Ev.If(Ev.Var(TEXT("bFlashbackActive")), [&] {
-            Ev.Set(TEXT("FlashbackElapsed"), Ev.Var(TEXT("FlashbackElapsed")) + 0.033f);
+            Ev.Set(TEXT("FlashbackElapsed"), Ev.Var(TEXT("FlashbackElapsed")) + 0.020f);
             FK2Val T = Ev.Var(TEXT("FlashbackElapsed"));
-            FK2Val RawF = K2Ops::FloorFloat(Ev, T * Ev.Float(9.40f));
-            Ev.IfElse(RawF >= 36, [&] {
+            FK2Val RawF = K2Ops::FloorFloat(Ev, T * Ev.Float(25.0f));
+            Ev.IfElse(RawF >= kTotalFrames, [&] {
                 Ev.SelfCall(TEXT("FinishAbsorbAnim"), { FK2Arg::Named(TEXT("bSkipped"), Ev.Bool(false)) });
             }, [&] {
-                FK2Val ColF = K2Ops::IntToFloat(Ev, RawF % 6);
-                FK2Val RowF = K2Ops::IntToFloat(Ev, RawF / 6);
+                FK2Val Page   = RawF / kPerPage;
+                FK2Val LocalF = RawF % kPerPage;
+                Ev.If(Page != Ev.Var(TEXT("FlashbackCurPage")), [&] {
+                    Ev.Set(TEXT("FlashbackCurPage"), Page);
+                    EmitSetFlashbackPageTex(Ev, Page);
+                });
+                FK2Val ColF = K2Ops::IntToFloat(Ev, LocalF % 4);
+                FK2Val RowF = K2Ops::IntToFloat(Ev, LocalF / 4);
                 EmitSetFlashbackCellAnchors(Ev, ColF, RowF);
             });
         });

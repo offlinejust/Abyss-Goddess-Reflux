@@ -335,15 +335,21 @@ int32 UDGRImportV13AssetsCommandlet::Main(const FString& Params) {
         }
     }
 
-    // 6. Native Slate 6x6 RGBA living-mist flipbooks (36 frames, 3072x1728) & M_DGR_ScannerLaser (no MD_UI!)
+    // 6. Native Slate HD 4x4 RGBA living-mist flipbook pages (6 pages x 16 = 96 frames @ 25fps, 4096x2304 each) & M_DGR_ScannerLaser
     {
         const FString FbDst = TEXT("/Game/DGR_Mod/UI/Flashback");
-        const FString FbSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/flashback_v134"));
-        UTexture2D* TexLust  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Lust.png")),      FbDst, TEXT("T_DGR_Flashback_Lust"), false);
-        UTexture2D* TexSilv  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_SilverKey.png")), FbDst, TEXT("T_DGR_Flashback_SilverKey"), false);
-        UTexture2D* TexGold  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_GoldKey.png")),   FbDst, TEXT("T_DGR_Flashback_GoldKey"), false);
-        UTexture2D* TexRose  = ImportPngV13(FPaths::Combine(FbSrc, TEXT("T_DGR_Flashback_Rose.png")),      FbDst, TEXT("T_DGR_Flashback_Rose"), false);
-        if (!TexLust || !TexSilv || !TexGold || !TexRose) ++Errors;
+        const FString FbSrc = FPaths::Combine(RepoRoot, TEXT("assets_src/ui/flashback_v135"));
+        for (const TCHAR* Stem : {
+            TEXT("T_DGR_Flashback_Lust"),
+            TEXT("T_DGR_Flashback_SilverKey"),
+            TEXT("T_DGR_Flashback_GoldKey"),
+            TEXT("T_DGR_Flashback_Rose"),
+        }) {
+            for (int32 p = 0; p < 6; ++p) {
+                const FString AName = FString::Printf(TEXT("%s_P%d"), Stem, p);
+                if (!ImportPngV13(FPaths::Combine(FbSrc, AName + TEXT(".png")), FbDst, AName, false)) ++Errors;
+            }
+        }
 
         FString MatErr;
         if (!DGRK2::BuildScannerLaserMaterial(MatErr)) {
