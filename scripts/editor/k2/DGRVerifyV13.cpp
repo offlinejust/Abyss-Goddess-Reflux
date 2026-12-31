@@ -201,27 +201,32 @@ int32 RunAll(UWorld* World, int32& OutMissingFuncCalls) {
     Check(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DGR_Mod/Art/Materials/M_DGR_ScannerLaser.M_DGR_ScannerLaser")) != nullptr,
           TEXT("v1.3 Scanner: M_DGR_ScannerLaser material saved"));
 
-    // 5. Native Slate 6x6 RGBA living-mist flipbooks and W_DGR_SoulReplaceHUD wiring (zero MD_UI material!)
-    for (const TCHAR* TPath : {
-        TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Lust.T_DGR_Flashback_Lust"),
-        TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_SilverKey.T_DGR_Flashback_SilverKey"),
-        TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_GoldKey.T_DGR_Flashback_GoldKey"),
-        TEXT("/Game/DGR_Mod/UI/Flashback/T_DGR_Flashback_Rose.T_DGR_Flashback_Rose"),
+    // 5. Native Slate HD 4x4 RGBA living-mist flipbook pages (96 frames @ 25fps, 4096x2304 each) and W_DGR_SoulReplaceHUD wiring
+    for (const TCHAR* Stem : {
+        TEXT("T_DGR_Flashback_Lust"),
+        TEXT("T_DGR_Flashback_SilverKey"),
+        TEXT("T_DGR_Flashback_GoldKey"),
+        TEXT("T_DGR_Flashback_Rose"),
     }) {
-        UTexture2D* FbT = LoadObject<UTexture2D>(nullptr, TPath);
-        const int32 SrcW = FbT ? FbT->Source.GetSizeX() : 0;
-        const int32 SrcH = FbT ? FbT->Source.GetSizeY() : 0;
-        Check(FbT != nullptr && SrcW >= 2048 && SrcH >= 1024,
-              FString::Printf(TEXT("v1.3.4 Flashback 6x6 RGBA flipbook present: %s (%dx%d)"), TPath, SrcW, SrcH));
+        bool bAll6 = true;
+        int32 W0 = 0, H0 = 0;
+        for (int32 p = 0; p < 6; ++p) {
+            const FString PPath = FString::Printf(TEXT("/Game/DGR_Mod/UI/Flashback/%s_P%d.%s_P%d"), Stem, p, Stem, p);
+            UTexture2D* FbT = LoadObject<UTexture2D>(nullptr, *PPath);
+            if (!FbT || FbT->Source.GetSizeX() < 4096 || FbT->Source.GetSizeY() < 2304) { bAll6 = false; break; }
+            if (p == 0) { W0 = FbT->Source.GetSizeX(); H0 = FbT->Source.GetSizeY(); }
+        }
+        Check(bAll6, FString::Printf(TEXT("v1.3.5 Flashback HD 6-page 25fps RGBA flipbook present: %s (%dx%d/page)"), Stem, W0, H0));
     }
     if (UClass* SRCls = LoadClass<UObject>(nullptr, TEXT("/Game/DGR_Mod/UI/W_DGR_SoulReplaceHUD.W_DGR_SoulReplaceHUD_C"))) {
         Check(SRCls->FindPropertyByName(TEXT("bFlashbackActive")) != nullptr &&
               SRCls->FindPropertyByName(TEXT("FlashbackContainer")) != nullptr &&
               SRCls->FindPropertyByName(TEXT("ImgFlashbackMist")) != nullptr &&
+              SRCls->FindPropertyByName(TEXT("CachedFlashbackPages")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StartFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("StopFlashbackMist")) != nullptr &&
               SRCls->FindFunctionByName(TEXT("TriggerFlashbackWave")) != nullptr,
-              TEXT("v1.3.4 Flashback: W_DGR_SoulReplaceHUD uses 6x6 native Slate flipbook & unskippable flashback functions"));
+              TEXT("v1.3.5 Flashback: W_DGR_SoulReplaceHUD uses 6-page 25fps HD Slate flipbook"));
     }
 
     // 6. Coop BustBoth, card 201 to all participants, Backroom MC easter egg, and DEV /agr soul spawn
