@@ -9,7 +9,7 @@
 Lloyd is replaced by **Femme Soule** — regular beer ordering still works as usual (served by retractable bar taps), and a new **Start Game** button in the bar menu flips the counter into a full drinking duel against the goddess.
 
 - **mod.io Page:** https://mod.io/g/drg/m/abyss-goddess-reflux
-- **Latest Release:** [v1.3.5](https://github.com/offlinejust/Abyss-Goddess-Reflux/releases/tag/v1.3.5)
+- **Latest Release:** https://github.com/offlinejust/Abyss-Goddess-Reflux/releases/latest
 
 ---
 
@@ -38,10 +38,10 @@ Subscribe directly on the official mod.io page:
 https://mod.io/g/drg/m/abyss-goddess-reflux
 
 ### Option 2: DRG Mod Integration (MINT)
-Add the latest release `.pak` URL directly in **MINT**:
+Add this permanent **always-latest** `.pak` URL directly in **MINT** (automatically resolves to the newest release):
 
 ```text
-https://github.com/offlinejust/Abyss-Goddess-Reflux/releases/download/v1.3.5/DGR_Mod_P.pak
+https://github.com/offlinejust/Abyss-Goddess-Reflux/releases/latest/download/DGR_Mod_P.pak
 ```
 
 ---
