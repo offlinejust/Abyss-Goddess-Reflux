@@ -66,8 +66,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_dgr_pak.ps1 -Stage 1
 
 ## AI Disclosure
 
-- AI tools were used during development for mod programming, Blueprint generation, auxiliary 3D props/animations, backroom sprites, and a Mission Control easter egg voice line.
-- Femme Soule's main sprites, battle animations, voice lines, music, and core minigame rules are original assets from *Drunken Goddess Reflux* (not AI-generated).
+AI tools were used during development.
 
 ## Credits
 
